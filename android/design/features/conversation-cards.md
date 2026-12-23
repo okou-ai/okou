@@ -471,6 +471,20 @@ table links inline):
   text-only receipts) while preserving any visible text that does not match its
   adjacent receipt.
 
+## One-run Gmail attachments
+
+- When Gmail attachment review is enabled, show an inline card for a single
+  standalone `#gmail-attachment?...` request in a completed assistant event
+  in the current writable chat. Show sender, exact filenames and the next-run
+  access limit of 24 hours. Do not promote examples inside code or tables.
+- Check the event with Okou before enabling consent. Only an explicit allow
+  can start the normal Gmail connector for the indicated account. Use its
+  existing provider UI without an intermediate sheet. Closing the card,
+  refusing OAuth, an expired attempt or a mismatched account cannot resume.
+- The server creates one input in that chat. Reuse its receipt on foreground,
+  remount or another device. Never synthesize a composer message or repeat
+  a write on an ambiguous response. Keep the picker below independent.
+
 ## Gmail attachment picker
 
 Promote trusted current-chat Gmail attachment picker links (bare or Markdown,

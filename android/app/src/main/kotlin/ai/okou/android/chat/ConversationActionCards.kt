@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.connectors.ConnectorModel
@@ -38,6 +39,9 @@ internal sealed interface ConversationCardOverlay {
     data object ConnectorAuthorization : ConversationCardOverlay
 
     data object MailAuthorization : ConversationCardOverlay
+
+    // The inline card reserves the shared connector without presenting a review sheet.
+    data object GmailAttachmentAuthorization : ConversationCardOverlay
 
     sealed class Review : ConversationCardOverlay
 
@@ -98,6 +102,8 @@ internal class ConversationCardOverlaySlot : ConnectorCardOverlays {
                     ConversationCardOverlay.ConnectorAuthorization
                 ConversationAuthorizationOwner.MailDraft ->
                     ConversationCardOverlay.MailAuthorization
+                ConversationAuthorizationOwner.GmailAttachment ->
+                    ConversationCardOverlay.GmailAttachmentAuthorization
             }
 
     override fun showAuthorization(owner: ConversationAuthorizationOwner) = show(owner.overlay)
@@ -171,6 +177,7 @@ internal data class ConversationActionCardStores(
     val browserAuthorizations: BrowserAuthorizationModel? = null,
     val codexResets: CodexResetModel? = null,
     val conversationHandoffs: ConversationHandoffModel? = null,
+    val gmailAttachments: ConversationGmailAttachments? = null,
     val mailDrafts: MailDraftModel? = null,
     val mailReconnectAuthorization: ConnectorModel? = null,
     val browserSessions: BrowserSessionModel? = null,
@@ -210,6 +217,9 @@ private constructor(
 
     val conversationHandoffs: ConversationHandoffModel?
         get() = stores.conversationHandoffs
+
+    internal val gmailAttachments
+        get() = stores.gmailAttachments
 
     val mailDrafts: MailDraftModel?
         get() = stores.mailDrafts
@@ -439,6 +449,7 @@ private constructor(
         connectors?.onAuthorizationReturn(attemptId) == true
 
     internal fun dismissOverlays() {
+        gmailAttachments?.model?.clear()
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
         when (val review = overlays.state.value.activeMailReview?.review) {
@@ -467,6 +478,7 @@ private constructor(
         bankingActions?.closeEditor()
         browserUserActions?.clear()
         elicitationActions?.clear()
+        gmailAttachments?.model?.clear()
         optionsActions?.clear()
     }
 
@@ -544,6 +556,19 @@ private constructor(
                                 onPlanChanged = onPlanChanged,
                                 scope = scope,
                                 history = history,
+                            )
+                        },
+                    gmailAttachments =
+                        owner.gmailAttachments?.let { service ->
+                            ConversationGmailAttachments(
+                                service,
+                                featureSwitches.snapshot,
+                                overlayAuthorization,
+                                scope,
+                                chats::refreshAfterSend,
+                                { error ->
+                                    if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+                                },
                             )
                         },
                     mailDrafts =

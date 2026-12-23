@@ -38,6 +38,7 @@ struct MessageRenderPlan: Sendable {
     case permission(ChatPermissionAction)
     case permissionBatch(ChatPermissionBatchAction)
     case unavailablePermission
+    case gmailAttachment(ChatGmailAttachmentRequest)
     case mailDraft(String)
     case mailDraftBatch(ChatMailDraftBatchAction)
     case computerAuthorization(ChatComputerAuthorizationAction)
@@ -66,7 +67,7 @@ struct MessageRenderPlan: Sendable {
         // Only tables without attachments or local times are lifted out of Markdown.
         true
       case .connector, .permission, .permissionBatch, .unavailablePermission, .mailDraft,
-        .mailDraftBatch,
+        .mailDraftBatch, .gmailAttachment,
         .computerAuthorization, .browserSession,
         .browserUserAction, .elicitation, .bankingAction, .walletAction, .subscriptionReset,
         .planUpgrade,
@@ -109,9 +110,13 @@ struct MessageRenderPlan: Sendable {
       resources = []
     }
     if let action = context.action {
+      let attachment = action.attachmentEventID.flatMap {
+        ChatGmailAttachmentRequest(source: source, threadID: action.threadID, eventID: $0)
+      }
       let units = MessageActionBody.blocks(
         content, webURL: context.webURL, threadID: action.threadID,
-        permissionMember: context.permissionMember, isStreaming: action.isStreaming
+        permissionMember: context.permissionMember, isStreaming: action.isStreaming,
+        gmailAttachment: attachment
       ).compactMap { block -> Unit? in
         switch block {
         case .markdown(let fragment):
@@ -121,6 +126,7 @@ struct MessageRenderPlan: Sendable {
         case .permission(let action): return .permission(action)
         case .permissionBatch(let action): return .permissionBatch(action)
         case .unavailablePermission: return .unavailablePermission
+        case .gmailAttachment(let request): return .gmailAttachment(request)
         case .mailDraft(let id): return .mailDraft(id)
         case .mailDraftBatch(let action): return .mailDraftBatch(action)
         case .computerAuthorization(let action): return .computerAuthorization(action)
