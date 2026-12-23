@@ -37,6 +37,7 @@ import {
   toDocumentGenerationTemplate,
   type ComposerTemplatePreviewCategory,
 } from "./composer-template-catalog.ts";
+import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import { useCustomTemplateRecommendations } from "./use-custom-template-recommendations.ts";
 import { ComposerVisualizationOptions } from "./composer-visualization-options.tsx";
@@ -198,6 +199,7 @@ function ComposerTemplateShelf({
       aria-label={label}
       aria-busy={builtinLoading || undefined}
     >
+      <BuiltinTemplateError />
       <ComposerTemplateRail
         page={!!page}
         signals={signals}
@@ -474,7 +476,7 @@ function useImageTemplatePanels(signals: ComposerSignals) {
       : []),
     { category: "brandGuides" as const, templates: [], previews: guides },
   ];
-  return { panels, isLoading };
+  return { panels, isLoading, catalogReady: catalog !== null };
 }
 
 export function ComposerImageTemplateCategories({
@@ -485,7 +487,7 @@ export function ComposerImageTemplateCategories({
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
-  const { panels, isLoading } = useImageTemplatePanels(signals);
+  const { panels, isLoading, catalogReady } = useImageTemplatePanels(signals);
   const labels = useImageCategoryLabels();
   const query = templatePageQuery(page);
   const shown = panels.map((panel) => {
@@ -518,6 +520,7 @@ export function ComposerImageTemplateCategories({
       aria-busy={isLoading || undefined}
       className="flex min-w-0 flex-col"
     >
+      <BuiltinTemplateError />
       <TemplateCategoryFilter
         page={page}
         defaultValue="all"
@@ -543,7 +546,7 @@ export function ComposerImageTemplateCategories({
               <TemplateCategoryBody page={page}>
                 <TemplateSearchResults
                   page={page}
-                  isLoading={isLoading}
+                  catalogReady={catalogReady}
                   count={count}
                 >
                   <div className="flex min-w-0 flex-col gap-4">
@@ -782,6 +785,7 @@ export function ComposerDocumentTemplateCategories({
       aria-busy={isLoading || undefined}
       className="flex min-w-0 flex-col"
     >
+      <BuiltinTemplateError />
       <TemplateCategoryFilter
         page={page}
         defaultValue="all"
@@ -802,7 +806,7 @@ export function ComposerDocumentTemplateCategories({
               <TemplateCategoryBody page={page}>
                 <TemplateSearchResults
                   page={page}
-                  isLoading={isLoading}
+                  catalogReady={catalog !== null}
                   count={panel.templates.length + panel.items.length}
                 >
                   <ComposerDocumentTemplateRail

@@ -12,6 +12,7 @@ import { HolidayWebsites } from "./holiday-websites.tsx";
 import { SearchField } from "./search-field.tsx";
 import { TemplateSearchEmpty } from "./template-category-filter.tsx";
 import { matchesTemplateQuery } from "./template-search.ts";
+import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 
 const gesturePermissions = "camera 'src'; fullscreen 'src'";
@@ -126,6 +127,7 @@ export function HolidayTemplatePage({
   return (
     <section
       aria-label={copy.title}
+      aria-busy={isLoading || undefined}
       className="flex min-w-0 flex-col gap-3 pb-16 pt-3 motion-safe:animate-template-page-in"
     >
       <div className="relative isolate flex aspect-[3.5] items-center overflow-hidden rounded-surface bg-sky-100 px-[5%] py-3 @lg:aspect-[5.6]">
@@ -163,9 +165,10 @@ export function HolidayTemplatePage({
         />
         {closeButton}
       </div>
+      <BuiltinTemplateError />
       {websites.length > 0 ? (
         <HolidayWebsites sites={websites} signals={signals} />
-      ) : !isLoading ? (
+      ) : catalog !== null ? (
         <TemplateSearchEmpty />
       ) : null}
       <HolidayCards signals={signals} />
