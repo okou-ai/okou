@@ -3,8 +3,10 @@ package ai.okou.android.updates.play
 import ai.okou.android.UpdateProgress
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -99,13 +101,16 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
 
     fun stopObserving() = manager.unregisterListener(listener)
 
-    fun confirmationResult(resultCode: Int) {
+    fun confirmationResult(result: ActivityResult) {
         // An install event can reach us before the consent activity returns.
         if (phase != PlayPhase.Confirming && phase != PlayPhase.Checking) return
-        declined = resultCode != Activity.RESULT_OK
-        when (resultCode) {
-            Activity.RESULT_OK -> show(PlayPhase.Waiting)
-            Activity.RESULT_CANCELED -> show(PlayPhase.Available)
+        declined = result.resultCode != Activity.RESULT_OK
+        when {
+            result.resultCode == Activity.RESULT_OK -> show(PlayPhase.Waiting)
+            // AndroidX also reports RESULT_CANCELED when the intent sender could not start.
+            result.data?.hasExtra(StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION) == true ->
+                show(PlayPhase.Store)
+            result.resultCode == Activity.RESULT_CANCELED -> show(PlayPhase.Available)
             else -> show(PlayPhase.DownloadFailed)
         }
     }
@@ -161,18 +166,27 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         val availability = info.updateAvailability()
         val inProgress = availability == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
         val resume = required && inProgress && !declined
-        if (!resume || info.installStatus() == InstallStatus.DOWNLOADED) {
-            when (info.installStatus()) {
-                InstallStatus.DOWNLOADED -> {
-                    if (request == PlayRequest.Install) complete() else show(PlayPhase.Downloaded)
-                    return
-                }
+        val installStatus = info.installStatus()
+        if (!resume || installStatus == InstallStatus.DOWNLOADED) {
+            when (installStatus) {
                 InstallStatus.INSTALLING -> return show(PlayPhase.Installing)
                 InstallStatus.DOWNLOADING ->
                     return downloading(info.bytesDownloaded(), info.totalBytesToDownload())
                 InstallStatus.PENDING -> return show(PlayPhase.Waiting)
                 // With no ongoing transfer, availability determines the next action.
                 else -> Unit
+            }
+            // Play may still offer the same update when its installation UI closes.
+            if (
+                request == PlayRequest.Reconcile &&
+                    previous == PlayPhase.InstallFailed &&
+                    (availability == UpdateAvailability.UPDATE_AVAILABLE ||
+                        installStatus == InstallStatus.DOWNLOADED)
+            )
+                return
+            if (installStatus == InstallStatus.DOWNLOADED) {
+                if (request == PlayRequest.Install) complete() else show(PlayPhase.Downloaded)
+                return
             }
             when (availability) {
                 UpdateAvailability.UPDATE_NOT_AVAILABLE -> return show(PlayPhase.Current)
@@ -198,8 +212,9 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         if (request != PlayRequest.Download && !resume) {
             return show(
                 when {
-                    previous == PlayPhase.DownloadFailed ||
-                        info.installStatus() == InstallStatus.FAILED -> PlayPhase.DownloadFailed
+                    request == PlayRequest.Install ||
+                        previous == PlayPhase.DownloadFailed ||
+                        installStatus == InstallStatus.FAILED -> PlayPhase.DownloadFailed
                     else -> PlayPhase.Available
                 },
             )

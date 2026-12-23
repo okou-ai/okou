@@ -77,9 +77,10 @@ fun PlayUpdateHost(
     val context = LocalContext.current.applicationContext
     val flow = remember(context) { PlayUpdateFlow(AppUpdateManagerFactory.create(context)) }
     val launcher =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-            flow.confirmationResult(it.resultCode)
-        }
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.StartIntentSenderForResult(),
+            flow::confirmationResult,
+        )
     DisposableEffect(flow) {
         flow.observe()
         onDispose { flow.stopObserving() }
@@ -169,7 +170,7 @@ internal fun PlayUpdateContent(
                             if (ready) R.string.play_update_restart
                             else UiR.string.okou_action_open,
                         ),
-                        installFailed = phase == PlayPhase.InstallFailed,
+                        ready = ready,
                     ) {
                         if (ready) request(PlayRequest.Install) else open()
                     }

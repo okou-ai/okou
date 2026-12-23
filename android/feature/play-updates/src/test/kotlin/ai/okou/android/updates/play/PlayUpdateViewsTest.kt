@@ -127,6 +127,28 @@ class PlayUpdateViewsTest {
     }
 
     @Test
+    fun lostPackageAfterRestartActionOffersRecoveryWithoutReopeningThePanel() {
+        phase.value = PlayPhase.Downloading
+        render()
+        compose.runOnIdle { phase.value = PlayPhase.Downloaded }
+        compose.runOnIdle { checkNotNull(snackbar.currentSnackbarData).performAction() }
+        compose.runOnIdle {
+            assertEquals(listOf(PlayRequest.Install), requests)
+            phase.value = PlayPhase.DownloadFailed
+        }
+        compose.onNodeWithText("Download failed").assertIsDisplayed()
+        compose.onNodeWithText("Close").assertDoesNotExist()
+        compose.runOnIdle {
+            val error = checkNotNull(snackbar.currentSnackbarData)
+            assertEquals("The download didn’t finish.", error.visuals.message)
+            error.performAction()
+        }
+        compose.onNodeWithText("Retry download").assertIsEnabled()
+        compose.onNodeWithText("Close").performClick()
+        compose.runOnIdle { assertNull(snackbar.currentSnackbarData) }
+    }
+
+    @Test
     fun checkFailureOffersRetryAndConfirmedLowStorageCanOpenSettings() {
         phase.value = PlayPhase.CheckFailed
         render()

@@ -41,6 +41,8 @@ state while waiting. Never start another download from a progress indicator.
   Offer installation directly for a verified download. Keep the result
   accessible in Settings after the message disappears. If installation
   fails, show the failure on the row even if the package remains available.
+  If a package disappears before installation, offer another download and
+  report the failure even when installation started from the Snackbar.
 - For ordinary updates, let the user decide when to install a downloaded
   update. Canceling platform confirmation is a normal return. Do not
   reopen it automatically or report cancellation as a failure.
@@ -60,9 +62,12 @@ Keep the required decision for the installed version across restarts.
 
 - Distinguish waiting for Play from a failed download. Recheck availability
   before a new attempt. Retry installation only when Play still has a
-  downloaded update. Offer storage management only when Play identifies
-  insufficient storage.
-- When Play requires the store or in-app updates are unavailable, offer
+  downloaded update. Returning to the foreground with the same offer does
+  not clear an installation failure. Keep `Retry check` available until the
+  user checks again or Play reports a new operation or no available update.
+  Offer storage management only when Play identifies insufficient storage.
+- When Play requires the store, in-app updates are unavailable or Android
+  cannot launch Play confirmation, offer
   `Open Google Play`. Open the listing only on user action, following
   [external link failures](../shared/layout-and-navigation.md#external-links).
   If no release is available for a blocked device, allow another check

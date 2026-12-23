@@ -43,7 +43,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -135,15 +134,16 @@ fun UpdateFeedback(
     transferring: Boolean,
     message: String?,
     label: String,
-    installFailed: Boolean,
+    ready: Boolean,
     onAction: () -> Unit,
 ) {
     var pending by remember { mutableStateOf(false) }
-    var previousInstallFailure by remember { mutableStateOf(installFailed) }
+    val failed = message != null && !ready
+    var previousFailure by remember { mutableStateOf(failed) }
     val latestAction by rememberUpdatedState(onAction)
-    LaunchedEffect(detailsOpen, transferring, message, label, installFailed, snackbar) {
-        val notify = !detailsOpen && (pending || (installFailed && !previousInstallFailure))
-        previousInstallFailure = installFailed
+    LaunchedEffect(detailsOpen, transferring, message, label, failed, snackbar) {
+        val notify = !detailsOpen && (pending || (failed && !previousFailure))
+        previousFailure = failed
         pending = transferring
         if (
             notify &&

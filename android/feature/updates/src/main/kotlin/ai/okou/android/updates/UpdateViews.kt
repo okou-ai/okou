@@ -46,7 +46,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -164,7 +163,7 @@ fun AppUpdateSettings(
             stringResource(
                 if (ready) R.string.updates_ready else UiR.string.okou_action_open,
             ),
-            installFailed,
+            ready = ready,
         ) {
             if (ready && transfer is UpdateTransfer.Ready) install(transfer.release) else open()
         }
