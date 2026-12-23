@@ -84,7 +84,7 @@ internal class WorkspaceFileSearchTest {
 
     @Test
     fun preservesRankKindAndLongRelativePathsAcrossChunks() = runTest {
-        val folder = "设计/" + "🚀".repeat(4093)
+        val folder = "设计/a" + "🚀".repeat(2046)
         val body =
             """{"items":[{"path":"src/设计","kind":"file"},{"path":"$folder","kind":"directory"}],"truncated":true}"""
         assertEquals(
@@ -105,6 +105,7 @@ internal class WorkspaceFileSearchTest {
                 "docs/../secret" to "file",
                 "src" to "link",
                 "a".repeat(4097) to "file",
+                "🚀".repeat(2049) to "directory",
             )) {
             val body = """{"items":[{"path":"$path","kind":"$kind"}],"truncated":false}"""
             assertTrue(runCatching { read(body) }.isFailure)

@@ -79,6 +79,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -787,7 +788,13 @@ internal fun ChatComposerField(
         }
     val mentionPosition = if (mentionOpen) remember { LazyListState() } else null
     var highlightedMention by
-        remember(target.key, mentionToken) { mutableStateOf<ComposerMentionTarget?>(null) }
+        remember(activeController, mentionToken, workspaceProject) {
+            mutableStateOf<ComposerMentionTarget?>(null, referentialEqualityPolicy())
+        }
+    // A reconnect can return the same path from a different computer.
+    fun activeMention() = highlightedMention?.takeIf { item ->
+        item !is ComposerMentionTarget.WorkspaceFile || mentionCandidates.any { it.target === item }
+    }
     if (suggestionOpen && inputMode.inputMode == InputMode.Touch) {
         LaunchedEffect(Unit) {
             highlightedWorkflow = null
@@ -1378,7 +1385,7 @@ internal fun ChatComposerField(
                     }
                     if (mentionOpen && mentionPosition != null) {
                         val index = mentionCandidates.indexOfFirst {
-                            it.target == highlightedMention
+                            it.target == activeMention()
                         }
                         when (event.key) {
                             Key.Enter,
@@ -1815,7 +1822,7 @@ internal fun ChatComposerField(
                                     source = mentionSource,
                                     candidates = mentionCandidates,
                                     position = mentionPosition,
-                                    highlighted = highlightedMention,
+                                    highlighted = activeMention(),
                                     token = mentionToken,
                                 )
                             else -> null

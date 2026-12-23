@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
@@ -166,6 +168,32 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             }
             waitExists(hasText("No chats or Projects available"))
             input.assertIsFocused().assertTextContains("Keep @docs")
+        }
+    }
+
+    @Test
+    fun reconnectDoesNotCarryKeyboardSelectionToAnIdenticalPath() = withTouchModeDisabled {
+        val reconnected = CompletableDeferred<Unit>()
+        render(
+            search = { connection, _ ->
+                if (connection == CHAT_PROJECT) reconnected.complete(Unit)
+                listOf(folder)
+            },
+        ) {
+            input.performClick().performTextInput("@notes")
+            advance(300)
+            waitDesc("Folder, ${folder.path}")
+            input.performKeyInput { pressKey(Key.DirectionDown) }
+            desc("Folder, ${folder.path}").assertIsSelected()
+            compose.runOnIdle {
+                host = CHAT_PROJECT
+                assertTrue(changes.tryEmit(ChatChanges(remoteDevices = true)))
+            }
+            advance(300)
+            waitMainIdle { reconnected.isCompleted }
+            waitDesc("Folder, ${folder.path}")
+            desc("Folder, ${folder.path}").assertIsNotSelected()
+            input.assertIsFocused().assertTextContains("@notes")
         }
     }
 

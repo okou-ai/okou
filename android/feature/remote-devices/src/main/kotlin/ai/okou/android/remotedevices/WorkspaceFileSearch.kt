@@ -27,7 +27,7 @@ internal suspend fun readWorkspaceFiles(
     require(items.size <= SearchLimit)
     for ((path, kind) in items) {
         require(kind == "file" || kind == "directory")
-        require(path.codePointCount(0, path.length) in 1..4096 && '\u0000' !in path)
+        require(path.length in 1..4096 && '\u0000' !in path)
         require(path.split('/').none { it.isEmpty() || it == "." || it == ".." })
     }
     return items.distinct()
