@@ -159,16 +159,52 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
             else -> emptyList()
         }
 
-    @Test
-    fun cachedInboxShowsSwitchFailureBeforeAuthorizationCompletes() {
-        assertEntryAboveChat()
+    private fun showSwitchFailureBeforeAuthorization(hostTag: String): String {
         tapUnavailableWorkspaceNotification()
         val failure = str(R.string.auth_switch_workspace_failed)
-        waitExists(hasText(failure) and hasAnyAncestor(hasTestTag("chat_list_feedback")))
+        waitExists(hasText(failure) and hasAnyAncestor(hasTestTag(hostTag)))
         text(failure).assertIsDisplayed()
         assertTrue(!forYouApp.authorizationResponse.isCompleted)
+        return failure
+    }
+
+    @Test
+    fun leavingTheCachedInboxDismissesTheSwitchFailure() {
+        assertEntryAboveChat()
+        val failure = showSwitchFailureBeforeAuthorization("chat_list_feedback")
         entry.performClick()
         waitDesc(str(R.string.for_you_loading))
+        text(failure).assertDoesNotExist()
+    }
+
+    @Test
+    fun authorizingTheCachedInboxKeepsTheSwitchFailureDeadline() {
+        assertEntryAboveChat()
+        assertSwitchFailureDeadlineAcrossAuthorization("chat_list_feedback")
+    }
+
+    @Test
+    fun authorizingTheCachedConversationKeepsTheSwitchFailureDeadline() {
+        openCachedChat()
+        waitTag("conversation")
+        assertSwitchFailureDeadlineAcrossAuthorization("conversation_feedback")
+    }
+
+    @Test
+    fun authorizingTheDraftKeepsTheSwitchFailureDeadline() {
+        assertEntryAboveChat()
+        node(hasText("New chat") and hasClickAction()).performClick()
+        waitTag("message_input")
+        assertSwitchFailureDeadlineAcrossAuthorization("conversation_feedback")
+    }
+
+    private fun assertSwitchFailureDeadlineAcrossAuthorization(hostTag: String) {
+        val failure = showSwitchFailureBeforeAuthorization(hostTag)
+        advance(2_000)
+        compose.runOnIdle { forYouApp.authorizationResponse.complete(Unit) }
+        compose.waitUntil(10_000) { forYouApp.listRequested.isCompleted }
+        node(hasText(failure) and hasAnyAncestor(hasTestTag(hostTag))).assertIsDisplayed()
+        advance(3_500)
         text(failure).assertDoesNotExist()
     }
 

@@ -67,7 +67,7 @@ private const val feedbackDurationMillis = 5_000L
 class WorkspaceFeedbackRequest(private val message: String, private val dismiss: () -> Unit) {
     private class Host(val state: SnackbarHostState, val sheet: Boolean)
 
-    private class Origin(val state: SnackbarHostState, val page: Any?)
+    private class Origin(val state: SnackbarHostState, val page: Any?, val queued: Boolean)
 
     private val order = nextPaneFeedbackOrder()
     private val hosts = mutableStateListOf<Host>()
@@ -90,7 +90,8 @@ class WorkspaceFeedbackRequest(private val message: String, private val dismiss:
             queues.add(state)
             onDispose { queues.remove(state) }
         }
-        if (origin?.state !== state) return null
+        val bound = origin ?: return null
+        if (bound.state !== state || !bound.queued) return null
         return PaneFeedbackError(order) { PaneFeedbackFailure(state, order, message, dismiss) }
     }
 
@@ -108,15 +109,16 @@ class WorkspaceFeedbackRequest(private val message: String, private val dismiss:
                     ?: hosts.lastOrNull { it.state !== workspace }?.state
                     ?: hosts.firstOrNull()?.state
                     ?: return
-            val selected = Origin(active, page(active))
+            // The cached inbox can gain a queue during authorization. Keep the original timer.
+            val selected = Origin(active, page(active), queued = active in queues)
             SideEffect { origin = selected }
-        } else if (
-            bound.page != page(bound.state) ||
-                (bound.state !in queues && hosts.none { it.state === bound.state })
-        ) {
+            return
+        }
+        val attached =
+            if (bound.queued) bound.state in queues else hosts.any { it.state === bound.state }
+        if (!attached || bound.page != page(bound.state)) {
             LaunchedEffect(this) { dismiss() }
-        } else if (bound.state !in queues) {
-            // Startup and simple panels have a host but no Undo/result arbitration.
+        } else if (!bound.queued) {
             PaneFeedbackFailure(bound.state, order, message, dismiss)
         }
     }
