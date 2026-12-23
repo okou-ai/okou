@@ -112,4 +112,10 @@
     <string name="okou_name_required">Introduce un nombre.</string>
     <string name="okou_expanded">Expandido</string>
     <string name="okou_collapsed">Contraído</string>
+    <string name="updates_title">Actualizaciones de la aplicación</string>
+    <string name="updates_installed">Versión actual: %1$s</string>
+    <string name="updates_toolbar">Actualizar</string>
+    <string name="updates_required_short">Actualización necesaria</string>
+    <string name="updates_required">Actualiza Okou para continuar</string>
+    <string name="updates_required_description">Esta versión ya no es compatible. Actualiza para seguir trabajando.</string>
 </resources>

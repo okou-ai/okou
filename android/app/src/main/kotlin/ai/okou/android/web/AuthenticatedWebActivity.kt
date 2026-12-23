@@ -6,6 +6,7 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.OkouThemeMode
 import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.observeUpdateChecks
 import ai.okou.android.state.SavedStatePolicy
 import android.app.Activity
 import android.content.Context
@@ -109,16 +110,18 @@ class AuthenticatedWebActivity : AppCompatActivity() {
         if (
             app == null ||
                 request == null ||
-                app.updates.required.value ||
+                app.updates.required.value != false ||
                 !app.authentication.state.value.matchesScope(request.sessionScope)
         ) {
             finish()
             return
         }
+        app.observeUpdateChecks(lifecycle)
         setContent {
             val authState by app.authentication.state.collectAsStateWithLifecycle()
             val updateRequired by app.updates.required.collectAsStateWithLifecycle()
-            val sessionValid = !updateRequired && authState.matchesScope(request.sessionScope)
+            val sessionValid =
+                updateRequired == false && authState.matchesScope(request.sessionScope)
             LaunchedEffect(sessionValid) {
                 if (!sessionValid) finish()
             }
@@ -158,16 +161,6 @@ class AuthenticatedWebActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (BuildConfig.DEBUG) SavedStatePolicy.verify(outState)
-    }
-
-    override fun onStart() {
-        super.onStart()
-        (application as? OkouApplication)?.updates?.windowStarted()
-    }
-
-    override fun onStop() {
-        (application as? OkouApplication)?.updates?.windowStopped()
-        super.onStop()
     }
 
     internal companion object {

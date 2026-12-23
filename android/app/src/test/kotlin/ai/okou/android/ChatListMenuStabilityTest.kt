@@ -1217,7 +1217,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                     listState = remember(list) { mutableStateOf(list) },
                     selectFilter = if (filterEnabled.value) ({}) else null,
                     markAllRead = {},
-                    update = update.value,
+                    update = update.value?.toolbarContent(),
                     filterFocus = filterFocus,
                     settingsFocus = settingsFocus,
                     openSettings = {},

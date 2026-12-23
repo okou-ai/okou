@@ -949,6 +949,7 @@ release_step, = (step for step in selection['steps'] if step.get('uses') == './.
 selection_steps = [step for step in selection['steps'] if 'run' in step]
 assert selection['permissions']['pull-requests'] == 'read'
 assert selection['outputs']['skip'] == '${{ steps.' + release_step['id'] + '.outputs.skip }}'
+assert selection['outputs']['play-needed'] == '${{ steps.changes.outputs.play-needed }}'
 assert selection['outputs']['shallow-discovery'] == '${{ steps.changes.outputs.shallow-discovery }}'
 build_steps = android['build']['steps']
 shallow = next(step for step in build_steps if step.get('name') == 'Verify dependency discovery with shallow history')
@@ -1512,6 +1513,7 @@ assert core_count_step['run'] == (
     'android/feature/browser/build/test-results/testDebugUnitTest '
     'android/feature/connectors/build/test-results/testDebugUnitTest '
     'android/feature/mail/build/test-results/testDebugUnitTest '
+    'android/feature/play-updates/build/test-results/testDebugUnitTest '
     'android/feature/remote-devices/build/test-results/testDebugUnitTest '
     'android/feature/settings/build/test-results/testDebugUnitTest '
     'android/feature/updates/build/test-results/testDebugUnitTest '
@@ -1894,7 +1896,7 @@ fi
         ':core:realtime:testDebugUnitTest', ':core:ui:testDebugUnitTest',
         ':feature:artifacts:testDebugUnitTest', ':feature:banking:testDebugUnitTest',
         ':feature:browser:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
-        ':feature:mail:testDebugUnitTest', ':feature:remote-devices:testDebugUnitTest',
+        ':feature:mail:testDebugUnitTest', ':feature:play-updates:testDebugUnitTest', ':feature:remote-devices:testDebugUnitTest',
         ':feature:settings:testDebugUnitTest', ':feature:updates:testDebugUnitTest',
         ':feature:workflows:testDebugUnitTest',
     ]
@@ -1902,7 +1904,7 @@ fi
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
         ':core:media:lintDebug', ':core:push:lintDebug', ':core:realtime:lintDebug', ':core:ui:lintDebug',
         ':feature:artifacts:lintDebug', ':feature:banking:lintDebug', ':feature:browser:lintDebug',
-        ':feature:connectors:lintDebug', ':feature:mail:lintDebug', ':feature:remote-devices:lintDebug',
+        ':feature:connectors:lintDebug', ':feature:mail:lintDebug', ':feature:play-updates:lintDebug', ':feature:remote-devices:lintDebug',
         ':feature:settings:lintDebug', ':feature:updates:lintDebug', ':feature:workflows:lintDebug',
     ]
     ci_env = env | android_env | dict(GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/main', GRADLE_EXIT='7')

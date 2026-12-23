@@ -608,6 +608,13 @@ class CheckComposeEffectsTest(unittest.TestCase):
             self.write_source(root, "app/src/test/kotlin/ScreenTest.kt", "runBlocking { println(1) }")
             self.assertEqual([], MODULE.violations(root))
 
+    def test_checks_distribution_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for source in ("apk", "play"):
+                self.write_source(root, f"app/src/{source}/kotlin/Update.kt", "runBlocking { }")
+            self.assertEqual(2, len(MODULE.violations(root)))
+
     def test_rejects_raw_filter_chip_outside_workspace_filter_row(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -743,7 +750,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
             )
             self.write_source(
                 root,
-                "app/src/main/kotlin/ai/okou/android/OkouApplication.kt",
+                "app/src/apk/kotlin/ai/okou/android/AppUpdateHost.kt",
                 "fun LegacyMigration(ctx: Context) { val dir = File(ctx.filesDir, \"updates\") }\n",
             )
             self.write_source(

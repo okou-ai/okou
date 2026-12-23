@@ -168,7 +168,7 @@ EXTERNAL_INTENT_ALLOWED = frozenset(
 
 FILES_DIR_ALLOWED = frozenset(
     {
-        Path("app/src/main/kotlin/ai/okou/android/OkouApplication.kt"),
+        Path("app/src/apk/kotlin/ai/okou/android/AppUpdateHost.kt"),
     }
 )
 
@@ -501,9 +501,8 @@ def main_source_files(root: Path) -> list[Path]:
             name for name in dirs if not name.startswith(".") and name not in skip
         )
         if "src" in dirs:
-            main_dir = current_path / "src" / "main"
-            if main_dir.is_dir():
-                files.extend(main_dir.rglob("*.kt"))
+            for source in ("main", "apk", "play", "debug", "release"):
+                files.extend((current_path / "src" / source).rglob("*.kt"))
             dirs.remove("src")
     return sorted(files)
 

@@ -41,9 +41,6 @@
     <string name="composer_first_send_rejected">Couldn’t send. Your draft is kept.</string>
     <string name="composer_project_destination">%1$s. Send to %2$s</string>
     <string name="composer_retry">Retry this same message</string>
-    <string name="updates_later">Later</string>
-    <string name="updates_allow_install">Allow update installation</string>
-    <string name="updates_permission">Android needs your permission to install this update. Allow Okou as an installation source in Settings, then return to install.</string>
     <string name="updates_open_settings">Open Settings</string>
     <string name="settings_sign_out_title">Sign out?</string>
     <string name="settings_sign_out_body">Only the current account will be signed out on this device. Drafts stay with this account.</string>

@@ -34,10 +34,10 @@ class ChangeSelectionTest(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                 return result
 
-            def expect(base, needed, shallow="false", event="merge_group"):
+            def expect(base, needed, shallow="false", event="merge_group", play=None):
                 self.assertEqual(
                     detect(base, event).stdout.splitlines(),
-                    [f"needed={needed}", f"shallow-discovery={shallow}"],
+                    [f"needed={needed}", f"shallow-discovery={shallow}", f"play-needed={play or shallow}"],
                 )
 
             git("init", "--quiet", "--initial-branch=main")
@@ -92,6 +92,23 @@ class ChangeSelectionTest(unittest.TestCase):
                     write(path)
                     commit()
                     expect(current, "true")
+            for path in (
+                "android/app/src/play/kotlin/AppUpdateHost.kt",
+                "android/app/src/apk/kotlin/AppUpdateHost.kt",
+                "android/app/src/main/AndroidManifest.xml",
+                "android/app/src/main/kotlin/ai/okou/android/MainActivity.kt",
+                "android/app/src/main/kotlin/ai/okou/android/OkouApplication.kt",
+                "android/app/src/main/kotlin/ai/okou/android/AppUpdateControls.kt",
+                "android/feature/updates/src/main/AndroidManifest.xml",
+                "android/feature/play-updates/src/main/kotlin/PlayUpdates.kt",
+                "android/core/ui/src/main/kotlin/ai/okou/android/RequiredUpdateLayout.kt",
+                "android/scripts/check-auth-manifest.py",
+            ):
+                with self.subTest(play=path):
+                    current = git("rev-parse", "HEAD")
+                    write(path)
+                    commit()
+                    expect(current, "true", play="true")
             for path in (
                 "android/settings.gradle.kts", "android/app/build.gradle.kts",
                 "android/app/gradle.properties", "android/core/api/build.gradle.kts",

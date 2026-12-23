@@ -13,6 +13,8 @@ A = policy["A"]
 
 def fixture(package):
     root = ET.Element("manifest", {"package": package})
+    for name in ("REQUEST_INSTALL_PACKAGES", "UPDATE_PACKAGES_WITHOUT_USER_ACTION"):
+        ET.SubElement(root, "uses-permission", {A + "name": "android.permission." + name})
     app = ET.SubElement(root, "application", {A + "allowBackup": "false"})
     ET.SubElement(app, "provider", {A + "name": policy["SHARED"], A + "exported": "false",
                                   A + "enabled": "false", A + "grantUriPermissions": "false",
@@ -98,15 +100,30 @@ def fixture(package):
 
 
 class AuthenticationManifestTest(unittest.TestCase):
-    def audit(self, root, package):
+    def audit(self, root, package, build_type=None):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "AndroidManifest.xml"
             ET.ElementTree(root).write(path)
-            policy["audit"](path, package)
+            policy["audit"](path, package, build_type or ("debug" if package.endswith(".debug") else "release"))
 
     def test_exact_release_and_debug_routes(self):
         for package in ["ai.okou.android", "ai.okou.android.debug"]:
             self.audit(fixture(package), package)
+
+    def test_play_and_website_share_a_package_but_only_website_can_install_apks(self):
+        package = "ai.okou.android"
+        root = fixture(package)
+        for node in root.findall("uses-permission"):
+            root.remove(node)
+        self.audit(root, package, "play")
+        for name in ("REQUEST_INSTALL_PACKAGES", "UPDATE_PACKAGES_WITHOUT_USER_ACTION"):
+            for tag in ("uses-permission", "uses-permission-sdk-23"):
+                with self.subTest(name=name, tag=tag):
+                    node = ET.SubElement(root, tag, {A + "name": "android.permission." + name})
+                    for variant in ("play", "release"):
+                        with self.assertRaisesRegex(ValueError, "APK installation permissions"):
+                            self.audit(root, package, variant)
+                    root.remove(node)
 
     def test_private_sdk_initializers_are_rejected(self):
         for package in ["ai.okou.android", "ai.okou.android.debug"]:
@@ -126,7 +143,7 @@ class AuthenticationManifestTest(unittest.TestCase):
             path = Path(directory) / "AndroidManifest.xml"
             path.write_text('<!DOCTYPE manifest [<!ENTITY injected "value">]><manifest>&injected;</manifest>')
             with self.assertRaisesRegex(ValueError, "DTD/entity"):
-                policy["audit"](path, "ai.okou.android")
+                policy["audit"](path, "ai.okou.android", "release")
 
     def test_extra_entries_wrong_routes_permissions_and_backup_fail_closed(self):
         base = fixture("ai.okou.android")

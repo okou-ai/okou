@@ -41,9 +41,6 @@
     <string name="composer_first_send_rejected">Impossible d’envoyer le message. Votre brouillon est conservé.</string>
     <string name="composer_project_destination">%1$s. Envoyer à %2$s</string>
     <string name="composer_retry">Réessayer le même message</string>
-    <string name="updates_later">Plus tard</string>
-    <string name="updates_allow_install">Autoriser l’installation</string>
-    <string name="updates_permission">Android demande votre autorisation pour installer cette mise à jour. Autorisez Okou comme source d’installation dans les paramètres, puis revenez.</string>
     <string name="updates_open_settings">Ouvrir les paramètres</string>
     <string name="settings_sign_out_title">Se déconnecter\u202F?</string>
     <string name="settings_sign_out_body">Seul le compte actuel sera déconnecté sur cet appareil. Les brouillons restent associés à ce compte.</string>

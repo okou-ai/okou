@@ -8,7 +8,7 @@ module_lint=(
   :core:auth:lintDebug :core:database:lintDebug :core:markdown:lintDebug :core:media:lintDebug
   :core:push:lintDebug :core:realtime:lintDebug :core:ui:lintDebug :feature:artifacts:lintDebug
   :feature:banking:lintDebug :feature:browser:lintDebug :feature:connectors:lintDebug
-  :feature:mail:lintDebug :feature:remote-devices:lintDebug :feature:settings:lintDebug
+  :feature:mail:lintDebug :feature:play-updates:lintDebug :feature:remote-devices:lintDebug :feature:settings:lintDebug
   :feature:updates:lintDebug :feature:workflows:lintDebug
 )
 if [[ ${1:-} == --ci-lint ]]; then
@@ -117,7 +117,7 @@ checks=(
   :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest
   :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:banking:testDebugUnitTest
   :feature:browser:testDebugUnitTest :feature:connectors:testDebugUnitTest
-  :feature:mail:testDebugUnitTest :feature:remote-devices:testDebugUnitTest
+  :feature:mail:testDebugUnitTest :feature:play-updates:testDebugUnitTest :feature:remote-devices:testDebugUnitTest
   :feature:settings:testDebugUnitTest :feature:updates:testDebugUnitTest
   :feature:workflows:testDebugUnitTest
 )

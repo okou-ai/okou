@@ -42,10 +42,6 @@ import ai.okou.android.push.SystemNotificationTrayStore
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.share.IncomingShareInbox
-import ai.okou.android.updates.AndroidUpdateClient
-import ai.okou.android.updates.AppUpdates
-import ai.okou.android.updates.FileUpdateStore
-import ai.okou.android.updates.UpdateInstaller
 import ai.okou.android.web.AuthenticatedWebPolicy
 import ai.okou.android.web.AuthenticatedWebProfileStore
 import ai.okou.android.web.AuthenticatedWebSessionTransfer
@@ -58,7 +54,6 @@ import ai.okou.android.widget.WidgetSnapshotStore
 import android.app.Application
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Process
 import android.webkit.WebView
 import androidx.compose.runtime.Composable
@@ -83,7 +78,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.CookieJar
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 
@@ -218,26 +212,7 @@ open class OkouApplication :
         applicationScope.launch { dirs.forEach { it.deleteRecursively() } }
     }
 
-    internal val updateInstaller by lazy { UpdateInstaller(this) }
-
-    open val updates by lazy {
-        AppUpdates(
-            AndroidUpdateClient(
-                this,
-                BuildConfig.API_ORIGIN.toHttpUrl(),
-                installedVersion.name,
-                File(cacheDir, "updates"),
-                allowLoopbackCleartext = BuildConfig.DEBUG,
-            ),
-            FileUpdateStore(
-                File(noBackupFilesDir, "updates"),
-                legacyDirectory = File(filesDir, "updates"),
-            ),
-            installedVersion.name,
-            Build.VERSION.SDK_INT,
-            clock = MemorySnapshotClock,
-        )
-    }
+    open val updates by lazy { createAppUpdates() }
     val chatCache by lazy { ChatCacheStore(this) }
     internal val projectExpansionStore by lazy {
         ProjectExpansionStore(localPreferences("project-expansion"))
@@ -328,7 +303,7 @@ open class OkouApplication :
         createNotificationReconciler()
     }
 
-    private fun localPreferences(name: String) =
+    internal fun localPreferences(name: String) =
         PreferenceDataStoreFactory.create(
             corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
             scope = applicationScope,

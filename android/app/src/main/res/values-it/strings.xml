@@ -41,9 +41,6 @@
     <string name="composer_first_send_rejected">Impossibile inviare il messaggio. La bozza è stata conservata.</string>
     <string name="composer_project_destination">%1$s. Invia a %2$s</string>
     <string name="composer_retry">Riprova lo stesso messaggio</string>
-    <string name="updates_later">Più tardi</string>
-    <string name="updates_allow_install">Consenti installazione</string>
-    <string name="updates_permission">Android richiede il permesso per installare questo aggiornamento. Consenti a Okou di installare app nelle Impostazioni, poi torna qui.</string>
     <string name="updates_open_settings">Apri Impostazioni</string>
     <string name="settings_sign_out_title">Disconnettersi?</string>
     <string name="settings_sign_out_body">Su questo dispositivo uscirai solo dall’account attuale. Le bozze restano associate a questo account.</string>
