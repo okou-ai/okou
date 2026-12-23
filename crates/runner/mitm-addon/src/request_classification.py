@@ -46,7 +46,6 @@ REQUEST_HEADERS_PROBE_METADATA_KEYS = (
     metadata_keys.SANDBOX_RUN_ID,
     metadata_keys.SANDBOX_NETWORK_LOG_PATH,
     metadata_keys.SANDBOX_PROXY_LOG_PATH,
-    metadata_keys.CAPTURE_BODY,
     metadata_keys.SANDBOX_AUTH_KEY,
     metadata_keys.CLI_AGENT_TYPE,
     metadata_keys.BROWSER_USER_AGENT,
@@ -748,14 +747,14 @@ def classification_needs_request_timing(classification: RequestClassification) -
 
 
 def should_stream_request(classification: RequestClassification) -> bool:
-    """Header-authorized passthrough streaming is independent of diagnostic capture."""
+    """Stream passthrough requests that have already passed header authorization."""
     if isinstance(classification, FirewallPolicyAllow):
         return not firewall_allow_uses_public_destination(classification.firewall_allow)
     return isinstance(classification, Allow | ApiAllow | ConnectorPassthrough)
 
 
 def should_try_firewall_stream_request(classification: RequestClassification) -> bool:
-    """Probe header-safe auth independently of capture, keeping destination deferral."""
+    """Probe header-safe auth while keeping destination deferral."""
     if not isinstance(classification, FirewallAllow):
         return False
     allow = classification.firewall_allow
@@ -852,7 +851,6 @@ def _store_registered_request_metadata(
     run_id: str,
 ) -> None:
     flow_metadata.set_sandbox_log_context(flow.metadata, sandbox_info, run_id=run_id)
-    flow.metadata[metadata_keys.CAPTURE_BODY] = sandbox_info.get("captureNetworkBodies", False)
     flow.metadata[metadata_keys.SANDBOX_AUTH_KEY] = sandbox_info.get("sandboxToken", "")
     flow.metadata[metadata_keys.CLI_AGENT_TYPE] = sandbox_info["cliAgentType"]
 

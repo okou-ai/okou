@@ -11,7 +11,6 @@ from mitmproxy import http
 
 import flow_metadata_keys as metadata_keys
 import response_inspection
-import stream_capture
 from body_limits import LARGE_RESPONSE_DECOMPRESS_LIMIT
 from utc_timestamp import utc_millisecond_timestamp
 
@@ -33,8 +32,7 @@ _HTTP_STATUS_REDIRECT_MIN = 300
 # is a regular request/response endpoint for rules management, NOT a stream).
 # Streams deliver one JSON object per line, possibly for hours. The shared
 # response streaming wrapper feeds the X NDJSON parser incrementally so billing
-# extraction does not retain the response body. Capture mode independently keeps
-# a capped raw-wire prefix.
+# extraction does not retain the response body.
 _STREAM_ENDPOINTS = frozenset(
     {
         "/2/tweets/search/stream",
@@ -159,9 +157,7 @@ class _NdjsonExtractor:
         {"data": {...tweet...}, "includes": {...}, "matching_rules": [...]}
 
     ``feed`` processes raw response bytes incrementally so billing extraction
-    does not buffer the full body. The shared response streaming wrapper may
-    still maintain a capped forensic ``stream_buffer`` independently. ``state``
-    is a dict that accumulates:
+    does not buffer the full body. ``state`` is a dict that accumulates:
 
     - ``data_count``: int — number of lines whose top-level ``data`` is a
       dict (one tweet per line). Lines whose ``data`` is an array or
@@ -405,7 +401,6 @@ def create_response_parser(
     flow: http.HTTPFlow,
     *,
     is_stream: bool,
-    buffered_response: bool,
     on_row: Callable[[dict, int], None],
 ) -> ConnectorResponseParser | None:
     """Create the X response-body parser needed for this flow, if any."""
@@ -423,11 +418,11 @@ def create_response_parser(
         # x_ndjson_state is only consumed by report_connector_usage.
         flow.metadata[metadata_keys.X_NDJSON_STATE] = extractor.state
 
-        def finish_ndjson_decode_error(error: str) -> None:
+        def finish_ndjson_decode_error(error: str, truncated: bool) -> None:
             flow.metadata.pop(metadata_keys.X_NDJSON_STATE, None)
             flow.metadata[metadata_keys.X_JSON_STATE] = {
                 "body_parsed": False,
-                "body_truncated": False,
+                "body_truncated": truncated,
                 "body_format": "ndjson",
                 "parse_error": error,
             }
@@ -448,11 +443,10 @@ def create_response_parser(
             state["parse_error"] = error
         flow.metadata[metadata_keys.X_JSON_STATE] = state
 
-    def finish_json_decode_error(error: str) -> None:
-        captured = stream_capture.captured_response_stream_body(flow) if buffered_response else None
+    def finish_json_decode_error(error: str, truncated: bool) -> None:
         flow.metadata[metadata_keys.X_JSON_STATE] = {
             "body_parsed": False,
-            "body_truncated": captured.truncated if captured is not None else False,
+            "body_truncated": truncated,
             "parse_error": error,
         }
 

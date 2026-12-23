@@ -1,4 +1,4 @@
-"""Usage must distinguish a complete captured response from a valid prefix."""
+"""Usage must distinguish a complete response from a valid prefix."""
 
 import json
 import struct
@@ -9,8 +9,8 @@ import zstandard
 from mitmproxy.flow import Error
 from mitmproxy.test import tutils
 
-import flow_metadata_keys as metadata_keys
 import mitm_addon
+import response_streaming
 import usage
 from body_limits import STREAM_BUFFER_LIMIT
 from tests.flow_helpers import header_map, response_stream
@@ -21,7 +21,6 @@ from tests.model_provider_response_helpers import (
     model_provider_flow,
     standard_success_payload,
 )
-from tests.stream_buffer_helpers import response_stream_capture
 from tests.x_flow_helpers import make_x_pipeline_flow, make_x_stream_pipeline_flow
 
 
@@ -33,7 +32,7 @@ def _sync_usage_delivery(sync_usage_executor):
 def _zstd_wire_body(payload: bytes, *, truncated: bool) -> bytes:
     frame = zstandard.ZstdCompressor().compress(payload)
     # A standard skippable frame puts a complete JSON document exactly at the
-    # capture limit. A second complete data frame can invalidate only its suffix.
+    # wire limit. A second complete data frame can invalidate only its suffix.
     padding_size = STREAM_BUFFER_LIMIT - len(frame) - 8
     assert padding_size >= 0
     prefix = frame + struct.pack("<II", 0x184D2A50, padding_size) + b"x" * padding_size
@@ -51,14 +50,13 @@ def _stream_wire_body(flow, wire: bytes, chunk_size: int | None) -> None:
         chunk = wire[offset : offset + step]
         assert callback(chunk) == chunk
     assert callback(b"") == b""
-    assert len(response_stream_capture(flow).buffer) == STREAM_BUFFER_LIMIT
-    assert response_stream_capture(flow).truncated is (len(wire) > STREAM_BUFFER_LIMIT)
+    assert response_streaming.streamed_response_size(flow) == len(wire)
 
 
 @pytest.mark.parametrize("chunk_size", [None, 257], ids=["whole", "fragmented"])
 @pytest.mark.parametrize("truncated", [False, True], ids=["exact-limit", "omitted-suffix"])
 @pytest.mark.parametrize("query", ["", "max_results=50"], ids=["no-hints", "request-hint"])
-def test_x_buffered_json_requires_complete_capture(
+def test_x_buffered_json_requires_complete_response(
     tmp_path, real_flow, usage_webhook_api, chunk_size, truncated, query
 ):
     flow = make_x_pipeline_flow(
@@ -100,7 +98,7 @@ def test_x_buffered_json_requires_complete_capture(
 
 @pytest.mark.parametrize("chunk_size", [None, 257], ids=["whole", "fragmented"])
 @pytest.mark.parametrize("truncated", [False, True], ids=["exact-limit", "omitted-suffix"])
-def test_model_buffered_json_requires_complete_capture(
+def test_model_buffered_json_requires_complete_response(
     tmp_path, real_flow, usage_webhook_api, chunk_size, truncated
 ):
     flow = model_provider_flow(real_flow, tmp_path, OPENAI_RESPONSES_CASE)
@@ -123,7 +121,7 @@ def test_model_buffered_json_requires_complete_capture(
 
 @pytest.mark.parametrize("body_format", ["json", "ndjson"])
 @pytest.mark.parametrize("interrupted", [False, True], ids=["response", "error"])
-async def test_x_incremental_billing_after_forensic_capture_truncates(
+async def test_x_incremental_billing_across_chunk_boundaries(
     tmp_path, real_flow, usage_webhook_api, body_format, interrupted
 ):
     first_post = {"id": "1", "text": "x" * STREAM_BUFFER_LIMIT}
@@ -143,14 +141,12 @@ async def test_x_incremental_billing_after_forensic_capture_truncates(
         body = json.dumps(
             {"data": [first_post, last_post], "includes": {"users": [{"id": "3"}]}}
         ).encode()
-    flow.metadata[metadata_keys.CAPTURE_BODY] = True
     with usage_webhook_api() as webhook:
         mitm_addon.responseheaders(flow)
         callback = response_stream(flow)
         for chunk in (body[:STREAM_BUFFER_LIMIT], body[STREAM_BUFFER_LIMIT:]):
             assert callback(chunk) == chunk
             await mitm_addon.responseinspection(flow)
-        assert response_stream_capture(flow).truncated is True
 
         if interrupted:
             flow.error = Error("connection reset by peer")

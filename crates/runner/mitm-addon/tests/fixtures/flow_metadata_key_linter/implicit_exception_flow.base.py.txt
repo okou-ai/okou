@@ -27,7 +27,7 @@ def augmented_assignment_under_with(flow, manager, counter):
     with manager:
         counter += 1
         metadata = {}
-    return metadata["capture_body"]
+    return metadata["browser_user_agent"]
 
 
 def assertion_under_with(flow, manager, condition):
@@ -151,7 +151,7 @@ def first_for_iteration_failure(flow, manager, rows):
         for _row in rows:
             metadata = {}
         metadata = {}
-    return metadata["request_stream_complete"]
+    return metadata["request_stream_state"]
 
 
 def later_for_iteration_failure(flow, manager, rows):
@@ -160,7 +160,7 @@ def later_for_iteration_failure(flow, manager, rows):
         for _row in rows:
             metadata = flow.metadata
         metadata = {}
-    return metadata["request_stream_capture"]
+    return metadata["response_stream_state"]
 
 
 def later_while_test_failure(flow, manager, condition):
@@ -178,7 +178,7 @@ async def later_async_iteration_failure(flow, manager, rows):
         async for _row in rows:
             metadata = flow.metadata
         metadata = {}
-    return metadata["response_stream_capture"]
+    return metadata["response_encoding_negotiation"]
 
 
 def later_with_item_failure_is_suppressible(flow, outer_manager):
@@ -326,7 +326,7 @@ def empty_comprehension_skips_failure(flow, manager):
     with manager:
         [operation() for _item in ()]
         metadata = {}
-    return metadata["capture_body"]
+    return metadata["browser_user_agent"]
 
 
 def true_assert_skips_message(flow, manager):
@@ -378,7 +378,7 @@ def eager_comprehension_reaches_later_iteration(flow, manager, rows):
     with manager:
         [(metadata := flow.metadata) for _item in rows]
         metadata = {}
-    return metadata["request_stream_complete"]
+    return metadata["request_stream_state"]
 
 
 def assignment_binds_before_later_target_failure(flow, manager, target):

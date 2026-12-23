@@ -418,8 +418,6 @@ export function createRunsApi(context: TestContext) {
       readonly model?: string | null;
       /** Continue an existing thread, which resumes its runtime session. */
       readonly threadId?: string;
-      /** Request staff-only network body capture for the run. */
-      readonly captureNetworkBodies?: boolean;
     },
   ) {
     const chat = createChatFilesBddApi(context);
@@ -432,9 +430,6 @@ export function createRunsApi(context: TestContext) {
         clientEventId,
         ...(body.model === undefined ? {} : { model: body.model }),
         ...(threadId === undefined ? {} : { threadId }),
-        ...(body.captureNetworkBodies === undefined
-          ? {}
-          : { captureNetworkBodies: body.captureNetworkBodies }),
       },
       [201],
     );
@@ -471,7 +466,6 @@ export function createRunsApi(context: TestContext) {
       readonly prompt: string;
       /** Null selects Auto. */
       readonly model?: string | null;
-      readonly captureNetworkBodies?: boolean;
     },
   ): Promise<string | undefined> {
     const chat = createChatFilesBddApi(context);
@@ -482,9 +476,6 @@ export function createRunsApi(context: TestContext) {
         prompt: body.prompt,
         clientEventId,
         ...(body.model === undefined ? {} : { model: body.model }),
-        ...(body.captureNetworkBodies === undefined
-          ? {}
-          : { captureNetworkBodies: body.captureNetworkBodies }),
       },
       [201],
     );

@@ -29,7 +29,10 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import {
+  expectNativeMetaClick,
+  findFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 const context = testContext();
 const clock = "2026-09-10T12:00:00.000Z";
@@ -506,13 +509,51 @@ test("get-started-entry-018 browsing connectors leaves the quest dialog for the 
   );
   await within(dialog).findByText("Gmail");
   expect(location.pathname).toBe("/");
-  click(await findFastControl("link", "Browse all connectors", dialog));
+  const browse = await findFastControl("link", "Browse all connectors", dialog);
+  await expectNativeMetaClick(context, browse);
+  expect(location.pathname).toBe("/");
+  expect(dialog).toBeInTheDocument();
+
+  click(browse);
   await waitFor(() => {
     expect(location.pathname).toBe("/connectors");
     expect(dialog).not.toBeInTheDocument();
   });
   await screen.findByRole("heading", { name: "Connectors" });
 });
+
+test("Choosing a suggested workflow closes its introduction and fills the composer with its prompt", async () => {
+  serve(rewards());
+  await home();
+  await open();
+  const dialog = await intro("workflow");
+  click(
+    await findFastControl("button", /Keep important emails moving/, dialog),
+  );
+  await expect(
+    screen.findByText(
+      /Help me organize incoming Gmail by urgency and prepare reply drafts/,
+      {
+        selector: "[contenteditable=true] p",
+      },
+    ),
+  ).resolves.toBeInTheDocument();
+  expect(dialog).not.toBeInTheDocument();
+});
+
+test("Inviting teammates closes the introduction and opens the workspace member settings", async () => {
+  serve(rewards());
+  await home();
+  await open();
+  const dialog = await intro("invite");
+  click(await findFastControl("button", "Invite teammates", dialog));
+  await expect(
+    findFastControl("button", "Add member"),
+  ).resolves.toBeInTheDocument();
+  expect(new URLSearchParams(location.search).get("settings")).toBe("people");
+  expect(dialog).not.toBeInTheDocument();
+});
+
 function checkIn(
   data: GetStartedStatus,
   options: {

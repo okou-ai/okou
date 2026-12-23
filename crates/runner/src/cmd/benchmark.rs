@@ -481,7 +481,6 @@ async fn run_sandbox(
         secret_connector_map: None,
         secret_connector_metadata_map: None,
         vars: None,
-        capture_network_bodies: false,
         billable_firewalls: &[],
         subscription_usage_identity: None,
         model_usage_provider: None,

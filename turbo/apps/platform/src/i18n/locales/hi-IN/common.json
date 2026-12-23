@@ -5937,12 +5937,6 @@
         "sectionTitle": "चैट"
       },
       "debug": {
-        "capture": {
-          "disabled": "अक्षम",
-          "enabled_one": "अगले {{count}} रन के लिए सक्षम",
-          "enabled_other": "अगले {{count}} रन के लिए सक्षम",
-          "title": "नेटवर्क बॉडीज़ को कैप्चर करें"
-        },
         "indexedDb": {
           "countExplanation": "गिनती के लिए रीड-ओनली ट्रांज़ैक्शन का उपयोग होता है और रिकॉर्ड का डेटा नहीं पढ़ा जाता।",
           "description": "स्थानीय IndexedDB चैट कैश में रिकॉर्ड की संख्या देखें।",

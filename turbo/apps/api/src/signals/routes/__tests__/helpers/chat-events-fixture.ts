@@ -103,7 +103,6 @@ export interface ChatRunSendBody {
   readonly computerUseHostId?: string | null;
   readonly cloudBrowserEnabled?: boolean;
   readonly revokesEventId?: string;
-  readonly captureNetworkBodies?: boolean;
 }
 
 /**

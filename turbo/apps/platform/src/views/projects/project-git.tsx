@@ -14,7 +14,6 @@ import {
   useGet,
   useLastLoadable,
   useLoadableState,
-  useLoadable,
   useSet,
 } from "ccstate-react";
 import {
@@ -30,6 +29,7 @@ import {
   FolderX,
   X,
 } from "lucide-react";
+
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "../router/link.tsx";
@@ -220,7 +220,7 @@ function FileGroup({
     return null;
   }
   return (
-    <Collapsible.Root defaultOpen className="mb-2">
+    <Collapsible.Root data-git-group={kind} defaultOpen className="mb-2">
       <h3>
         <Collapsible.Trigger
           render={
@@ -602,7 +602,6 @@ export function ProjectGitPanel({
 
 function FileDetail({ choice }: { choice: FileChoice }) {
   const { t } = useTranslation();
-  const result = useLoadable(gitDetail$);
   const select = useSet(selectGitFile$);
   return (
     <div className="flex min-h-0 flex-1 flex-col border-t border-border">
@@ -639,39 +638,57 @@ function FileDetail({ choice }: { choice: FileChoice }) {
           aria-label={t(($) => {
             return $.projectGit.closePreview;
           })}
-          onClick={() => {
+          onClick={(event) => {
+            // The close button unmounts. Return to the row or its collapsed group.
+            event.currentTarget
+              .closest("aside")
+              ?.querySelector<HTMLElement>(`[data-git-group="${choice.kind}"]`)
+              ?.querySelector<HTMLElement>(
+                'button[aria-expanded="false"], button[aria-pressed="true"]',
+              )
+              ?.focus();
             select(null);
           }}
         >
           <X />
         </Button>
       </div>
-      <div
-        aria-busy={result.state === "loading"}
-        className="min-h-0 flex-1 overflow-auto text-xs"
-        key={JSON.stringify(choice)}
-      >
-        {result.state === "loading" ? (
-          <LoadingChanges />
-        ) : result.state === "hasError" || !result.data ? (
-          <div className="px-4">
-            <LoadErrorRow
-              message={t(($) => {
-                return $.projectGit.noPreview;
-              })}
-            />
-          </div>
-        ) : choice.raw ? (
-          <pre className="p-3">
-            {result.data.text ||
-              t(($) => {
-                return $.projectGit.emptyFile;
-              })}
-          </pre>
-        ) : (
-          <Patch text={result.data.text} hunks={result.data.hunks} />
-        )}
-      </div>
+      <FilePreview key={JSON.stringify(choice)} raw={choice.raw} />
+    </div>
+  );
+}
+
+function FilePreview({ raw }: { raw: boolean }) {
+  const { t } = useTranslation();
+  const result = useLastLoadable(gitDetail$);
+  return (
+    <div
+      aria-busy={result.state === "loading"}
+      className="min-h-0 flex-1 overflow-auto text-xs"
+    >
+      {result.state === "loading" ? (
+        <LoadingChanges />
+      ) : result.state === "hasError" || !result.data ? (
+        <div className="px-4">
+          <LoadErrorRow
+            message={t(($) => {
+              return $.projectGit.noPreview;
+            })}
+          />
+        </div>
+      ) : raw && result.data.text === "" ? (
+        <p role="status" className="p-3 text-muted-foreground">
+          {t(($) => {
+            return $.projectGit.emptyFile;
+          })}
+        </p>
+      ) : raw ? (
+        <pre className="p-3">
+          <code>{result.data.text}</code>
+        </pre>
+      ) : (
+        <Patch text={result.data.text} hunks={result.data.hunks} />
+      )}
     </div>
   );
 }

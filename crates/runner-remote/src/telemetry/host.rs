@@ -46,7 +46,6 @@ impl Job {
             user: identity.user_id.clone(),
             framework: context.cli_agent_type.clone(),
             subscription: identity.provider_type.clone(),
-            capture: context.capture_network_bodies.unwrap_or(false),
         })
     }
 

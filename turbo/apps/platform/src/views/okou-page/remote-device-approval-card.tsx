@@ -349,13 +349,11 @@ function useApprovalCopy(
 function useApprovalActions({
   signals,
   presentation,
-  onCancel,
   canApprove,
   allowed,
 }: {
   readonly signals: RemoteDeviceApprovalSignals;
   readonly presentation: "inline" | "dialog";
-  readonly onCancel: (() => void) | undefined;
   readonly canApprove: boolean;
   readonly allowed: boolean;
 }) {
@@ -371,10 +369,7 @@ function useApprovalActions({
       confirmAccess={canApprove}
       pending={pending}
       presentation={presentation}
-      onCancel={() => {
-        cancel();
-        onCancel?.();
-      }}
+      onCancel={cancel}
       onConfirm={() => {
         detach(confirm(signal), Reason.DomCallback);
       }}
@@ -386,11 +381,9 @@ function useApprovalActions({
 
 export function RemoteDeviceApprovalCard({
   signals,
-  onCancel,
   presentation = "inline",
 }: {
   readonly signals: RemoteDeviceApprovalSignals;
-  readonly onCancel?: () => void;
   readonly presentation?: "inline" | "dialog";
 }) {
   const monitor = useSet(mountRemoteHostStatus$);
@@ -404,7 +397,6 @@ export function RemoteDeviceApprovalCard({
   const { pending, actions, failure } = useApprovalActions({
     signals,
     presentation,
-    onCancel,
     canApprove: !allowed && device !== undefined,
     allowed,
   });
@@ -477,11 +469,7 @@ export function RemoteDeviceApprovalLinkDialog() {
               </DialogDescription>
             </DialogHeader>
           ) : signals?.action.originalUrl === link.originalUrl ? (
-            <RemoteDeviceApprovalCard
-              signals={signals}
-              onCancel={close}
-              presentation="dialog"
-            />
+            <RemoteDeviceApprovalCard signals={signals} presentation="dialog" />
           ) : (
             <DialogHeader>
               <DialogTitle>

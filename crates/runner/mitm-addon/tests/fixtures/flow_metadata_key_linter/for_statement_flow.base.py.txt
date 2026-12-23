@@ -22,13 +22,13 @@ def sync_for_body_alias():
     body_meta = {}
     for item in rows:
         body_meta = flow.metadata
-    body_meta["capture_body"] = True
+    body_meta["browser_user_agent"] = True
 
 async def async_for_body_alias():
     body_meta = {}
     async for item in async_rows:
         body_meta = flow.metadata
-    body_meta["capture_body"] = True
+    body_meta["browser_user_agent"] = True
 
 def sync_for_else_alias():
     else_meta = {}

@@ -5993,13 +5993,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Désactivé",
-          "enabled_one": "Activé pour la prochaine exécution de {{count}}",
-          "enabled_many": "Activé pour les prochaines exécutions de {{count}}",
-          "enabled_other": "Activé pour les prochaines exécutions de {{count}}",
-          "title": "Capturer les corps réseau"
-        },
         "indexedDb": {
           "countExplanation": "Le comptage utilise des transactions en lecture seule et ne lit pas le contenu des enregistrements.",
           "description": "Consultez le nombre d’enregistrements dans le cache de chat local IndexedDB.",

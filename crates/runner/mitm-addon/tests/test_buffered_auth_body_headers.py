@@ -124,7 +124,6 @@ async def test_native_valid_transfer_encoding_reaches_managed_rejection_without_
         assert flow.response is None
         assert flow.request.stream is False
         assert flow.metadata[metadata_keys.FIREWALL_ERROR] == "managed_openrouter_request_rejected"
-        assert flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] is True
         assert managed_upload.get(flow) is None
         mitm_addon.error(flow)
 

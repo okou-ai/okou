@@ -5993,13 +5993,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Desativado",
-          "enabled_one": "Ativado por mais {{count}} execução",
-          "enabled_many": "Ativado por mais {{count}} execuções",
-          "enabled_other": "Ativado por mais {{count}} execuções",
-          "title": "Capturar corpos das requisições de rede"
-        },
         "indexedDb": {
           "countExplanation": "A contagem usa transações somente leitura e não lê o conteúdo dos registros.",
           "description": "Inspecione a contagem de registros no cache local de chat do IndexedDB.",

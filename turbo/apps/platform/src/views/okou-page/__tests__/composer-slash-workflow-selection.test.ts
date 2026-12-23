@@ -6,6 +6,7 @@ import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
+  expectNativeMetaClick,
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
@@ -110,7 +111,10 @@ test("chat-composer-slash-actions-003 Hovering Workflows exposes creation and ma
   await pointer("Workflows");
   const pane = await screen.findByRole("region", { name: "Workflows" });
   expect(within(pane).getByText("New workflow")).toBeVisible();
-  expect(within(pane).getByText("Manage workflows")).toBeVisible();
+  const manage = await findFastControl("link", "Manage workflows", pane);
+  await expectNativeMetaClick(context, manage);
+  expect(pane).toBeVisible();
+  expect(editor).toHaveTextContent("Draft /");
   click(await findFastControl("button", /\/axiom-status/, pane));
   await waitFor(() => {
     expect(editor).toHaveTextContent("Draft /axiom-status");

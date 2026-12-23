@@ -66,7 +66,6 @@ def _write_recovery_registry(tmp_path: Path) -> Path:
                 "permissions": [{"name": "repos", "rules": ["ANY /repos/{path+}"]}],
             },
             network_policy={"allow": ["repos"], "deny": [], "ask": [], "unknownPolicy": "deny"},
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
 

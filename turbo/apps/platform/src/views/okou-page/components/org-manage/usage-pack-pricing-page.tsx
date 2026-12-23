@@ -72,6 +72,7 @@ import {
   usagePackCatalogResponse$,
   usagePackManagementAsync$,
 } from "../../../../signals/okou-page/billing.ts";
+import { chooseMigrationPlan$ } from "../../../../signals/okou-page/settings/workspace-settings-state.ts";
 import { confirmBillingMigration$ } from "../../../../signals/okou-page/settings/billing-plan-actions.ts";
 import {
   orgMembers$,
@@ -85,7 +86,6 @@ import {
   selectedUsagePackPlan$,
   selectUsagePackPlan$,
   setMemberUsageSelection$,
-  setMemberUsageSelections$,
   setSelectedUsagePackPlan$,
   usagePackSubscriptionChangePreview$,
   usagePackPricingPageRef$,
@@ -350,16 +350,6 @@ function memberUsageTotals(
       return memberUsageSelection(selections, member.id, defaultUsage);
     }),
     catalog,
-  );
-}
-
-function migrationConfigurationSelections(
-  configuration: UsagePackMigrationConfiguration,
-): Readonly<Record<string, MemberUsageSelection>> {
-  return Object.fromEntries(
-    configuration.memberUsagePacks.map((selection) => {
-      return [selection.memberId, selection.usagePackUsd] as const;
-    }),
   );
 }
 
@@ -3115,13 +3105,11 @@ function MigrationReviewStep({
 
 function UsagePackMigrationPlanSelectionPage({
   migration,
-  onSelect,
 }: {
   readonly migration: UsagePackMigrationStateResponse;
-  readonly onSelect: (tier: UsagePackPlanTier) => void;
 }) {
   const { configuration } = migration;
-  const setMemberUsageSelections = useSet(setMemberUsageSelections$);
+  const choosePlan = useSet(chooseMigrationPlan$);
   const catalogLoadable = useLoadable(memberUsagePackOptionsAsync$);
   const catalog =
     catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
@@ -3139,10 +3127,7 @@ function UsagePackMigrationPlanSelectionPage({
       : "convert";
   };
   const selectPlan = (targetTier: UsagePackPlanTier): void => {
-    setMemberUsageSelections(
-      configuration ? migrationConfigurationSelections(configuration) : {},
-    );
-    onSelect(targetTier);
+    choosePlan(targetTier, configuration ?? null);
   };
 
   return (
@@ -3371,13 +3356,11 @@ export function UsagePackMigrationContent({
   migrationOpen,
   migrationTargetTier,
   onBack,
-  onSelect,
 }: {
   readonly migration: UsagePackMigrationStateResponse;
   readonly migrationOpen: boolean;
   readonly migrationTargetTier: UsagePackPlanTier | null;
   readonly onBack: () => void;
-  readonly onSelect: (tier: UsagePackPlanTier) => void;
 }) {
   const migrationPreview = useGet(usagePackMigrationPreview$);
   const closeMigrationPreview = useSet(closeUsagePackMigrationPreview$);
@@ -3428,10 +3411,7 @@ export function UsagePackMigrationContent({
           targetTier={configurationStep.targetTier}
         />
       ) : (
-        <UsagePackMigrationPlanSelectionPage
-          migration={migration}
-          onSelect={onSelect}
-        />
+        <UsagePackMigrationPlanSelectionPage migration={migration} />
       )}
     </PricingStepContent>
   );

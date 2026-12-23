@@ -5993,13 +5993,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Disabilitato",
-          "enabled_one": "Abilitato per la prossima esecuzione {{count}}",
-          "enabled_many": "Abilitato per le prossime {{count}} esecuzioni",
-          "enabled_other": "Abilitato per le prossime {{count}} esecuzioni",
-          "title": "Acquisisci i contenuti di rete"
-        },
         "indexedDb": {
           "countExplanation": "Il conteggio usa transazioni di sola lettura e non legge il contenuto dei record.",
           "description": "Controlla il numero di record nella cache chat locale IndexedDB.",

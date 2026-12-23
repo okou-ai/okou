@@ -6,6 +6,7 @@ import {
 } from "@okouai/api-contracts/contracts/user-preferences";
 import { setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
 const context = testContext();
 
 function preferences(timezone: string | null) {
@@ -16,19 +17,10 @@ function preferences(timezone: string | null) {
   });
   context.mocks.browser.language("en-US");
   const current: UserPreferencesResponse = {
+    ...defaultPreferences(),
     timezone,
     locale: "en-US",
-    memoryInitialized: true,
     supportedLocales: ["en-US"],
-    sendMode: "enter",
-    theme: "system",
-    colorTheme: null,
-    cloudBrowserEnabledByDefault: true,
-    chatResourcesEnabledByDefault: false,
-    forYouCoverId: null,
-    presentationFormat: null,
-    debugRunUntil: null,
-    captureNetworkBodiesRemaining: 0,
   };
   const calls: string[] = [];
   context.mocks.api(userPreferencesContract.get, ({ respond }) => {

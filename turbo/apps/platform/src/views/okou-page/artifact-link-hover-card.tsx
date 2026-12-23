@@ -232,10 +232,7 @@ function ArtifactHoverCardPrimaryAction({
         href={download.href}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={(event) => {
-          download.onClick(event);
-          onClose();
-        }}
+        onClick={download.onClick}
         className={buttonVariants({ variant: "quiet", size: "xs" })}
       >
         <Download size={16} />
@@ -430,7 +427,7 @@ function ArtifactLinkHoverCardBody({
   const previewable = display.kind !== "file" || isOfficeFilePreview(filename);
   const download = useAttachmentLink(
     previewable ? null : { url: signals.url, filename, contentType },
-    "hover_card",
+    hoverCardKey,
   );
   const copyTarget =
     download?.href ?? resolveCopyTarget(signals.url, shareUrl, urlChanges);

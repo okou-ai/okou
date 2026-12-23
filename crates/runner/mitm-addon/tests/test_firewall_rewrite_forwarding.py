@@ -1133,7 +1133,6 @@ class TestAuthBaseUrlRewriteForwarding:
         assert (
             flow.metadata[metadata_keys.FIREWALL_ERROR] == auth.AUTH_BASE_FORWARDING_SATURATED_ERROR
         )
-        assert flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] is True
 
         log_text = await asyncio.to_thread(read_jsonl_text_after_flush, proxy_log_path)
         assert "auth.base forwarding admission saturated" in log_text

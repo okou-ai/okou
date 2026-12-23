@@ -13,7 +13,6 @@ import flow_metadata_keys as metadata_keys
 import mitm_addon
 import registry
 import request_classification
-import request_streaming
 import upstream_admission
 import upstream_destination_binding
 from body_limits import STREAM_BUFFER_LIMIT
@@ -36,13 +35,11 @@ from tests.upstream_connection_helpers import (
 )
 
 
-@pytest.mark.parametrize("capture_body", [False, True])
 async def test_firewall_allow_current_server_binding_address_mismatch_blocks(
-    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers, capture_body
+    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": capture_body},
     )
     flow = real_flow(
         with_response=False,
@@ -327,7 +324,6 @@ async def test_firewall_allow_header_auth_requestheaders_falls_back_when_upstrea
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -365,7 +361,6 @@ async def test_firewall_allow_header_auth_uses_connected_upstream_when_tls_verif
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -394,7 +389,6 @@ async def test_firewall_allow_header_auth_uses_connected_upstream_when_tls_verif
         await await_requestheaders_result(requestheaders_result)
 
         assert callable(flow.request.stream)
-        assert request_streaming.captured_request_stream_body(flow) is not None
         assert flow.server_conn.address == ("172.66.0.243", 443)
         assert flow.request.headers["Authorization"] == "Bearer resolved"
 
@@ -402,7 +396,6 @@ async def test_firewall_allow_header_auth_uses_connected_upstream_when_tls_verif
 
     auth_fetch.assert_awaited_once()
     assert flow.response is None
-    assert flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] is True
     binding = upstream_destination_binding.binding_snapshot_for_tests()[flow.server_conn.id]
     assert binding.host == "api.github.com"
     assert binding.kinds == frozenset(("connector_auth",))
@@ -438,7 +431,6 @@ async def test_firewall_allow_header_auth_revalidates_connection_after_auth_wait
                 "ask": [],
                 "unknownPolicy": "deny",
             },
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
     flow = real_flow(
@@ -506,13 +498,11 @@ async def test_firewall_allow_header_auth_revalidates_connection_after_auth_wait
         assert flow.server_conn.id in upstream_destination_binding.binding_snapshot_for_tests()
 
 
-@pytest.mark.parametrize("capture_body", [False, True])
 async def test_firewall_allow_header_auth_blocks_without_verified_connected_tls(
-    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers, capture_body
+    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": capture_body},
     )
     flow = real_flow(
         with_response=False,
@@ -565,7 +555,6 @@ async def test_firewall_allow_prior_client_binding_endpoint_mismatch_blocks(
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -622,7 +611,6 @@ async def test_firewall_allow_prior_client_binding_scan_parses_live_endpoint_onc
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -676,7 +664,6 @@ async def test_firewall_allow_prior_client_binding_endpoint_match_still_requires
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -732,7 +719,6 @@ async def test_firewall_allow_header_auth_unconnected_skips_prior_client_binding
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -788,7 +774,6 @@ async def test_firewall_allow_header_auth_unconnected_skips_prior_client_binding
         await await_requestheaders_result(requestheaders_result)
 
         assert callable(flow.request.stream)
-        assert request_streaming.captured_request_stream_body(flow) is not None
         assert flow.server_conn.address == ("api.github.com", 443)
         assert flow.request.headers["Authorization"] == "Bearer resolved"
 
@@ -797,7 +782,6 @@ async def test_firewall_allow_header_auth_unconnected_skips_prior_client_binding
     auth_fetch.assert_awaited_once()
     assert flow.response is None
     assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
-    assert flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] is True
     assert client_binding_lookups == 0
     binding = upstream_destination_binding.binding_snapshot_for_tests()[flow.server_conn.id]
     assert binding.host == "api.github.com"
@@ -810,7 +794,6 @@ async def test_firewall_allow_small_bounded_body_retargets_unconnected_upstream(
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -897,7 +880,6 @@ async def test_firewall_allow_small_bounded_body_uses_connected_upstream_when_tl
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -941,7 +923,6 @@ async def test_firewall_allow_small_bounded_body_blocks_without_verified_connect
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -995,7 +976,6 @@ async def test_firewall_allow_unknown_body_length_retargets_unconnected_upstream
     ):
         await await_requestheaders_result(mitm_addon.requestheaders(flow))
         assert callable(flow.request.stream)
-        assert request_streaming.captured_request_stream_body(flow) is None
         assert flow.request.headers["Authorization"] == "Bearer resolved"
         assert flow.server_conn.address == ("api.github.com", 443)
 

@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ContentComposeFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouColorPalette
@@ -23,8 +24,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,6 +51,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -54,6 +59,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -222,6 +228,68 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         assertAssistantForeground(isDark = true, isSelected = false)
         text(imagesLine, useUnmergedTree = true).performClick()
         row.assertIsOn()
+    }
+
+    @Test
+    fun sharePreviewRendersOnlyAssistantVisualsAndRestoresSourceWhenUnavailable() {
+        val html = "<p><strong>Roadmap</strong></p>"
+        val example = "```html-preview\n<p>Example</p>\n```"
+        val source =
+            "Before\n\n```html-preview\n$html\n```\n\n[After](https://example.org)\n\n" +
+                "```html\n<p>Code</p>\n```"
+        val prompt = shareMessage("prompt", HistoryRole.User, textBlock(example), sourceSeqId = 1)
+        val reply = shareMessage("reply", HistoryRole.Assistant, textBlock(source), sourceSeqId = 2)
+        val history =
+            HistoryTranscript(listOf(prompt, reply), HistoryExecution.Completed, workSteps = 0)
+        var host by
+            mutableStateOf<MarkdownHtmlPreviewHost?>(
+                MarkdownHtmlPreviewHost { CompletableDeferred(true) },
+            )
+        ChatListApiFixture().use { api ->
+            setShareContent {
+                val scope = rememberCoroutineScope()
+                val visit = remember {
+                    ConversationShareVisit(
+                        CHAT_PERSONAL,
+                        api.service,
+                        scope,
+                        { history },
+                        { true },
+                        { throw it },
+                        {},
+                        replyId = reply.id,
+                    )
+                }
+                LaunchedEffect(visit) { visit.prepare() }
+                CompositionLocalProvider(LocalMarkdownHtmlPreview provides host) {
+                    ConversationShareSheet(visit, "Workspace", onDone = {})
+                }
+            }
+            val list = "conversation_share_review_content"
+            val preview = "conversation_html_preview"
+            waitTag(list)
+            tag(list).performScrollToKey(prompt.id)
+            text(example).assertIsDisplayed()
+            tag(list).performScrollToKey(reply.id)
+            waitTag(preview)
+            val visual = tag(preview).assertHasNoClickAction().getUnclippedBoundsInRoot()
+            assertTrue(text("Before").getUnclippedBoundsInRoot().bottom <= visual.top)
+            assertTrue(
+                visual.bottom <=
+                    text("After").assertHasNoClickAction().getUnclippedBoundsInRoot().top,
+            )
+            text("<p>Code</p>").assertIsDisplayed()
+            text(html, substring = true).assertDoesNotExist()
+
+            compose.runOnIdle { host = null }
+            text(html).assertIsDisplayed()
+            tag(preview).assertDoesNotExist()
+
+            compose.runOnIdle { host = MarkdownHtmlPreviewHost { CompletableDeferred(false) } }
+            waitTag("conversation_code_card")
+            text(html, substring = true).assertIsDisplayed()
+            tag(preview).assertDoesNotExist()
+        }
     }
 
     @Test

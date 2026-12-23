@@ -5908,12 +5908,6 @@
         "sectionTitle": "聊天"
       },
       "debug": {
-        "capture": {
-          "disabled": "已关闭",
-          "enabled_one": "已对接下来 {{count}} 次运行启用",
-          "enabled_other": "已对接下来 {{count}} 次运行启用",
-          "title": "抓取网络请求内容"
-        },
         "indexedDb": {
           "countExplanation": "计数使用只读事务，不会读取记录内容。",
           "description": "查看本地 IndexedDB 聊天缓存中的记录数量。",

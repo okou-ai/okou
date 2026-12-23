@@ -788,3 +788,16 @@ export function browserSessionReclaimHint(
       )
     : null;
 }
+
+export const endSidebarSession$ = command(
+  async (
+    { set },
+    closeSidebar$: Command<void, []>,
+    browser: BrowserSessionSignals,
+    signal: AbortSignal,
+  ) => {
+    signal.throwIfAborted();
+    set(closeSidebar$);
+    await set(browser.close$, signal);
+  },
+);

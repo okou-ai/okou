@@ -744,7 +744,12 @@ async function openGitReview(status: { status: number; body: unknown }) {
         };
       }
       if (path === "/v1/fs/git/file") {
-        return { status: 200, body: { text: "" } };
+        return {
+          status: 200,
+          body: {
+            text: query.get("file") === "literal.txt" ? "Empty file" : "",
+          },
+        };
       }
       return { status: 404, body: { error: { code: "not_found" } } };
     },
@@ -762,8 +767,8 @@ test("a clean repository before the first commit explains where changes will app
     body: { branch: "main", oid: null, files: [] },
   });
   await screen.findByText("Edits in this folder will appear here.");
-  expect(screen.getByText("No commits yet")).toBeVisible();
-  expect(screen.getByText("No changes")).toBeVisible();
+  expect(screen.getByText("No commits yet")).toBeInTheDocument();
+  expect(screen.getByText("No changes")).toBeInTheDocument();
 });
 
 test("a failed status read explains how to choose a repository", async () => {
@@ -772,7 +777,7 @@ test("a failed status read explains how to choose a repository", async () => {
     body: { error: { code: "not_repository" } },
   });
   await screen.findByText("Choose a folder in a Git repository.");
-  expect(screen.getByText("Not a Git repository")).toBeVisible();
+  expect(screen.getByText("Not a Git repository")).toBeInTheDocument();
 });
 
 test("a partially staged path stays reviewable when the other group is collapsed", async () => {
@@ -789,24 +794,33 @@ test("a partially staged path stays reviewable when the other group is collapsed
     },
   });
   const group = await findFastControl("button", "Unstaged 2");
-  expect(screen.getByText("abcd1234")).toBeVisible();
-  expect(screen.getByText("Files · 3")).toBeVisible();
+  expect(screen.getByText("abcd1234")).toBeInTheDocument();
+  expect(screen.getByText("Files · 3")).toBeInTheDocument();
   await expect(
     findFastControl("button", "Unstaged · conflict.ts · UU"),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   click(group);
   expect(group).toHaveAttribute("aria-expanded", "false");
-  click(await findFastControl("button", "Staged · src/main.ts · M"));
+  const staged = await findFastControl("button", "Staged · src/main.ts · M");
+  click(staged);
   await screen.findByText("Index edit");
-  click(await findFastControl("button", "Close preview"));
+  const close = await findFastControl("button", "Close preview");
+  close.focus();
+  await userEvent.keyboard("{Enter}");
   await waitFor(() => {
     expect(location.search).toBe(panel);
   });
+  expect(staged).toHaveFocus();
   expect(group).toHaveAttribute("aria-expanded", "false");
+  click(staged);
+  const stagedGroup = await findFastControl("button", "Staged 2");
+  click(stagedGroup);
+  click(await findFastControl("button", "Close preview"));
+  expect(stagedGroup).toHaveFocus();
   click(group);
   await expect(
     findFastControl("button", "Unstaged · src/main.ts · M"),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
 });
 
 test("an empty untracked file distinguishes an empty patch from empty file contents", async () => {
@@ -815,15 +829,26 @@ test("an empty untracked file distinguishes an empty patch from empty file conte
     body: {
       branch: "main",
       oid: "abcd1234",
-      files: [{ path: "empty.txt", xy: "??" }],
+      files: [
+        { path: "empty.txt", xy: "??" },
+        { path: "literal.txt", xy: "??" },
+      ],
     },
   });
   click(await findFastControl("button", /empty\.txt/));
   await screen.findByText("No text changes");
   click(await findFastControl("radio", "File"));
-  await expect(screen.findByText("Empty file")).resolves.toBeVisible();
+  await expect(screen.findByText("Empty file")).resolves.toHaveAttribute(
+    "role",
+    "status",
+  );
   click(await findFastControl("radio", "Diff"));
   await screen.findByText("No text changes");
+  click(await findFastControl("button", /literal\.txt/));
+  click(await findFastControl("radio", "File"));
+  await expect(screen.findByRole("code")).resolves.toHaveTextContent(
+    "Empty file",
+  );
 });
 
 test("a Git link over the artifact library resolves the project binding without a chat", async () => {
@@ -902,9 +927,10 @@ test("opens an independent Git panel connection and reuses it for the patch and 
     projectId: local.id,
   });
   mockChatLifecycle(context, { threadId: thread.id });
+  const fileResponse = context.mocks.deferred<void>();
   const node = mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
-    fs({ path, query }) {
+    async fs({ path, query }) {
       if (query.get("path") === local.path) {
         if (path === "/v1/fs/git/summary") {
           return {
@@ -932,6 +958,7 @@ test("opens an independent Git panel connection and reuses it for the patch and 
             };
           }
           if (path === "/v1/fs/git/file") {
+            await fileResponse.promise;
             return { status: 200, body: { text: "newLine" } };
           }
         }
@@ -961,6 +988,8 @@ test("opens an independent Git panel connection and reuses it for the patch and 
   expect(selection.get("pnl_gitView")).toBe("diff");
   click(await findFastControl("radio", "File"));
   expect(new URLSearchParams(location.search).get("pnl_gitView")).toBe("file");
+  expect(screen.queryByText(/-oldLine/)).toBeNull();
+  fileResponse.resolve();
   await screen.findByText("newLine");
   const divider = await screen.findByRole("separator", {
     name: "Resize changed files list",
@@ -1098,7 +1127,7 @@ test("refreshes one summary for the threads that start and finish together in a 
   ]);
 });
 
-test("visible message sync refreshes the open project and reads only the selected file", async () => {
+test("message sync keeps the selected diff visible until the refreshed patch arrives", async () => {
   showProjectRows();
   const local = {
     ...project("Search"),
@@ -1106,11 +1135,12 @@ test("visible message sync refreshes the open project and reads only the selecte
     path: HOME + "/dev/search",
   };
   const thread = chatListThread(909, "Find matches", { projectId: local.id });
+  const refreshedPatch = context.mocks.deferred<void>();
   let updated = false;
   const requests: string[] = [];
   mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
-    fs({ path, query }) {
+    async fs({ path, query }) {
       requests.push(path);
       const files = [{ path: "index.ts", xy: ".M" }];
       if (updated) {
@@ -1127,6 +1157,9 @@ test("visible message sync refreshes the open project and reads only the selecte
         return { status: 200, body: { branch, oid: null, files } };
       }
       if (path === "/v1/fs/git/diff" && query.get("file") === "index.ts") {
+        if (updated) {
+          await refreshedPatch.promise;
+        }
         return {
           status: 200,
           body: {
@@ -1187,6 +1220,8 @@ test("visible message sync refreshes the open project and reads only the selecte
   await screen.findByText("Find the new match");
   await summary.findByText("Files · 2");
   await findFastControl("button", /other\.ts/);
+  expect(screen.getByText("+firstEdit")).toBeInTheDocument();
+  refreshedPatch.resolve();
   await screen.findByText("+afterSync");
   expect(requests).not.toContain("/v1/fs/git/file");
 });

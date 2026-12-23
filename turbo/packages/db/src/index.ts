@@ -37,7 +37,6 @@ import * as blobSchema from "./schema/blob";
 
 import * as runnerStateSchema from "./runtime/runner-state";
 import * as chatRelationSchema from "./schema/chat-relation";
-import * as chatNetworkBodyCaptureSchema from "./schema/chat-network-body-capture";
 import * as chatAgentphoneContextSchema from "./schema/chat-agentphone-context";
 import * as chatAutomationContextSchema from "./schema/chat-automation-context";
 import * as chatDiscordContextSchema from "./schema/chat-discord-context";
@@ -208,7 +207,6 @@ export const schema = {
 
   ...runnerStateSchema,
   ...chatRelationSchema,
-  ...chatNetworkBodyCaptureSchema,
   ...chatAgentphoneContextSchema,
   ...chatAutomationContextSchema,
   ...chatDiscordContextSchema,

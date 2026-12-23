@@ -5975,7 +5975,6 @@ data class SendRequestVariant1(
     val `cloudBrowserEnabled`: Boolean? = null,
     val `hasTextContent`: Boolean,
     val `realAgentInPreview`: Boolean? = null,
-    val `captureNetworkBodies`: Boolean? = null,
     val `clientEventId`: String? = null,
     val `revokesEventId`: String? = null,
 ) : SendRequest
@@ -6117,7 +6116,6 @@ data class SendRequestVariant4(
     val `cloudBrowserEnabled`: Boolean? = null,
     val `hasTextContent`: Boolean,
     val `realAgentInPreview`: Boolean? = null,
-    val `captureNetworkBodies`: Boolean? = null,
     val `clientEventId`: String,
     val `destination`: SendRequestVariant4Destination,
 ) : SendRequest
@@ -6153,7 +6151,6 @@ object SendRequestSerializer : KSerializer<SendRequest> {
                     (!value.containsKey("computerUseHostId")) &&
                     (!value.containsKey("hasTextContent")) &&
                     (!value.containsKey("realAgentInPreview")) &&
-                    (!value.containsKey("captureNetworkBodies")) &&
                     (!value.containsKey("interruptsRunId")),
                 (value.containsKey("threadId") &&
                     value.containsKey("interruptsRunId") &&
@@ -6169,7 +6166,6 @@ object SendRequestSerializer : KSerializer<SendRequest> {
                     (!value.containsKey("computerUseHostId")) &&
                     (!value.containsKey("hasTextContent")) &&
                     (!value.containsKey("realAgentInPreview")) &&
-                    (!value.containsKey("captureNetworkBodies")) &&
                     (!value.containsKey("revokesEventId")),
                 (value.containsKey("prompt") &&
                     value.containsKey("clientThreadId") &&

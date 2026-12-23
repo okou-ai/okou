@@ -6,7 +6,6 @@ from typing import cast
 
 from mitmproxy import http
 
-import body_capture
 import codex_model_catalog_cache
 import content_length
 import flow_metadata
@@ -145,7 +144,7 @@ def write_entry(
     response_size: int,
     error: str | None = None,
 ) -> None:
-    """Publish a row with optional capture through the bounded HTTP writer.
+    """Publish a row through the bounded HTTP writer.
 
     The caller owns log-path gating, sampled values and error projection.
     """
@@ -159,8 +158,6 @@ def write_entry(
     )
     if error is not None:
         log_entry["error"] = error
-    if flow_metadata.should_capture_body(flow.metadata):
-        body_capture.add_capture_fields(flow, log_entry, response_incomplete=error is not None)
     log_http_network_entry(log_path, log_entry, raw_url)
 
 

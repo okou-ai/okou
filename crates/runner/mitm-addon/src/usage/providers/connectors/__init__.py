@@ -24,13 +24,14 @@ from typing import NamedTuple
 from mitmproxy import http
 
 import flow_metadata
+import http_stream
 
 from ...underbilling import log_usage_underbilling
 from . import x
 from .response_parser import ConnectorResponseParser
 
 _ConnectorUsageHandler = Callable[[http.HTTPFlow, str, str], None]
-_ResponseParserFactory = Callable[[http.HTTPFlow, str, bool], ConnectorResponseParser | None]
+_ResponseParserFactory = Callable[[http.HTTPFlow, str], ConnectorResponseParser | None]
 _ResponseBufferFallbackPredicate = Callable[[http.HTTPFlow], bool]
 
 
@@ -42,7 +43,7 @@ class _ConnectorResponseInspection(NamedTuple):
 class _ConnectorUsageRegistration(NamedTuple):
     report_usage: _ConnectorUsageHandler
     response_inspection: _ConnectorResponseInspection | None = None
-    needs_request_body_inspection: Callable[[http.HTTPFlow], bool] | None = None
+    inspect_request: Callable[[http.HTTPFlow], http_stream.RequestInspection | None] | None = None
 
 
 # Map firewall_name → one coherent connector usage registration. A reporter is
@@ -53,7 +54,7 @@ class _ConnectorUsageRegistration(NamedTuple):
 _REGISTRATIONS: dict[str, _ConnectorUsageRegistration] = {
     "x": _ConnectorUsageRegistration(
         report_usage=x.report_usage,
-        needs_request_body_inspection=x.needs_request_body_inspection,
+        inspect_request=x.create_request_inspection,
         response_inspection=_ConnectorResponseInspection(
             create_parser=x.create_response_parser,
             needs_buffered_fallback=x.needs_response_buffer_fallback,
@@ -125,25 +126,24 @@ def has_connector_response_parser(firewall_name: str) -> bool:
     return _response_inspection(firewall_name) is not None
 
 
-def needs_connector_request_body_inspection(flow: http.HTTPFlow) -> bool:
-    """Select bounded request inspection without enabling diagnostic body capture."""
+def create_connector_request_inspection(
+    flow: http.HTTPFlow,
+) -> http_stream.RequestInspection | None:
+    """Let the billable connector choose its upload observer."""
     if not flow_metadata.is_firewall_billable(flow.metadata):
-        return False
+        return None
     registration = _REGISTRATIONS.get(flow_metadata.firewall_name(flow.metadata))
-    if registration is None or registration.needs_request_body_inspection is None:
-        return False
-    return registration.needs_request_body_inspection(flow)
+    if registration is None or registration.inspect_request is None:
+        return None
+    return registration.inspect_request(flow)
 
 
-def create_connector_response_parser(
-    flow: http.HTTPFlow, *, buffered_response: bool
-) -> ConnectorResponseParser | None:
+def create_connector_response_parser(flow: http.HTTPFlow) -> ConnectorResponseParser | None:
     """Create the connector-specific response parser for this flow, if registered.
 
     The returned parser is wired into the response stream and may publish
     connector-owned ``flow.metadata`` state for ``report_connector_usage``.
     Non-billable flows never need connector billing parser state.
-    ``buffered_response`` is the response streaming layer's selected input mode.
     """
     if not flow_metadata.is_firewall_billable(flow.metadata):
         return None
@@ -152,7 +152,7 @@ def create_connector_response_parser(
     if inspection is None:
         return None
     original_url = _require_original_url(flow)
-    return inspection.create_parser(flow, original_url, buffered_response)
+    return inspection.create_parser(flow, original_url)
 
 
 def needs_connector_response_buffer_fallback(flow: http.HTTPFlow) -> bool:

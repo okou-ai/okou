@@ -2,7 +2,6 @@
 
 import gzip
 import zlib
-from functools import lru_cache
 
 import brotli
 import zstandard
@@ -45,10 +44,8 @@ def zstd_skippable_frame(data: bytes = b"") -> bytes:
 def track_zlib_decompressor(
     monkeypatch,
     target: str = "body_decoding.zlib.decompressobj",
-    *,
-    max_output: int | None = None,
 ) -> dict[str, int]:
-    """Retain real zlib decoding while tracking input and enforcing an output budget."""
+    """Track input and unused tails across real zlib members."""
     real_factory = zlib.decompressobj
     stats = {
         "calls": 0,
@@ -56,8 +53,6 @@ def track_zlib_decompressor(
         "objects": 0,
         "max_input": 0,
         "max_unused_data": 0,
-        "max_output_request": 0,
-        "output_bytes": 0,
     }
 
     class NonConcatenableUnusedData(bytes):
@@ -72,20 +67,7 @@ def track_zlib_decompressor(
             stats["calls"] += 1
             stats["input_bytes"] += len(chunk)
             stats["max_input"] = max(stats["max_input"], len(chunk))
-
-            max_length = kwargs.get("max_length", args[0] if args else 0)
-            stats["max_output_request"] = max(stats["max_output_request"], max_length)
-            if max_output is not None:
-                assert max_length > 0, "zlib decompress must set a positive max_length"
-                assert max_length <= max_output - stats["output_bytes"], (
-                    "zlib decompress exceeds the remaining output budget"
-                )
-
-            output = self._wrapped.decompress(chunk, *args, **kwargs)
-            if max_output is not None:
-                assert len(output) <= max_length, "zlib returned more than max_length"
-            stats["output_bytes"] += len(output)
-            return output
+            return self._wrapped.decompress(chunk, *args, **kwargs)
 
         @property
         def eof(self):
@@ -116,7 +98,6 @@ def track_zstd_decompressor(monkeypatch, max_output: int) -> dict[str, int]:
         "max_output_request": 0,
         "output_bytes": 0,
         "objects": 0,
-        "input_bytes": 0,
         "max_input": 0,
     }
 
@@ -128,21 +109,16 @@ def track_zstd_decompressor(monkeypatch, max_output: int) -> dict[str, int]:
         def __init__(self):
             stats["objects"] += 1
             self._wrapped = real_factory()
-            # Strict consumers decode the body again in a separate validation
-            # pass; aggregate output is not one decoder's remaining allowance.
-            self._output_bytes = 0
 
         def decompress(self, data, max_length=-1):
-            assert 0 < max_length <= max_output - self._output_bytes, (
+            assert 0 < max_length <= max_output - stats["output_bytes"], (
                 "zstd decompress exceeds the remaining output budget"
             )
             assert max_length <= 64 * 1024, "zstd decompress exceeds the 64 KiB per-call limit"
-            stats["input_bytes"] += len(data)
             stats["max_input"] = max(stats["max_input"], len(data))
             stats["max_output_request"] = max(stats["max_output_request"], max_length)
             output = self._wrapped.decompress(data, max_length=max_length)
             assert len(output) <= max_length
-            self._output_bytes += len(output)
             stats["output_bytes"] += len(output)
             return output
 
@@ -164,31 +140,16 @@ def track_zstd_decompressor(monkeypatch, max_output: int) -> dict[str, int]:
 
 def track_brotli_decompressor(monkeypatch):
     real_decompressor = brotli.Decompressor
-    stats = {
-        "calls": 0,
-        "objects": 0,
-        "input_bytes": 0,
-        "max_input": 0,
-        "max_output": 0,
-        "max_output_buffer_limit": 0,
-    }
+    stats = {"calls": 0, "max_input": 0}
 
     class CountingDecompressor:
         def __init__(self):
-            stats["objects"] += 1
             self._inner = real_decompressor()
 
         def process(self, chunk: bytes, output_buffer_limit: int = 0) -> bytes:
             stats["calls"] += 1
-            stats["input_bytes"] += len(chunk)
             stats["max_input"] = max(stats["max_input"], len(chunk))
-            stats["max_output_buffer_limit"] = max(
-                stats["max_output_buffer_limit"],
-                output_buffer_limit,
-            )
-            out = self._inner.process(chunk, output_buffer_limit=output_buffer_limit)
-            stats["max_output"] = max(stats["max_output"], len(out))
-            return out
+            return self._inner.process(chunk, output_buffer_limit=output_buffer_limit)
 
         def is_finished(self) -> bool:
             return self._inner.is_finished()
@@ -200,9 +161,8 @@ def track_brotli_decompressor(monkeypatch):
     return stats
 
 
-@lru_cache(maxsize=7)
 def pseudo_random_ascii(size: int) -> bytes:
-    """Reuse deterministic fixture bytes, never codec or capture state."""
+    """Generate a deterministic body for Brotli boundary tests."""
     state = 0x12345678
     body = bytearray()
     for _ in range(size):

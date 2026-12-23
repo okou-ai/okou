@@ -102,7 +102,6 @@ def _shared_route_sandbox(
         "firewallToken": "host-firewall-token",
         "networkLogPath": str(tmp_path / "net.jsonl"),
         "proxyLogPath": str(tmp_path / "proxy.jsonl"),
-        "captureNetworkBodies": True,
         "firewalls": firewalls,
         "networkPolicies": {
             primary_name: {

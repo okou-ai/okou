@@ -13,7 +13,6 @@ from mitmproxy.flow import Error
 import body_decoding
 import flow_metadata_keys as metadata_keys
 import mitm_addon
-import stream_capture
 from tests.flow_helpers import response_stream
 from tests.model_provider_flow_helpers import (
     RealFlowFactory,
@@ -65,7 +64,6 @@ class TestOpenAIResponsesSseUsage:
             model_usage_provider="gpt-5.6-sol",
         )
         mitm_addon.responseheaders(flow)
-        assert stream_capture.captured_response_stream_body(flow) is None
         response_stream(flow)(
             b"event: response.completed\n"
             b'data: {"response":{"model":"gpt-5.6-sol",'
@@ -163,13 +161,10 @@ class TestOpenAIResponsesSseUsage:
         }
         assert model_sse_parse_warnings(flow) == []
 
-    @pytest.mark.parametrize("capture_body", [False, True])
-    def test_brotli_sse_reports_usage(self, tmp_path, real_flow, capture_body):
+    def test_brotli_sse_reports_usage(self, tmp_path, real_flow):
         flow = _openai_responses_sse_flow(tmp_path, real_flow)
         assert flow.response is not None
         flow.response.headers["content-encoding"] = "br"
-        if capture_body:
-            flow.metadata[metadata_keys.CAPTURE_BODY] = True
         plaintext = (
             b"event: response.completed\n"
             b'data: {"response":{"id":"resp_sse_1","model":"gpt-5.5",'
@@ -182,7 +177,6 @@ class TestOpenAIResponsesSseUsage:
         midpoint = len(compressed) // 2
         for chunk in (compressed[:midpoint], compressed[midpoint:]):
             assert response_stream(flow)(chunk) == chunk
-        assert (stream_capture.captured_response_stream_body(flow) is not None) is capture_body
 
         webhook = run_response(flow, self._usage_webhook_api)
 

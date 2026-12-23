@@ -1,4 +1,4 @@
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import { artifactFavoritesContract } from "@okouai/api-contracts/client/artifact-favorites";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 
@@ -230,3 +230,19 @@ const scopes = Object.freeze({
 export function artifactFavoriteScope(surface: keyof typeof scopes) {
   return scopes[surface];
 }
+
+export const toggleFavoriteFromMenu$ = command(
+  async (
+    { set },
+    artifactId: string,
+    favorited: boolean,
+    dismiss$: Command<void, []> | undefined,
+    signal: AbortSignal,
+  ) => {
+    signal.throwIfAborted();
+    if (dismiss$) {
+      set(dismiss$);
+    }
+    await set(changeArtifactFavorite$, artifactId, !favorited, signal);
+  },
+);

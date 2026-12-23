@@ -717,7 +717,6 @@ async def test_asterisk_form_policy_allow_preserves_target_without_connector_sid
             },
             billable_firewalls=["example"],
             sandbox_fields={
-                "captureNetworkBodies": True,
                 "modelUsageProvider": "anthropic",
             },
         ),
@@ -786,7 +785,6 @@ async def test_asterisk_form_policy_allow_still_enforces_public_destination(
                 "ask": [],
                 "unknownPolicy": "allow",
             },
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
     flow = real_flow(
@@ -1253,35 +1251,6 @@ async def test_firewall_permission_allows_matched(
     assert flow.metadata[metadata_keys.FIREWALL_PERMISSION] == "read-repos"
     assert flow.metadata[metadata_keys.FIREWALL_RULE_MATCH] == "GET /repos/{owner}/{repo}"
     assert flow.metadata[metadata_keys.FIREWALL_PARAMS] == {"owner": "octocat", "repo": "hello"}
-
-
-async def test_request_stream_metadata_error_preserves_upstream_binding(
-    tmp_path, real_flow, mitm_ctx
-):
-    reg_path = _write_github_firewall_registry(tmp_path)
-    flow = real_flow(
-        with_response=False,
-        client_ip="10.200.0.5",
-        host="api.github.com",
-        path="/repos/octocat/hello",
-    )
-    flow.metadata[metadata_keys.REQUEST_STREAM_STATE] = {}
-    seed_server_binding(
-        flow.server_conn,
-        client=flow.client_conn,
-        host="api.github.com",
-        port=443,
-        kinds=frozenset(("connector_auth",)),
-        original_address=("api.github.com", 443),
-    )
-
-    with (
-        mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"),
-        pytest.raises(KeyError, match="total_bytes"),
-    ):
-        await mitm_addon.request(flow)
-
-    assert flow.server_conn.id in upstream_destination_binding.binding_snapshot_for_tests()
 
 
 @pytest.mark.parametrize(
