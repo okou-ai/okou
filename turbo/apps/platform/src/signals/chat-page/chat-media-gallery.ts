@@ -1,4 +1,4 @@
-import { command, computed, state, type State } from "ccstate";
+import { command, computed, state } from "ccstate";
 import type { Element, ElementContent, Root, RootContent } from "hast";
 import { isSafeMediaUrl } from "../../lib/media-url.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
@@ -14,60 +14,14 @@ interface MediaSource {
   readonly poster?: string;
 }
 
-interface Measurement {
+interface Display {
   readonly url: string;
-  readonly ratio: number;
-  readonly status: "preview" | "ready" | "failed";
+  readonly status: "ready" | "failed";
 }
 
-function createMeasurements() {
-  // Keep a thumbnail's dimensions even after its row becomes a standalone
-  // image and the strip unmounts. The active frame never resizes a group.
-  const ratio$ = state(0);
-  const display$ = state<Measurement | undefined>(undefined);
-  return {
-    ratio$: computed((get) => {
-      return get(ratio$);
-    }),
-    rememberRatio$: command(({ get, set }, width: number, height: number) => {
-      if (!get(ratio$) && width > 0 && height > 0) {
-        set(ratio$, width / height);
-      }
-    }),
-    display$: computed((get) => {
-      return get(display$);
-    }),
-    measured$: command(
-      (
-        { get, set },
-        url: string,
-        width: number,
-        height: number,
-        preview = false,
-      ) => {
-        const current = get(display$);
-        // A cached placeholder can finish after the selected frame.
-        if (preview && current?.url === url && current.status !== "preview") {
-          return;
-        }
-        if (width <= 0 || height <= 0) {
-          const ratio = current?.url === url ? current.ratio : 0;
-          set(display$, { url, ratio, status: "failed" });
-          return;
-        }
-        set(display$, {
-          url,
-          ratio: width / height,
-          status: preview ? "preview" : "ready",
-        });
-      },
-    ),
-  };
-}
-
-function createSelection(sequence$: State<number>) {
-  const measurements = createMeasurements();
-  const chosenAt$ = state(0);
+function createSelection() {
+  const selectedUrl$ = state<string | undefined>(undefined);
+  const display$ = state<Display | undefined>(undefined);
   const outgoing$ = state<{ url: string; full: boolean } | null>(null);
   const start$ = state<{ x: number; y: number } | null>(null);
   const drag$ = state(0);
@@ -76,8 +30,8 @@ function createSelection(sequence$: State<number>) {
       const target = row.items[index];
       const previous = row.items[row.index];
       if (target && previous && target !== previous) {
-        set(target.selection.choose$);
-        const loaded = get(measurements.display$);
+        set(selectedUrl$, target.url);
+        const loaded = get(display$);
         const immediate = window.matchMedia(
           "(prefers-reduced-motion: reduce)",
         ).matches;
@@ -96,14 +50,14 @@ function createSelection(sequence$: State<number>) {
     },
   );
   return {
-    ...measurements,
-    chosenAt$: computed((get) => {
-      return get(chosenAt$);
+    selectedUrl$: computed((get) => {
+      return get(selectedUrl$);
     }),
-    choose$: command(({ get, set }) => {
-      const next = get(sequence$) + 1;
-      set(sequence$, next);
-      set(chosenAt$, next);
+    display$: computed((get) => {
+      return get(display$);
+    }),
+    setDisplay$: command(({ set }, display: Display) => {
+      set(display$, display);
     }),
     outgoing$: computed((get) => {
       return get(outgoing$);
@@ -177,68 +131,15 @@ function createSelection(sequence$: State<number>) {
 export interface ChatMedia extends MediaSource {
   readonly threadId: string;
   readonly eventId: string;
-  readonly selection: ReturnType<typeof createSelection>;
-}
-
-export interface ChatMediaRow {
-  readonly items: readonly ChatMedia[];
-  readonly index: number;
-  readonly selection: ReturnType<typeof createSelection>;
-  readonly ratio: number;
 }
 
 export interface ChatMediaGallery {
   readonly items: readonly ChatMedia[];
-  readonly rows$: ReturnType<typeof createRows>;
+  readonly selection: ReturnType<typeof createSelection>;
 }
 
-// New thumbnail measurements can move row boundaries after a click. Each
-// row shows its most recently chosen item, or its first item by default.
-function createRows(items: readonly ChatMedia[]) {
-  return computed((get): ChatMediaRow[] => {
-    const rows: ChatMediaRow[] = [];
-    let start = 0;
-    let anchor = 0;
-    let narrowest = Infinity;
-    let widest = 0;
-    let latest = 0;
-    let selected = 0;
-    function append(end: number) {
-      const first = items[start];
-      if (first) {
-        rows.push({
-          items: items.slice(start, end),
-          index: selected,
-          selection: first.selection,
-          ratio: anchor,
-        });
-      }
-    }
-    for (const [index, item] of items.entries()) {
-      const ratio = get(item.selection.ratio$);
-      if (ratio) {
-        narrowest = Math.min(narrowest, ratio);
-        widest = Math.max(widest, ratio);
-        if (widest * 10 > narrowest * 11) {
-          append(index);
-          start = index;
-          narrowest = ratio;
-          widest = ratio;
-          anchor = ratio;
-          latest = 0;
-          selected = 0;
-        }
-        anchor ||= ratio;
-      }
-      const chosenAt = get(item.selection.chosenAt$);
-      if (chosenAt > latest) {
-        latest = chosenAt;
-        selected = index - start;
-      }
-    }
-    append(items.length);
-    return rows;
-  });
+export interface ChatMediaRow extends ChatMediaGallery {
+  readonly index: number;
 }
 
 declare module "hast" {
@@ -401,15 +302,9 @@ function splitParagraph(node: Element): Element[] {
 
 export function createChatMediaGalleries(threadId: string) {
   // Selection belongs to this occurrence, including across streaming reparses.
-  const sequence$ = state(0);
-  const registry = createCardSignalsRegistry(
-    (key: string) => {
-      return key;
-    },
-    () => {
-      return createSelection(sequence$);
-    },
-  );
+  const registry = createCardSignalsRegistry((key: string) => {
+    return key;
+  }, createSelection);
   return command(({ set }, tree: Root, eventId: string) => {
     let ordinal = 0;
     function group<T extends RootContent>(children: T[]): (T | Element)[] {
@@ -442,11 +337,15 @@ export function createChatMediaGalleries(threadId: string) {
             items = [];
             seen.clear();
             ordinal++;
+            const selection = set(
+              registry.register$,
+              JSON.stringify([eventId, ordinal, item.url]),
+            );
             active = {
               type: "element",
               tagName: "div",
               properties: {},
-              data: { mediaGallery: { items, rows$: createRows(items) } },
+              data: { mediaGallery: { items, selection } },
               children: [],
             };
             result.push(active);
@@ -454,11 +353,7 @@ export function createChatMediaGalleries(threadId: string) {
           // Keep original nodes discoverable by folded-work and artifact navigation.
           active.children.push(part);
           if (!seen.has(item.url)) {
-            const selection = set(
-              registry.register$,
-              JSON.stringify([eventId, ordinal, item.url]),
-            );
-            items.push({ ...item, threadId, eventId, selection });
+            items.push({ ...item, threadId, eventId });
             seen.add(item.url);
           }
         }
