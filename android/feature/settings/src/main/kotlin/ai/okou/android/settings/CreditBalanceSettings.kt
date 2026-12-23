@@ -162,7 +162,6 @@ class CreditBalanceSettings(
     private var workspaceAccessConfirmed = false
     private var workspaceMembersRequested = false
     private var orgMembersSkipAdminCheck = false
-    private var orgMembersAccessConfirmed = false
 
     private val usagePackRead =
         CoalescedRead(
@@ -296,8 +295,6 @@ class CreditBalanceSettings(
             canRead = ::canReadOrgMembers,
             onStart = {
                 orgMembersDismissed.promoteOnStart()
-                orgMembersAccessConfirmed = orgMembersSkipAdminCheck
-                orgMembersSkipAdminCheck = false
                 val fresh = orgMembersSnapshots.getFresh(Unit)
                 mutable.update { current ->
                     if (!current.showWorkspaceCredits) current
@@ -315,11 +312,12 @@ class CreditBalanceSettings(
             },
             read = {
                 orgMembersDismissed.promoteOnStart()
-                if (!orgMembersAccessConfirmed) {
-                    if (!confirmWorkspaceCreditAccess(orgMembersDismissed.active)) {
-                        return@CoalescedRead null
-                    }
-                    orgMembersAccessConfirmed = true
+                // A retry can consume a new invalidation. Only the first attempt can
+                // share the workspace balance's role check.
+                if (orgMembersSkipAdminCheck) {
+                    orgMembersSkipAdminCheck = false
+                } else if (!confirmWorkspaceCreditAccess(orgMembersDismissed.active)) {
+                    return@CoalescedRead null
                 }
                 service.orgMembers()
             },
@@ -569,7 +567,7 @@ class CreditBalanceSettings(
 
     private fun refreshOrgMembers(dismissedAtStart: Long?, skipAdminCheck: Boolean) {
         if (!canReadOrgMembers()) return
-        if (!orgMembersRead.running) orgMembersSkipAdminCheck = skipAdminCheck
+        orgMembersSkipAdminCheck = skipAdminCheck
         orgMembersDismissed.record(dismissedAtStart, orgMembersRead.running)
         orgMembersRead.refresh()
     }

@@ -5,6 +5,7 @@ import ai.okou.android.state.SettingsDestination as Dest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withContext
 import org.junit.Assert.*
@@ -168,6 +169,38 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             assertNull(balance.value.memberCredits.value)
             assertEquals(3, service.directoryReads)
         }
+
+    @Test
+    fun resyncDuringDirectoryBackoffRechecksAccessBeforeRetrying() = withSettingsSession { api ->
+        val service = CreditService(api.service)
+        var admin = true
+        val model =
+            settings(
+                api,
+                admin = true,
+                service = service,
+                readWorkspaceAdmin = { admin },
+                realtimeInvalidations = changes,
+            )
+        val balance = model.creditBalance.state
+        showAndRun(model, Dest.MemberCreditBalances)
+        service.awaitDirectory = { throw http(503, retryAfter = 1) }
+        changes.emit(billing)
+        runCurrent()
+        assertEquals(2, service.directoryReads)
+        assertTrue(balance.value.showMemberCreditBalances)
+
+        admin = false
+        service.awaitDirectory = {}
+        changes.emit(resync)
+        runCurrent()
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertFalse(balance.value.showWorkspaceCredits)
+        assertNull(balance.value.orgMembers.value)
+        assertNull(balance.value.memberCredits.value)
+        assertEquals(2, service.directoryReads)
+    }
 
     @Test
     fun demotionDiscardsLateDirectoryAndQueuedUpdatesWhilePersonalCreditsKeepRefreshing() =
