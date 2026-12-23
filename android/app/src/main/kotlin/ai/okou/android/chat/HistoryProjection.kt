@@ -76,7 +76,6 @@ data class HistoryBlock(
     val inlineReference: HistoryInlineReference? = null,
     val feedback: HistoryFeedback? = null,
     val questionAnswer: HistoryQuestionAnswer? = null,
-    internal val annotatedFileId: String? = null,
     internal val voiceClipIds: List<String> = emptyList(),
     val workflowRecap: HistoryWorkflowRecap? = null,
 ) {
@@ -91,8 +90,8 @@ data class HistoryBlock(
     }
 }
 
-internal fun ChatAttachmentReference.historyBlock(annotatedFileId: String? = null) =
-    HistoryBlock(HistoryBlockKind.Attachment, "", filename, this, annotatedFileId = annotatedFileId)
+internal fun ChatAttachmentReference.historyBlock() =
+    HistoryBlock(HistoryBlockKind.Attachment, "", filename, this)
 
 data class HistoryMessage(
     val id: String,
@@ -547,7 +546,12 @@ private fun JsonObject.fileBlock(): HistoryBlock {
             ("annotatedFileId" in this && annotatedId.isNullOrBlank())
     )
         return reference("filenameSnapshot")
-    return ChatAttachmentReference(id, name, mime).historyBlock(annotatedId)
+    if (annotatedId != null) {
+        val stem = name.substringBeforeLast('.').ifEmpty { name }
+        return ChatAttachmentReference(annotatedId, "$stem.annotated.png", "image/png")
+            .historyBlock()
+    }
+    return ChatAttachmentReference(id, name, mime).historyBlock()
 }
 
 private const val SuggestionContextPrefix = "Okou suggestion context v1:\n"

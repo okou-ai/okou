@@ -66,8 +66,7 @@ selected messages in conversation order.
   literal without uploading workspace files; keep private internal context,
   run provenance, and source identifiers hidden; show full wrapping trigger
   subjects (and workflow brief/name above attachment-only workflow triggers);
-  label annotated images with `.annotated.png` (matching the shared PNG without
-  altering the chat attachment); warn with `The link may include content you
+  warn with `The link may include content you
   can’t preview.` in the status slot above `Create link` whenever selected
   content contains unsupported placeholders or titles that may rewrite into
   managed file links.

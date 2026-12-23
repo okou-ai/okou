@@ -186,7 +186,6 @@ import {
 } from "./composer-template-catalog.ts";
 
 import { CustomTemplatePreviewSlot } from "./custom-template-preview-slot.tsx";
-import { ImageAnnotationEditor } from "./image-annotation-editor.tsx";
 import { useComposerPaidToolNotice } from "./paid-tool-notice.tsx";
 import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
 import {
@@ -2813,35 +2812,12 @@ function toRestorableAttachments(
     contentType: string;
     size: number;
   }[],
-  userMessage: UserMessageDocument | undefined,
 ): RestorableAttachment[] {
-  const filePartById = new Map(
-    (userMessage?.parts ?? []).flatMap((part) => {
-      return part.type === "file" ? [[part.fileId, part] as const] : [];
-    }),
+  return attachments.filter(
+    (attachment): attachment is typeof attachment & { readonly id: string } => {
+      return attachment.id !== null;
+    },
   );
-  return attachments
-    .filter(
-      (
-        attachment,
-      ): attachment is typeof attachment & { readonly id: string } => {
-        return attachment.id !== null;
-      },
-    )
-    .map((attachment) => {
-      const part = filePartById.get(attachment.id);
-      return {
-        id: attachment.id,
-        url: attachment.url,
-        filename: attachment.filename,
-        contentType: attachment.contentType,
-        size: attachment.size,
-        ...(part?.annotatedFileId
-          ? { annotatedFileId: part.annotatedFileId }
-          : {}),
-        ...(part?.annotations ? { annotations: part.annotations } : {}),
-      };
-    });
 }
 
 function restoreChatClipboardPayload({
@@ -2867,10 +2843,7 @@ function restoreChatClipboardPayload({
   const userMessage = shouldUseUserMessage(payload.userMessage)
     ? payload.userMessage
     : undefined;
-  const persistedAttachments = toRestorableAttachments(
-    payload.attachments,
-    userMessage,
-  );
+  const persistedAttachments = toRestorableAttachments(payload.attachments);
   if (!userMessage && persistedAttachments.length === 0) {
     return false;
   }
@@ -2894,8 +2867,7 @@ function restoreChatClipboardPayload({
     insertPromptMarkdown(payload.text);
   }
   if (persistedAttachments.length > 0) {
-    // Restoration owns persistence once availability and annotated copies have
-    // settled. Do not race it with a save of the temporary placeholders.
+    // Save after checking availability so temporary placeholders stay local.
     restoreAttachments(persistedAttachments);
   } else {
     onDraftChange?.();
@@ -3671,7 +3643,6 @@ function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
   return (
     <AttachmentChips
       attachments={attachments}
-      previewHost={signals}
       onRemove={(attachment) => {
         removeAttachment(attachment);
         notifyDraftChanged();
@@ -3979,7 +3950,6 @@ export function ChatComposer({
         {showPendingItems && <PendingItemsStrip signals={signals} />}
 
         <ComposerCard signals={signals} layout={layout} />
-        <ImageAnnotationEditor signals={signals.imageAnnotation} />
       </div>
     </>
   );

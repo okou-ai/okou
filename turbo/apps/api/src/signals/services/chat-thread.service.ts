@@ -1,8 +1,6 @@
+import { readStoredDraft } from "./stored-draft";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
-import {
-  readStoredDraftMessage,
-  type SuggestionPreset,
-} from "@okouai/api-contracts/validators/chat-threads";
+import type { SuggestionPreset } from "@okouai/api-contracts/validators/chat-threads";
 
 import { db$, writeDb$ } from "../external/db";
 import {
@@ -14,15 +12,14 @@ import { reconcileAutomationEventWatches$ } from "./automation-event-watch-lifec
 import { array, boolean, object, string, uuid, unknown as zUnknown } from "zod";
 import { chatRelations } from "@okouai/db/schema/chat-relation";
 import { command, computed, type Computed } from "ccstate";
-import {
-  type ChatThreadDraft,
-  type ChatThreadWorkspace,
-  type CodexServiceTier,
-  type PersistedAttachment,
-  type UserMessageInputDocument,
-  type Indicator,
-  type Indicators,
-  persistedAttachmentSchema,
+import type {
+  ChatThreadDraft,
+  ChatThreadWorkspace,
+  CodexServiceTier,
+  PersistedAttachment,
+  UserMessageInputDocument,
+  Indicator,
+  Indicators,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -106,11 +103,7 @@ export function chatThreadDraft(args: {
     });
     return {
       ...(marker ? { suggestionPreset: marker.preset } : {}),
-      draftUserMessage: readStoredDraftMessage(draft.draftUserMessage),
-      draftAttachments: persistedAttachmentSchema
-        .array()
-        .nullable()
-        .parse(draft.draftAttachments),
+      ...readStoredDraft(draft),
     };
   });
 }

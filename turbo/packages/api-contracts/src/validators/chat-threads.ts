@@ -33,121 +33,6 @@ export const CHAT_THREAD_USAGE_RUN_LIMIT = 100;
 export const MODEL_FIRST_SELECTION_PROVIDER_ID =
   "00000000-0000-4000-8000-000000000000";
 
-const annotationPointSchema = object({
-  x: number(),
-  y: number(),
-});
-
-const annotationRectSchema = object({
-  x: number(),
-  y: number(),
-  width: number(),
-  height: number(),
-});
-
-/**
- * Ink is stored as a literal hex rather than a palette enum: the palette is a
- * design decision that will move, and an enum would turn every future palette
- * edit into a read migration for annotations already sitting in the database.
- * The client picks from `ANNOTATION_INKS`; this boundary only rejects garbage.
- */
-const annotationInkSchema = string().regex(/^#[0-9A-Fa-f]{6}$/);
-
-/**
- * One mark drawn on an attached image.
- *
- * Geometry is normalized to the image's own 0..1 space, never pixels, so a mark
- * survives every rescale it passes through — the 36px composer chip, the editor
- * canvas at whatever zoom, and the flatten that renders at the image's native
- * resolution. `note` is the sentence the user attached to that mark; it is what
- * reaches the agent as text, separately from the pixels.
- *
- * `ordinal` is the number drawn on the mark and quoted back to the agent. It is
- * stored rather than derived from position because deleting a mark must not
- * renumber the ones the user has already talked about; the freed number is
- * handed to the next new mark instead. Absent on marks saved before this.
- */
-const markOrdinalSchema = number().int().positive().optional();
-
-export const imageAnnotationMarkSchema = discriminatedUnion("shape", [
-  object({
-    id: string(),
-    ordinal: markOrdinalSchema,
-    shape: literal("box"),
-    rect: annotationRectSchema,
-    ink: annotationInkSchema,
-    note: string().optional(),
-  }),
-  object({
-    id: string(),
-    ordinal: markOrdinalSchema,
-    shape: literal("arrow"),
-    from: annotationPointSchema,
-    to: annotationPointSchema,
-    ink: annotationInkSchema,
-    note: string().optional(),
-  }),
-  object({
-    id: string(),
-    ordinal: markOrdinalSchema,
-    shape: literal("pen"),
-    points: array(annotationPointSchema),
-    ink: annotationInkSchema,
-    note: string().optional(),
-  }),
-  object({
-    id: string(),
-    ordinal: markOrdinalSchema,
-    shape: literal("text"),
-    at: annotationPointSchema,
-    text: string(),
-    ink: annotationInkSchema,
-    /**
-     * Type size as a multiple of the base label size, set by dragging a corner
-     * of the label. Absent means 1: a mark placed before the handles existed,
-     * or one nobody resized.
-     */
-    scale: number().min(0.5).max(4).optional(),
-  }),
-  // Highlight and redact carry no ink: a highlight is always the one yellow
-  // wash, and a redaction is an opaque neutral block — colouring either would
-  // make it read as a mark instead of as a state of the image.
-  object({
-    id: string(),
-    ordinal: markOrdinalSchema,
-    shape: literal("highlight"),
-    rect: annotationRectSchema,
-    note: string().optional(),
-  }),
-  object({
-    id: string(),
-    ordinal: markOrdinalSchema,
-    shape: literal("redact"),
-    rect: annotationRectSchema,
-  }),
-]);
-
-export const imageAnnotationSchema = object({
-  marks: array(imageAnnotationMarkSchema),
-  /** Normalized crop applied before the marks are drawn. */
-  crop: annotationRectSchema.optional(),
-});
-
-/**
- * Filename the rendered derivative is uploaded under, derived from the
- * original so the pair reads together in any list that shows both.
- *
- * This shared helper keeps the app's filename aligned with the API's artifact
- * lookup hint. Two independently deployed copies
- * would drift silently: the exact-key lookup would miss and degrade into a
- * prefix listing while the agent prompt showed a name no artifact has.
- */
-export function annotatedImageFilename(filename: string): string {
-  const dot = filename.lastIndexOf(".");
-  const stem = dot > 0 ? filename.slice(0, dot) : filename;
-  return `${stem}.annotated.png`;
-}
-
 /**
  * Attachment metadata persisted in chat_threads.draft_attachments.
  *
@@ -574,10 +459,6 @@ const sharedContentParts = [
     fileId: string().min(1),
     filenameSnapshot: string().min(1),
     contentType: string().min(1),
-    /** Rendered derivative produced from the original file and annotations. */
-    annotatedFileId: string().min(1).optional(),
-    /** Editable marks sufficient to reconstruct the confirmed result. */
-    annotations: imageAnnotationSchema.optional(),
   }).strict(),
 ] as const;
 

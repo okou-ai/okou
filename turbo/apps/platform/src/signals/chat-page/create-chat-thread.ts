@@ -675,12 +675,8 @@ const registerUserMessageRenderDocument$ = command(
               }
               const attachment = {
                 filename: part.filenameSnapshot,
-                url: canonicalUserMessageFileUrl(
-                  part.annotatedFileId ?? part.fileId,
-                ),
-                contentType: part.annotatedFileId
-                  ? "image/png"
-                  : part.contentType,
+                url: canonicalUserMessageFileUrl(part.fileId),
+                contentType: part.contentType,
               };
               rendered = {
                 type: part.type,

@@ -71,12 +71,16 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
         let filename = part.filenameSnapshot, !filename.isEmpty,
         let contentType = part.contentType, !contentType.isEmpty
       else { throw ChatError.invalidContract("Attachment identity or metadata is missing.") }
-      return [
-        ChatMessageAttachment(
-          id: id, filename: filename,
-          contentType: part.annotatedFileId == nil ? contentType : "image/png",
-          renderedFileID: part.annotatedFileId)
-      ]
+      if let rendered = part.annotatedFileId {
+        guard !rendered.isEmpty else { throw ChatError.invalidContract("Missing image ID.") }
+        let dot = filename.lastIndex(of: ".")
+        let stem = dot.flatMap { $0 == filename.startIndex ? nil : String(filename[..<$0]) }
+        return [
+          ChatMessageAttachment(
+            id: rendered, filename: (stem ?? filename) + ".annotated.png", contentType: "image/png")
+        ]
+      }
+      return [ChatMessageAttachment(id: id, filename: filename, contentType: contentType)]
     }
   }
 
@@ -121,7 +125,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
     public let source: FeedbackSource?
     public let selectedModel: String?
     public let serviceTier: String?
-    public let annotatedFileId: String?
+    fileprivate let annotatedFileId: String?
     public struct VoiceClip: Decodable, Equatable, Sendable {
       public let fileId: String
     }
@@ -190,7 +194,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       workflowId: String? = nil, automationBrief: String? = nil,
       quote: String? = nil, note: [Part]? = nil, source: FeedbackSource? = nil,
       eventId: String? = nil, range: FeedbackRange? = nil,
-      selectedModel: String? = nil, serviceTier: String? = nil, annotatedFileId: String? = nil
+      selectedModel: String? = nil, serviceTier: String? = nil
     ) {
       self.clips = nil
       self.type = type
@@ -218,7 +222,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       self.source = source
       self.selectedModel = selectedModel
       self.serviceTier = serviceTier
-      self.annotatedFileId = annotatedFileId
+      self.annotatedFileId = nil
     }
 
     public var displayText: String {

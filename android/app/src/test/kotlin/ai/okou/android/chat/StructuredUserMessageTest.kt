@@ -442,7 +442,7 @@ class StructuredUserMessageTest {
             message(
                 eventParts(filePart("marked", "updated.png", "image/png"), id = "second", seq = 2),
             )
-        assertEquals(".photo", first.blocks.userSummaryText())
+        assertEquals(".photo.annotated.png", first.blocks.userSummaryText())
         val rows = listOf(ConversationMessage(second), ConversationMessage(first))
         assertEquals(
             ".photo.annotated.png",

@@ -185,27 +185,6 @@
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out"
     },
-    "annotation": {
-      "attach": "Attach marks",
-      "draftOnly": "Marks stay in the draft — you can change them until you send",
-      "inkLabel": "Ink {{color}}",
-      "notePlaceholder": "What should change?",
-      "open": "Annotate",
-      "preparingCopy": "Preparing the marked-up copy of {{filename}}",
-      "redo": "Redo",
-      "removeMark": "Remove mark",
-      "retryCopy": "Retry the marked-up copy of {{filename}}",
-      "subtitle_one": "{{count}} mark",
-      "subtitle_other": "{{count}} marks",
-      "textPlaceholder": "Type here",
-      "tools": {
-        "arrow": "Arrow",
-        "box": "Box",
-        "pen": "Draw",
-        "text": "Text"
-      },
-      "undo": "Undo"
-    },
     "attachments": {
       "cancelUpload": "Cancel upload {{filename}}",
       "download": "Download {{filename}}",

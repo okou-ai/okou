@@ -185,27 +185,6 @@
       "zoomIn": "ज़ूम इन",
       "zoomOut": "ज़ूम आउट"
     },
-    "annotation": {
-      "attach": "चिह्न संलग्न करें",
-      "draftOnly": "चिह्न ड्राफ़्ट में रहते हैं — भेजने तक बदल सकते हैं",
-      "inkLabel": "रंग {{color}}",
-      "notePlaceholder": "क्या बदलना चाहिए?",
-      "open": "टिप्पणी करें",
-      "preparingCopy": "{{filename}} की चिह्नित प्रति तैयार हो रही है",
-      "redo": "फिर से करें",
-      "removeMark": "चिह्न हटाएँ",
-      "retryCopy": "{{filename}} की चिह्नित प्रति फिर से बनाएँ",
-      "subtitle_one": "{{count}} चिह्न",
-      "subtitle_other": "{{count}} चिह्न",
-      "textPlaceholder": "यहाँ लिखें",
-      "tools": {
-        "arrow": "तीर",
-        "box": "बॉक्स",
-        "pen": "बनाएँ",
-        "text": "टेक्स्ट"
-      },
-      "undo": "पूर्ववत करें"
-    },
     "attachments": {
       "cancelUpload": "अपलोड {{filename}} रद्द करें",
       "download": "{{filename}} डाउनलोड करें",

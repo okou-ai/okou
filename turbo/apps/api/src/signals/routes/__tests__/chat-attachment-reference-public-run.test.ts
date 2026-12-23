@@ -12,7 +12,7 @@ import { createRouteMocks } from "./helpers/route-test";
 const context = testContext();
 
 test(
-  "chat-events-attachment-lookups-001 preserves an annotated derivative and a plain reference to the same original",
+  "chat-events-attachment-lookups-001 looks up each distinct image once when a reference is repeated",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const owner = await publicChatActor(context, { stripeTransport: "http" });
@@ -44,9 +44,9 @@ test(
       });
       return { id: prepared.id, filename, contentType, key };
     }
-    const [original, annotated] = await Promise.all([
+    const [original, detail] = await Promise.all([
       upload("diagram.png", bucket),
-      upload("diagram-annotated.png", bucket),
+      upload("diagram-detail.png", bucket),
     ]);
     const base = {
       type: "file" as const,
@@ -54,21 +54,11 @@ test(
       filenameSnapshot: original.filename,
       contentType: original.contentType,
     };
-    const annotatedPart = {
-      ...base,
-      annotatedFileId: annotated.id,
-      annotations: {
-        marks: [
-          {
-            id: "owner-review",
-            ordinal: 1,
-            shape: "box" as const,
-            rect: { x: 0.1, y: 0.1, width: 0.4, height: 0.4 },
-            ink: "#FF3B30",
-            note: "Review this diagram section",
-          },
-        ],
-      },
+    const detailPart = {
+      type: "file" as const,
+      fileId: detail.id,
+      filenameSnapshot: detail.filename,
+      contentType: detail.contentType,
     };
     const before = context.mocks.s3.send.mock.calls.length;
     const sent = await owner.sendChatRun(actor, {
@@ -76,7 +66,8 @@ test(
       userMessage: {
         version: 1,
         parts: [
-          annotatedPart,
+          detailPart,
+          base,
           base,
           { type: "text", text: "Compare the selected area with the diagram" },
         ],
@@ -84,7 +75,7 @@ test(
     });
     const input = await owner.executionInput(sent.runId);
     expect(input.prompt).toContain(original.id);
-    expect(input.prompt).toContain(annotated.id);
+    expect(input.prompt).toContain(detail.id);
     createRouteMocks(context).clerk.session(
       actor.userId,
       actor.orgId,
@@ -103,7 +94,8 @@ test(
       );
     }
     expect(event.userMessage.parts).toStrictEqual([
-      annotatedPart,
+      detailPart,
+      base,
       base,
       { type: "text", text: "Compare the selected area with the diagram" },
       presentationPreferenceContextPart({ format: null }),
@@ -121,7 +113,7 @@ test(
     ).toHaveLength(1);
     expect(
       metadata.filter((key) => {
-        return key === annotated.key;
+        return key === detail.key;
       }),
     ).toHaveLength(1);
   },

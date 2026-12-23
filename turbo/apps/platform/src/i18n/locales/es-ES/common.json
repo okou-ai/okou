@@ -186,28 +186,6 @@
       "zoomIn": "Acercar",
       "zoomOut": "Alejar"
     },
-    "annotation": {
-      "attach": "Adjuntar marcas",
-      "draftOnly": "Las marcas se quedan en el borrador — puedes cambiarlas hasta enviar",
-      "inkLabel": "Color {{color}}",
-      "notePlaceholder": "¿Qué debería cambiar?",
-      "open": "Anotar",
-      "preparingCopy": "Preparando la copia con marcas de {{filename}}",
-      "redo": "Rehacer",
-      "removeMark": "Eliminar marca",
-      "retryCopy": "Reintentar la copia con marcas de {{filename}}",
-      "subtitle_one": "{{count}} marca",
-      "subtitle_many": "{{count}} marcas",
-      "subtitle_other": "{{count}} marcas",
-      "textPlaceholder": "Escribe aquí",
-      "tools": {
-        "arrow": "Flecha",
-        "box": "Rectángulo",
-        "pen": "Dibujar",
-        "text": "Texto"
-      },
-      "undo": "Deshacer"
-    },
     "attachments": {
       "cancelUpload": "Cancelar la subida {{filename}}",
       "download": "Descargar {{filename}}",

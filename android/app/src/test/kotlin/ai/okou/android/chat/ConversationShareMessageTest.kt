@@ -440,7 +440,7 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
     }
 
     @Test
-    fun shareUsesPublicSuggestionAndAnnotatedImageWithoutChangingTheChat() {
+    fun shareUsesTheSameImageAsTheChatAndPublicSuggestionText() {
         val context =
             """{"suggestionId":"$CHAT_PERSONAL","draftId":"$HISTORY_RUN","optionId":"custom","titleSnapshot":"Review plan","rationaleSnapshot":"Before publishing","contextVersion":"active","attachmentIds":[]}"""
         val metadata = JsonPrimitive("Okou suggestion context v1:\n$context")
@@ -454,8 +454,8 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
             )
         val blocks = projectUserMessageBlocks(document)
         val message = HistoryMessage("input", HISTORY_RUN, HistoryRole.User, blocks)
-        assertEquals("Original quote\n/review\nplan.v2.jpg", blocks.userSummaryText())
-        assertEquals("original", blocks.first().attachment?.id)
+        assertEquals("Original quote\n/review\nplan.v2.annotated.png", blocks.userSummaryText())
+        assertEquals("marked", blocks.first().attachment?.id)
         assertFalse(message.hasIncompleteSharePreview())
         var selecting by mutableStateOf(true)
         setShareContent {

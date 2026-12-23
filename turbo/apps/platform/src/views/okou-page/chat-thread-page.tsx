@@ -5568,9 +5568,7 @@ function PagedUserGroup({
   );
 }
 
-// The clipboard uses the original file (including its editable message metadata),
-// not the PNG rendered for a marked image. Preserve each occurrence and the
-// last filename for a repeated ID.
+// Preserve each occurrence and the last filename for a repeated ID.
 function clipboardAttachmentsFromUserMessage(
   document: UserMessageDocument,
 ): ChatClipboardAttachment[] {

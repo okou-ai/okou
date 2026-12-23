@@ -54,8 +54,6 @@ import {
   draftWriteFields,
   draftReceiptSchema,
   CHAT_THREAD_USAGE_RUN_LIMIT,
-  imageAnnotationMarkSchema,
-  imageAnnotationSchema,
   persistedAttachmentSchema,
   chatThreadEventIdSchema,
   chatThreadServiceTierSchema,
@@ -84,7 +82,6 @@ import {
 export {
   CHAT_THREAD_USAGE_RUN_LIMIT,
   MODEL_FIRST_SELECTION_PROVIDER_ID,
-  annotatedImageFilename,
   chatThreadServiceTierSchema,
   chatThreadSnapshotArchiveSchema,
   chatFollowupsContentDocumentSchema,
@@ -148,8 +145,6 @@ const attachFileSchema = object({
   filename: string(),
   contentType: string(),
   size: number(),
-  annotatedFileId: string().optional(),
-  annotations: imageAnnotationSchema.optional(),
 });
 
 const assetMaterializationSchema = discriminatedUnion("status", [
@@ -1429,8 +1424,6 @@ export {
   persistedAttachmentSchema,
   attachFileSchema,
   resolvedAttachFileSchema,
-  imageAnnotationSchema,
-  imageAnnotationMarkSchema,
   chatThreadArtifactFileSchema,
   chatThreadArtifactGoogleDriveRecoverySchema,
   chatThreadArtifactGoogleDriveSyncSchema,
@@ -1523,9 +1516,6 @@ export type ChatUsageEvent = Extract<
 >;
 export type ChatEventUsagePayload = zInfer<typeof chatEventUsagePayloadSchema>;
 export type PersistedAttachment = zInfer<typeof persistedAttachmentSchema>;
-export type ImageAnnotation = zInfer<typeof imageAnnotationSchema>;
-export type ImageAnnotationMark = zInfer<typeof imageAnnotationMarkSchema>;
-export type ImageAnnotationMarkShape = ImageAnnotationMark["shape"];
 export type AttachFile = zInfer<typeof attachFileSchema>;
 export type AssetRef = zInfer<typeof assetRefSchema>;
 export type ResolvedAttachFile = zInfer<typeof resolvedAttachFileSchema>;

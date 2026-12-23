@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readStoredDraftMessage } from "../../validators/chat-threads";
+import { readStoredDraftFiles } from "../stored-message-parts";
 
 import {
   chatThreadByIdContract,
@@ -92,6 +94,53 @@ describe("chat message response contract", () => {
     expect(chatThreadDraftSchema.parse(response)).toStrictEqual(response);
   });
 
+  it("restores completed and unfinished image drafts in send order", () => {
+    const file = {
+      type: "file",
+      fileId: "original",
+      filenameSnapshot: "screen.jpg",
+      contentType: "image/jpeg",
+    };
+    const pending = { ...file, annotations: { marks: [] } };
+    const parts = [{ ...pending, annotatedFileId: "png" }, pending];
+    const original = {
+      id: "original",
+      filename: "screen.jpg",
+      url: "https://files.example/screen.jpg",
+      size: 42,
+      contentType: "image/jpeg",
+    };
+    const draft = chatThreadDraftSchema.parse({
+      draftUserMessage: readStoredDraftMessage({ version: 1, parts }),
+      draftAttachments: readStoredDraftFiles(
+        parts,
+        (id) => {
+          return id === original.id ? original : undefined;
+        },
+        "https://api.example",
+      ),
+    });
+    expect(draft.draftAttachments).toStrictEqual([
+      {
+        id: "png",
+        filename: "screen.annotated.png",
+        url: "https://api.example/api/web/file-url?file_id=png",
+        size: 0,
+        contentType: "image/png",
+      },
+      original,
+    ]);
+    expect(draft.draftUserMessage?.parts).toStrictEqual([
+      {
+        type: "file",
+        fileId: "png",
+        filenameSnapshot: "screen.annotated.png",
+        contentType: "image/png",
+      },
+      file,
+    ]);
+  });
+
   it("requires userMessage for non-empty thread drafts", () => {
     expect(
       chatThreadByIdContract.patch.body.safeParse({
@@ -154,24 +203,6 @@ describe("chat thread computer access contract", () => {
         prompt: "Browse from both places",
         computerUseHostId: hostId,
         cloudBrowserEnabled: true,
-      }),
-    ).toMatchObject({ success: false });
-    expect(
-      chatEventsContract.send.body.safeParse({
-        prompt: "Review this image",
-        hasTextContent: true,
-        userMessage: {
-          version: 1,
-          parts: [
-            {
-              type: "file",
-              fileId: "original-file",
-              filenameSnapshot: "billing.png",
-              contentType: "image/png",
-              annotatedFileId: "annotated-file",
-            },
-          ],
-        },
       }),
     ).toMatchObject({ success: false });
     expect(
@@ -376,58 +407,6 @@ describe("chat thread generation template contract", () => {
         ],
       }),
     ).toMatchObject({ success: false });
-  });
-
-  it("stores editable image annotations in drafts and requires the rendered file for sends", () => {
-    const annotations = {
-      marks: [
-        {
-          id: "mark-1",
-          shape: "box" as const,
-          rect: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
-          ink: "#5E6AD2" as const,
-          note: "Tighten this spacing",
-        },
-      ],
-    };
-    const draftUserMessage = {
-      version: 1 as const,
-      parts: [
-        {
-          type: "file" as const,
-          fileId: "original-file",
-          filenameSnapshot: "billing.png",
-          contentType: "image/png",
-          annotations,
-        },
-      ],
-    };
-
-    expect(
-      userMessageInputDocumentSchema.safeParse(draftUserMessage),
-    ).toMatchObject({ success: true });
-    expect(
-      chatEventsContract.send.body.safeParse({
-        prompt: "Review this image",
-        hasTextContent: true,
-        userMessage: draftUserMessage,
-      }),
-    ).toMatchObject({ success: false });
-    expect(
-      chatEventsContract.send.body.safeParse({
-        prompt: "Review this image",
-        hasTextContent: true,
-        userMessage: {
-          ...draftUserMessage,
-          parts: [
-            {
-              ...draftUserMessage.parts[0],
-              annotatedFileId: "annotated-file",
-            },
-          ],
-        },
-      }),
-    ).toMatchObject({ success: true });
   });
 
   it("accepts template parts inside feedback notes", () => {

@@ -410,6 +410,52 @@ describe("canonical row projection preserves the public ChatEvent contract", () 
     }).toThrow();
   });
 
+  it("reads a historical redacted PNG as a single reusable file alongside the original", () => {
+    const original = {
+      type: "file",
+      fileId: "source",
+      filenameSnapshot: "plan.v2.jpg",
+      contentType: "image/jpeg",
+    };
+    const row = canonicalRow({
+      eventType: "input.prompt",
+      contextType: "web",
+      payload: {
+        userMessage: {
+          version: 1,
+          parts: [
+            {
+              ...original,
+              annotatedFileId: "rendered",
+              annotations: {
+                marks: [
+                  {
+                    id: "hide",
+                    shape: "redact",
+                    rect: { x: 0, y: 0, width: 1, height: 0.2 },
+                  },
+                ],
+              },
+            },
+            original,
+          ],
+        },
+      },
+    });
+    const event = chatEventFromRow(row);
+    if (event.eventType !== "input.prompt")
+      throw new Error("Expected user input");
+    expect(event.userMessage.parts).toStrictEqual([
+      {
+        type: "file",
+        fileId: "rendered",
+        filenameSnapshot: "plan.v2.annotated.png",
+        contentType: "image/png",
+      },
+      original,
+    ]);
+  });
+
   it("serializes a canonical interrupt with its target run", () => {
     const target = "00000000-0000-4000-8000-000000000010";
     const projected = chatEventFromRow(

@@ -7,10 +7,7 @@ import type {
   UserMessageInputPart,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { findDocumentTemplateItem } from "@okouai/core/document-template-items";
-import {
-  findPresentationRunbookPackage,
-  listImageStyles,
-} from "@okouai/core/resource-registry";
+import { listImageStyles } from "@okouai/core/resource-registry";
 import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
 import { WORKFLOW_TEMPLATE_ITEMS } from "@okouai/core/workflow-template-items";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -1556,76 +1553,6 @@ describe("CHAT-02: generation templates and attachments", () => {
       );
       const stored = findRunPromptEvent(events, launched.runId);
       expect(stored.userMessage.parts).toContainEqual(filePart);
-    },
-  );
-
-  it(
-    "chat-events-attachments-039 projects one structured annotated file through its rendered derivative",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { actor, s3, tracker } = await setupEntitledMemberWithStorage();
-      const originalId = await uploadTemplateFile(
-        context,
-        actor,
-        s3,
-        { filename: "billing-page.png", contentType: "image/png" },
-        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x01]),
-      );
-      const annotatedId = await uploadTemplateFile(
-        context,
-        actor,
-        s3,
-        { filename: "billing-page.annotated.png", contentType: "image/png" },
-        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x02]),
-      );
-
-      const annotatedFilePart: UserMessageInputPart = {
-        type: "file",
-        fileId: originalId,
-        filenameSnapshot: "billing-page.png",
-        contentType: "image/png",
-        annotatedFileId: annotatedId,
-        annotations: {
-          marks: [
-            {
-              id: "mark-1",
-              ordinal: 1,
-              shape: "box",
-              rect: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
-              ink: "#EF4444",
-              note: "Fix total alignment",
-            },
-          ],
-        },
-      };
-
-      const launched = await fixture.sendChatRun(actor, {
-        prompt: "fix this",
-        userMessage: {
-          version: 1,
-          parts: [annotatedFilePart, { type: "text", text: "fix this" }],
-        },
-      });
-      const exec = await fixture.runExecution(launched.runId);
-      tracker.track(launched.runId, exec.execution.sandboxToken);
-
-      expect(exec.execution.prompt).toContain(
-        `[Web file] billing-page.annotated.png (image/png)\n   [ID] ${annotatedId}`,
-      );
-      expect(exec.execution.prompt).toContain(
-        `[Image annotations]\n${JSON.stringify(annotatedFilePart)}`,
-      );
-      expect(exec.execution.prompt).not.toContain(
-        "[Web file] billing-page.png",
-      );
-
-      const { events } = await fixture.chat.listThreadEvents(
-        actor,
-        launched.threadId,
-      );
-      const stored = findRunPromptEvent(events, launched.runId);
-      expect(stored.userMessage.parts).toContainEqual(annotatedFilePart);
-      expect(findPresentationRunbookPackage(PLAYFUL_LAUNCH_ID)).toBeDefined();
     },
   );
 });

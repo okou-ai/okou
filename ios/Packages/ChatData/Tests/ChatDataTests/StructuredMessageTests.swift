@@ -107,8 +107,9 @@ final class StructuredMessageTests: XCTestCase {
     XCTAssertTrue(history.messages[3].copyText.contains("Please revise it."))
     XCTAssertFalse(history.messages[3].copyText.contains("private-mail-id"))
     XCTAssertEqual(history.messages[4].copyText, "Saved style")
-    XCTAssertEqual(history.messages[5].attachments.first?.id, "original-image")
-    XCTAssertEqual(history.messages[5].attachments.first?.downloadID, "marked-image")
+    XCTAssertEqual(history.messages[5].attachments.first?.id, "marked-image")
+    XCTAssertEqual(history.messages[5].attachments.first?.filename, "marked.annotated.png")
+    XCTAssertEqual(history.messages[5].attachments.first?.contentType, "image/png")
     XCTAssertEqual(
       history.messages[6].userMessage?.bodyParts.map(\.source),
       [
