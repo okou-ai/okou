@@ -13,7 +13,7 @@ internal class DraftSyncSession {
     private var lastAcceptedEventId: String? = null
     var readable = false
 
-    fun loaded(document: ComposerDraft) {
+    private fun loaded(document: ComposerDraft) {
         pendingPatch(null)
         patchBase = document.takeUnless { it["sync"] is JsonObject }
     }
@@ -62,6 +62,7 @@ internal class DraftSyncSession {
         current: EditableComposerDraft,
         document: ComposerDraft,
         pendingEventId: String?,
+        suggestion: ComposerDraft? = null,
     ): EditableComposerDraft? {
         val snapshot = document["sync"] as? JsonObject
         // A read can confirm a PATCH whose response was lost, even after a second send.
@@ -75,20 +76,41 @@ internal class DraftSyncSession {
         // Sending frees the editor. Even after rejection, a refresh of the same baseline
         // can read the handoff we already loaded, without adopting unrelated hidden parts.
         val remote =
-            if (local.structuredParts != null || sameBase) document.structuredContent()
+            if (suggestion != null || local.structuredParts != null || sameBase)
+                document.structuredContent()
             else document.editableContent()
         if (remote == null) return null
+        val submitted =
+            sameBase &&
+                (local.resetAfterSend ||
+                    pendingEventId != null && submission?.eventId == pendingEventId)
+        // The plain editor may have independent edits while a forwarded draft is paused.
+        // Only an explicit handoff can combine the two, and only for an unseen document.
+        val separateEdits =
+            local.dirty &&
+                !sameBase &&
+                local.structuredParts == null &&
+                remote.structuredParts != null
+        val useRemote = !submitted && (!local.dirty || separateEdits)
+        val destination =
+            if (useRemote) local.copy(resetAfterSend = false).refreshed(remote, snapshot)
+            else
+                local.copy(
+                    sync = document.syncForEdit(local),
+                    resetAfterSend = sameBase && local.resetAfterSend,
+                )
+        val updated =
+            if (suggestion == null) destination
+            else
+                destination.prependSuggestion(
+                    suggestion,
+                    if (useRemote) document.messageParts() else null,
+                    local.takeIf { separateEdits },
+                ) ?: return null
+        // A rejected handoff must not advance the baseline or acknowledge a pending PATCH.
         loaded(document)
         if (!sameBase) submission = null
-        if (local.dirty) {
-            return local.copy(
-                sync = document.syncForEdit(local),
-                resetAfterSend = sameBase && local.resetAfterSend,
-            )
-        }
-        if (sameBase && local.resetAfterSend) return local
-        if (pendingEventId != null && submission?.eventId == pendingEventId) return local
-        return local.copy(resetAfterSend = false).refreshed(remote, snapshot)
+        return updated
     }
 
     fun restore(

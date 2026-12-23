@@ -376,6 +376,10 @@ rejected, access-lost, or process exit.
   When sending a draft prepared by For You, a refresh of that draft still
   allows clearing it after acceptance or saving follow-up edits after
   rejection. Leave a replacement with hidden context untouched.
+  If clearing a sent draft fails, adding a For You suggestion must preserve
+  any newer draft. When the saved version matches the sent draft, exclude
+  the sent content and its hidden context.
+  This applies whether or not the user reopens the chat first.
   A failed or unfinished attachment on the next message delays saving that
   message while the previous signed draft can still be cleared.
 - **Acceptance:** Remove spinner immediately and merge seamlessly when history

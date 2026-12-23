@@ -1388,8 +1388,10 @@ saves cannot replace newer local input.
 
 When the server supplies a signed `sync` snapshot, Android sends it with the
 draft in a PUT, keeps the returned snapshot for the next edit and reads the
-draft again when the receipt requests a refresh. A For You suggestion uses
-the snapshot of the destination draft it extends. Pending local edits keep
+draft again when the receipt requests a refresh. For You reads the destination
+through the same per-chat worker as a normal refresh. It reconciles outstanding
+saves and clears before inserting the preset, then persists the resulting draft
+and card choice together. Pending local edits keep
 their original snapshot while sync remains enabled. Home and Project share
 one signed draft during a first send. If creation fails, the restored message
 and follow-up edits use the latest acknowledged snapshot. The server accounts for

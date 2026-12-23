@@ -1235,9 +1235,94 @@ internal class ComposerJournalRecoveryTest : ComposerJournalTestFixture() {
         return model
     }
 
+    private val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+
+    private suspend fun Fixture.sendWithFailedClear(model: ChatComposerModel) {
+        val saved = api.drafts.getValue(path)
+        val previous = api.chats.commandResponse
+        val signed = "sync" in saved
+        val method = if (signed) "PUT" else "PATCH"
+        api.chats.interceptCommandPath(
+            if (signed) path else path.removeSuffix("/draft"),
+            method,
+        ) { request ->
+            api.requests += request
+            MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+        }
+        try {
+            model.send(target)
+            val state = model.awaitSync(ComposerSync.Failed, durable = true)
+            assertEquals(TextDisposition.Accepted, state.entry(target).receipt?.disposition)
+            assertEquals(
+                JsonNull,
+                api.requests.last { it.method == method }.jsonBody()["draftUserMessage"],
+            )
+            assertEquals(saved, api.drafts[path])
+        } finally {
+            api.chats.commandResponse = previous
+        }
+    }
+
+    @Test
+    fun suggestionKeepsTheNewWebReferenceAfterAnUnversionedClearFails() = check { f ->
+        fun plan(id: String) = ComposerMentionTarget.Artifact(id, "Plan")
+        val old = ComposerInlineMention(0, 4, plan(CHAT_EVENT))
+        f.api.drafts[path] = plainDraftDocument("Plan", mentions = listOf(old))
+        val model = f.open()
+        model.awaitSync()
+        f.sendWithFailedClear(model)
+
+        val replacement = ComposerInlineMention(0, 4, plan(CHAT_PROJECT))
+        f.api.drafts[path] = plainDraftDocument("Plan", mentions = listOf(replacement))
+        model.prependSuggestion("card", "preset", CHAT_PERSONAL, plainDraftDocument("Review"))
+        val expected =
+            plainDraftDocument("Review\n\nPlan", mentions = listOf(replacement.shiftedBy(8)))
+        assertEquals(expected, model.awaitSync().draft(target)?.draftDocument())
+        assertEquals(expected, f.api.drafts[path])
+    }
+
+    @Test
+    fun suggestionDoesNotRestoreTheSentHandoffAfterItsClearFails() = check { f ->
+        val model = f.model()
+        val context =
+            Json.parseToJsonElement("""{"type":"additional_info","text":"First action"}""")
+                .jsonObject
+        val first =
+            plainDraftDocument("First", structuredParts = listOf(context, textDraftPart("First")))
+        model.prependSuggestion("first", "preset", CHAT_PERSONAL, first)
+        model.awaitSync()
+        assertEquals(first, f.api.drafts[path])
+        f.sendWithFailedClear(model)
+
+        val next = plainDraftDocument("Next")
+        model.prependSuggestion("second", "preset", CHAT_PERSONAL, next)
+        assertEquals(next, model.awaitSync().draft(target)?.draftDocument())
+        assertEquals(next, f.api.drafts[path])
+    }
+
+    @Test
+    fun suggestionAfterRestartUsesTheNewSignedDraftWithoutClearingIt() = check { f ->
+        f.api.drafts[path] = JsonObject(plainDraftDocument("First") + ("sync" to syncSnapshot(4)))
+        val model = f.open()
+        model.awaitSync()
+        f.sendWithFailedClear(model)
+        f.reopen()
+
+        val newer = syncSnapshot(7)
+        f.api.drafts[path] = JsonObject(plainDraftDocument("Web") + ("sync" to newer))
+        f.acceptSyncedDrafts(path)
+        val start = f.api.requests.size
+        val restored = f.model()
+        restored.prependSuggestion("card", "preset", CHAT_PERSONAL, plainDraftDocument("Next"))
+        assertEquals("Next\n\nWeb", restored.awaitSync().entry(target).text)
+        val save = f.api.requests.drop(start).single { it.method == "PUT" }.jsonBody()
+        assertEquals(newer, save["sync"])
+        assertEquals(JsonPrimitive(false), save["sent"])
+        assertEquals("Next\n\nWeb", save.plainText())
+    }
+
     @Test
     fun suggestionUsesTheDestinationSnapshotOnFirstReadAndAfterAnotherDeviceEdits() = check { f ->
-        val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
         f.acceptSyncedDrafts(path)
         val model = f.model()
         for (revision in listOf(4, 7)) {
@@ -1268,7 +1353,6 @@ internal class ComposerJournalRecoveryTest : ComposerJournalTestFixture() {
 
     @Test
     fun webReferencesSurviveQuoteEditsSyncAndReopeningTheJournal() = check { f ->
-        val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
         val sync = syncSnapshot(4)
         val first =
             """{"type":"file","fileId":"first","filenameSnapshot":"Notes","contentType":"text/plain"}"""

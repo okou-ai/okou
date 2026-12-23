@@ -57,8 +57,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /** Main-thread transaction owner shared by attached workspace presentation controllers. */
 internal class ChatComposerOwner(
@@ -564,7 +562,7 @@ internal class ChatComposerOwner(
     ) {
         restoreJournal()
         restoring?.join()
-        val key = ComposerTarget(threadId = threadId).key
+        val target = ServerDraftTarget(threadId)
         val suggestionKey = ComposerTarget(suggestionId = cardId).key
         val operation = begin(connection, suggestionKey) ?: throw ApiFailure.IncompatibleResponse()
         try {
@@ -575,107 +573,11 @@ internal class ChatComposerOwner(
                         prepared.suggestionDraftThreadId == threadId,
             )
             if (prepared?.suggestionOption == null) {
-                // Only a new handoff needs to merge with the destination's draft work.
-                draftSynchronizer.awaitIdle(key)
-                requireCurrent(operation)
-                check(key !in operations)
-                var journal = checkNotNull(mutable.value.journal)
-                val target = ServerDraftTarget(threadId)
-                val before = journal.drafts[key]
-                val original = connection.service.composerDraft(target)
-                currentCoroutineContext().ensureActive()
-                requireCurrent(operation)
-                check(key !in operations && !draftSynchronizer.isWorking(key))
-                journal = checkNotNull(mutable.value.journal)
-                val local = journal.drafts[key] ?: EditableComposerDraft()
-                val remote = original.structuredContent() ?: throw ApiFailure.IncompatibleResponse()
-                val preset =
-                    suggestion.structuredContent() ?: throw ApiFailure.IncompatibleResponse()
-                val localOwnsDraft = local.needsSave || journal.drafts[key] != before
-                // A locally edited draft may coexist with an unsupported remote document.
-                // Keep both when the plain editor has never loaded those remote references.
-                val keepRemote =
-                    !localOwnsDraft ||
-                        local.structuredParts == null && remote.structuredParts != null
-                val existingFiles =
-                    if (keepRemote) remote.restoreAttachments(local.attachments) else emptyList()
-                val retainedFiles = if (localOwnsDraft) local.attachments else emptyList()
-                val suggestedFiles = preset.attachments.map { it.restoredAttachment() }
-                // Follow the message order. Only the same row restored locally and remotely
-                // shares a key. Separate occurrences of one upload or recording must survive.
-                val (clips, files) =
-                    (suggestedFiles + existingFiles + retainedFiles)
-                        .distinctBy { it.key }
-                        .partition { it.voice }
-                if (clips.size > MaxVoiceClips) throw ApiFailure.IncompatibleResponse()
-                val references = files.mapNotNull { it.reference }
-                val existingParts = buildList {
-                    if (keepRemote) addAll(checkNotNull(original.messageParts()))
-                    if (localOwnsDraft) {
-                        val localParts =
-                            if (
-                                local.structuredParts != null ||
-                                    local.mentions.isNotEmpty() ||
-                                    local.hasFeedback
-                            )
-                                local.messageParts()
-                            else if (local.text.isNotEmpty()) listOf(textDraftPart(local.text))
-                            else emptyList()
-                        if (
-                            keepRemote &&
-                                remote.text.isNotEmpty() &&
-                                localParts.startsWithInlineBodyText()
-                        )
-                            add(textDraftPart("\n\n"))
-                        addAll(localParts)
-                    }
+                val handoff = ServerDraftSynchronizer.Suggestion(suggestionKey, option, suggestion)
+                draftSynchronizer.prependSuggestion(connection, target, handoff) {
+                    requireCurrent(operation)
+                    check(target.key !in operations)
                 }
-                val keepCurrentSource = existingParts.any(JsonObject::isMessageSource)
-                val parts = buildList {
-                    for (part in checkNotNull(suggestion.messageParts())) {
-                        // A message can carry one source. Keep the destination draft's source.
-                        if (keepCurrentSource && part.isMessageSource()) {
-                            add(
-                                buildJsonObject {
-                                    put("type", "additional_info")
-                                    put("text", "Suggested action source context: $part")
-                                },
-                            )
-                        } else add(part)
-                    }
-                    if (existingParts.startsWithInlineBodyText()) add(textDraftPart("\n\n"))
-                    addAll(existingParts)
-                }
-                    .filterNot { it.stringField("type") == "voice" }
-                    .withDraftFiles(references)
-                val content =
-                    handoffDraftContent(parts, references)
-                        ?: throw ApiFailure.IncompatibleResponse()
-                val merged =
-                    local.copy(
-                        text = content.text,
-                        dirty = true,
-                        revision = local.revision + 1,
-                        attachments = files + clips,
-                        structuredParts = content.structuredParts,
-                        mentions = content.mentions,
-                        feedbackBlocks = content.feedbackBlocks,
-                        textGaps = content.textGaps,
-                        sync = original.syncForEdit(local.takeUnless { keepRemote }),
-                    )
-                draftSynchronizer.session(key).loaded(original)
-                replace(
-                    journal.copy(
-                        drafts = journal.drafts + (key to merged),
-                        entries =
-                            journal.entries +
-                                (suggestionKey to
-                                    ComposerEntry(
-                                        suggestionOption = option,
-                                        suggestionDraftThreadId = threadId,
-                                    )),
-                    ),
-                )
             }
             val saved = store.load(identity)
             requireCurrent(operation)
@@ -685,7 +587,7 @@ internal class ChatComposerOwner(
                     savedAttempt?.suggestionOption == option &&
                     savedAttempt.suggestionDraftThreadId == threadId,
             )
-            if (syncDraft) draftSynchronizer.synchronize(connection, ServerDraftTarget(threadId))
+            if (syncDraft) draftSynchronizer.synchronize(connection, target)
         } finally {
             finish(operation)
         }

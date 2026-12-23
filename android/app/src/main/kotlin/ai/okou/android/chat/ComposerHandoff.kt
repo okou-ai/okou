@@ -1,10 +1,73 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.generated.ComposerDraft
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 // These parts always have a native binding. Invalid ones must never become hidden context.
 private val resourceTypes = setOf("artifact", "workspace_file", "workspace_skill", "template")
+
+/**
+ * Insert a preset into an already reconciled draft, retaining the original layout when available.
+ */
+internal fun EditableComposerDraft.prependSuggestion(
+    suggestion: ComposerDraft,
+    originalParts: List<JsonObject>?,
+    separateEdits: EditableComposerDraft?,
+): EditableComposerDraft? {
+    val preset = suggestion.structuredContent() ?: return null
+    val suggested = preset.attachments.map { it.restoredAttachment() }
+    // Only the same row restored locally and remotely shares a key. Retain repeated uploads.
+    val (clips, files) =
+        (suggested + attachments + separateEdits?.attachments.orEmpty())
+            .distinctBy { it.key }
+            .partition { it.voice }
+    if (clips.size > MaxVoiceClips) return null
+    val references = files.mapNotNull { it.reference }
+    val existing = buildList {
+        addAll(originalParts ?: handoffParts())
+        if (separateEdits != null) {
+            val extra = separateEdits.handoffParts()
+            if (text.isNotEmpty() && extra.startsWithInlineBodyText()) add(textDraftPart("\n\n"))
+            addAll(extra)
+        }
+    }
+    val keepSource = existing.any(JsonObject::isMessageSource)
+    val parts = buildList {
+        for (part in checkNotNull(suggestion.messageParts())) {
+            // A message can carry one source. Keep the destination draft's source.
+            if (keepSource && part.isMessageSource()) {
+                add(
+                    buildJsonObject {
+                        put("type", "additional_info")
+                        put("text", "Suggested action source context: $part")
+                    },
+                )
+            } else add(part)
+        }
+        if (existing.startsWithInlineBodyText()) add(textDraftPart("\n\n"))
+        addAll(existing)
+    }
+        .filterNot { it.stringField("type") == "voice" }
+        .withDraftFiles(references)
+    val content = handoffDraftContent(parts, references) ?: return null
+    return copy(
+        text = content.text,
+        dirty = true,
+        revision = revision + 1,
+        attachments = files + clips,
+        structuredParts = content.structuredParts,
+        mentions = content.mentions,
+        feedbackBlocks = content.feedbackBlocks,
+        textGaps = content.textGaps,
+    )
+}
+
+private fun EditableComposerDraft.handoffParts() =
+    if (structuredParts != null || mentions.isNotEmpty() || hasFeedback) messageParts()
+    else listOfNotNull(text.takeIf { it.isNotEmpty() }?.let(::textDraftPart))
 
 /** Prefer native editors. Only handoffs with hidden parts need a separate layout. */
 internal fun handoffDraftContent(

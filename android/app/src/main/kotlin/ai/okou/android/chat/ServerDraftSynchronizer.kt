@@ -9,10 +9,12 @@ import ai.okou.android.auth.WorkspaceIdentity
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -32,12 +34,15 @@ internal class ServerDraftSynchronizer(
     private val discardAttachment: (String) -> Unit,
     private val report: (ChatComposerOwner.Connection, Exception) -> Unit,
 ) {
+    class Suggestion(val key: String, val option: String, val draft: ComposerDraft)
+
     private class DraftWork(
         val connection: ChatComposerOwner.Connection,
         val target: ServerDraftTarget,
     ) {
         var job: Job? = null
         var refresh = false
+        var syncRequested = false
     }
 
     private val draftWork = mutableMapOf<String, DraftWork>()
@@ -56,8 +61,6 @@ internal class ServerDraftSynchronizer(
         }
     }
 
-    fun isWorking(key: String): Boolean = key in draftWork
-
     fun session(key: String) =
         sessions.getOrPut(key) {
             // A pending first send can move to a new workspace owner within the same process.
@@ -70,19 +73,66 @@ internal class ServerDraftSynchronizer(
     private fun ComposerJournal.pendingFor(target: ServerDraftTarget) =
         if (target.threadId == null) workspaceSend else entries[target.key]?.pending
 
-    private fun applyRead(target: ServerDraftTarget, document: ComposerDraft): Boolean {
+    // Reserve the same worker as an ordinary refresh. The caller waits for the draft and
+    // card receipt to be durable before requesting a save.
+    suspend fun prependSuggestion(
+        connection: ChatComposerOwner.Connection,
+        target: ServerDraftTarget,
+        suggestion: Suggestion,
+        checkDestination: suspend () -> Unit,
+    ) = coroutineScope {
+        val key = target.key
+        awaitIdle(key)
+        checkDestination()
+        val work = DraftWork(connection, target)
+        work.job = coroutineContext.job
+        draftWork[key] = work
+        try {
+            val document = work.fetch()
+            checkDestination()
+            if (!applyRead(target, document, suggestion)) throw ApiFailure.IncompatibleResponse()
+        } catch (error: Exception) {
+            // A failed preset must not swallow a concurrent edit or refresh.
+            work.refresh = work.syncRequested
+            throw error
+        } finally {
+            work.finish()
+        }
+    }
+
+    private fun applyRead(
+        target: ServerDraftTarget,
+        document: ComposerDraft,
+        suggestion: Suggestion? = null,
+    ): Boolean {
         val journal = state.value.journal ?: return false
         val local = journal.drafts[target.key] ?: EditableComposerDraft()
         val pending = journal.pendingFor(target)
-        val updated = session(target.key).read(local, document, pending?.eventId)
+        val updated = session(target.key).read(local, document, pending?.eventId, suggestion?.draft)
         if (updated == null) {
-            syncStatus(target.key, ComposerSync.Unsupported)
+            if (suggestion == null) syncStatus(target.key, ComposerSync.Unsupported)
             return false
         }
         if (updated != local) {
-            replace(journal.copy(drafts = journal.drafts + (target.key to updated)))
+            val entries =
+                if (suggestion == null) journal.entries
+                else
+                    journal.entries +
+                        (suggestion.key to
+                            ComposerEntry(
+                                suggestionOption = suggestion.option,
+                                suggestionDraftThreadId = target.threadId,
+                            ))
+            replace(
+                journal.copy(drafts = journal.drafts + (target.key to updated), entries = entries),
+            )
             (local.attachments - updated.attachments.toSet()).forEach { discardAttachment(it.key) }
         }
+        if (
+            suggestion != null &&
+                state.value.synchronization[target.key] == ComposerSync.Unsupported
+        )
+            syncStatus(target.key, ComposerSync.Idle)
         val opened = openedTarget
         if (
             opened != null &&
@@ -106,16 +156,29 @@ internal class ServerDraftSynchronizer(
                 work.target
             }
 
-    private suspend fun DraftWork.read(): Boolean {
+    private fun DraftWork.finish() {
+        if (draftWork[target.key] !== this) return
+        draftWork.remove(target.key)
+        if (refresh && connection.current()) synchronize(connection, target, refresh = true)
+    }
+
+    private suspend fun DraftWork.fetch(): ComposerDraft {
         session(target.key).readable = false
+        while (true) {
+            refresh = false
+            val document =
+                ChatDependencyRetry().read(isCurrent = { current() }) {
+                    connection.service.composerDraft(target)
+                }
+            currentCoroutineContext().ensureActive()
+            if (!current()) throw CancellationException("Draft connection retired")
+            if (!refresh) return document
+        }
+    }
+
+    private suspend fun DraftWork.read(): Boolean {
         syncStatus(target.key, ComposerSync.Loading)
-        val document =
-            ChatDependencyRetry().read(isCurrent = { current() }) {
-                connection.service.composerDraft(target)
-            }
-        currentCoroutineContext().ensureActive()
-        if (!current() || refresh) return false
-        return applyRead(target, document)
+        return applyRead(target, fetch())
     }
 
     private suspend fun DraftWork.save(
@@ -190,6 +253,7 @@ internal class ServerDraftSynchronizer(
         )
             return null
         draftWork[target.key]?.let {
+            it.syncRequested = true
             it.refresh = it.refresh || refresh
             return it.job
         }
@@ -278,11 +342,7 @@ internal class ServerDraftSynchronizer(
                         )
                     }
                 } finally {
-                    if (draftWork[target.key] === work) {
-                        draftWork.remove(target.key)
-                        if (work.refresh && connection.current())
-                            synchronize(connection, target, refresh = true)
-                    }
+                    work.finish()
                 }
             }
         return work.job

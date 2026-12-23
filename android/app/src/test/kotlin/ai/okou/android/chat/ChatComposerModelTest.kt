@@ -1228,6 +1228,77 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
     @Test
+    fun refreshDuringSuggestionUsesTheNewerDraftAndAppliesTheCardOnce() =
+        checkOpened { service, _, model ->
+            val response = service.gate()
+            service.drafts[existingRemote] = plainDraftDocument("First")
+            service.draftRead = { target ->
+                val captured = service.drafts.getValue(target)
+                response.await()
+                captured
+            }
+            val lead = plainDraftDocument("Review")
+            val handoff = async { model.prependSuggestion("card", "preset", CHAT_PERSONAL, lead) }
+            runCurrent()
+            service.drafts[existingRemote] = plainDraftDocument("From Web")
+            model.open(existing)
+            runCurrent()
+            response.complete(Unit)
+            handoff.await()
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, lead)
+            advanceUntilIdle()
+
+            assertEquals("Review\n\nFrom Web", model.entry().text)
+            assertEquals(listOf("Review\n\nFrom Web"), service.saves.map { it.second })
+        }
+
+    @Test
+    fun invalidSuggestionLeavesConcurrentTypingReadyToSave() = checkOpened { service, _, model ->
+        val response = service.gate()
+        service.draftRead = {
+            response.await()
+            plainDraftDocument("Web")
+        }
+        val handoff = async {
+            runCatching {
+                model.prependSuggestion("card", "preset", CHAT_PERSONAL, JsonObject(emptyMap()))
+            }
+        }
+        runCurrent()
+        model.edit(existing, "Keep typing")
+        response.complete(Unit)
+        assertTrue(handoff.await().exceptionOrNull() is ApiFailure.IncompatibleResponse)
+        advanceUntilIdle()
+
+        assertNull(model.entry(cardTarget).suggestionOption)
+        assertEquals("Keep typing", model.entry().text)
+        assertEquals("Keep typing", service.draftText())
+    }
+
+    @Test
+    fun suggestionCombinesAPausedForwardedDraftWithSeparateLocalEdits() =
+        check { service, _, create ->
+            val source =
+                Json.parseToJsonElement(
+                    """{"type":"chat_thread","threadId":"$CHAT_PERSONAL","runId":"$CHAT_EVENT","titleSnapshot":"Original"}""",
+                ) as JsonObject
+            service.drafts[existingRemote] =
+                plainDraftDocument("Web", structuredParts = listOf(textDraftPart("Web"), source))
+            val model = openIdle(create)
+            assertEquals(ComposerSync.Unsupported, model.sync())
+            model.edit(existing, "Local")
+            advanceUntilIdle()
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, plainDraftDocument("Review"))
+            advanceUntilIdle()
+
+            assertEquals(ComposerSync.Saved, model.sync())
+            assertEquals("Review\n\nWeb\n\nLocal", model.entry().text)
+            val saved = service.drafts.getValue(existingRemote)
+            assertEquals(listOf(source), saved.messageParts()!!.filter { it.isMessageSource() })
+            assertEquals(model.entry().text, saved.structuredContent()?.text)
+        }
+
+    @Test
     fun refreshAfterRejectedSuggestionStillSavesEditsMadeDuringSend() =
         checkOpened { service, _, model ->
             val suggestion =
