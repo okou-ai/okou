@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { readStoredDraftMessage } from "../../validators/chat-threads";
 import {
   composerDraftRequestSchema,
   composerDraftResponseSchema,
@@ -16,6 +17,38 @@ describe("composer draft contract", () => {
     };
 
     expect(composerDraftResponseSchema.parse(response)).toStrictEqual(response);
+  });
+
+  it("reads computer names at the code point limit in the message and quote notes", () => {
+    const deviceId = "11111111-1111-4111-8111-111111111111";
+    const nameSnapshot = "a".repeat(119) + "🚀";
+    const device = { type: "remote_device", deviceId, nameSnapshot };
+    const stored = {
+      version: 1,
+      parts: [device, { type: "feedback", quote: "Review", note: [device] }],
+    };
+    const response = composerDraftResponseSchema.parse({
+      draftUserMessage: readStoredDraftMessage(stored),
+      draftAttachments: null,
+    });
+    const span = {
+      type: "text",
+      text: `@${nameSnapshot}`,
+      remoteDeviceId: deviceId,
+    };
+    expect(response.draftUserMessage?.parts).toStrictEqual([
+      span,
+      { type: "feedback", quote: "Review", note: [span] },
+    ]);
+    expect(
+      composerDraftResponseSchema.safeParse({
+        draftUserMessage: {
+          version: 1,
+          parts: [{ ...span, text: `${span.text}x` }],
+        },
+        draftAttachments: null,
+      }).success,
+    ).toBe(false);
   });
 
   it("requires userMessage for non-empty composer drafts", () => {

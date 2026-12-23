@@ -350,11 +350,13 @@ const selectedChromeProfiles = array(
   .max(32)
   .optional();
 
+const remoteDeviceNameSchema = string().min(1).max(120);
+
 export const remoteDeviceMentionSchema = object({
   chromeProfiles: selectedChromeProfiles,
   type: literal("remote_device"),
   deviceId: uuid(),
-  nameSnapshot: string().min(1).max(120),
+  nameSnapshot: remoteDeviceNameSchema,
 }).strict();
 
 export const projectMentionSchema = object({
@@ -588,8 +590,7 @@ const draftText = userMessageTextPartSchema
         (!part.remoteDeviceId && !part.chromeProfiles) ||
         (Boolean(part.remoteDeviceId) &&
           part.text.startsWith("@") &&
-          part.text.length > 1 &&
-          part.text.length <= 121)
+          remoteDeviceNameSchema.safeParse(part.text.slice(1)).success)
       );
     },
     { message: "A computer draft span must include its @name label" },
@@ -605,6 +606,37 @@ const draftPart = discriminatedUnion("type", [
 const draftDocument = userMessageInputDocumentSchema.extend({
   parts: array(draftPart).min(1).refine(validContextCount, contextCountError),
 });
+
+function restoreDraftReference(
+  part: zInfer<typeof draftNote>,
+): zInfer<typeof feedbackNotePartSchema> {
+  if (part.type !== "text" || !part.remoteDeviceId) {
+    return part;
+  }
+  return {
+    type: "remote_device",
+    deviceId: part.remoteDeviceId,
+    ...(part.chromeProfiles && { chromeProfiles: part.chromeProfiles }),
+    nameSnapshot: part.text.slice(1),
+  };
+}
+
+/** Restore the structured message before editing or saving a projected draft. */
+export function restoreDraftMessage(
+  document: zInfer<typeof draftDocument> | null,
+): zInfer<typeof userMessageInputDocumentSchema> | null {
+  if (!document) return null;
+  return {
+    ...document,
+    parts: document.parts.map((part) => {
+      if (part.type === "text") return restoreDraftReference(part);
+      if (part.type === "feedback") {
+        return { ...part, note: part.note.map(restoreDraftReference) };
+      }
+      return part;
+    }),
+  };
+}
 
 function draftReference(part: zInfer<typeof remoteDeviceMentionSchema>) {
   return {
