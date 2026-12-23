@@ -22,7 +22,7 @@ import {
   userMessageFileParts,
 } from "./user-message-files.ts";
 
-// Resolve upload metadata and legacy links from the original message. Never
+// Resolve legacy identifiers from the original message. Never
 // accept a URL, signed download parameters or a local object URL from a query.
 function fromMessage(
   row: ChatEventRow,
@@ -95,11 +95,12 @@ const resolveAttachment$ = command(
       return set(resolveDiagram$, threadId, id, signal);
     }
     const url = attachmentReference(id);
-    if (url && id.startsWith("ref:")) {
+    if (url) {
       // A recognizable extension is enough to start the viewer. Its toolbar
       // waits for the independent ownership and sharing reads.
-      const preview = previewAttachmentFromUrl(url);
-      if (classifyChatAttachment(preview) !== "file") {
+      const isReference = id.startsWith("ref:");
+      const preview = isReference ? previewAttachmentFromUrl(url) : undefined;
+      if (preview && classifyChatAttachment(preview) !== "file") {
         return preview;
       }
       const reads = set(panel.artifactDetails.register$, url);
@@ -111,12 +112,11 @@ const resolveAttachment$ = command(
             url,
             filename: detail.filename,
             contentType: detail.contentType,
-            shareAvailable: !!detail.owner,
+            shareAvailable: isReference && !!detail.owner,
           }
         : preview;
     }
-    // Only resolve non-UUID file IDs from an
-    // authenticated event that names the same upload.
+    // Only legacy file IDs and URL hashes need the original message.
     if (!id.startsWith("file:") && !id.startsWith("link:")) {
       return;
     }
@@ -138,7 +138,7 @@ const resolveAttachment$ = command(
         }
       }
     }
-    return url ? previewAttachmentFromUrl(url) : undefined;
+    return undefined;
   },
 );
 
