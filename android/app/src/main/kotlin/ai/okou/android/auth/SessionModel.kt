@@ -1784,12 +1784,14 @@ class SessionModel(
                     workspaceFeatureSwitches = featureSwitches,
                     realtimeInvalidations =
                         realtime.changes.mapNotNull { changes ->
+                            val creditUsage = changes.usageThreads.isNotEmpty()
                             if (
                                 !changes.resync &&
                                     !changes.billing &&
                                     !changes.runModels &&
                                     !changes.defaultModel &&
-                                    !changes.defaultImageModel
+                                    !changes.defaultImageModel &&
+                                    !creditUsage
                             ) {
                                 null
                             } else {
@@ -1799,6 +1801,7 @@ class SessionModel(
                                     resync = changes.resync,
                                     defaultModel = changes.defaultModel,
                                     defaultImageModel = changes.defaultImageModel,
+                                    creditUsage = creditUsage,
                                 )
                             }
                         },
@@ -1930,7 +1933,7 @@ class SessionModel(
         organizationObserver = viewModelScope.launch {
             val collector = launch {
                 chatChanges.collect { changes ->
-                    if (changes.organization || changes.billing) {
+                    if (changes.organization || changes.billing || changes.resync) {
                         requests.trySend(Unit)
                     }
                 }
@@ -1941,8 +1944,8 @@ class SessionModel(
                     try {
                         val updated =
                             readWithBoundedRetry({ current(ticket, snapshot) }) {
-                                owner.organization()
-                            }
+                                if (foreground.value) owner.organization() else null
+                            } ?: continue
                         if (!current(ticket, snapshot)) break
                         val state = mutable.value
                         val ready = state.ready ?: continue

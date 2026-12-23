@@ -143,6 +143,7 @@ data class WorkspaceSettingsRealtimeInvalidation(
     val resync: Boolean = false,
     val defaultModel: Boolean = false,
     val defaultImageModel: Boolean = false,
+    val creditUsage: Boolean = false,
 )
 
 /** Lives with the authorized workspace. Reading settings never participates in startup. */
@@ -580,9 +581,11 @@ class WorkspaceSettingsModel(
         if (!authorized()) return
         val billing = invalidation.billing || invalidation.resync
         val runModels = invalidation.runModels || invalidation.resync
-        if (billing) {
-            creditBalance.refreshOnBillingInvalidation()
+        if (billing || invalidation.creditUsage) {
+            creditBalance.refreshOnCreditInvalidation(billing)
             creditUsage.refreshIfVisible()
+        }
+        if (billing) {
             if (invalidation.resync) builtInTools?.refresh() else builtInTools?.invalidateBilling()
         }
         if (invalidation.defaultImageModel && !invalidation.resync) {

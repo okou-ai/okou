@@ -3,6 +3,13 @@
 Model selection, model accounts, and subscription token usage live in
 [Models](models.md). Settings layout lives in [Settings](settings.md).
 
+While a credit page is active in the foreground, settled thread usage refreshes
+the visible balances or the selected usage tab with its current range and time
+zone. Billing changes and reconnects also refresh the member directory for
+administrators. Keep confirmed content visible while updating. Changes received
+during a read trigger one follow-up for that resource. Leaving the page stops
+reads that no longer have a visible consumer.
+
 ## Credit balance
 
 Read-only child Settings page opened from the `Credit balance` row (`paid` icon)
