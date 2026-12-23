@@ -8,6 +8,8 @@ import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
+import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import ai.okou.android.setOkouContent
 import ai.okou.android.textLayoutResult
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,13 +30,18 @@ import org.robolectric.annotation.GraphicsMode
 internal class UserMessageLinksTest : ActivityComposeFixture() {
     private val opened = mutableListOf<ConversationLink>()
     private val allowed = mutableStateOf(true)
+    private val directory = mutableStateOf(RemoteDeviceDirectoryUiState())
+    private var sharing = false
     private val actions =
         UserMessageActions(
             ConversationActionContext(CHAT_PERSONAL),
             ConversationLinkActions({ link, _ -> opened += link }, null, {}),
             artifacts = null,
+            canInvoke = { !sharing },
         ) {
-            allowed.value
+            allowed.value &&
+                (it !is HistoryInlineReference.Computer ||
+                    directory.value.allowsComputerLink(it.deviceId))
         }
 
     @Test
@@ -106,6 +113,14 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
         assertEquals("remote-control", url.queryParameter("scope"))
         assertEquals(CHAT_PROJECT, url.queryParameter("remoteDevice"))
         assertEquals(2, url.querySize)
+        compose.runOnIdle {
+            directory.value =
+                RemoteDeviceDirectoryUiState(directoryFailure = RemoteDeviceReadFailure.Unavailable)
+        }
+        val denied = paragraph.textLayoutResult().layoutInput.text
+        assertTrue(denied.getLinkAnnotations(0, denied.length).isEmpty())
+        paragraph.performTouchInput { click(point) }
+        assertEquals(1, opened.size)
     }
 
     @Test
@@ -127,6 +142,12 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
             paragraph.performTouchInput { click(point) }
         }
         assertEquals(listOf(conversationLink(url), conversationLink(chat)), opened)
+        compose.runOnIdle {
+            sharing = true
+            val oldUrl = ranges.first().item
+            checkNotNull(oldUrl.linkInteractionListener).onClick(oldUrl)
+        }
+        assertEquals(2, opened.size)
     }
 
     private fun message(parts: String): ConversationMessage {

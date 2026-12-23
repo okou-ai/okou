@@ -49,6 +49,7 @@ import ai.okou.android.chat.NewConversationWelcome
 import ai.okou.android.chat.SendFlightOverlay
 import ai.okou.android.chat.SendMotion
 import ai.okou.android.chat.WorkspaceRenameTarget
+import ai.okou.android.chat.allowsComputerLink
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.conversationAttachmentPickerAction
 import ai.okou.android.chat.rememberChatModelPicker
@@ -1336,10 +1337,7 @@ private fun WorkspaceConversationTranscriptHost(
                                         it.id.equals(item.projectId, ignoreCase = true)
                                     }
                                 is HistoryInlineReference.Computer ->
-                                    directory != null &&
-                                        directory.value.devices?.any {
-                                            it.id.equals(item.deviceId, ignoreCase = true)
-                                        } != false
+                                    directory?.value?.allowsComputerLink(item.deviceId) == true
                                 else -> true
                             }
                     },

@@ -6,7 +6,11 @@ import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import android.app.UiModeManager
 import android.content.res.Configuration
+import android.text.Spanned
+import android.text.style.ClickableSpan
 import android.view.KeyEvent
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
@@ -19,6 +23,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,6 +74,18 @@ class CaptureScenario {
         {"type":"text","text":" مع "},
         {"type":"workspace_skill","workspaceId":"$id","path":"skills/review/SKILL.md","name":"review","scope":"workspace"}
     """
+
+    private fun noteText(node: AccessibilityNodeInfo): Spanned? {
+        val value = node.text
+        if (value is Spanned && value.startsWith("Use Chat Weekly or Chat Weekly")) return value
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            noteText(child)?.let {
+                return it
+            }
+        }
+        return null
+    }
 
     @Test
     fun references() {
@@ -204,7 +221,10 @@ class CaptureScenario {
                             )
                         }
                         val palette = OkouColorPalette.DEFAULT
+                        val opened = AtomicReference<ConversationLink>()
+                        lateinit var view: View
                         scenario.onActivity { activity ->
+                            view = activity.window.decorView
                             val config = Configuration(activity.resources.configuration)
                             if (tag.startsWith("zh")) {
                                 config.setLocale(java.util.Locale.SIMPLIFIED_CHINESE)
@@ -215,7 +235,11 @@ class CaptureScenario {
                                     val actions =
                                         UserMessageActions(
                                             ConversationActionContext(CHAT_PERSONAL),
-                                            ConversationLinkActions({ _, _ -> }, null, {}),
+                                            ConversationLinkActions(
+                                                { link, _ -> opened.set(link) },
+                                                null,
+                                                {},
+                                            ),
                                             ChatArtifactActions({ _, _ -> }, null, {}),
                                         ) {
                                             true
@@ -244,6 +268,35 @@ class CaptureScenario {
                             "No $needle in $tag"
                         }
                         snap(tag)
+                        if (tag == "links") {
+                            val text =
+                                checkNotNull(
+                                    noteText(checkNotNull(automation.rootInActiveWindow)),
+                                ) {
+                                    "Missing accessible note in $name"
+                                }
+                            val spans =
+                                text.getSpans(0, text.length, ClickableSpan::class.java).sortedBy {
+                                    text.getSpanStart(it)
+                                }
+                            check(
+                                spans.map {
+                                    text
+                                        .subSequence(text.getSpanStart(it), text.getSpanEnd(it))
+                                        .toString()
+                                } == listOf("Chat Weekly", "Chat Weekly", "Project Q4 进度"),
+                            ) {
+                                "Unexpected link ranges in $name"
+                            }
+                            spans[1].onClick(view)
+                            check(
+                                device.waitCondition {
+                                    opened.get() == ConversationLink.Chat(CHAT_PERSONAL, null)
+                                },
+                            ) {
+                                "Second accessible chat action in $name reached ${opened.get()}"
+                            }
+                        }
                     }
                     rows("objects", LayoutDirection.Ltr, "Template", objects, quote)
                     rows("rtl", LayoutDirection.Rtl, "Skill", paths)
