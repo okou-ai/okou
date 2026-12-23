@@ -1,10 +1,8 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ContentReadFailure
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
-import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.chat.TrustedPlatformUrls
@@ -14,6 +12,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
+import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberPreparationSkeleton
@@ -30,13 +29,10 @@ import android.view.ViewGroup
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -70,12 +66,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.pdf.ExperimentalPdfApi
 import androidx.pdf.PdfDocument
@@ -534,6 +526,7 @@ fun PdfViewerPage(
         modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
+            .pageBottomInset()
             .clipToBounds()
             .then(pagingModifier)
             .testTag("artifact_preview_surface"),
@@ -541,7 +534,27 @@ fun PdfViewerPage(
     ) {
         val viewportWidthPx = constraints.maxWidth
         when {
-            failureLabel != null -> ContentReadFailure(failureLabel, Modifier.fillMaxSize())
+            failureLabel != null ->
+                ViewerReadFailure(
+                    failureLabel,
+                    chrome.recovery.copy(
+                        retry =
+                            chrome.recovery.retry?.let { readAgain ->
+                                {
+                                    localFailed = false
+                                    nextOpenRequestId += 1
+                                    openRequest =
+                                        PdfOpenRequest(nextOpenRequestId, passwordAttempt = false)
+                                    readAgain()
+                                }
+                            },
+                    ),
+                    Modifier.fillMaxSize(),
+                    canRetry =
+                        preview?.problem.canRetry &&
+                            failureLabel != MediaR.string.artifact_preview_unsupported &&
+                            loadState !is PdfDocumentLoadState.PasswordUnsupported,
+                )
             readyDocument != null -> {
                 val pdfContext =
                     remember(context, dark) {
@@ -599,6 +612,9 @@ fun PdfViewerPage(
                         }
                             .distinctUntilChanged()
                             .collect { locked -> currentOnLockPagingChanged(locked) }
+                    }
+                    PreviewPullClaim(active) {
+                        pdfState.firstVisiblePage == 0 && pdfState.firstVisiblePageOffset.y >= 0f
                     }
                     CompositionLocalProvider(LocalContext provides pdfContext) {
                         PdfViewer(
@@ -719,28 +735,20 @@ fun PdfViewerPage(
                 val required = loadState as PdfDocumentLoadState.PasswordRequired
                 val announceLocked = active && LocalDestinationInteractive.current
                 if (!required.promptOpen) {
-                    Column(
-                        Modifier.fillMaxSize().padding(horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            stringResource(R.string.artifact_pdf_password_locked),
-                            Modifier.semantics {
-                                if (announceLocked) liveRegion = LiveRegionMode.Polite
-                            },
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        OkouActionButton(
-                            label = stringResource(R.string.artifact_pdf_password_unlock),
-                            onClick = { loadState = required.copy(promptOpen = true) },
-                            modifier =
-                                Modifier.heightIn(min = 48.dp)
-                                    .testTag("artifact_pdf_unlock_button"),
-                        )
+                    // The same quiet empty state as other previews; Unlock only opens the prompt,
+                    // so it is an outline action rather than an amber commit.
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        PreviewEmptyState(
+                            icon = UiR.drawable.okou_ic_lock,
+                            label = stringResource(R.string.artifact_pdf_password_locked),
+                            announce = announceLocked,
+                        ) {
+                            PreviewOutlineButton(
+                                label = stringResource(R.string.artifact_pdf_password_unlock),
+                                onClick = { loadState = required.copy(promptOpen = true) },
+                                modifier = Modifier.testTag("artifact_pdf_unlock_button"),
+                            )
+                        }
                     }
                 }
             }

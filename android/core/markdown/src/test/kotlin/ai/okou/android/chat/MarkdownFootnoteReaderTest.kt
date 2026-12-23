@@ -83,10 +83,11 @@ class MarkdownFootnoteReaderTest {
 
     @Test
     fun firstStreamingDefinitionPreservesTheVisibleTableColumn() {
+        // Wide enough that the fitted columns still run past the page.
+        val wide = "W".repeat(150)
         val stream =
             render(
-                "| A | B | C | D | E | F | Last |\n" +
-                    "| --- | --- | --- | --- | --- | --- | --- |\n\nSee[^n]",
+                "| $wide | $wide | $wide | Last |\n" + "| --- | --- | --- | --- |\n\nSee[^n]",
             )
         val last = compose.onNodeWithText("Last")
         last.assertIsNotDisplayed()

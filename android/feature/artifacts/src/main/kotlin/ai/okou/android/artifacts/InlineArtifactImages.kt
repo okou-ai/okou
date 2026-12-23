@@ -76,6 +76,8 @@ class InlineArtifactImages(
     private val denied = MutableStateFlow<Set<String>>(emptySet())
     private val unavailableEntry = Entry(InlineImageState(InlineImageStatus.Unavailable), null)
     private val reads = mutableMapOf<InlineImageRequest, Job>()
+    /** The result cards' covers, dropped and read again with the pictures of the same chats. */
+    val covers = MessageArtifactCovers(service, scope, onFailure)
 
     // Revocation drops the upload from this session. Clearing a failure to retry must
     // not make a still-pending message's staged file readable again.
@@ -219,11 +221,7 @@ class InlineArtifactImages(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (unavailable: InlineCoverTemporarilyUnavailable) {
-                            reconcileGrant(
-                                request,
-                                unavailable.originalGrant,
-                                originalOnly = true,
-                            )
+                            reconcileGrant(request, unavailable.originalGrant, originalOnly = true)
                             if (
                                 fallback != null &&
                                     fallback.bitmap != null &&
@@ -252,11 +250,7 @@ class InlineArtifactImages(
                                         it.bitmap != null &&
                                             (it.grant == null ||
                                                 it.grant.originalVersion == grant?.originalVersion)
-                                    }
-                                        ?: InlineImageState(
-                                            InlineImageStatus.MissingThumbnail,
-                                            grant,
-                                        )
+                                    } ?: InlineImageState(InlineImageStatus.MissingThumbnail, grant)
                                 else ->
                                     InlineImageState(
                                         if (grant == null) InlineImageStatus.Unavailable
@@ -394,6 +388,7 @@ class InlineArtifactImages(
         discardActive: Boolean = true,
         clearUploadedPreviews: Boolean = discardActive && threadIds == null,
     ) {
+        covers.invalidate(threadIds, discard = discardActive)
         val removed =
             (entries.keys + reads.keys).filter {
                 threadIds == null || it.threadId in threadIds
@@ -425,6 +420,7 @@ class InlineArtifactImages(
     }
 
     fun revalidate(excluding: Set<String>) {
+        covers.revalidate(excluding)
         refresh((entries.keys + reads.keys).filterNot { it.threadId in excluding })
     }
 
@@ -449,6 +445,7 @@ class InlineArtifactImages(
     }
 
     fun revisit(threadId: String) {
+        covers.revisit(threadId)
         if (denied.value.isNotEmpty()) {
             val retained = entries.keys.groupBy { it.source }
             denied.value =
@@ -481,10 +478,7 @@ class InlineArtifactImages(
                 } else {
                     slot.value =
                         slot.value?.let {
-                            it.copy(
-                                state = it.state.copy(newlyLoaded = false),
-                                needsRefresh = true,
-                            )
+                            it.copy(state = it.state.copy(newlyLoaded = false), needsRefresh = true)
                         }
                 }
                 continue
@@ -496,10 +490,7 @@ class InlineArtifactImages(
             } else {
                 slot.value =
                     slot.value?.let {
-                        it.copy(
-                            state = it.state.copy(newlyLoaded = false),
-                            needsRefresh = true,
-                        )
+                        it.copy(state = it.state.copy(newlyLoaded = false), needsRefresh = true)
                     }
                 if (request.source !in denied.value) startRead(request, get(request))
             }

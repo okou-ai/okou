@@ -2,23 +2,18 @@
 <resources>
     <string name="voice_record">Enregistrer un message vocal</string>
     <string name="voice_message">Message vocal</string>
-    <string name="voice_short">Voix</string>
-    <string name="voice_loading">Chargement</string>
-    <string name="voice_clip_position">%1$d / %2$d</string>
+    <string name="voice_loading">Chargement de l’enregistrement vocal</string>
     <string name="voice_recording">Enregistrement</string>
     <string name="voice_time">%1$02d / %2$d s</string>
-    <string name="voice_seconds">%1$02d s</string>
     <string name="voice_text">En texte</string>
     <string name="voice_release_draft">Relâchez pour garder le brouillon</string>
     <string name="voice_release_text">Relâchez pour transcrire</string>
     <string name="voice_release_send">Relâchez pour envoyer</string>
-    <string name="voice_stop">Arrêter et conserver le brouillon vocal</string>
-    <string name="voice_play">Lire le message vocal</string>
-    <string name="voice_pause">Suspendre la lecture</string>
-    <string name="voice_delete">Supprimer le brouillon vocal</string>
+    <string name="voice_play">Lire l’enregistrement vocal</string>
+    <string name="voice_pause">Mettre en pause l’enregistrement vocal</string>
+    <string name="voice_delete">Retirer le brouillon vocal</string>
     <string name="voice_clip">Extrait %1$d sur %2$d</string>
-    <string name="voice_converting">Transcription…</string>
-    <string name="voice_dismiss">Fermer</string>
+    <string name="voice_converting">Préparation du texte…</string>
     <string name="voice_permission">Autorisez l’accès au micro pour enregistrer.</string>
     <string name="voice_hold_again">Maintenez de nouveau le micro enfoncé.</string>
     <string name="voice_record_failed">Échec de l’enregistrement. Réessayez.</string>
@@ -32,4 +27,9 @@
     <string name="dictation_no_speech">Aucune voix détectée.</string>
     <string name="dictation_failed">Transcription impossible.</string>
     <string name="dictation_changed">Le texte a changé.</string>
+    <string name="voice_discard">Supprimer l’enregistrement</string>
+    <string name="voice_send_recording">Envoyer l’enregistrement</string>
+    <string name="voice_transcribe">Transcrire l’enregistrement</string>
+    <string name="voice_uploading">Envoi de l’enregistrement…</string>
+    <string name="voice_retry">Réessayer l’enregistrement vocal</string>
 </resources>

@@ -58,7 +58,6 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performClick
@@ -81,7 +80,6 @@ import org.robolectric.annotation.Config
 
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 internal class SavedUiStateTest : ActivityComposeFixture() {
-
     @Test
     fun searchWaitsForTheImeToCommitTheNewKeyword() {
         val search = ChatSearchState("发")
@@ -169,15 +167,14 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                 workspacePreparation = preparation,
             )
         }
-        val noMatches = text("No matching messages")
+        val noMatches = text("No results")
         val unavailable = text("Couldn’t load")
         noMatches.assertDoesNotExist()
         advance(280)
-        desc("Searching…").assertIsDisplayed()
+        text("Searching messages…").assertIsDisplayed()
         idle { preparation = SearchRead.Failed }
         unavailable.assertIsDisplayed()
         noMatches.assertDoesNotExist()
-
         idle {
             remote = WorkspaceSearchResults("Release", messages = SearchRead.Ready(emptyList()))
         }
@@ -216,7 +213,6 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             artifactRead = SearchRead.Ready(artifacts.drop(1))
             chats = listOf(searchResult("chat", "Release chat"))
         }
-
         val first = text("Release chat").assertIsDisplayed()
         idle {
             assertEquals(0, search.position.firstVisibleItemIndex)
@@ -262,19 +258,16 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         advance(280)
         progress.assertIsDisplayed()
         assertEquals(top, row.fetchSemanticsNode().boundsInRoot.top)
-
         idle { list = list.copy(threadsByRecency = listOf(knownChat, missingChat)) }
         text(message.content).assertIsDisplayed()
         progress.assertIsDisplayed()
         idle { assertEquals(1, catchUps) }
-
         idle {
             val _ = resolved.complete(setOf(otherChat.id))
         }
         progress.assertDoesNotExist()
         notice.assertIsDisplayed()
         idle { assertEquals(1, catchUps) }
-
         idle { list = list.copy(threadsByRecency = listOf(knownChat, missingChat, otherChat)) }
         progress.assertDoesNotExist()
         notice.assertDoesNotExist()
@@ -316,7 +309,6 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         idle { list = list.copy(confirmedAt = 3, threadsByRecency = listOf(known)) }
         progress.assertIsDisplayed()
         idle { ime.commit("") }
-
         progress.assertDoesNotExist()
         unavailableNotice.assertIsDisplayed()
         text(known.title!!).assertIsDisplayed()
@@ -341,10 +333,9 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             val search = rememberChatSearchHost { startedAt.elapsedNow().inWholeMilliseconds }.visit
             TestSearchScreen(search = search, remote = remote)
         }
-
         val query = tag("chat_search_query")
         val messages = tag("search_type_Messages")
-        val feedback = desc("Searching…")
+        val feedback = text("Searching messages…")
         query.performTextInput("Release")
         compose.waitForIdle()
         advance(320)
@@ -352,7 +343,6 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         idle { readClock += 320.milliseconds }
         messages.performClick()
         idle { readClock += 160.milliseconds }
-
         restoration.emulateSavedInstanceStateRestore()
         query.assertTextContains("Release")
         messages.assertIsSelected()
@@ -390,14 +380,12 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                 )
             }
         }
-
         val query = tag("chat_search_query")
         val result = text(workflow.title)
         query.performTextInput("Release")
         text(message.content).assertIsDisplayed()
         result.performClick()
         text("Workflow detail").assertIsDisplayed()
-
         restoration.emulateSavedInstanceStateRestore()
         idle {
             remote = loaded.copy(messages = SearchRead.Retrying)
@@ -405,7 +393,6 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         }
         query.assertTextContains("Release")
         result.assertIsDisplayed().assertIsFocused()
-
         idle { remote = loaded }
         text(message.content).assertIsDisplayed()
         result.assertIsFocused()
@@ -541,7 +528,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         get() = text("Some search results are temporarily unavailable.")
 
     private val searchProgress =
-        hasContentDescription("Searching…") and
+        hasText("Searching messages…") and
             SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
     @Test
@@ -657,7 +644,6 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             showPreview = true
         }
         text("Restore browser focus").assertIsDisplayed()
-
         idle { verifySavedState(compose.activity) }
     }
 
@@ -707,10 +693,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             OkouTheme(false) {
                 InterceptPlatformTextInput(ime.interceptor) {
                     Column {
-                        BasicTextField(
-                            state = editor.state,
-                            modifier = Modifier.testTag("draft"),
-                        )
+                        BasicTextField(state = editor.state, modifier = Modifier.testTag("draft"))
                         Button(
                             onClick = {
                                 val inserted =

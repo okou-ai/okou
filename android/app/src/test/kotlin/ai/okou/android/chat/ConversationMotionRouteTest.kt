@@ -8,6 +8,7 @@ import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.artifactProblem
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.designsystem.foundations.OkouMotion
 import android.content.Context
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
@@ -142,7 +143,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         holdControls(false)
         waitTag("message_${eventId(2)}", 5_000)
         working.assertDoesNotExist()
-        assertAvatarStopped(bounds, animation)
+        // The newest avatar keeps moving after its run ends, without a restart.
+        assertEquals(bounds, avatar().assertIsDisplayed().bounds())
+        assertSame(animation, playingAvatar())
     }
 
     @Test
@@ -166,7 +169,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     fun growingFirstReplyKeepsItsTopAndPlacesTheStatusOnTheSameFrame() {
         open(1, running = true)
         val (before, animation) = activeAvatar()
-        val footer = label(R.string.conversation_replying)
+        val footer = label(R.string.conversation_processing)
         val opening = "Opening paragraph"
         compose.runWithManualClock {
             streamChunk(0, opening)
@@ -225,7 +228,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun streamGrowthFollowsTheEndAndPreservesAnOlderReadingPosition() {
         open(10, running = true)
-        val footer = label(R.string.conversation_replying)
+        val footer = label(R.string.conversation_processing)
         compose.runWithManualClock {
             streamChunk(0, "Opening paragraph")
             advance(224)
@@ -400,12 +403,12 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 }
             }
         }
-        compose.waitUntilAtLeastOneExists(hasText("Show source"), 10_000)
-        val card = tag("conversation_code_card")
+        compose.waitUntilAtLeastOneExists(hasText("Diagram source"), 10_000)
+        val card = tag("conversation_diagram")
         val collapsedHeight = card.bounds().height
 
         compose.runWithManualClock {
-            text("Show source").performClick()
+            text("Diagram source").performClick()
             advanceFrame()
             compose.waitForIdle()
             val snappedHeight = card.bounds().height
@@ -715,6 +718,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 RunOutputSignal.Delta(delta),
             )
         }
+        shadowOf(Looper.getMainLooper())
+            .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
         if (visibleText != null) {
             compose.waitUntil(5_000) {
                 advanceFrame()

@@ -147,7 +147,13 @@ class NativeForYouAttachmentTest {
                 }
             }
             text(R.string.for_you).click()
-            text(R.string.for_you_write).click()
+            // The dock asks its question; "Write your own direction" only names its click.
+            val write =
+                app.pkgSelector()
+                    .clickable(true)
+                    .enabled(true)
+                    .hasDescendant(app.pkgText(R.string.for_you_note))
+            checkNotNull(device.waitObject(write)).click()
             await("The uploaded draft and remote thumbnail are visible") {
                 currentEditor()?.text == gallery.draftText &&
                     gallery.first in gallery.thumbnailReads

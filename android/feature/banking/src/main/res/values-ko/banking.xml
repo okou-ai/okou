@@ -4,7 +4,6 @@
     <string name="banking_scope">읽기 전용 · 자동화 실행 꺼짐</string>
     <string name="banking_connect">은행 연결</string>
     <string name="banking_review">계좌 선택</string>
-    <string name="banking_manage">관리</string>
     <string name="banking_write_failed">접근 권한을 업데이트하지 못했습니다. 선택은 유지됩니다.</string>
     <string name="banking_connect_start_failed">은행 연결을 시작하지 못했습니다. 다시 시도하세요.</string>
     <string name="banking_revoke_failed">은행 접근 권한을 철회하지 못했습니다. 다시 시도하세요.</string>
@@ -22,7 +21,7 @@
     <string name="banking_no_accounts">사용 가능한 계좌가 없습니다. 은행을 연결하거나 복구하세요.</string>
     <string name="banking_last_four">끝자리 %1$s</string>
     <string name="banking_change">변경</string>
-    <string name="banking_revoke">철회</string>
+    <string name="banking_revoke">접근 취소</string>
     <string name="banking_revoke_title">은행 접근 권한을 철회할까요?</string>
     <string name="banking_revoke_body">이 작업 공간에서 선택한 계좌에 Okou가 접근할 수 없게 됩니다. 은행 연결은 유지됩니다.</string>
 </resources>

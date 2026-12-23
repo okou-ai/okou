@@ -4,15 +4,17 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveTransitionVisibility
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
-import ai.okou.android.OkouMotion
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageState
-import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.OkouPlayMark
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
@@ -181,7 +183,7 @@ private fun GalleryPager(
             } else {
                 Box(
                     Modifier.fillMaxSize()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(OkouRadius.chat))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -200,6 +202,7 @@ private fun GalleryPager(
                 label = stringResource(R.string.inline_media_position, current + 1, items.size),
                 onClick = { expanded = !expanded },
                 enabled = interactive,
+                treatment = OkouActionTreatment.Outline,
                 modifier =
                     Modifier.align(Alignment.TopEnd).padding(8.dp).semantics {
                         contentDescription = label
@@ -209,14 +212,14 @@ private fun GalleryPager(
             val scope = rememberCoroutineScope()
             LiveTransitionVisibility(
                 transition = updateTransition(!expanded, label = "Gallery strip hidden"),
-                enterMillis = OkouMotion.Short3,
+                enterMillis = OkouMotion.pressMillis,
                 enterDelayMillis = 0,
-                exitMillis = OkouMotion.Short3,
+                exitMillis = OkouMotion.pressMillis,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp),
                 liveVisible = expanded,
             ) {
                 val reducedMotion = rememberReducedMotion()
-                Surface(shape = MaterialTheme.shapes.medium) {
+                Surface(shape = RoundedCornerShape(OkouRadius.chat)) {
                     GalleryStrip(items, current, artifacts, reducedMotion) { index ->
                         scope.launch {
                             if (reducedMotion) pager.scrollToPage(index)
@@ -224,7 +227,10 @@ private fun GalleryPager(
                                 pager.animateScrollToPage(
                                     index,
                                     animationSpec =
-                                        tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
+                                        tween(
+                                            OkouMotion.transitionMillis,
+                                            easing = OkouMotion.standard,
+                                        ),
                                 )
                         }
                     }
@@ -268,14 +274,14 @@ private fun GalleryStrip(
                     Modifier.border(
                         2.dp,
                         MaterialTheme.colorScheme.primary,
-                        RoundedCornerShape(12.dp),
+                        RoundedCornerShape(OkouRadius.control),
                     )
                 else Modifier
             Box(
                 Modifier.size(56.dp)
                     .then(border)
                     .padding(4.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(OkouRadius.small))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .semantics { contentDescription = label }
                     .selectable(
@@ -318,5 +324,5 @@ private fun GalleryThumbnail(state: InlineImageState?, crop: Boolean = false) {
             alignment = if (crop) Alignment.TopCenter else Alignment.Center,
         )
     }
-    if (state?.grant?.isVideo == true) VideoPlayBadge(size = 28.dp, iconSize = 16.dp)
+    if (state?.grant?.isVideo == true) OkouPlayMark(diameter = 28.dp)
 }

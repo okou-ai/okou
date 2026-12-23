@@ -3,17 +3,16 @@ package ai.okou.android.workflows
 import ai.okou.android.FormFieldValidation
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
-import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.NativeAboveLabelPadding
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFilterChip
+import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.OkouOutlinedTextField
-import ai.okou.android.OkouStatusBadge
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceFilterRow
@@ -30,6 +29,10 @@ import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.parseApiTimestampMillis
 import ai.okou.android.collectFocusedSelection
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.selectionandinput.OkouTimePickerDialog
+import ai.okou.android.designsystem.components.statusandfeedback.OkouAttentionLabel
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.formatShortDateTime
 import ai.okou.android.okouAnimateContentSize
@@ -42,9 +45,7 @@ import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.restoreFormSelection
 import ai.okou.android.workspaceDetailHorizontalInset
-import android.app.TimePickerDialog
 import android.icu.text.ListFormatter
-import android.text.format.DateFormat as AndroidDateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,18 +66,15 @@ import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePickerState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -106,7 +104,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
@@ -282,7 +279,7 @@ internal fun WorkflowRuleContent(
     feedback: @Composable () -> Unit = {},
     actions: @Composable (String) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val okouColors = LocalOkouColors.current
     val status =
         stringResource(
             if (rule.enabled) R.string.workflow_enabled else R.string.workflow_rule_paused,
@@ -290,25 +287,16 @@ internal fun WorkflowRuleContent(
     val badge =
         if (connectionRequired) stringResource(R.string.workflow_status_connection, status)
         else status
-    val badgeColor =
-        when {
-            connectionRequired -> colors.error
-            rule.enabled -> MaterialTheme.colorScheme.primary
-            else -> colors.onSurfaceVariant
-        }
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("workflow_rule_${rule.id}"),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        Modifier.fillMaxWidth()
+            .padding(vertical = OkouSpace.md)
+            .testTag("workflow_rule_${rule.id}"),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
     ) {
         val scheduleZoneId = ruleScheduleZone(rule)
         val zone = remember(scheduleZoneId, timezone) { scheduleZone(scheduleZoneId ?: timezone) }
         val title = ruleTitle(rule, zone)
-        Text(
-            title,
-            Modifier.semantics { heading() },
-            style = workflowBodyStyle(),
-            fontWeight = FontWeight.SemiBold,
-        )
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         val once =
             (rule as? WorkflowAutomationVariant1)?.schedule
                 as? WorkflowAutomationVariant1ScheduleVariant3
@@ -323,10 +311,7 @@ internal fun WorkflowRuleContent(
             )
         }
         val nextRun = nextRunAt?.let {
-            stringResource(
-                R.string.workflow_next_run,
-                workflowTimestamp(it, zone),
-            )
+            stringResource(R.string.workflow_next_run, workflowTimestamp(it, zone))
         }
         if (zoneLabel != null) {
             val schedule =
@@ -340,26 +325,30 @@ internal fun WorkflowRuleContent(
         if (showLastRun) {
             rule.lastRunAt?.let {
                 WorkflowSecondary(
-                    stringResource(
-                        R.string.workflow_last_run,
-                        workflowTimestamp(it, zone),
-                    ),
+                    stringResource(R.string.workflow_last_run, workflowTimestamp(it, zone)),
                     small = true,
                 )
             }
         }
         FlowRow(
-            Modifier.padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.padding(top = OkouSpace.xs),
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+            verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
                 if (connectionRequired) Modifier.fillMaxWidth() else Modifier,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
             ) {
                 Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-                    OkouStatusBadge(badge, badgeColor, colors.onSurfaceVariant)
+                    // As iOS marks "Reconnect required"; otherwise status green for a live
+                    // automation and a quiet mark while paused. Amber stays for a primary commit.
+                    if (connectionRequired) OkouAttentionLabel(badge)
+                    else
+                        WorkflowStatus(
+                            badge,
+                            if (rule.enabled) okouColors.success else okouColors.quietMark,
+                        )
                 }
                 if (connectionRequired) {
                     WorkflowSecondary(
@@ -493,7 +482,6 @@ internal fun WorkflowEditor(
 ) {
     val editor = editing.draft
     val horizontalPadding = workspaceDetailHorizontalInset(wide)
-    val colors = MaterialTheme.colorScheme
     val activeRule = editor as? WorkflowEdit.Rule
     val schedule = activeRule?.value?.takeIf { it.trigger == EditableTrigger.Schedule }?.schedule
     val once = schedule?.once
@@ -602,11 +590,11 @@ internal fun WorkflowEditor(
                             if (editor.id == null) R.string.workflow_add_automation
                             else R.string.workflow_edit_automation
                     }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
                     Text(
                         stringResource(heading),
                         Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = workflowDetailTitleStyle(),
                     )
                     if (activeRule != null)
                         WorkflowSecondary(
@@ -657,8 +645,9 @@ internal fun WorkflowEditor(
                                     Modifier.semantics { if (!status.fitsLimits) error(limit) },
                                 style = MaterialTheme.typography.bodySmall,
                                 color =
-                                    if (status.fitsLimits) colors.onSurfaceVariant
-                                    else colors.error,
+                                    if (status.fitsLimits)
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.error,
                             )
                             if (detail.completeFiles() == null)
                                 WorkflowNotice(R.string.workflow_files_missing)
@@ -703,84 +692,81 @@ internal fun WorkflowEditor(
             }
         },
     ) {
-        HorizontalDivider()
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 8.dp),
-            horizontalAlignment = Alignment.End,
+            Modifier.fillMaxWidth()
+                .padding(horizontal = horizontalPadding, vertical = OkouSpace.sm),
             verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap),
         ) {
             if (connectionFeedback != null) WorkflowNotice(connectionFeedback)
             if (connectionRequired != null && state.connections != null) {
                 Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-                    OkouStatusBadge(
+                    OkouAttentionLabel(
                         stringResource(
                             R.string.workflow_connect_to_save,
                             stringResource(connectionRequired.label),
                         ),
-                        colors.error,
-                        colors.onSurfaceVariant,
                     )
                 }
             }
             if (!readOnly && activeRule == null && !state.contentEditable)
                 WorkflowNotice(R.string.workflow_edit_unavailable)
             else WorkflowEditorWriteFeedback(editor, issue?.failure)
-            FlowRow(
-                horizontalArrangement =
-                    Arrangement.spacedBy(OkouFormLayout.ActionGap, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap),
-            ) {
+            if (readOnly) {
                 OkouActionButton(
                     stringResource(UiR.string.settings_cancel),
                     onCancel,
                     Modifier.focusRequester(cancelFocus),
-                    enabled = !state.writing,
                     treatment = OkouActionTreatment.Text,
                 )
-                if (showConnectionAction) {
-                    WorkflowAction(
-                        stringResource(R.string.workflow_view_connection),
-                        { onViewConnection?.invoke(connector) },
-                        Modifier.focusRequester(recoveryFocus).onFocusChanged {
-                            connectionFocused = it.isFocused
-                        },
-                        enabled = !state.writing && onViewConnection != null,
-                    )
-                }
-                if (!readOnly) {
-                    val saveLabel = stringResource(UiR.string.instructions_save)
-                    val savingLabel = stringResource(UiR.string.settings_saving)
-                    val pendingSemantics =
-                        if (state.writing)
-                            Modifier.clearAndSetSemantics {
-                                // Keep the name and state on the same Android accessibility node.
-                                contentDescription = saveLabel
-                                stateDescription = savingLabel
-                                role = Role.Button
-                                focused = saveFocused.value
-                                liveRegion = LiveRegionMode.Polite
-                                disabled()
-                            }
-                        else Modifier
-                    OkouActionButton(
-                        if (state.writing) savingLabel else saveLabel,
-                        onClick = {
-                            if (model.canEdit(editing)) {
-                                if (existing != null) confirmReplacement = true
-                                else model.save(editing.draft)
-                            }
-                        },
-                        enabled = saveEnabled,
-                        layoutLabels = listOf(saveLabel, savingLabel),
-                        pending = state.writing,
-                        announcePending = false,
-                        modifier =
-                            Modifier.focusRequester(saveFocus)
-                                .onFocusChanged { saveFocused.value = it.isFocused }
-                                .testTag("workflow_save")
-                                .then(pendingSemantics),
-                    )
-                }
+            } else {
+                val saveLabel = stringResource(UiR.string.instructions_save)
+                val savingLabel = stringResource(UiR.string.settings_saving)
+                val pendingSemantics =
+                    if (state.writing)
+                        Modifier.clearAndSetSemantics {
+                            // Keep the name and state on the same Android accessibility node.
+                            contentDescription = saveLabel
+                            stateDescription = savingLabel
+                            role = Role.Button
+                            focused = saveFocused.value
+                            liveRegion = LiveRegionMode.Polite
+                            disabled()
+                        }
+                    else Modifier
+                OkouFormActions(
+                    cancelLabel = stringResource(UiR.string.settings_cancel),
+                    confirmLabel = if (state.writing) savingLabel else saveLabel,
+                    cancel = onCancel,
+                    confirm = {
+                        if (model.canEdit(editing)) {
+                            if (existing != null) confirmReplacement = true
+                            else model.save(editing.draft)
+                        }
+                    },
+                    confirmEnabled = saveEnabled,
+                    cancelEnabled = !state.writing,
+                    confirmLayoutLabels = listOf(saveLabel, savingLabel),
+                    confirmPending = state.writing,
+                    cancelModifier = Modifier.focusRequester(cancelFocus),
+                    confirmModifier =
+                        Modifier.focusRequester(saveFocus)
+                            .onFocusChanged { saveFocused.value = it.isFocused }
+                            .testTag("workflow_save")
+                            .then(pendingSemantics),
+                    secondaryAction =
+                        if (!showConnectionAction) null
+                        else
+                            ({
+                                WorkflowAction(
+                                    stringResource(R.string.workflow_view_connection),
+                                    { onViewConnection?.invoke(connector) },
+                                    Modifier.focusRequester(recoveryFocus).onFocusChanged {
+                                        connectionFocused = it.isFocused
+                                    },
+                                    enabled = !state.writing && onViewConnection != null,
+                                )
+                            }),
+                )
             }
         }
     }
@@ -1617,42 +1603,25 @@ private fun WorkflowTime(
     fieldFocus: WorkflowFieldFocus,
     pick: (String) -> Unit,
 ) {
-    val context = LocalContext.current
-    val dark = LocalOkouDarkMode.current
-    val latestPick by rememberUpdatedState(pick)
-    val latestFieldFocus by rememberUpdatedState(fieldFocus)
+    val title = stringResource(R.string.workflow_time)
     var showing by remember { mutableStateOf(false) }
     LaunchedEffect(enabled) { if (!enabled) showing = false }
-    if (showing && enabled && rememberDestinationResumed()) {
-        DisposableEffect(context, dark) {
-            val (hour, minute) = value.split(":").map(String::toInt)
-            val theme =
-                if (dark) android.R.style.Theme_Material_Dialog_Alert
-                else android.R.style.Theme_Material_Light_Dialog_Alert
-            val dialog =
-                TimePickerDialog(
-                    context,
-                    theme,
-                    { _, pickedHour, pickedMinute ->
-                        latestFieldFocus.rememberControl(WorkflowRuleControl.Time)
-                        latestPick(
-                            String.format(Locale.ROOT, "%02d:%02d", pickedHour, pickedMinute),
-                        )
-                    },
-                    hour,
-                    minute,
-                    AndroidDateFormat.is24HourFormat(context),
-                )
-            dialog.setOnDismissListener { showing = false }
-            dialog.show()
-            onDispose {
-                dialog.setOnDismissListener(null)
-                dialog.dismiss()
-            }
-        }
+    if (showing && enabled) {
+        val (hour, minute) = value.split(":").map(String::toInt)
+        OkouTimePickerDialog(
+            title = title,
+            hour = hour,
+            minute = minute,
+            onDismiss = { showing = false },
+            onPick = { pickedHour, pickedMinute ->
+                fieldFocus.rememberControl(WorkflowRuleControl.Time)
+                pick(String.format(Locale.ROOT, "%02d:%02d", pickedHour, pickedMinute))
+                showing = false
+            },
+        )
     }
     OkouOutlinedSelectionField(
-        stringResource(R.string.workflow_time),
+        title,
         value,
         Modifier.workflowRuleControlFocus(WorkflowRuleControl.Time, fieldFocus),
         enabled = enabled,

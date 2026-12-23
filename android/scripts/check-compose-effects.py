@@ -99,6 +99,10 @@ BUTTON_ALLOWED = frozenset(
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatListScreen.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyActions.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactMediaPlayback.kt"),
+        # Session tools, terminal keys and the session switch: not actions, so not the action button.
+        Path("feature/remote-devices/src/main/kotlin/ai/okou/android/remotedevices/ComputerViewer.kt"),
+        Path("feature/remote-devices/src/main/kotlin/ai/okou/android/remotedevices/DesktopViewer.kt"),
+        Path("feature/remote-devices/src/main/kotlin/ai/okou/android/remotedevices/TerminalViewer.kt"),
     }
 )
 

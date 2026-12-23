@@ -1,6 +1,5 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ContentReadFailure
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
@@ -8,7 +7,6 @@ import ai.okou.android.LocalPagerSettled
 import ai.okou.android.LocalWideDetailExpandHost
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
-import ai.okou.android.OkouMotion
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspacePageDirection
@@ -16,6 +14,13 @@ import ai.okou.android.WorkspacePageMotion
 import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.core.media.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBarDefaults
+import ai.okou.android.designsystem.components.statusandfeedback.okouShimmer
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.pageBottomInset
+import ai.okou.android.pageGround
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberPreparationSkeleton
@@ -26,10 +31,6 @@ import ai.okou.android.state.ArtifactImageViewpoint
 import android.graphics.drawable.Animatable
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -40,9 +41,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
@@ -53,7 +59,6 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.*
@@ -110,37 +115,47 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-fun artifactPreviewTransition(direction: WorkspacePageDirection, openingImage: Boolean) =
+/**
+ * How a preview comes and goes, whatever it shows: iOS presents every one as a sheet. A page
+ * [inside] the open preview, an archive entry or a database table, is a push instead, as iOS pushes
+ * it inside that sheet.
+ */
+fun artifactPreviewTransition(direction: WorkspacePageDirection, inside: Boolean = false) =
     WorkspacePageTransition(
         direction,
-        if (openingImage) WorkspacePageMotion.ImageViewer else WorkspacePageMotion.Standard,
+        if (inside) WorkspacePageMotion.Standard else WorkspacePageMotion.Preview,
     )
 
 // Only the active reader contributes to this surface's menu, including in nested archives.
 private class ViewerPageAction(val item: WorkspaceMenuItem, val panelOpen: State<Boolean>?)
 
-private val LocalViewerAction = compositionLocalOf<MutableState<ViewerPageAction?>?> { null }
+private val LocalViewerActions = compositionLocalOf<SnapshotStateList<ViewerPageAction>?> { null }
 
 @Composable
 fun ViewerCopyAction(label: String, onCopy: () -> Unit) {
     ViewerAction(label, UiR.drawable.okou_ic_content_copy, panelOpen = null, onClick = onCopy)
 }
 
+/** The page's information, in a sheet the menu opens; [panelOpen] while that sheet is up. */
 @Composable
-internal fun ViewerAction(
+fun ViewerDetailsAction(label: String, panelOpen: State<Boolean>, onOpen: () -> Unit) {
+    ViewerAction(label, R.drawable.okou_ic_info, panelOpen, onOpen)
+}
+
+@Composable
+private fun ViewerAction(
     label: String,
     @DrawableRes icon: Int,
     panelOpen: State<Boolean>?,
     onClick: () -> Unit,
 ) {
-    val slot = LocalViewerAction.current ?: return
+    val actions = LocalViewerActions.current ?: return
     val latestClick by rememberUpdatedState(onClick)
-    DisposableEffect(slot, label, icon, panelOpen) {
+    DisposableEffect(actions, label, icon, panelOpen) {
         val action = ViewerPageAction(WorkspaceMenuItem(label, icon) { latestClick() }, panelOpen)
-        slot.value = action
-        onDispose {
-            if (slot.value === action) slot.value = null
-        }
+        // The sheet of details comes last, whichever of the two the page adds first.
+        if (panelOpen == null) actions.add(0, action) else actions.add(action)
+        onDispose { actions.remove(action) }
     }
 }
 
@@ -165,15 +180,20 @@ fun ImageViewerSurface(
         }
     }
     LiveDestinationBackHandler(enabled = fullWindow) { setExpanded(false) }
-    Column(
-        Modifier.fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-            .testTag("artifact_preview"),
-    ) {
-        val action = remember { mutableStateOf<ViewerPageAction?>(null) }
-        CompositionLocalProvider(LocalViewerAction provides action) {
-            toolbar(fullWindow) { setExpanded(!fullWindow) }
-            content(Modifier.weight(1f))
+    // Back first leaves the expanded pane, so a pull does not skip that step.
+    val pull = rememberPreviewPull(enabled = !fullWindow)
+    ProvidePreviewPull(pull) {
+        Column(
+            Modifier.fillMaxSize()
+                .previewPullToDismiss(pull)
+                .pageGround(MaterialTheme.colorScheme.surface)
+                .testTag("artifact_preview"),
+        ) {
+            val actions = remember { mutableStateListOf<ViewerPageAction>() }
+            CompositionLocalProvider(LocalViewerActions provides actions) {
+                toolbar(fullWindow) { setExpanded(!fullWindow) }
+                content(Modifier.weight(1f))
+            }
         }
     }
 }
@@ -192,6 +212,8 @@ fun ImageViewerPage(
     val thumbnail = source.thumbnail
     val localFileState = source.localFileState
     var imageSize by remember { mutableStateOf(IntSize.Zero) }
+    // Reading the file again starts its decode again, even when the bytes land in the same place.
+    var attempt by remember { mutableIntStateOf(0) }
     val adjacent = zoom == null
     // Keep a return target reserved on mount, and check for focus changes during the image read.
     val focusOnEntry =
@@ -236,13 +258,15 @@ fun ImageViewerPage(
         data
             ?.takeIf { imageSize.width > 0 && imageSize.height > 0 && animatedFile != null }
             ?.let {
-                rememberDecodedViewerImage(
-                    data = it,
-                    size = imageSize,
-                    cacheKey = sourceFile?.cacheKey,
-                    animatedFile = animatedFile == true,
-                    playAnimated = playAnimated,
-                )
+                key(attempt) {
+                    rememberDecodedViewerImage(
+                        data = it,
+                        size = imageSize,
+                        cacheKey = sourceFile?.cacheKey,
+                        animatedFile = animatedFile == true,
+                        playAnimated = playAnimated,
+                    )
+                }
             }
     val original = decoded as? AsyncImagePainter.State.Success
     val animatable = (original?.result?.image as? DrawableImage)?.drawable as? Animatable
@@ -344,8 +368,9 @@ fun ImageViewerPage(
                 if (unavailable) stringResource(R.string.artifact_image_unavailable)
                 else description,
             pagingActions = pagingFocus.actions,
-            focusOnEntry = focusOnEntry,
-            // Let a pending source return reach the image once it replaces the loading state.
+            focusOnEntry =
+                focusOnEntry, // Let a pending source return reach the image once it replaces the
+            // loading state.
             onFocusRestored = pagingFocus.onViewportFocusRestored.takeIf { problem != null },
             focusOnCondition = unavailable,
         )
@@ -376,6 +401,18 @@ fun ImageViewerPage(
         shareSnackbar = chrome.shareSnackbar,
         sharing = chrome.sharing,
         opening = chrome.opening,
+        recovery =
+            chrome.recovery.copy(
+                retry =
+                    chrome.recovery.retry
+                        ?.takeIf { !source.unsupported && source.problem.canRetry }
+                        ?.let { readAgain ->
+                            {
+                                attempt++
+                                readAgain()
+                            }
+                        },
+            ),
         modifier = modifier.then(emptyPageFocus),
     ) {
         val viewport = IntSize(constraints.maxWidth, constraints.maxHeight)
@@ -416,6 +453,10 @@ val ArtifactProblem?.isImageUnavailable: Boolean
             this == ArtifactProblem.Missing ||
             this == ArtifactProblem.Unavailable
 
+/**
+ * A preview's bar, named by the file it shows. Share stands in it, as on iOS; a page with no file
+ * to share, a website or hosted slides, has Open in browser there instead. The rest is in the menu.
+ */
 @Composable
 fun ImageViewerToolbar(
     @StringRes backLabel: Int,
@@ -430,7 +471,9 @@ fun ImageViewerToolbar(
     overflowActions: ViewerOverflowActions = ViewerOverflowActions.None,
     restoreSourceFocus: Boolean = false,
     onSourceFocusRestored: () -> Unit = {},
-    scopeTitle: String? = null,
+    restoreBrowserFocus: Boolean = false,
+    title: String? = null,
+    titleFocus: FocusRequester? = null,
     imageActions: Boolean = true,
     wideDetailInset: Boolean = false,
     startupBackFocus: ArtifactPreviewBackFocus? = null,
@@ -440,22 +483,27 @@ fun ImageViewerToolbar(
 ) {
     val inputMode = LocalInputModeManager.current
     val actionsFocus = remember { FocusRequester() }
-    val pageAction = LocalViewerAction.current?.value
-    val hasActions =
+    val barActionFocus = remember { FocusRequester() }
+    val pageActions = LocalViewerActions.current.orEmpty()
+    val browserInBar = onOpenInBrowser != null && onShare == null
+    val hasMenu =
         onFind != null ||
-            pageAction != null ||
-            onOpenInBrowser != null ||
+            pageActions.isNotEmpty() ||
+            (onOpenInBrowser != null && !browserInBar) ||
             onOpenWith != null ||
-            onShare != null ||
             onSave != null ||
             onSource != null ||
             overflowActions.hasActions
+    val returnFocus =
+        when {
+            restoreBrowserFocus && browserInBar -> barActionFocus
+            (restoreSourceFocus || restoreBrowserFocus) && hasMenu -> actionsFocus
+            else -> null
+        }
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide && !expanded && wideDetailInset) 28.dp else 12.dp
-    LaunchedWhenInteractive(restoreSourceFocus, hasActions) {
-        if (restoreSourceFocus && hasActions && actionsFocus.restoreFocusIfKeyboard(inputMode)) {
-            onSourceFocusRestored()
-        }
+    LaunchedWhenInteractive(returnFocus) {
+        if (returnFocus?.restoreFocusIfKeyboard(inputMode) == true) onSourceFocusRestored()
     }
     Row(
         Modifier.fillMaxWidth()
@@ -464,33 +512,32 @@ fun ImageViewerToolbar(
             .testTag("artifact_image_toolbar"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(if (wide) 100.dp else 48.dp)) {
-            ImageViewerButton(
-                UiR.drawable.okou_ic_arrow_back,
-                backLabel,
-                onBack,
-                modifier = startupBackFocus?.run { Modifier.restoreOnMount() } ?: Modifier,
-            )
-        }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            if (scopeTitle != null) {
+        ImageViewerButton(
+            UiR.drawable.okou_ic_arrow_back,
+            backLabel,
+            onBack,
+            modifier = startupBackFocus?.run { Modifier.restoreOnMount() } ?: Modifier,
+        )
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (title != null) {
                 Text(
-                    scopeTitle,
-                    Modifier.padding(horizontal = 4.dp)
+                    title,
+                    Modifier.padding(horizontal = OkouSpace.xs)
+                        .then(
+                            if (titleFocus == null) Modifier
+                            else Modifier.focusRequester(titleFocus).focusable(),
+                        )
                         .semantics { heading() }
-                        .testTag("artifact_preview_scope_title"),
-                    style = MaterialTheme.typography.labelLarge,
+                        .testTag("artifact_preview_title"),
+                    style = OkouTopAppBarDefaults.titleStyle,
                     color = colors.onSurface,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 1, // The extension at the end tells files of one name apart.
+                    overflow = TextOverflow.MiddleEllipsis,
                 )
             }
         }
         if (wide) {
-            if (onExpand == null) {
-                Spacer(Modifier.width(48.dp))
-            } else {
+            if (onExpand != null) {
                 ImageViewerButton(
                     if (expanded) UiR.drawable.okou_ic_fullscreen_exit
                     else UiR.drawable.okou_ic_fullscreen,
@@ -504,9 +551,25 @@ fun ImageViewerToolbar(
                     tint = colors.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.width(4.dp))
         }
-        if (hasActions) {
+        if (onShare != null) {
+            ImageViewerButton(
+                UiR.drawable.okou_ic_share,
+                if (imageActions) R.string.artifact_share_image else R.string.artifact_share_file,
+                onShare,
+                tint = colors.onSurfaceVariant,
+                enabled = saveEnabled,
+            )
+        } else if (onOpenInBrowser != null) {
+            ImageViewerButton(
+                UiR.drawable.okou_ic_open_in_new,
+                UiR.string.okou_action_open_in_browser,
+                onOpenInBrowser,
+                modifier = Modifier.focusRequester(barActionFocus),
+                tint = colors.onSurfaceVariant,
+            )
+        }
+        if (hasMenu) {
             val previewItems = buildList {
                 if (onFind != null)
                     add(
@@ -516,8 +579,8 @@ fun ImageViewerToolbar(
                             onClick = onFind,
                         ),
                     )
-                if (pageAction != null) add(pageAction.item)
-                if (onOpenInBrowser != null)
+                pageActions.forEach { add(it.item) }
+                if (onOpenInBrowser != null && !browserInBar)
                     add(
                         WorkspaceMenuItem(
                             stringResource(UiR.string.okou_action_open_in_browser),
@@ -532,18 +595,6 @@ fun ImageViewerToolbar(
                             UiR.drawable.okou_ic_open_in_new,
                             enabled = saveEnabled,
                             onClick = onOpenWith,
-                        ),
-                    )
-                if (onShare != null)
-                    add(
-                        WorkspaceMenuItem(
-                            stringResource(
-                                if (imageActions) R.string.artifact_share_image
-                                else R.string.artifact_share_file,
-                            ),
-                            UiR.drawable.okou_ic_share,
-                            enabled = saveEnabled,
-                            onClick = onShare,
                         ),
                     )
                 if (onSave != null)
@@ -570,14 +621,13 @@ fun ImageViewerToolbar(
             ViewerOverflowMenu(
                 if (imageActions) R.string.artifact_image_actions else UiR.string.chat_more_actions,
                 overflowActions =
-                    if (pageAction?.panelOpen?.value == true) overflowActions.copy(panelOpen = true)
+                    if (pageActions.any { it.panelOpen?.value == true })
+                        overflowActions.copy(panelOpen = true)
                     else overflowActions,
                 focus = actionsFocus,
                 previewItems = previewItems,
                 iconColor = colors.onSurfaceVariant,
             )
-        } else {
-            Spacer(Modifier.size(48.dp))
         }
     }
 }
@@ -612,7 +662,7 @@ fun ViewerOverflowMenu(
             modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
         ) {
             Icon(
-                painterResource(R.drawable.okou_ic_more_vert),
+                painterResource(UiR.drawable.okou_ic_more_vert),
                 stringResource(label),
                 Modifier.size(24.dp),
             )
@@ -641,17 +691,15 @@ private fun ImageViewerButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurface,
+    enabled: Boolean = true,
 ) {
     IconButton(
         onClick = onClick,
         modifier = modifier,
+        enabled = enabled,
+        colors = IconButtonDefaults.iconButtonColors(contentColor = tint),
     ) {
-        Icon(
-            painterResource(icon),
-            stringResource(label),
-            Modifier.size(24.dp),
-            tint = tint,
-        )
+        Icon(painterResource(icon), stringResource(label), Modifier.size(24.dp))
     }
 }
 
@@ -822,11 +870,16 @@ private fun ImageViewport(
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
     opening: Boolean,
+    recovery: ViewerRecovery,
     modifier: Modifier,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     BoxWithConstraints(
-        modifier.fillMaxWidth().clipToBounds().testTag("artifact_preview_surface"),
+        modifier
+            .fillMaxWidth()
+            .pageBottomInset()
+            .clipToBounds()
+            .testTag("artifact_preview_surface"),
         contentAlignment = Alignment.Center,
     ) {
         content()
@@ -842,7 +895,11 @@ private fun ImageViewport(
                 }
             }
         if (!hasImage && problem != null) {
-            ContentReadFailure(problem, Modifier.fillMaxSize(), action = retryAction)
+            ViewerReadFailure(
+                problem,
+                if (retry == null) recovery else recovery.copy(retry = retry),
+                Modifier.fillMaxSize(),
+            )
         } else if (!hasImage && skeleton) {
             ViewerLoadingSkeleton(skeletonRatio, skeletonAnimationScale, loadingLabel)
         }
@@ -874,37 +931,19 @@ fun BoxWithConstraintsScope.ViewerLoadingSkeleton(
     tag: String = "artifact_image_loading_skeleton",
 ) {
     val width = minOf(260.dp, maxWidth, maxHeight * ratio)
-    val fade =
-        if (animationScale == 0f) Modifier
-        else {
-            var opacity by remember(animationScale) { mutableFloatStateOf(1f) }
-            LaunchedEffect(animationScale) {
-                val duration =
-                    object : MotionDurationScale {
-                        override val scaleFactor = animationScale
-                    }
-                withContext(duration) {
-                    animate(
-                        initialValue = 1f,
-                        targetValue = .6f,
-                        animationSpec =
-                            infiniteRepeatable(
-                                tween(800, easing = OkouMotion.Standard),
-                                RepeatMode.Reverse,
-                            ),
-                    ) { value, _ ->
-                        opacity = value
-                    }
-                }
-            }
-            Modifier.graphicsLayer { alpha = opacity }
-        }
+    val okou = LocalOkouColors.current
     val label =
         if (announce && LocalDestinationInteractive.current) stringResource(loadingLabel) else null
     Box(
         Modifier.sizeIn(minWidth = width, minHeight = width / ratio, maxWidth = 260.dp)
-            .then(fade)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
+            .clip(
+                RoundedCornerShape(OkouRadius.small),
+            ) // A neighbor waits still; the page in view carries the shared shimmer.
+            .then(
+                if (animationScale == 0f) Modifier
+                else Modifier.okouShimmer(okou.tokens.background),
+            )
+            .background(okou.fillHover)
             .testTag(tag)
             .clearAndSetSemantics {
                 if (label != null) {

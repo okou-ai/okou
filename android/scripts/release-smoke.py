@@ -142,7 +142,7 @@ def run_launch(device, emulator, evidence, description, launcher, component, ver
                     f"{description}: Release APK {version} is blocked by mandatory update "
                     f"(minimum supported version: {minimum or 'unavailable'})"
                 )
-            if minimum != expected_minimum or f"Current version: {version}" not in labels or AUTH_HEADINGS & labels:
+            if minimum != expected_minimum or not {"Installed", version} <= labels or AUTH_HEADINGS & labels:
                 raise RuntimeError(
                     f"Release APK {version} did not show the expected mandatory-update surface "
                     f"(expected minimum {expected_minimum}, recorded {minimum or 'unavailable'})"

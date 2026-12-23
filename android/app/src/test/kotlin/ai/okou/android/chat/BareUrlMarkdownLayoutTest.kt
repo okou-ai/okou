@@ -21,8 +21,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -37,7 +43,6 @@ import org.robolectric.annotation.Config
 
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
-
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
     private val actionContext =
@@ -54,7 +59,10 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     private fun linkActions(open: (ConversationLink, String) -> Unit = { _, _ -> }) =
         ConversationLinkActions(open, null, {})
 
-    private fun clickableText(text: String) = hasText(text) and hasClickAction()
+    /** The card [name] is on: a picture or video is a tile that carries its name unseen. */
+    private fun result(name: String) = hasText(name) or hasContentDescription("Preview $name")
+
+    private fun clickableText(text: String) = result(text) and hasClickAction()
 
     private fun assertCardDisplayed(label: String) {
         node(clickableText(label)).assertIsDisplayed()
@@ -151,15 +159,19 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             { source },
             artifacts = artifactActions { link, _ -> opened += link },
         )
-        for ((title, subtitle) in
+        for ((title, detail) in
             listOf(
-                "j0cekeay38.png" to "Image",
-                "demo.mp4" to "Video",
+                "j0cekeay38.png" to null,
+                "demo.mp4" to null,
                 "launch.okou.app" to "Website",
                 "slidesdeck.html" to null,
             )) {
-            text(title).assertIsDisplayed().performClick()
-            if (subtitle != null) text(subtitle).assertIsDisplayed()
+            // Covers and tiles take the last results below the window.
+            compose.onNode(clickableText(title)).performSemanticsAction(SemanticsActions.OnClick)
+            if (detail != null)
+                compose
+                    .onNode(clickableText(title) and hasText(detail, substring = true))
+                    .assertExists()
         }
         assertEquals(
             listOf(
@@ -215,8 +227,6 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         text("abcd123456.pdf").performClick()
         assertEquals(listOf(afterCode), opened)
         assertUnavailableCards(0)
-        // Artifact card shows "Image" subtitle only when promoted; table cell has text "Image" so
-        // check click action absent for j0cekeay38.png card
         assertNoCard("j0cekeay38.png")
         for (label in listOf("Retired: $badAction", "Connect from the other chat")) {
             val annotated = text(label).textLayoutResult().layoutInput.text
@@ -235,7 +245,6 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         var draft by mutableStateOf("Result: https://a.okou.io/j0cekeay")
         var streaming by mutableStateOf(true)
         val opened = mutableListOf<String>()
-
         setMarkdown(
             "stream-reply",
             { draft },
@@ -243,12 +252,10 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             requireUrlTerminator = { streaming },
         )
         assertNoCard("j0cekeay38.png")
-
         // Complete URL still at tail while streaming -> must stay plain text
         draft = "Result: $url"
         compose.waitForIdle()
         assertNoCard("j0cekeay38.png")
-
         // Durable persistence replaces streaming message with IDENTICAL text -> must promote
         // immediately
         streaming = false
@@ -269,22 +276,18 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             requireUrlTerminator = { true },
         )
         assertNoCard("j0cekeay38.png")
-
         draft = "($url)"
         waitForCard("j0cekeay38.png")
         // Standalone outer parentheses around the single card are omitted
         assertNoText("(", ")")
-
         val wrappedUrl = "https://a.okou.io/bbbbbbbbbb.png"
         draft = "【$wrappedUrl】"
         waitForCard("bbbbbbbbbb.png")
         assertNoText("【", "】")
-
         val bracketedUrl = "https://a.okou.io/cccccccccc.png"
         draft = "[$bracketedUrl]Next"
         waitForCard("cccccccccc.png")
         text("]Next", substring = true).assertIsDisplayed()
-
         val ipv6 = "https://[2001:db8::1]"
         draft = "{$wrappedUrl}[$ipv6]"
         waitForCard("bbbbbbbbbb.png")
@@ -480,7 +483,6 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         }
         assertCardDisplayed("aaaaaaaaaa.pdf")
         assertNoCard("bbbbbbbbbb.pdf")
-
         compose.runOnIdle { earlier = earlier.copy(sourceSeqId = 1L, streaming = false) }
         waitForCard("bbbbbbbbbb.pdf")
         node(clickableText("bbbbbbbbbb.pdf")).performClick()
@@ -511,7 +513,6 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         }
         assertCardDisplayed("j0cekeay38.png")
         assertNoText("**")
-
         compose.runOnIdle {
             messageId = "escaped-prose"
             requireTerminator = false
@@ -520,7 +521,6 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         assertCardDisplayed("j0cekeay38.png")
         assertDisplayed(text("Q&A *note*:", substring = true), text("& done.", substring = true))
         assertNoText("&amp;", substring = true)
-
         compose.runOnIdle {
             messageId = "nested-emphasis"
             requireTerminator = true
@@ -560,7 +560,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             },
             links = linkActions { link, _ -> inlineOpened += link },
         )
-        compose.onAllNodes(hasText("diagram.png") and isButtonCard).assertCountEquals(1)
+        compose.onAllNodes(result("diagram.png") and isButtonCard).assertCountEquals(1)
         compose.onAllNodes(hasText("spec.pdf") and isButtonCard).assertCountEquals(1)
         // Duplicate artifact identities stay inline links instead of promoting extra block cards
         compose.onAllNodes(isButtonCard).assertCountEquals(2)
@@ -569,7 +569,6 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         }
         assertEquals(3, inlineOpened.size)
         assertTrue(inlineOpened.all { it is ConversationLink.Web })
-
         val copyCases =
             listOf(
                 Triple(
@@ -628,7 +627,6 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         text("next.", substring = true).assertIsDisplayed()
         assertTrue(actionCards[1].bounds().top > actionCards[0].bounds().bottom)
         assertNoText("Standalone label")
-
         // An action and a pending bare link must not move focus away from the intervening card.
         val mixedMessage =
             assistantMessage(
@@ -652,7 +650,6 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         waitExists(hasText("bbbbbbbbbb.png", substring = true), 5_000)
         node(clickableText("j0cekeay38.png")).performClick()
         assertEquals(listOf(precedingImage to streamingPages.single().first), galleryOpened)
-
         val earlier =
             earlierReplyArtifacts(
                 listOf(assistantMessage("earlier-1", "https://a.okou.io/bbbbbbbbbb.png")),
@@ -667,7 +664,6 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 )
                 .footer
         assertEquals(1, streamingGroup.cards.size)
-
         val actionTailGroup =
             ReplyMarkdown(
                     listOf(HistoryBlock(HistoryBlockKind.Text, retired)),
@@ -739,10 +735,10 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             { source },
             links = linkActions { link, _ -> inlineOpened += link },
         )
-        node(hasText("j0cekeay38.png") and isButtonCard).assertIsDisplayed()
-        node(hasText("sproutpop-launch-deck") and isButtonCard).assertIsDisplayed()
+        compose.onNode(result("j0cekeay38.png") and isButtonCard).assertIsDisplayed()
+        compose.onNode(hasText("sproutpop-launch-deck") and isButtonCard).assertIsDisplayed()
         assertUnavailableCards(1)
-        text(welcomeDeck).performFirstLinkClick()
+        compose.onNodeWithText(welcomeDeck).performFirstLinkClick()
         assertEquals(1, inlineOpened.size)
     }
 
@@ -948,7 +944,6 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 node(tableImage).performClick()
                 assertTrue(openedLinks.isEmpty())
                 assertEquals(listOf(imageRef, imageRef), openedImages)
-
                 val passages =
                     conversationMarkdownFindPassages(
                         source = paragraph,

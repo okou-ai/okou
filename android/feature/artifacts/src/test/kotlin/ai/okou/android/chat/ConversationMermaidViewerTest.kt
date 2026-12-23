@@ -13,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -58,7 +59,7 @@ class ConversationMermaidViewerTest {
     @Test
     fun cancelThenSaveWritesTheBoundedViewerPngAndConfirmsIt() {
         val visit = showDiagram()
-        compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Mermaid diagram")
+        compose.onNodeWithTag("artifact_preview_title").assertTextEquals("Mermaid diagram")
         pick(Activity.RESULT_CANCELED, null)
         val destination = Uri.parse("content://save-fixture/diagram.png")
         val output = ByteArrayOutputStream()
@@ -86,7 +87,9 @@ class ConversationMermaidViewerTest {
         val activity = compose.activity
         val authority = "${activity.packageName}.artifact-shares"
         val visit = showDiagram()
-        action("Share image")
+        val share = hasContentDescription("Share image") and isEnabled()
+        compose.waitUntilExactlyOneExists(share, 5_000)
+        compose.onNode(share).performClick()
         var launched: Intent? = null
         compose.waitUntil(5_000) {
             launched = shadowOf(activity).nextStartedActivity

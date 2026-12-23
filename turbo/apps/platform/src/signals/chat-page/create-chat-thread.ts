@@ -2390,7 +2390,7 @@ function createEnsureVisibleEventTrees({
       signal.throwIfAborted();
       set(syncVisibleRunUsage$, groups);
       detach(
-        set(reloadThreadGit$, [threadId], signal),
+        set(reloadThreadGit$, threadId, signal),
         Reason.Daemon,
         "Refresh project Git status",
       );

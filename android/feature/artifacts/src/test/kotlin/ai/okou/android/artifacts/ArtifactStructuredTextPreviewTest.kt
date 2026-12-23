@@ -732,12 +732,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
                 source = ViewerMediaSource.Artifact(previewState.value, model = null),
                 position = rememberScrollState(),
                 wide = false,
-                sourceChat = null,
-                restoreSourceFocus = false,
-                onSourceFocusRestored = {},
-                onSource = {},
                 chrome = ViewerPageChrome(),
-                onBrowserLaunchFailure = null,
             )
         }
 
@@ -1002,12 +997,7 @@ internal fun StructuredPreview(
         source = ViewerMediaSource.Artifact(preview, model = null),
         position = rememberScrollState(),
         wide = false,
-        sourceChat = null,
-        restoreSourceFocus = false,
-        onSourceFocusRestored = {},
-        onSource = {},
         chrome = ViewerPageChrome(onFeedback = onFeedback),
-        onBrowserLaunchFailure = null,
         modifier = modifier,
         active = active,
         find = find,

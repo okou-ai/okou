@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import android.content.ClipData
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,6 +68,11 @@ internal fun ComposerReferenceField(
     enabled: Boolean,
     textStyle: TextStyle,
     startPadding: Dp = 0.dp,
+    endPadding: Dp = 8.dp,
+    alignment: Alignment = Alignment.CenterStart,
+    placeholderModifier: Modifier = Modifier,
+    placeholderLines: Int = 1,
+    editorModifier: Modifier = Modifier,
     lineLimits: TextFieldLineLimits = TextFieldLineLimits.MultiLine(),
 ) {
     val singleLine = lineLimits == TextFieldLineLimits.SingleLine
@@ -140,23 +146,30 @@ internal fun ComposerReferenceField(
                     .padding(
                         start = startPadding,
                         top = textPadding,
-                        end = 8.dp,
+                        end = endPadding,
                         bottom = textPadding,
                     ),
-                contentAlignment = Alignment.CenterStart,
+                contentAlignment = alignment,
             ) {
                 if (state.text.isEmpty()) {
                     Text(
                         placeholder,
-                        modifier = Modifier.clearAndSetSemantics {},
-                        color = colors.onSurfaceVariant,
+                        modifier = placeholderModifier.clearAndSetSemantics {},
+                        // iOS `placeholder` (gray-600), lighter than supporting text: a hint,
+                        // not content.
+                        color = LocalOkouColors.current.placeholder,
                         style = textStyle,
-                        maxLines = 1,
+                        maxLines = placeholderLines,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Box(
-                    Modifier.referenceDecoration(marks.values, colors, scroll, singleLine) {
+                    editorModifier.referenceDecoration(
+                        marks.values,
+                        colors,
+                        scroll,
+                        singleLine,
+                    ) {
                         controller.textLayout()
                     },
                 ) {

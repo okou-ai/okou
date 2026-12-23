@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.updateFocusOutline
 import androidx.compose.foundation.background
@@ -325,7 +326,8 @@ internal fun TableHeaderRow(
         Row(
             modifier
                 .height(IntrinsicSize.Min)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                // The web table's header row sits on the neutral selected layer.
+                .background(LocalOkouColors.current.fillSelected)
                 .testTag(rowTag),
         ) {
             for ((columnIndex, title) in titles.withIndex()) {
@@ -412,7 +414,8 @@ private fun TableColumnHeaderCell(
                     ),
                 contentDescription = null,
                 modifier = Modifier.size(TableSortIconWidth),
-                tint = colors.primary,
+                // Sorting is a view state, not a commit: ink, never amber.
+                tint = colors.onSurface,
             )
         } else if (hasSortableRows) {
             Spacer(Modifier.size(TableSortIconWidth))

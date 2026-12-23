@@ -3,7 +3,6 @@
     <string name="artifact_scope_reply_content">Isi balasan</string>
     <string name="artifact_scope_message_attachments">Lampiran pesan</string>
     <string name="artifact_scope_unsent_images">Gambar belum terkirim</string>
-    <string name="artifact_search">Cari artefak</string>
     <string name="artifact_return_preview">Kembali ke pratinjau artefak</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>

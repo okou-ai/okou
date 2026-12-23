@@ -14,6 +14,7 @@ import ai.okou.android.artifacts.ChatArtifactSequence
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.rememberArtifactPreviewActions
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
 import ai.okou.android.setOkouContent
@@ -376,10 +377,18 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 hasTestTag("chat_attachment_image_content") and
                     hasAnyAncestor(hasContentDescription(name))
             waitExists(tile("first.png"), useUnmergedTree = true)
-            waitDesc("Try again")
+            // Two pictures stand in one stack, which is one control: no tile has its own retry.
+            val failed =
+                hasContentDescription(copy.filename) and
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.StateDescription,
+                        compose.activity.getString(MediaR.string.artifact_image_load_failed),
+                    )
+            waitExists(failed, useUnmergedTree = true)
+            desc("Try again", useUnmergedTree = true).assertDoesNotExist()
             val source = copy.attachmentPreviewId()
             assertTrue(source !in model.inlineImages.unavailableSources(CHAT_PERSONAL))
-            desc("first.png").performClick()
+            tag("chat-attachment-stack").performClick()
             val image = hasTestTag("artifact_image_transform")
             waitExists(image and hasContentDescription("first.png"), useUnmergedTree = true)
             tag("image_viewer_pager").performTouchInput { swipeLeft() }
@@ -393,7 +402,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
             waitExists(tile(copy.filename), useUnmergedTree = true)
             waitExists(tile("first.png"), useUnmergedTree = true)
-            desc("Try again").assertDoesNotExist()
+            node(failed, useUnmergedTree = true).assertDoesNotExist()
             assertEquals(listOf(copy.id), requests.drop(beforeBack.size))
             assertEquals(setOf("neighbor", copy.id), requests.toSet())
         }

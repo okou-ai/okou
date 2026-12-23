@@ -2,7 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ComposeRuleFixture
-import ai.okou.android.OkouMotion
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsApiFixture
@@ -17,6 +16,8 @@ import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.assertDisplayed
 import ai.okou.android.assertExists
 import ai.okou.android.bounds
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.focus
 import ai.okou.android.press
 import ai.okou.android.setOkouContent
@@ -60,6 +61,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -90,7 +92,6 @@ import org.robolectric.annotation.GraphicsMode
 internal class ModelAccountResetUiTest : ComposeRuleFixture {
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
-
     private val fixedNowMillis = 1_765_000_000_000L // 2025-12-06T05:46:40Z
     private val futureExpiry = "2025-12-08T12:00:00Z"
     private val sampleSha = "0123456789abcdef0123456789abcdef01234567"
@@ -140,7 +141,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 ),
             )
         setModelAccounts({ state })
-
         compose.onAllNodesWithText("Resets available").assertCountEquals(2)
         node(hasText("Resets available") and hasText("2")).assertExists()
         node(hasText("Resets available") and hasText("1")).assertExists()
@@ -165,7 +165,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 Triple("exact24h", (anchor + 24.hours).toString(), true to null),
                 Triple("beyond24h", (anchor + 24.hours + 1.minutes).toString(), false to null),
             )
-
         val dark = mutableStateOf(false)
         val expiry = mutableStateOf(cases.first().second)
         var resolvedColors: ColorScheme? = null
@@ -175,7 +174,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
             nowMillis = { anchorNowMillis },
             onColors = { resolvedColors = it },
         )
-
         val seenSchemes = mutableListOf<ColorScheme>()
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
@@ -183,7 +181,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
             val colors = requireNotNull(resolvedColors)
             seenSchemes += colors
             assertNotEquals("dark=$isDark", colors.error, colors.onSurfaceVariant)
-
             for ((name, value, expectations) in cases) {
                 val (imminent, expectToday) = expectations
                 val label = "dark=$isDark $name"
@@ -223,7 +220,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 state.value = state.value.copy(resetting = state.value.resetting + id)
             },
         )
-
         val resetButton = text("Reset usage")
         val dialogWarning = text("This can’t be undone.", substring = true)
         val restingBounds = resetButton.bounds()
@@ -233,11 +229,9 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
             )
             .assertIsDisplayed()
         assertTrue(activated.isEmpty())
-
         text("Cancel").performClick()
         dialogWarning.assertDoesNotExist()
         assertTrue(resets.isEmpty())
-
         // Losing eligibility while the dialog is open closes it and clears the armed target so a
         // later refresh restoring positive credits does not reopen the dialog unexpectedly.
         resetButton.performClick()
@@ -249,13 +243,11 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         dialogWarning.assertDoesNotExist()
         compose.runOnIdle { state.value = accountsState(activeCodex, standbyCodex) }
         dialogWarning.assertDoesNotExist()
-
         resetButton.performClick()
         confirmResetDialog()
         dialogWarning.assertDoesNotExist()
         assertEquals(listOf("codex-standby"), resets)
         assertTrue(activated.isEmpty())
-
         val resettingBounds = text("Resetting…").assertIsDisplayed().assertIsNotEnabled().bounds()
         assertEquals(restingBounds.width, resettingBounds.width)
         assertEquals(restingBounds.height, resettingBounds.height)
@@ -277,7 +269,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                     subscriptionCredits = CanonicalOptional.Present(SubCredits(12.5, false)),
                 )
         val state = mutableStateOf(accountsState(codex))
-
         setConstrainedContent(
             windowWidth = { width.intValue },
             fontScale = { fontScale.floatValue },
@@ -286,7 +277,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 TestModelAccounts(state.value)
             }
         }
-
         fun textBounds(
             label: String,
             substring: Boolean = false,
@@ -296,15 +286,13 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
             text(label, substring = substring, useUnmergedTree = unmerged)
                 .also { if (displayed) it.assertIsDisplayed() }
                 .bounds()
-
         val inlineMeta = textBounds("Resets available")
         val inlineAction = textBounds("Reset usage")
-        val shortQuota = desc("5-hour quota")
-        val weeklyQuota = desc("Weekly quota")
-        assertTrue(shortQuota.bounds().right <= weeklyQuota.bounds().left)
+        val shortQuota = text("5-hour limit")
+        val weeklyQuota = text("Weekly limit")
+        assertTrue(shortQuota.bounds().bottom <= weeklyQuota.bounds().top)
         assertTrue(inlineAction.top >= inlineMeta.bottom)
         assertTrue(inlineAction.height >= 48.dp)
-
         compose.runOnIdle {
             width.intValue = 320
             fontScale.floatValue = 2.0f
@@ -313,24 +301,22 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         val plan = textBounds("Pro", unmerged = true)
         val short = shortQuota.bounds()
         val weekly = weeklyQuota.bounds()
-        val shortLabel = textBounds("5-hour quota")
-        val weeklyLabel = textBounds("Weekly quota")
+        val shortLabel = textBounds("5-hour limit")
+        val weeklyLabel = textBounds("Weekly limit")
         val credits = textBounds("ChatGPT credits", substring = true, displayed = true)
         val stackedMeta = textBounds("Resets available")
         val stackedExpiry = textBounds("Expires", substring = true)
         val stackedAction = textBounds("Reset usage", displayed = true)
         assertTrue(email.bottom <= plan.top)
-        assertTrue(plan.left >= email.left && plan.right <= short.right)
+        assertTrue(plan.left >= email.left)
         assertEquals(email.left, short.left)
         assertEquals(short.left, weekly.left)
-        assertEquals(short.right, weekly.right)
         assertTrue(shortLabel.bottom <= weeklyLabel.top)
         assertTrue(weeklyLabel.bottom <= credits.top)
         assertTrue(stackedExpiry.top >= stackedMeta.bottom)
         assertTrue(stackedAction.top >= stackedExpiry.bottom)
         assertTrue(stackedAction.right <= 296.dp)
         assertTrue(stackedAction.height >= 48.dp)
-
         val dualQuota = weeklyQuota.bounds()
         compose.runOnIdle {
             state.value = accountsState(codex.copy(subscriptionUsage = usage.copy(fiveHour = null)))
@@ -338,7 +324,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         shortQuota.assertDoesNotExist()
         val singleQuota = weeklyQuota.bounds()
         assertEquals(dualQuota.left, singleQuota.left)
-        assertEquals(dualQuota.right, singleQuota.right)
     }
 
     @Test
@@ -353,10 +338,8 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 state = { state.value },
                 resetAccount = { id -> state.value = state.value.copy(resetting = setOf(id)) },
             )
-
             val accountRow = text("active@example.test")
             val resetButton = text("Reset usage")
-
             fun tabFromAccountToReset() {
                 accountRow.assertIsFocused().press(Key.Tab)
                 desc("More actions for ChatGPT, active@example.test")
@@ -364,22 +347,18 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                     .press(Key.Tab)
                 resetButton.assertIsFocused()
             }
-
             accountRow.focus()
             tabFromAccountToReset()
-
             // Open confirmation and cancel -> focus remains on Reset usage.
             resetButton.press(Key.Enter)
             text("Cancel").performClick()
             resetButton.assertIsFocused()
-
             // Open confirmation and confirm (2 -> 1) -> focus returns to Reset usage.
             resetButton.press(Key.Enter)
             confirmResetDialog()
             text("Resetting…").assertExists()
             setCredits(1L)
             resetButton.assertIsEnabled().assertIsFocused()
-
             // Open confirmation and confirm (1 -> 0) -> focus transfers to the account row.
             resetButton.press(Key.Enter)
             confirmResetDialog()
@@ -387,7 +366,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
             setCredits(0L)
             resetButton.assertDoesNotExist()
             accountRow.assertIsFocused()
-
             // If Reset usage is focused directly (no dialog open) and a background refresh drops
             // credits to 0, focus still transfers cleanly to the account row on detach.
             setCredits(1L)
@@ -466,7 +444,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 }
             }
             waitMainIdle("Accounts load") { model.uiState.value.accounts.value != null }
-
             fixture.resetOutcome = "nothingToReset"
             triggerReset(
                 "Nothing to reset snackbar",
@@ -474,12 +451,10 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 "nothingToReset",
             )
             awaitSettled("Nothing to reset settled")
-
             fixture.resetOutcome = "noCredit"
             fixture.resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 0L
             triggerReset("No credit snackbar", "No reset credits available.", "noCredit")
             awaitSettled("No credit settled") { primaryCredits() == 0L }
-
             fixture.resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L
             compose.runOnIdle {
                 model.visible(null)
@@ -495,7 +470,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
     fun accountWithoutVisibleIdentityOmitsFallbackNameWhileKeepingControls() {
         val state = accountsState(account(id = "codex-hidden", email = null))
         setModelAccounts({ state })
-
         assertMissing("Account 1", "codex-hidden")
         assertDisplayed(desc("Account 1"), text("Pro"))
         text("Reset usage").assertIsDisplayed().performClick()
@@ -537,7 +511,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         }
         assertExists(text("ChatGPT"), text("Claude"))
         text("Google AI").assertDoesNotExist()
-
         compose.runOnIdle { state.value = accountsState(googleAi) }
         text("No model accounts connected").assertDoesNotExist()
         assertTrue(text("Google AI").bounds().top >= text("Claude").bounds().bottom)
@@ -545,11 +518,9 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         text("Reconnect").performClick()
         assertEquals(listOf(ModelAccountProvider.GoogleAi to googleAi.id), connections)
         desc("Connect account · Google AI").assertDoesNotExist()
-
         compose.runOnIdle { state.value = accountsState(chatGpt, googleAi) }
         assertTrue(text("Google AI").bounds().top >= text("Claude").bounds().bottom)
         text("google@example.test").assertExists()
-
         compose.runOnIdle {
             state.value = state.value.copy(accounts = SettingsRead(listOf(chatGpt)))
         }
@@ -609,15 +580,12 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 ModelAccounts("Test workspace", state, 560.dp, activateAccount = {})
             }
         }
-
         assertStandardRowsPlacement(stacked = true)
         assertPlacement("Inline override", "Inline", stacked = false)
         tag("content-empty-illustration").assertDoesNotExist()
-
         compose.runOnIdle { width.intValue = 312 }
         assertStandardRowsPlacement(stacked = false)
         assertPlacement("Stacked override", "Below", stacked = true)
-
         compose.runOnIdle { fontScale.floatValue = 1.31f }
         assertStandardRowsPlacement(stacked = true)
     }
@@ -652,7 +620,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                     mountedCount() == 0 && range() == ModelUsageRange.Today && read().value == null
                 }
             }
-
             awaitSnapshotCondition("CreditUsage loads") { creditState().myData.value != null }
             applyOnIdle { model.creditUsage.selectRange(ModelUsageRange.Last7Days) }
             awaitSnapshotCondition("CreditUsage Last7Days loads") {
@@ -671,7 +638,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 range = { creditState().myRange },
                 read = { creditState().myData },
             )
-
             // Verify ModelUsagePage also stays intact mid-exit and resets only after unmount.
             applyOnIdle { activeDestination.value = SettingsDestination.ModelUsage }
             awaitSnapshotCondition("ModelUsage loads") { modelState().data.value != null }
@@ -681,12 +647,10 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                     modelState().data.value != null &&
                     !modelState().data.refreshing
             }
-
             // Fast responses can leave the push in flight. Settle it before timing the pop.
             compose.mainClock.autoAdvance = true
             compose.runOnIdle { assertEquals(1, mountedCount()) }
             compose.mainClock.autoAdvance = false
-
             assertMidExitThenReset(
                 "ModelUsage",
                 "170K",
@@ -708,19 +672,16 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 creditState().myRange == ModelUsageRange.Last7Days &&
                     creditState().myData.value != null
             }
-
             // Start exit, then immediately re-enter the SAME destination mid-exit (rewinding
             // OkouNavDisplay without disposing CreditUsagePage). The prior visit must reset to
             // Today before CreditUsagePage re-enters show(), and settling must not wipe the
             // new visit.
             stepMidExit(activeDestination)
             assertEquals(1, mountedCount())
-
             applyOnIdle { activeDestination.value = SettingsDestination.CreditUsage }
             finishExit("Rewound CreditUsage resets to Today and reloads") {
                 creditState().myRange == ModelUsageRange.Today && creditState().myData.value != null
             }
-
             // Select BillingPeriod on the new visit, start exit again, and rapidly re-enter a
             // DIFFERENT Settings page (Overview): old CreditUsage scene supersedes and unmounts
             // without clearing the new visit or leaving CreditUsage stuck on BillingPeriod.
@@ -760,13 +721,11 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 firstModel.creditUsage.state.value.myRange == ModelUsageRange.Last7Days &&
                     firstModel.creditUsage.state.value.myData.value != null
             }
-
             // Exit Settings while scene is still mounted (deferred reset pending).
             applyOnIdle { destination.value = null }
             compose.waitForIdle()
             assertEquals(ModelUsageRange.Last7Days, firstModel.creditUsage.state.value.myRange)
             assertNotNull(firstModel.creditUsage.state.value.myData.value)
-
             // Swap model (workspace switch / sign-out) before the exit animation finishes:
             // outer DisposableEffect must still finalize leaveSettings() on firstModel.
             applyOnIdle { currentModel.value = secondModel }
@@ -791,10 +750,8 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 }
             }
         }
-
         text("Build commit").assertIsDisplayed().performClick()
         browser.assertCustomTab("https://github.com/okou-ai/okou/commit/$sampleSha")
-
         compose.runOnIdle { browser.failure = ActivityNotFoundException("No browser") }
         text("Build commit").performClick()
         assertDisplayed("Couldn’t open a browser.", "Build commit")
@@ -817,7 +774,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 }
             }
         }
-
         val shaLayout =
             text(sampleSha, useUnmergedTree = true).assertIsDisplayed().textLayoutResult()
         assertEquals(sampleSha, shaLayout.layoutInput.text.text)
@@ -898,14 +854,20 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         assertPlacement("Language", "English", stacked = stacked)
         assertPlacement("Purchased credits", "1,234,567.89", stacked = stacked)
         assertPlacement("App updates", "Up to date", stacked = stacked)
-        assertPlacement("test@example.com", "Plus", stacked = true)
+        // The plan sits under the name, inset by the badge that holds it.
+        assertPlacement("test@example.com", "Plus", stacked = true, valueInset = OkouSpace.six)
     }
 
-    private fun assertPlacement(title: String, value: String, stacked: Boolean) {
+    private fun assertPlacement(
+        title: String,
+        value: String,
+        stacked: Boolean,
+        valueInset: Dp = 0.dp,
+    ) {
         val titleBounds = text(title, useUnmergedTree = true).bounds()
         val valueBounds = text(value, useUnmergedTree = true).bounds()
         if (stacked) {
-            assertEquals(titleBounds.left, valueBounds.left)
+            assertEquals(titleBounds.left + valueInset, valueBounds.left)
             assertTrue("$value belongs below $title", valueBounds.top >= titleBounds.bottom)
         } else {
             assertTrue("$value belongs beside $title", valueBounds.left >= titleBounds.right)
@@ -1047,12 +1009,12 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
 
     private fun stepMidExit(activeDestination: MutableState<SettingsDestination?>) {
         applyOnIdle { activeDestination.value = null }
-        advance(OkouMotion.Medium1 / 3L)
+        advance(OkouMotion.transitionMillis / 3L)
         shadowOf(Looper.getMainLooper()).idle()
     }
 
     private fun finishExit(label: String, check: () -> Boolean) {
-        advance(OkouMotion.Medium1.toLong() + 100L)
+        advance(OkouMotion.transitionMillis.toLong() + 100L)
         awaitSnapshotCondition(label, check = check)
     }
 

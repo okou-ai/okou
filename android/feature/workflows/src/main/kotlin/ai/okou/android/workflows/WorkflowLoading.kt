@@ -1,9 +1,11 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.SegmentedRowPosition
-import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
+import ai.okou.android.designsystem.components.listsandrows.OkouDirectoryCardSkeleton
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.workflows.R
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -27,32 +29,38 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun WorkflowDirectorySkeleton(@StringRes label: Int = R.string.workspace_workflows) {
-    val typography = MaterialTheme.typography
+fun WorkflowDirectorySkeleton() {
     val count = 5
-    Column(Modifier.workflowLoading(label)) {
+    Column(Modifier.workflowLoading()) {
         repeat(count) { index ->
-            WorkspaceToolDirectoryRowSkeleton(
-                Modifier.heightIn(min = 88.dp),
-                segmented = SegmentedRowPosition(index, count),
-                topOffset = 0.dp,
-                supportingContent = {
-                    Column {
-                        WorkspaceToolDirectorySkeletonLine(
-                            typography.bodyMedium.lineHeight,
-                            Modifier.fillMaxWidth(.82f),
-                        )
-                        WorkspaceToolDirectorySkeletonLine(
-                            typography.bodyMedium.lineHeight,
-                            Modifier.fillMaxWidth(.5f),
-                        )
-                    }
-                },
-            ) {
-                WorkspaceToolDirectorySkeletonLine(
-                    typography.bodyLarge.lineHeight,
-                    Modifier.fillMaxWidth(.7f),
-                )
+            OkouDirectoryCardSkeleton(position = SegmentedRowPosition(index, count))
+        }
+    }
+}
+
+/** The automations of one chat while they load: rows of text on the grouped ground. */
+@Composable
+internal fun ChatAutomationsSkeleton() {
+    val typography = MaterialTheme.typography
+    val count = 3
+    Column(
+        Modifier.workflowLoading(R.string.workflow_automations).padding(top = OkouSpace.lg),
+    ) {
+        repeat(count) { index ->
+            OkouSegmentedItem(SegmentedRowPosition(index, count)) {
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = OkouSpace.md),
+                    verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+                ) {
+                    WorkspaceToolDirectorySkeletonLine(
+                        typography.titleMedium.lineHeight,
+                        Modifier.fillMaxWidth(.6f),
+                    )
+                    WorkspaceToolDirectorySkeletonLine(
+                        typography.bodySmall.lineHeight,
+                        Modifier.fillMaxWidth(.8f),
+                    )
+                }
             }
         }
     }
@@ -63,9 +71,9 @@ internal fun WorkflowDetailSkeleton(modifier: Modifier) {
     val typography = MaterialTheme.typography
     Column(modifier.workflowLoading()) {
         val density = LocalDensity.current
-        val titleLineHeight = with(density) { typography.headlineSmall.lineHeight.toDp() }
+        val titleLineHeight = with(density) { workflowDetailTitleStyle().lineHeight.toDp() }
         val descriptionLineHeight = with(density) { typography.bodyLarge.lineHeight.toDp() }
-        val titleBarHeight = 24.dp
+        val titleBarHeight = 20.dp
         // Reserve the scaled text slots without changing the gap between the bars.
         Column(
             Modifier.fillMaxWidth()

@@ -68,6 +68,7 @@ import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { requestIO } from "../context/request-io";
 import {
+  publishChatDatabaseSignal$,
   publishChatIndicatorsChangedSafely$,
   publishThreadListChanged$,
 } from "../external/realtime";
@@ -199,25 +200,23 @@ const finalizeTerminalChatEvent$ = command(
     if (args.threadHidden) {
       return;
     }
+    const target = { userId: args.userId, orgId: args.orgId };
     await set(
       publishChatThreadMessageCreated$,
       {
-        userId: args.userId,
-        orgId: args.orgId,
+        ...target,
         threadId: args.threadId,
         syncThroughSeqId: args.syncThroughSeqId,
       },
       signal,
     );
-    await set(publishThreadListChanged$, {
-      userId: args.userId,
-      orgId: args.orgId,
-    });
+    await set(publishThreadListChanged$, target);
     signal.throwIfAborted();
     // Both the Run's status and its terminal marker have committed.
-    await set(publishChatIndicatorsChangedSafely$, {
-      userId: args.userId,
-      orgId: args.orgId,
+    await set(publishChatIndicatorsChangedSafely$, target);
+    signal.throwIfAborted();
+    await set(publishChatDatabaseSignal$, target, "chatRunFinished", {
+      threadId: args.threadId,
     });
     signal.throwIfAborted();
   },

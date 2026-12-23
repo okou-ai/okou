@@ -3,12 +3,18 @@ package ai.okou.android.settings
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouCategoricalPalette
 import ai.okou.android.OkouMonogramAvatar
-import ai.okou.android.OkouMotion
+import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouAvatarSize
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -19,7 +25,7 @@ import ai.okou.android.settingsRowClickable
 import ai.okou.android.state.SettingsDestination
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,12 +35,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,9 +49,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -89,30 +93,30 @@ internal fun CreditBalance(
 
     SettingsDetailStatus(stringResource(R.string.settings_credit_scope, workspace))
 
-    SettingsSection(stringResource(R.string.settings_credit_member)) {
-        if (member != null) {
-            PersonalUsagePackCard(
-                member = member,
-                dark = dark,
-                nowMillis = currentTime,
-                showMemberBalances = state.showMemberCreditBalances,
-                onOpenMemberBalances = onOpenMemberBalances,
-                rowFocusModifier = rowFocusModifier,
-            )
-        } else {
+    if (member != null) {
+        PersonalUsagePack(
+            member = member,
+            dark = dark,
+            nowMillis = currentTime,
+            showMemberBalances = state.showMemberCreditBalances,
+            onOpenMemberBalances = onOpenMemberBalances,
+            rowFocusModifier = rowFocusModifier,
+        )
+    } else {
+        SettingsSection(stringResource(R.string.settings_credit_member)) {
             CreditReadState(state.usagePack, waitingForWorkspace)
         }
     }
 
     if (state.showWorkspaceCredits) {
-        SettingsSection(stringResource(R.string.settings_credit_workspace)) {
-            if (shared != null) {
-                WorkspaceBalanceCard(
-                    summary = shared,
-                    dark = dark,
-                    nowMillis = currentTime,
-                )
-            } else {
+        if (shared != null) {
+            WorkspaceBalance(
+                summary = shared,
+                dark = dark,
+                nowMillis = currentTime,
+            )
+        } else {
+            SettingsSection(stringResource(R.string.settings_credit_workspace)) {
                 CreditReadState(state.workspaceCredits, waitingForWorkspace)
             }
         }
@@ -176,7 +180,7 @@ internal fun MemberCreditBalancesPage(
 }
 
 @Composable
-private fun PersonalUsagePackCard(
+private fun PersonalUsagePack(
     member: UsagePackCredits,
     dark: Boolean,
     nowMillis: Long,
@@ -225,43 +229,43 @@ private fun PersonalUsagePackCard(
             )
         }
 
-    SettingsGroup {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CreditBalanceHeadline(balance = member.totalCredits)
-            CreditSegmentBar(total = member.totalCredits.toDouble(), segments = segments)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                CreditBreakdownRow(
-                    dotColor = purchasedColor,
-                    label = stringResource(R.string.settings_credit_purchased),
-                    supporting =
-                        purchasedExpiry?.let {
-                            stringResource(
-                                R.string.settings_credit_earliest_expiry,
-                                rememberShortDate(it.toEpochMilliseconds()),
-                            )
-                        },
-                    value = formatBalance(member.purchasedCredits),
-                )
-                CreditBreakdownRow(
-                    dotColor = bonusColor,
-                    label = stringResource(R.string.settings_credit_bonus),
-                    supporting =
-                        bonusExpiry?.let {
-                            stringResource(
-                                R.string.settings_credit_earliest_expiry,
-                                rememberShortDate(it.toEpochMilliseconds()),
-                            )
-                        },
-                    value = formatBalance(member.bonusCredits),
-                )
+    SettingsSection(stringResource(R.string.settings_credit_member)) {
+        SettingsGroup {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CreditBalanceHeadline(balance = member.totalCredits)
+                CreditSegmentBar(total = member.totalCredits.toDouble(), segments = segments)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CreditBreakdownRow(
+                        dotColor = purchasedColor,
+                        label = stringResource(R.string.settings_credit_purchased),
+                        supporting =
+                            purchasedExpiry?.let {
+                                stringResource(
+                                    R.string.settings_credit_earliest_expiry,
+                                    rememberShortDate(it.toEpochMilliseconds()),
+                                )
+                            },
+                        value = formatBalance(member.purchasedCredits),
+                    )
+                    CreditBreakdownRow(
+                        dotColor = bonusColor,
+                        label = stringResource(R.string.settings_credit_bonus),
+                        supporting =
+                            bonusExpiry?.let {
+                                stringResource(
+                                    R.string.settings_credit_earliest_expiry,
+                                    rememberShortDate(it.toEpochMilliseconds()),
+                                )
+                            },
+                        value = formatBalance(member.bonusCredits),
+                    )
+                }
             }
         }
-        if (additions.isNotEmpty()) {
-            HorizontalDivider()
-            CreditAdditionsSection(additions = additions, showHeading = true)
-        }
-        if (showMemberBalances) {
-            HorizontalDivider()
+    }
+    if (additions.isNotEmpty()) CreditAdditionsCard(additions)
+    if (showMemberBalances) {
+        SettingsGroup {
             SettingsRow(
                 title = stringResource(R.string.settings_credit_member_balances),
                 leading = { SettingsIcon(UiR.drawable.okou_ic_group) },
@@ -273,7 +277,7 @@ private fun PersonalUsagePackCard(
 }
 
 @Composable
-private fun WorkspaceBalanceCard(
+private fun WorkspaceBalance(
     summary: WorkspaceCreditSummary,
     dark: Boolean,
     nowMillis: Long,
@@ -311,34 +315,42 @@ private fun WorkspaceBalanceCard(
             )
         }
 
-    SettingsGroup {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CreditBalanceHeadline(balance = summary.credits)
-            CreditSegmentBar(total = summary.credits, segments = segments)
-            if (breakdown.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    breakdown.forEach { item ->
-                        CreditBreakdownRow(
-                            dotColor = creditBalanceCategoryColor(item.category, item.tier, dark),
-                            label = stringResource(workspaceBreakdownLabelRes(item)),
-                            supporting =
-                                stringResource(
-                                    workspaceBreakdownDescriptionRes(item, summary.tier),
-                                ),
-                            value = formatBalance(item.credits),
-                        )
+    SettingsSection(stringResource(R.string.settings_credit_workspace)) {
+        SettingsGroup {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CreditBalanceHeadline(balance = summary.credits)
+                CreditSegmentBar(total = summary.credits, segments = segments)
+                if (breakdown.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        breakdown.forEach { item ->
+                            CreditBreakdownRow(
+                                dotColor =
+                                    creditBalanceCategoryColor(item.category, item.tier, dark),
+                                label = stringResource(workspaceBreakdownLabelRes(item)),
+                                supporting =
+                                    stringResource(
+                                        workspaceBreakdownDescriptionRes(item, summary.tier),
+                                    ),
+                                value = formatBalance(item.credits),
+                            )
+                        }
                     }
                 }
             }
+            if (visibleAutoRecharge != null) {
+                SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                AutoRechargeStatusRow(autoRecharge = visibleAutoRecharge)
+            }
         }
-        if (visibleAutoRecharge != null) {
-            HorizontalDivider()
-            AutoRechargeStatusRow(autoRecharge = visibleAutoRecharge)
-        }
-        if (additions.isNotEmpty()) {
-            HorizontalDivider()
-            CreditAdditionsSection(additions = additions, showHeading = true)
-        }
+    }
+    if (additions.isNotEmpty()) CreditAdditionsCard(additions)
+}
+
+/** The grants behind the balance above them: a titled card of their own, one row per grant. */
+@Composable
+private fun CreditAdditionsCard(additions: List<CreditAdditionRowData>) {
+    SettingsSection(stringResource(R.string.settings_credit_additions)) {
+        SettingsGroup { CreditAdditionRows(additions) }
     }
 }
 
@@ -408,7 +420,7 @@ private fun MemberCreditBalanceCard(
                         Text(
                             entry.secondaryEmail,
                             modifier = Modifier.fillMaxWidth(),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
                     }
@@ -424,30 +436,28 @@ private fun MemberCreditBalanceCard(
                         formatBalance(entry.bonusCredits),
                     ),
                     modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = colors.onSurfaceVariant,
                 )
             } else {
                 Text(
                     stringResource(R.string.settings_credit_member_empty),
                     modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
             }
         }
         if (additions.isNotEmpty()) {
-            HorizontalDivider()
-            val target = if (expanded) 180f else 0f
-            val chevronRotation =
-                if (rememberReducedMotion()) target
-                else
-                    animateFloatAsState(
-                            targetValue = target,
-                            animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
-                            label = "MemberCreditAdditionsChevron",
-                        )
-                        .value
+            val reducedMotion = rememberReducedMotion()
+            SettingsDivider(startInset = OkouListDefaults.DividerInset)
+            val chevronRotation by
+                animateFloatAsState(
+                    targetValue = if (expanded) 180f else 0f,
+                    // The rows below open on the same spring (`okouAnimateContentSize`).
+                    animationSpec = if (reducedMotion) snap() else OkouMotion.disclosure(),
+                    label = "MemberCreditAdditionsChevron",
+                )
             val expansionState =
                 stringResource(
                     if (expanded) UiR.string.okou_expanded else UiR.string.okou_collapsed,
@@ -455,31 +465,27 @@ private fun MemberCreditBalanceCard(
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
-                        .heightIn(min = 48.dp)
                         .settingsRowClickable(enabled = true, onClick = onToggleExpanded)
                         .semantics { stateDescription = expansionState }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(OkouListDefaults.RowContentPadding),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
                     stringResource(R.string.settings_credit_member_additions_count, additions.size),
                     modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.bodyLarge,
                     color = colors.onSurface,
                 )
-                Icon(
-                    painterResource(UiR.drawable.okou_ic_expand_more),
-                    contentDescription = null,
-                    modifier = Modifier.rotate(chevronRotation),
-                    tint = colors.onSurfaceVariant,
+                OkouRowChevron(
+                    Modifier.graphicsLayer { rotationZ = chevronRotation },
+                    icon = UiR.drawable.okou_ic_expand_more,
                 )
             }
             Column(Modifier.fillMaxWidth().okouAnimateContentSize()) {
                 if (expanded) {
-                    HorizontalDivider()
-                    CreditAdditionsSection(additions = additions, showHeading = false)
+                    SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                    CreditAdditionRows(additions)
                 }
             }
         }
@@ -504,7 +510,7 @@ internal fun CreditBalanceHeadline(balance: Number) {
             stringResource(R.string.settings_credit_unit),
             Modifier.padding(bottom = 2.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = typography.bodyMedium,
+            style = typography.bodyLarge,
         )
     }
 }
@@ -526,11 +532,11 @@ internal fun CreditSegmentBar(
         positive.forEachIndexed { index, segment ->
             val shape =
                 when {
-                    positive.size == 1 -> RoundedCornerShape(999.dp)
-                    index == 0 -> RoundedCornerShape(topStart = 999.dp, bottomStart = 999.dp)
+                    positive.size == 1 -> CircleShape
+                    index == 0 -> RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50)
                     index == positive.lastIndex ->
-                        RoundedCornerShape(topEnd = 999.dp, bottomEnd = 999.dp)
-                    else -> RoundedCornerShape(0.dp)
+                        RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50)
+                    else -> RectangleShape
                 }
             Box(
                 Modifier.weight((segment.credits / weightSum).toFloat().coerceAtLeast(0.01f))
@@ -553,7 +559,7 @@ private fun AutoRechargeStatusRow(autoRecharge: WorkspaceAutoRechargeSummary) {
             if (paused) R.string.settings_credit_auto_recharge_paused
             else R.string.settings_credit_auto_recharge_on,
         )
-    val statusColor = if (paused) colors.error else colors.onSurface
+    val statusColor = if (paused) colors.error else LocalOkouColors.current.trailingValue
     val supporting =
         when {
             paused -> stringResource(R.string.settings_credit_auto_recharge_paused_detail)
@@ -567,25 +573,25 @@ private fun AutoRechargeStatusRow(autoRecharge: WorkspaceAutoRechargeSummary) {
         }
 
     Column(
-        Modifier.fillMaxWidth().padding(16.dp).semantics(mergeDescendants = true) {},
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        Modifier.fillMaxWidth().padding(OkouListDefaults.RowContentPadding).semantics(
+            mergeDescendants = true,
+        ) {},
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.two),
     ) {
         CreditLabelValue(
             stacked = stacked,
-            stackedSpacing = 4.dp,
             verticalAlignment = Alignment.CenterVertically,
         ) { label, value, align ->
             Text(
                 stringResource(R.string.settings_credit_auto_recharge),
                 modifier = label,
-                style = typography.bodyMedium,
+                style = typography.bodyLarge,
                 color = colors.onSurface,
             )
             Text(
                 statusText,
                 modifier = value,
-                style = typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
+                style = typography.bodyLarge,
                 color = statusColor,
                 textAlign = align,
             )
@@ -601,33 +607,14 @@ private fun AutoRechargeStatusRow(autoRecharge: WorkspaceAutoRechargeSummary) {
     }
 }
 
+/** One row per grant, separated like every other pair of rows in a card. */
 @Composable
-private fun CreditAdditionsSection(
-    additions: List<CreditAdditionRowData>,
-    showHeading: Boolean,
-) {
-    val colors = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
+private fun CreditAdditionRows(additions: List<CreditAdditionRowData>) {
     val stacked = settingsDetailsStacked()
-    Column(
-        Modifier.fillMaxWidth().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (showHeading) {
-            Text(
-                stringResource(R.string.settings_credit_additions),
-                modifier = Modifier.fillMaxWidth(),
-                style = typography.titleSmall,
-                color = colors.onSurfaceVariant,
-            )
-        }
-        additions.forEachIndexed { index, addition ->
-            key(addition.id) {
-                if (index > 0) {
-                    HorizontalDivider(color = colors.outlineVariant)
-                }
-                CreditAdditionItemRow(addition = addition, stacked = stacked)
-            }
+    additions.forEachIndexed { index, addition ->
+        key(addition.id) {
+            if (index > 0) SettingsDivider(startInset = OkouListDefaults.DividerInset)
+            CreditAdditionItemRow(addition = addition, stacked = stacked)
         }
     }
 }
@@ -658,25 +645,22 @@ private fun CreditAdditionItemRow(addition: CreditAdditionRowData, stacked: Bool
         stringResource(R.string.settings_credit_grant_left, formatBalance(addition.remaining))
 
     Column(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        Modifier.fillMaxWidth().padding(OkouListDefaults.RowContentPadding).semantics(
+            mergeDescendants = true,
+        ) {},
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         CreditLabelValue(stacked) { label, value, align ->
             Text(
                 addition.label,
                 modifier = label,
-                style = typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
+                style = typography.bodyLarge,
                 color = colors.onSurface,
             )
             Text(
                 addedText,
                 modifier = value,
-                style =
-                    typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Medium,
-                        fontFeatureSettings = "tnum",
-                    ),
+                style = typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
                 color = colors.onSurface,
                 textAlign = align,
             )
@@ -726,7 +710,7 @@ internal fun MemberMonogramAvatar(
     val initial = remember(displayName, email) { memberMonogramInitial(displayName, email) }
     OkouMonogramAvatar(
         initial = initial,
-        size = 40.dp,
+        size = OkouAvatarSize.account,
         contentColor = foreground,
         containerColor = background,
         modifier = modifier,

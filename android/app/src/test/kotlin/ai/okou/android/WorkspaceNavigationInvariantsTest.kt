@@ -30,17 +30,11 @@ internal class WorkspaceNavigationInvariantsTest {
             composerKey = (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" },
         )
     }
-
     private val chatA = WorkspaceTarget.Chat("chat-a")
-
     private val chatB = WorkspaceTarget.Chat("chat-b")
-
     private val baseMain = detailRoute(mainPage(chatA))
-
     private val findMatchMain = detailRoute(mainPage(chatA).copy(findMatch = true))
-
     private val original = WorkspaceTarget.Chat("original")
-
     private val peer = WorkspaceTarget.Chat("peer")
 
     @Test
@@ -66,7 +60,6 @@ internal class WorkspaceNavigationInvariantsTest {
                     ),
                 ),
             )
-
         val stepChat = detailStack(baseMain)
         val stepFind = detailStack(findRoute, baseMain)
         fun underMatch(route: WorkspaceDetailRoute) =
@@ -74,7 +67,6 @@ internal class WorkspaceNavigationInvariantsTest {
         val stepMatch = underMatch(findMatchMain)
         val stepMatchResources = underMatch(resourcesRoute)
         val stepMatchCode = underMatch(codeRoute)
-
         assertDetailPushPopRoundTrip(stepChat, stepFind)
         assertDetailPushPopRoundTrip(stepFind, stepMatch)
         assertDetailPushPopRoundTrip(stepMatch, stepMatchResources)
@@ -88,10 +80,8 @@ internal class WorkspaceNavigationInvariantsTest {
 
     @Test
     fun closingFindDirectlyFromMatchOrClearingCyclicLinksSnapsInPlace() {
-
         assertNull(workspaceDetailTransition(findMatchMain, baseMain, WorkspacePageDirection.Pop))
         assertNull(workspaceDetailTransition(findMatchMain, baseMain, null))
-
         val cyclicTop =
             detailRoute(mainPage(chatA), linkDepth = 2, linkGeneration = 0)
                 .copy(stackOccurrence = 1)
@@ -117,12 +107,10 @@ internal class WorkspaceNavigationInvariantsTest {
                 threadId = chatB.id,
                 source = source,
             )
-
         val stepA = detailStackForLinks(chatA, emptyList())
         val stepAB = detailStackForLinks(chatB, listOf(retA))
         val stepABA = detailStackForLinks(chatA, listOf(retA, retB))
         val stepABAB = detailStackForLinks(chatB, listOf(retA, retB, retA))
-
         assertDetailPushPopRoundTrip(stepA, stepAB)
         assertDetailPushPopRoundTrip(stepAB, stepABA)
         assertDetailPushPopRoundTrip(stepABA, stepABAB)
@@ -145,7 +133,6 @@ internal class WorkspaceNavigationInvariantsTest {
                 ),
             )
         val source = ConversationLinkSource("source-1", null)
-
         val stepChat = detailStack(baseMain)
         val stepResources = detailStack(resources, baseMain)
         val resourcesLinkReturn =
@@ -167,7 +154,6 @@ internal class WorkspaceNavigationInvariantsTest {
             listOf(baseMain.key, resources.key, BackStackSlotKey(baseMain.key, 1)),
             stepResourcesSource.map(WorkspaceDetailRoute::key),
         )
-
         val stepInline = detailStack(inline, baseMain)
         val inlineLinkReturn =
             ConversationLinkReturn(
@@ -182,13 +168,12 @@ internal class WorkspaceNavigationInvariantsTest {
                 linkReturns = listOf(inlineLinkReturn),
                 resolveLinkPage = { inline.page },
             )
-        assertDetailPushPopRoundTrip(stepChat, stepInline)
+        assertDetailPushPopRoundTrip(stepChat, stepInline, WorkspacePageMotion.Preview)
         assertDetailPushPopRoundTrip(stepInline, stepInlineSource)
         assertEquals(
             listOf(baseMain.key, inline.key, BackStackSlotKey(baseMain.key, 1)),
             stepInlineSource.map(WorkspaceDetailRoute::key),
         )
-
         // Same-chat anchor jump without Resources/InlineArtifact keeps identical single-slot key.
         val anchorReturn =
             ConversationLinkReturn(
@@ -203,18 +188,12 @@ internal class WorkspaceNavigationInvariantsTest {
     @Test
     fun recoveryNewChatPreservesForYouAndHubArtifactRootAncestors() {
         val newChat = WorkspaceTarget.NewChat(null)
-
         val forYouMain = detailRoute(mainPage(WorkspaceTarget.ForYou))
         val chatFromForYou = detailRoute(mainPage(chatA))
         val recoveryFromForYou = detailRoute(mainPage(newChat))
-
         val stepForYou = listOf(forYouMain)
         val stepForYouChat =
-            contextualDetailStack(
-                target = chatA,
-                route = chatFromForYou,
-                returnsToForYou = true,
-            )
+            contextualDetailStack(target = chatA, route = chatFromForYou, returnsToForYou = true)
         val stepForYouRecovery =
             contextualDetailStack(
                 target = newChat,
@@ -223,16 +202,11 @@ internal class WorkspaceNavigationInvariantsTest {
             )
         assertDetailPushPopRoundTrip(stepForYou, stepForYouChat)
         assertDetailPushPopRoundTrip(stepForYouChat, stepForYouRecovery)
-
         val hubArtifact = detailRoute(WorkspaceDetailPage.Hub(HubDetailKind.Artifact))
         val chatFromHub = detailRoute(mainPage(chatA))
         val stepHub = listOf(hubArtifact)
         val stepHubChat =
-            contextualDetailStack(
-                target = chatA,
-                route = chatFromHub,
-                artifactSource = chatA.id,
-            )
+            contextualDetailStack(target = chatA, route = chatFromHub, artifactSource = chatA.id)
         val stepHubRecovery =
             contextualDetailStack(
                 target = newChat,
@@ -256,7 +230,6 @@ internal class WorkspaceNavigationInvariantsTest {
             WorkspaceScreen.Settings(SettingsDestination.OpenSourceLicenses, baseDepth = 2)
         val licenseDetail =
             WorkspaceScreen.Settings(SettingsDestination.OpenSourceLicenseDetail, baseDepth = 2)
-
         fun stack(screen: WorkspaceScreen, direct: Boolean = false) =
             outerStack(
                 screen = screen,
@@ -265,12 +238,10 @@ internal class WorkspaceNavigationInvariantsTest {
                 settingsReturnDirectly = direct,
                 chatFromWorkflows = true,
             )
-
         val stepWfChat = stack(wfChat)
         val stepOverview = stack(overview)
         val stepLicenses = stack(licenses)
         val stepDetail = stack(licenseDetail)
-
         assertOuterPushPopRoundTrip(stepWfChat, stepOverview)
         assertOuterPushPopRoundTrip(stepOverview, stepLicenses)
         assertOuterPushPopRoundTrip(stepLicenses, stepDetail)
@@ -278,7 +249,6 @@ internal class WorkspaceNavigationInvariantsTest {
             listOf("direct-workflow:wf-1", "workspace", "settings-Overview"),
             stepOverview.map(WorkspaceScreen::key),
         )
-
         val stepDirectLicenses = stack(licenses, direct = true)
         val stepDirectDetail = stack(licenseDetail, direct = true)
         assertOuterPushPopRoundTrip(stepWfChat, stepDirectLicenses)
@@ -292,17 +262,10 @@ internal class WorkspaceNavigationInvariantsTest {
         val rootWorkspace = WorkspaceScreen.Workspace(depth = 0)
         val directWorkflow = WorkspaceScreen.DirectWorkflow(workflowDir, depth = 1)
         val wfChatWorkspace = WorkspaceScreen.Workspace(depth = 2)
-
         val stepRoot = outerStack(rootWorkspace, workflowDir)
         val stepWorkflow = outerStack(directWorkflow, workflowDir)
         val stepWorkflowChat =
-            outerStack(
-                wfChatWorkspace,
-                workflowChat,
-                workspaceDepth = 2,
-                chatFromWorkflows = true,
-            )
-
+            outerStack(wfChatWorkspace, workflowChat, workspaceDepth = 2, chatFromWorkflows = true)
         assertOuterPushPopRoundTrip(stepRoot, stepWorkflow)
         assertEquals(
             listOf("direct-workflow:wf-1", "workspace"),
@@ -325,10 +288,7 @@ internal class WorkspaceNavigationInvariantsTest {
             WorkspacePageDirection.Pop,
             workspaceScreenDirection(stepWorkflowChat.last(), stepWorkflow.last()),
         )
-        assertEquals(
-            stepWorkflow.last().key,
-            stepWorkflowChat[stepWorkflowChat.lastIndex - 1].key,
-        )
+        assertEquals(stepWorkflow.last().key, stepWorkflowChat[stepWorkflowChat.lastIndex - 1].key)
     }
 
     @Test
@@ -342,7 +302,6 @@ internal class WorkspaceNavigationInvariantsTest {
         val linkedStack = detailStackForLinks(chatB, listOf(retA), linkGeneration = 0)
         val peerSelectedStack =
             listOf(detailRoute(mainPage(chatA), linkDepth = 0, linkGeneration = 1))
-
         val stackDirection =
             resolveStackDirection(
                 linkedStack.map(WorkspaceDetailRoute::key),
@@ -363,15 +322,13 @@ internal class WorkspaceNavigationInvariantsTest {
         val compactStart = paneStack(WorkspacePane.Start, showDetail = false, key = "c1")
         val compactDetail =
             paneStack(WorkspacePane.Detail, previous = WorkspacePane.Start, key = "c1")
-        val compactImage =
-            paneStack(WorkspacePane.ImagePreview, previous = WorkspacePane.Start, key = "c1")
+        val compactPreview =
+            paneStack(WorkspacePane.Preview, previous = WorkspacePane.Start, key = "c1")
         val compactHubDetail =
             paneStack(WorkspacePane.HubDetail, previous = WorkspacePane.Start, key = "c1")
-
         assertPanePushPopRoundTrip(compactStart, compactDetail, WorkspacePageMotion.Standard)
         assertPanePushPopRoundTrip(compactStart, compactHubDetail, WorkspacePageMotion.Standard)
-        assertPanePushPopRoundTrip(compactStart, compactImage, WorkspacePageMotion.ImageViewer)
-
+        assertPanePushPopRoundTrip(compactStart, compactPreview, WorkspacePageMotion.Preview)
         val wideBase = paneStack(WorkspacePane.Start, listWidth = 320, key = "c1")
         val wideExpanded =
             paneStack(
@@ -383,7 +340,7 @@ internal class WorkspaceNavigationInvariantsTest {
         val wideStart = wideBase.first()
         for ((from, to, direction) in
             listOf(
-                Triple(compactHubDetail.last(), compactImage.last(), null),
+                Triple(compactHubDetail.last(), compactPreview.last(), null),
                 Triple(compactStart.last(), compactDetail.last(), null),
                 Triple(wideStart, compactDetail.last(), WorkspacePageDirection.Push),
                 Triple(compactStart.last(), wideStart, WorkspacePageDirection.Pop),
@@ -398,17 +355,15 @@ internal class WorkspaceNavigationInvariantsTest {
         val compactStart = listEntry(WorkspacePane.Start)
         val wideStart = listEntry(WorkspacePane.Start, wide = true)
         val wideDetail = detailEntry(WorkspacePane.Start, wide = true)
-
         for (pane in listOf(WorkspacePane.Detail, WorkspacePane.HubDetail)) {
             val stack = paneStack(pane, previous = WorkspacePane.Start)
             assertEquals(pane.toString(), listOf(compactStart, detailEntry(pane)), stack)
             if (pane == WorkspacePane.HubDetail)
                 assertEquals(listOf("list", "detail"), stack.map { it.contentKey })
         }
-        for (pane in listOf(WorkspacePane.HubDetail, WorkspacePane.ImagePreview)) {
+        for (pane in listOf(WorkspacePane.HubDetail, WorkspacePane.Preview)) {
             assertEquals(pane.toString(), listOf(compactStart, detailEntry(pane)), paneStack(pane))
         }
-
         val start = WorkspacePane.Start
         val expanded = WorkspacePane.ExpandedCode
         val code = WorkspacePaneEntry.ExpandedCode("chat-1")
@@ -429,13 +384,11 @@ internal class WorkspaceNavigationInvariantsTest {
             WorkspaceTwoPaneSceneStrategy(listWidth = null, expandHost = expandHost)
         val singlePane = SinglePaneSceneStrategy<WorkspacePaneEntry>()
         val scope = SceneStrategyScope<WorkspacePaneEntry>()
-
         val wideList = navEntry(listEntry(WorkspacePane.Start, wide = true, key = "c1"))
         val wideDetail = navEntry(detailEntry(WorkspacePane.Start, wide = true, key = "c1"))
         val expanded = navEntry(WorkspacePaneEntry.ExpandedCode("c1"))
         val compactList = navEntry(listEntry(WorkspacePane.Start, key = "c1"))
         val compactDetail = navEntry(detailEntry(WorkspacePane.Detail, key = "c1"))
-
         val twoPane =
             checkNotNull(
                 with(wideStrategy) { scope.calculateScene(listOf(wideList, wideDetail)) }
@@ -445,14 +398,12 @@ internal class WorkspaceNavigationInvariantsTest {
         assertEquals(320, twoPane.listWidth)
         assertEquals(listOf(wideList, wideDetail), twoPane.entries)
         assertTrue(twoPane.previousEntries.isEmpty())
-
         val listOnlyScene =
             checkNotNull(
                 with(wideStrategy) { scope.calculateScene(listOf(wideList)) }
                     as? WorkspaceTwoPaneScene,
             )
         assertEquals(listOf(wideList), listOnlyScene.entries)
-
         assertNull(
             with(wideStrategy) { scope.calculateScene(listOf(wideList, wideDetail, expanded)) },
         )
@@ -463,7 +414,6 @@ internal class WorkspaceNavigationInvariantsTest {
             with(wideStrategy) { scope.calculateScene(expandedScene.previousEntries) }
                 is WorkspaceTwoPaneScene,
         )
-
         assertNull(with(compactStrategy) { scope.calculateScene(listOf(wideList, wideDetail)) })
         assertNull(with(wideStrategy) { scope.calculateScene(listOf(compactList, compactDetail)) })
     }
@@ -500,11 +450,13 @@ internal class WorkspaceNavigationInvariantsTest {
     }
 
     @Test
-    fun anImagePreviewUsesViewerMotionOnlyAgainstItsOpeningConversation() {
+    fun aPreviewOfAnyKindRisesOnlyAgainstItsOpeningConversation() {
         val chat = directionMain(original)
-        val image = chat.inlineArtifact("image", stateKey = "preview", opensImage = true)
-        assertDirectionPushPop(chat, image, WorkspacePageMotion.ImageViewer)
-        assertDirectionInPlace(image, directionMain(peer))
+        val preview = chat.inlineArtifact("https://files.example/report.pdf", stateKey = "preview")
+        assertDirectionPushPop(chat, preview, WorkspacePageMotion.Preview)
+        assertDirectionInPlace(preview, directionMain(peer))
+        val catalog = chat.copy(page = WorkspaceDetailPage.Hub(HubDetailKind.Artifact))
+        assertDirectionPushPop(catalog, directionMain(peer), WorkspacePageMotion.Standard)
     }
 
     private fun detailRoute(
@@ -658,11 +610,8 @@ internal class WorkspaceNavigationInvariantsTest {
     private fun listEntry(pane: WorkspacePane, wide: Boolean = false, key: String? = "chat-1") =
         WorkspacePaneEntry.List(pane, key, wide = wide)
 
-    private fun detailEntry(
-        pane: WorkspacePane,
-        wide: Boolean = false,
-        key: String? = "chat-1",
-    ) = WorkspacePaneEntry.Detail(pane, key, wide = wide)
+    private fun detailEntry(pane: WorkspacePane, wide: Boolean = false, key: String? = "chat-1") =
+        WorkspacePaneEntry.Detail(pane, key, wide = wide)
 
     private fun navEntry(route: WorkspacePaneEntry): NavEntry<WorkspacePaneEntry> =
         NavEntry(
@@ -702,16 +651,7 @@ internal class WorkspaceNavigationInvariantsTest {
     private fun WorkspaceDetailRoute.inlineArtifact(
         link: String,
         stateKey: String = "chat-artifact-link:$link",
-        opensImage: Boolean = false,
-    ) =
-        copy(
-            page =
-                WorkspaceDetailPage.InlineArtifact(
-                    stateKey = stateKey,
-                    link = link,
-                    opensImage = opensImage,
-                ),
-        )
+    ) = copy(page = WorkspaceDetailPage.InlineArtifact(stateKey = stateKey, link = link))
 
     private fun directionMain(
         target: WorkspaceTarget,

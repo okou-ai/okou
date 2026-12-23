@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
@@ -119,7 +120,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
             val down = node(bad and isOff()).captureToImage().toPixelMap()
             assertTrue(up.containsColor(colors.secondaryContainer))
             assertTrue(up.containsColor(colors.onSecondaryContainer))
-            assertTrue(down.containsColor(colors.onSurfaceVariant))
+            assertTrue(down.containsColor(okouColors(dark = false).placeholder))
         }
         assertRatingColors()
         back()
@@ -158,9 +159,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
             text(USAGE_REPLY).assertIsDisplayed()
             val up = node(good).assertIsNotEnabled().captureToImage().toPixelMap()
             assertTrue(
-                up.containsColor(
-                    resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurfaceVariant,
-                ),
+                up.containsColor(okouColors(dark = false).placeholder),
             )
         }
         waitExists(good and isOn())

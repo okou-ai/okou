@@ -188,4 +188,10 @@
     <string name="artifact_table_sorted_ascending">昇順で並べ替え済み</string>
     <string name="artifact_table_sorted_descending">降順で並べ替え済み</string>
     <string name="artifact_table_not_sorted">並べ替えなし</string>
+    <string name="artifact_details">詳細</string>
+    <string name="artifact_details_kind">種類</string>
+    <string name="artifact_details_created">作成日時</string>
+    <string name="artifact_details_access">アクセス</string>
+    <string name="artifact_details_source">元の会話</string>
+    <string name="artifact_website_no_cover">このウェブサイトのプレビューはありません</string>
 </resources>

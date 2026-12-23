@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -38,6 +39,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
@@ -92,7 +94,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
     }
 
     @Test
-    fun modelPickerRowsRenderLeadingBrandIconsAcrossProvidersAndLargeFont() {
+    fun modelListGroupsModelsUnderTheirCompanyAtEveryFontSize() {
         val width = mutableIntStateOf(400)
         val fontScale = mutableFloatStateOf(1.0f)
         val choices =
@@ -118,6 +120,8 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 val focused = remember { mutableStateOf<String?>(null) }
                 val backFocus = remember { FocusRequester() }
                 ModelPickerContent(
+                    page = ModelPickerPage.Models,
+                    openPage = {},
                     choices = choices,
                     selectedId = selectedId.value,
                     effort = null,
@@ -130,17 +134,17 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 )
             }
         }
-
         val labels =
-            listOf("Okou", "GPT 5.6 Sol", "Claude Sonnet 5", "Gemini 4 Neon", "GPT Pro Restricted")
+            listOf("Okou", "GPT 5.6 Sol", "GPT Pro Restricted", "Claude Sonnet 5", "Gemini 4 Neon")
         for (label in labels) {
             val row = compose.onNode(hasText(label) and isSelectable())
-            assertLeadingIconRow(
-                label = label,
-                row = row,
-                textNode = text(label, useUnmergedTree = true),
-                verifyNoContentDescription = true,
-            )
+            // The company's mark leads its section header, so a row is text alone on the row edge.
+            val textLeft = text(label, useUnmergedTree = true).getUnclippedBoundsInRoot().left
+            assertEquals(label, 16f, (textLeft - row.getUnclippedBoundsInRoot().left).value, 1f)
+            assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
+        }
+        for (company in listOf("ChatGPT / Codex", "Claude Code", "Google AI")) {
+            compose.onNode(hasText(company) and isHeading()).assertExists()
         }
         compose
             .onNode(hasText("GPT 5.6 Sol") and isSelectable())
@@ -151,7 +155,6 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             .performClick()
             .assertIsSelected()
         compose.onNode(hasText("GPT Pro Restricted") and isSelectable()).assertIsNotEnabled()
-
         assertNoOverlapAtNarrowLargeFont(
             width = width,
             fontScale = fontScale,
@@ -184,7 +187,6 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 label = title,
                 row = row,
                 textNode = compose.onNode(dialogSelectableText(title), useUnmergedTree = true),
-                verifyNoContentDescription = true,
             )
         }
     }
@@ -228,11 +230,9 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 )
             }
         }
-
         for (title in listOf("ChatGPT", "Claude")) {
             assertMergedIconHeading(title)
         }
-
         val chatGpt =
             accountItem(
                 id = "chatgpt-1",
@@ -262,7 +262,6 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         for (title in allProviders) {
             assertMergedIconHeading(title)
         }
-
         assertNoOverlapAtNarrowLargeFont(
             width = width,
             fontScale = fontScale,
@@ -283,35 +282,32 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 modelWindows = listOf(modelWindow("fable", "Fable", 55.0, "2025-12-10T10:00:00Z")),
             )
         setQuotaAccounts { state }
-
+        // Each allowance reads as one element: its name, what is left, and when it resets.
         listOf(
-                "5-hour quota",
-                "80% left",
-                "Weekly quota",
-                "60% left",
-                "Fable weekly quota",
-                "45% left",
+                Triple("5-hour limit", "80% remaining", 0.8f),
+                Triple("Weekly limit", "60% remaining", 0.6f),
+                Triple("Fable weekly limit", "45% remaining", 0.45f),
             )
-            .forEach { text(it).assertIsDisplayed() }
-        compose.onAllNodesWithText("Resets", substring = true).assertCountEquals(3)
-
-        val shortBar = desc("5-hour quota").getUnclippedBoundsInRoot()
-        val weeklyBar = desc("Weekly quota").getUnclippedBoundsInRoot()
-        val fableBar = desc("Fable weekly quota").getUnclippedBoundsInRoot()
-        val fableLabel = text("Fable weekly quota").getUnclippedBoundsInRoot()
-
-        val updated = text("Updated today at", substring = true)
-        updated.assertIsDisplayed()
-        assertTrue(updated.getUnclippedBoundsInRoot().top >= fableBar.bottom)
-        assertTrue(shortBar.right <= weeklyBar.left)
-        assertTrue(fableLabel.top >= shortBar.bottom)
-        assertTrue(fableLabel.top >= weeklyBar.bottom)
+            .forEach { (label, left, fraction) ->
+                compose
+                    .onNode(hasText(label) and hasText(left) and hasText("Resets", true))
+                    .assertIsDisplayed()
+                    .assertRangeInfoEquals(ProgressBarRangeInfo(fraction, 0f..1f))
+            }
+        val shortBar = text("5-hour limit").getUnclippedBoundsInRoot()
+        val weeklyBar = text("Weekly limit").getUnclippedBoundsInRoot()
+        val fableBar = text("Fable weekly limit").getUnclippedBoundsInRoot()
+        // As iOS draws allowances: one full-width meter per row, shortest window first.
+        assertTrue(shortBar.bottom <= weeklyBar.top)
+        assertTrue(fableBar.top >= weeklyBar.bottom)
+        assertEquals(shortBar.left, weeklyBar.left)
         assertEquals(shortBar.left, fableBar.left)
+        assertEquals(shortBar.right, weeklyBar.right)
         assertEquals(weeklyBar.right, fableBar.right)
     }
 
     @Test
-    fun fourQuotaWindowsRenderInTwoByTwoGridAndStackAtNarrowLargeFont() {
+    fun fourQuotaWindowsStackFullWidthRowsAtEveryWidth() {
         val width = mutableIntStateOf(360)
         val fontScale = mutableFloatStateOf(1.0f)
         val state =
@@ -335,34 +331,21 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 )
             }
         }
-
         val labels =
-            listOf("5-hour quota", "Weekly quota", "Fable weekly quota", "Sonnet weekly quota")
-        val wideBars = labels.map {
-            desc(it).getUnclippedBoundsInRoot()
+            listOf("5-hour limit", "Weekly limit", "Fable weekly limit", "Sonnet weekly limit")
+        fun assertStacked() {
+            val rows = labels.map { text(it).getUnclippedBoundsInRoot() }
+            rows.drop(1).forEach { assertEquals(rows[0].left, it.left) }
+            rows.zipWithNext().forEach { (prev, next) -> assertTrue(prev.bottom <= next.top) }
+            labels.forEach { text(it).performScrollTo().assertIsDisplayed() }
         }
-        val fableLabelWide = text("Fable weekly quota").getUnclippedBoundsInRoot()
-        assertTrue(wideBars[0].right <= wideBars[1].left)
-        assertTrue(wideBars[2].right <= wideBars[3].left)
-        assertTrue(fableLabelWide.top >= wideBars[0].bottom)
-        assertEquals(wideBars[0].left, wideBars[2].left)
-        assertEquals(wideBars[1].right, wideBars[3].right)
-
+        assertStacked()
         compose.runOnIdle {
             width.intValue = 320
             fontScale.floatValue = 2.0f
         }
-        val stackedBars = labels.map {
-            desc(it).getUnclippedBoundsInRoot()
-        }
-        val stackedLabels = labels.map { text(it).getUnclippedBoundsInRoot() }
-        stackedBars.drop(1).forEach { bar ->
-            assertEquals(stackedBars[0].left, bar.left)
-            assertEquals(stackedBars[0].right, bar.right)
-        }
-        stackedLabels.zipWithNext().forEach { (prev, next) -> assertTrue(prev.bottom <= next.top) }
-        labels.forEach { text(it).performScrollTo().assertIsDisplayed() }
-        text("30% left").performScrollTo().assertIsDisplayed()
+        assertStacked()
+        text("30% remaining").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -376,11 +359,9 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 ),
             )
         setQuotaAccounts { state.value }
-
-        text("80% left").assertIsDisplayed()
-        text("60% left").assertIsDisplayed()
-        compose.onAllNodesWithText("0% left").assertCountEquals(1)
-
+        text("80% remaining").assertIsDisplayed()
+        text("60% remaining").assertIsDisplayed()
+        compose.onAllNodesWithText("Limit reached").assertCountEquals(1)
         compose.runOnIdle {
             state.value =
                 claudeState(
@@ -389,27 +370,25 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                     modelWindows = listOf(modelWindow("fable", "Fable", 45.0)),
                 )
         }
-        compose.onAllNodesWithText("0% left").assertCountEquals(3)
-        text("80% left").assertDoesNotExist()
-        text("55% left").assertDoesNotExist()
+        compose.onAllNodesWithText("Limit reached").assertCountEquals(3)
+        text("80% remaining").assertDoesNotExist()
+        text("55% remaining").assertDoesNotExist()
     }
 
     @Test
     fun accountsWithoutModelWindowsKeepOneAndTwoWindowLayoutsUnchanged() {
         val state = mutableStateOf(claudeState(fiveHour = fiveHour(25.0), weekly = weekly(50.0)))
         setQuotaAccounts { state.value }
-
-        val shortDual = desc("5-hour quota").getUnclippedBoundsInRoot()
-        val weeklyDual = desc("Weekly quota").getUnclippedBoundsInRoot()
-        assertTrue(shortDual.right <= weeklyDual.left)
-        text("Fable weekly quota").assertDoesNotExist()
-
+        val shortDual = text("5-hour limit").getUnclippedBoundsInRoot()
+        val weeklyDual = text("Weekly limit").getUnclippedBoundsInRoot()
+        assertTrue(shortDual.bottom <= weeklyDual.top)
+        text("Fable weekly limit").assertDoesNotExist()
         compose.runOnIdle {
             state.value =
                 claudeState(fiveHour = null, weekly = weekly(50.0), modelWindows = emptyList())
         }
-        desc("5-hour quota").assertDoesNotExist()
-        val weeklySingle = desc("Weekly quota").getUnclippedBoundsInRoot()
+        text("5-hour limit").assertDoesNotExist()
+        val weeklySingle = text("Weekly limit").getUnclippedBoundsInRoot()
         assertEquals(shortDual.left, weeklySingle.left)
         assertEquals(weeklyDual.right, weeklySingle.right)
     }
@@ -623,15 +602,12 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         label: String,
         row: SemanticsNodeInteraction,
         textNode: SemanticsNodeInteraction,
-        verifyNoContentDescription: Boolean = false,
     ) {
         val rowBounds = row.getUnclippedBoundsInRoot()
         val textBounds = textNode.getUnclippedBoundsInRoot()
-        // 16dp start padding + 20dp SettingsIcon + 12dp row gap = 48dp.
-        assertEquals(label, 48f, (textBounds.left - rowBounds.left).value, 1f)
-        if (verifyNoContentDescription) {
-            assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
-        }
+        // 16dp start padding + 28dp leading slot (iOS rowLeadingSlot) + 12dp row gap = 56dp.
+        assertEquals(label, 56f, (textBounds.left - rowBounds.left).value, 1f)
+        assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
     }
 
     @Composable
@@ -698,8 +674,8 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         assertFalse(SemanticsProperties.ContentDescription in heading.fetchSemanticsNode().config)
         val headingBounds = heading.getUnclippedBoundsInRoot()
         val textBounds = text(title, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        // 16dp ModelAccountProviderIcon + 8dp SettingsSection heading gap = 24dp.
-        assertEquals(title, 24f, (textBounds.left - headingBounds.left).value, 1f)
+        // 20dp ModelAccountProviderIcon (iOS providerMark) + 8dp heading gap = 28dp.
+        assertEquals(title, 28f, (textBounds.left - headingBounds.left).value, 1f)
     }
 
     private fun renderBuiltInTools(currentImage: String, paidModels: Boolean) {

@@ -620,7 +620,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
             root = Path(tmp)
             self.write_source(
                 root,
-                "core/ui/src/main/kotlin/ai/okou/android/WorkspaceFilterRow.kt",
+                "core/ui/src/main/kotlin/ai/okou/android/designsystem/components/selectionandinput/OkouChip.kt",
                 "import androidx.compose.material3.FilterChip\n"
                 "fun OkouFilterChip() { FilterChip(selected = false, onClick = {}, label = {}) }\n",
             )

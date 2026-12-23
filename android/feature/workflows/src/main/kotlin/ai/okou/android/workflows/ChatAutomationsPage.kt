@@ -20,16 +20,22 @@ import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.feature.workflows.R
+import ai.okou.android.pageBottomInset
+import ai.okou.android.pageGround
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainLivePageContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -87,6 +93,7 @@ fun ChatAutomationsPage(
     val loading = rememberContentReadSkeleton(state.startedAt.takeIf { rules == null })
     Column(
         Modifier.fillMaxSize()
+            .pageGround(LocalOkouColors.current.groupedBackground)
             .testTag("chat_automations")
             .restoreDirectoryFocus(
                 focus,
@@ -105,26 +112,34 @@ fun ChatAutomationsPage(
             onBack = onClose,
             horizontalInset = if (wide) 28.dp else 12.dp,
             backModifier = Modifier.focusRequester(backFocus),
+            containerColor = LocalOkouColors.current.groupedBackground,
         )
+        val bottomInset = rememberPageBottomInset()
         BoxWithConstraints(
-            Modifier.widthIn(max = WorkspaceDetailMaxContentWidth).weight(1f).fillMaxSize(),
+            Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
+                .weight(1f)
+                .fillMaxSize()
+                .then(bottomInset.modifier),
             contentAlignment = Alignment.TopCenter,
         ) {
             when {
                 rules == null && state.failure != null ->
-                    WorkflowReadFailureContent(Modifier.fillMaxSize().padding(horizontal = 16.dp))
-                loading -> WorkflowDirectorySkeleton(R.string.workflow_automations)
+                    WorkflowReadFailureContent(
+                        Modifier.fillMaxSize().pageBottomInset().padding(horizontal = 16.dp),
+                    )
+                loading -> ChatAutomationsSkeleton()
                 rules?.isEmpty() == true ->
                     ContentEmpty(
                         R.string.workflow_no_rules,
-                        maxHeight,
+                        maxHeight - bottomInset.height,
                         Modifier.padding(horizontal = 16.dp),
+                        icon = UiR.drawable.okou_ic_account_tree,
                     )
                 rules != null ->
                     LazyColumn(
                         state = position,
                         modifier = Modifier.fillMaxSize().testTag("chat_automation_list"),
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                        contentPadding = bottomInset.contentPadding(bottom = 24.dp),
                     ) {
                         groups.forEach { (workflow, group) ->
                             val id = workflow.id
@@ -169,7 +184,7 @@ fun ChatAutomationsPage(
                         }
                     }
             }
-            Box(Modifier.align(Alignment.BottomCenter)) {
+            Box(Modifier.align(Alignment.BottomCenter).pageBottomInset()) {
                 ChatAutomationFeedback(state, workflowState, model::clearChatRunOutcome)
             }
         }

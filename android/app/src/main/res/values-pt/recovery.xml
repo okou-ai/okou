@@ -17,8 +17,8 @@
     <string name="recovery_account">Conta do modelo</string>
     <string name="recovery_reset_time">Redefinição de uso</string>
     <string name="recovery_reset_title">Redefinir o uso</string>
-    <string name="recovery_open_model_accounts">Abrir Contas de modelos</string>
+    <string name="recovery_open_model_accounts">Abrir Assinaturas</string>
     <string name="recovery_open_claude">Abrir Claude</string>
     <string name="recovery_open_credits">Ver saldo de créditos</string>
-    <string name="recovery_change_model">Alterar modelo</string>
+    <string name="recovery_change_model">Trocar modelo</string>
 </resources>

@@ -5,21 +5,38 @@ usage live in [Computers](computers.md).
 
 ## Entry and session chrome
 
-Below the identity header in [Computer detail](computers.md#computer-detail),
-place a filled `Remote desktop` button (`desktop_windows`) and an outlined
-`Remote terminal` button (`terminal`), using a filled button when only one mode
-is available and wrapping actions as needed. Show only modes advertised by a
-connection on a computer supporting interactive service sessions. Enable each
-owned mode only for a matching online connection; for a shared computer, confirm
-reachability and membership on open. Personal sessions leave Agent access
-unchanged.
+On the computer's card in the list and in its [detail](computers.md#computer-detail),
+place the session modes as iOS `ComputerActions` draws them: equal-width themed
+Material buttons, `48dp` tall at the `14dp` control radius with `12 × 8dp`
+content padding, a `16dp` glyph `6dp` before a `bodyMedium` medium label, `8dp`
+apart, stacking full width above `1.3×` font scale. `Desktop` (`monitor`) is
+filled in ink (`OnSurface` with a `Surface` label) and `Terminal` (`terminal`)
+sits on the `groupedBackground` fill with a `1dp` edge. A mode waits at `50 %`
+opacity while its host is being checked, and is not drawn once its host is known
+to be offline.
 
-Open one full-window viewer over the current detail (including on wide tablets).
-Verify the current workspace when required and authorize only the selected
-operation. Show `Connecting…` until the host responds. Use the small Material 3
-`TopAppBar` with Back, mode title, computer name and status, and a More menu for
-the other available mode and desktop tools. Switching modes releases the
-previous connection. Keep the screen private in system previews.
+Show only modes advertised by a connection on a computer supporting interactive
+service sessions. Enable each owned mode only for a matching online connection;
+for a shared computer, confirm reachability and membership on open. Personal
+sessions leave Agent access unchanged.
+
+Open one full-window viewer over the page it was started from (including on wide
+tablets). Verify the current workspace when required and authorize only the
+selected operation. Show `Connecting…` until the host responds. Keep the screen
+private in system previews.
+
+- **Bar:** As the iOS session header, use the shared small app bar with Back, the
+  computer name (`titleMedium`) over the session status (`bodySmall`, muted),
+  the session tools and a `⋮` overflow menu.
+- **Mode switch:** When the computer offers both modes, a full-width `Desktop` /
+  `Terminal` segmented control sits under the bar with `16dp` side and `8dp`
+  vertical padding, replacing the bar's divider; the mode without a reachable
+  connection is disabled. Switching releases the previous connection.
+- **Waiting and failure:** The remote picture's area is the fixed `mediaScrim`;
+  while it connects, its `20dp` spinner and any `Waiting for a display…` text
+  use `mediaForeground`. Other spinners are muted (`OnSurfaceVariant`). A failed
+  or interrupted session shows its reason in `bodyLarge` and `Reconnect` as the
+  amber primary action, `12dp` apart in `20dp` padding.
 
 ## Remote desktop
 
@@ -42,6 +59,25 @@ its aspect ratio. Support pinch-to-zoom, panning the enlarged display, and
   Control or down for the current app's windows. Trigger one action per swipe
   using the standard Mac shortcuts. Lifting fingers in sequence never adds a click.
   Display gestures continue to zoom and pan the local picture.
+- **Touchpad look:** Draw it as iOS `ComputerTrackpad`: the `nestedFill` layer at
+  the `20dp` card radius with a muted `24dp` `monitor` glyph, `Trackpad`
+  (`bodyMedium`) and its help (`bodySmall`) in muted text, a `1dp` edge, `12dp`
+  padding and `8dp` spacing. It sits below the desktop tools, `28 %` of the
+  available height kept within `100–232dp`, with `16dp` side and `8dp` vertical
+  insets.
+- **Tool row:** Directly under the picture, equal-width ink text buttons with
+  `12dp` side padding, each a `20dp` glyph `4dp` over a `bodySmall` caption, in
+  this order: `Zoom`, which doubles the picture around the pointer and then
+  reads `Fit`; `Keyboard`; `Full screen`, in the place of iOS's `Landscape`; and
+  `View only` with `lock` or `Take control` with `monitor`. Each is at least
+  `48dp` tall at the `8dp` radius.
+- **Shortcut keys:** While the keyboard is open, a sideways-scrolling strip
+  (`Esc`, `Tab`, arrows) sits above the IME: Material buttons at least `48dp`
+  square on the `nestedFill` layer with a `1dp` edge at `8dp` corners and
+  `bodyMedium` medium labels, `4dp` apart in `8 × 4dp` padding.
+- **Fullscreen:** The display and `Exit fullscreen` icons float in one flat
+  capsule (the shared [floating
+  surface](../shared/components.md#floating-controls), no shadow).
 - **Window, keyboard & control mode:** Expose the display to accessibility
   services as `Remote desktop`. Prioritize the display in short windows and
   keep zoomed bounds valid across window or keyboard resizes. Offer keyboard
@@ -52,9 +88,10 @@ its aspect ratio. Support pinch-to-zoom, panning the enlarged display, and
 
 ### Desktop tools
 
-Keep the same More menu for desktop-only computers, opening each tool in a
-private [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
-above the viewer (Back returns to the same desktop):
+The `⋮` menu holds these tools, for desktop-only computers too, opening each
+tool in a private [shared adaptive
+panel](../shared/components.md#menus-panels-and-confirmation-dialogs) above the
+viewer (Back returns to the same desktop):
 
 - **Displays:** Let owners and sharing recipients switch between authorized
   displays on the same stream (including in view-only mode) whenever more than
@@ -102,10 +139,15 @@ last host-confirmed shell on reconnect.
 
 - Expose shell switching, `New terminal`, and `End terminal` in the panel.
   Confirm `End terminal` via the shared confirmation dialog explaining that
-  running commands stop for everyone. Back only closes the viewer.
-- Show `View only` until the host confirms control, offering `Take control`,
-  native IME, hardware keys, and a scrollable shortcut strip (honoring the
-  shell's cursor key mode and consuming Ctrl like physical keys). Only the
+  running commands stop for everyone. `New terminal` is outlined, `End terminal`
+  a red text action, and `This terminal is unavailable.` a muted status line.
+  Back only closes the viewer.
+- Until the host confirms control, a row above the terminal (`16dp` side
+  padding) shows `View only` in `bodyMedium` with an outlined `Take control` at
+  its trailing edge. Offer native IME, hardware keys, and a scrollable strip of
+  the same shortcut keys as the desktop (honoring the shell's cursor key mode
+  and consuming Ctrl like physical keys); a latched `Ctrl` takes the pressed
+  fill and an `Outline` hairline, never amber. Only the
   controller sends input or size changes.
 - If the previous shell exits during a switch or creation, wait for the host's
   reply before offering another choice or enabling input. Send accepted
@@ -143,3 +185,6 @@ recovery screen returns to computer detail.
 - Verify terminal creation, attach, takeover, switching, confirmed termination,
   shortcut strip, Back precedence, and IME/landscape/split-screen/`200%` font
   behavior.
+- Compare with iOS in light and dark: the ink `Desktop` button, stacked modes at
+  large font sizes, desktop tools and shortcut keys, and the scrim behind the
+  remote picture while it connects.

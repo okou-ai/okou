@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="result_slides">幻灯片</string>
+    <string name="result_document">文档</string>
+    <string name="result_spreadsheet">表格</string>
+    <string name="result_preview">预览 %1$s</string>
+    <string name="result_loading_preview">正在加载预览</string>
+    <string name="result_load_preview">轻点以加载预览</string>
+    <string name="result_download_preview">轻点以下载预览</string>
+    <string name="result_retry_preview">重试预览</string>
+    <string name="result_unavailable">已不可用</string>
+    <string name="result_deliverables">交付成果</string>
+    <string name="result_deliverables_count">交付成果（%1$d）</string>
+    <string name="result_view_all">查看全部</string>
+    <plurals name="result_images">
+        <item quantity="other">%1$d 张图片</item>
+    </plurals>
+    <string name="result_denied">无权访问</string>
+</resources>

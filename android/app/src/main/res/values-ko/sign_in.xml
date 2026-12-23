@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sign_in_welcome">Okou에 오신 것을 환영합니다</string>
+    <string name="sign_in_subtitle">로그인하거나 계정을 만드세요.</string>
+    <string name="sign_in_continue_with">%1$s(으)로 계속하기</string>
+    <string name="sign_in_or">또는</string>
+    <string name="sign_in_email">이메일 주소</string>
+    <string name="sign_in_continue">계속</string>
+    <string name="sign_in_wait">잠시만 기다려 주세요…</string>
+    <string name="sign_in_legal">계속하면 다음 Okou 약관에 동의하게 됩니다</string>
+    <string name="sign_in_terms">서비스 약관</string>
+    <string name="sign_in_and">및</string>
+    <string name="sign_in_privacy">개인정보 처리방침</string>
+    <string name="sign_in_code_title">이메일을 확인하세요</string>
+    <string name="sign_in_code_detail">%1$s(으)로 보낸 인증 코드를 입력하세요.</string>
+    <string name="sign_in_password_title">비밀번호를 입력하세요</string>
+    <string name="sign_in_profile_title">간단한 소개</string>
+    <string name="sign_in_profile_detail">계속하려면 계정 정보를 입력하세요.</string>
+    <string name="sign_in_more_title">한 단계 더</string>
+    <string name="sign_in_more_detail">계정에 추가 인증 단계가 필요합니다. 계속해서 안전하게 완료하세요.</string>
+    <string name="sign_in_more_action">안전하게 계속하기</string>
+    <string name="sign_in_change_email">이메일 변경</string>
+    <string name="sign_in_code">인증 코드</string>
+    <string name="sign_in_code_hint">6자리 코드</string>
+    <string name="sign_in_verify">인증하고 계속</string>
+    <string name="sign_in_use_password">대신 비밀번호 사용</string>
+    <string name="sign_in_resend">코드 다시 보내기</string>
+    <string name="sign_in_resend_in">%1$d초 후 다시 보내기</string>
+    <string name="sign_in_password">비밀번호</string>
+    <string name="sign_in_log_in">로그인</string>
+    <string name="sign_in_password_help">비밀번호를 잊으셨거나 다른 방법을 사용하시겠어요?</string>
+    <string name="sign_in_first_name">이름</string>
+    <string name="sign_in_last_name">성</string>
+    <string name="sign_in_username">사용자 이름</string>
+    <string name="sign_in_create_password">비밀번호 만들기</string>
+    <string name="sign_in_agree">서비스 약관 및 개인정보 처리방침에 동의합니다</string>
+    <string name="sign_in_failed">로그인을 완료하지 못했습니다. 다시 시도하세요.</string>
+</resources>

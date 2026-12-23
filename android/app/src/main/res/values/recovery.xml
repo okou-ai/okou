@@ -17,8 +17,8 @@
     <string name="recovery_account">Model account</string>
     <string name="recovery_reset_time">Usage resets</string>
     <string name="recovery_reset_title">Reset usage</string>
-    <string name="recovery_open_model_accounts">Open Model accounts</string>
+    <string name="recovery_open_model_accounts">Open Subscriptions</string>
     <string name="recovery_open_claude">Open Claude</string>
     <string name="recovery_open_credits">Open Credit balance</string>
-    <string name="recovery_change_model">Change model</string>
+    <string name="recovery_change_model">Switch model</string>
 </resources>

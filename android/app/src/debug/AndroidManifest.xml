@@ -4,5 +4,11 @@
     <application
         android:label="@string/debug_app_name"
         tools:ignore_warning="true"
-        tools:replace="android:label" />
+        tools:replace="android:label">
+        <!-- The design system catalog, for design review in debug builds only. -->
+        <activity
+            android:name=".designsystem.catalog.DesignSystemCatalogActivity"
+            android:exported="false"
+            android:label="Okou design system" />
+    </application>
 </manifest>

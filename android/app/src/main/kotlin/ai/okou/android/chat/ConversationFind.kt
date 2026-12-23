@@ -19,13 +19,13 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberLocalActivityDates
+import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.DirectoryOpeningRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -803,13 +803,16 @@ internal fun ConversationFind(
             }
             return@Column
         }
-        BoxWithConstraints(Modifier.widthIn(max = 720.dp).fillMaxWidth().weight(1f)) {
-            val viewport = (maxHeight - 24.dp).coerceAtLeast(0.dp)
+        val bottomInset = rememberPageBottomInset()
+        BoxWithConstraints(
+            Modifier.widthIn(max = 720.dp).fillMaxWidth().weight(1f).then(bottomInset.modifier),
+        ) {
+            val viewport = (maxHeight - 24.dp - bottomInset.height).coerceAtLeast(0.dp)
             val inlineTime = maxWidth - 64.dp >= with(LocalDensity.current) { 288.sp.toDp() }
             LazyColumn(
                 Modifier.fillMaxSize(),
                 state = visit.position,
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = bottomInset.contentPadding(bottom = 24.dp),
             ) {
                 if (results.isEmpty()) {
                     item(key = "find_empty") {

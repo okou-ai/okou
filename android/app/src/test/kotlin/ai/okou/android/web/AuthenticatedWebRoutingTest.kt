@@ -13,7 +13,10 @@ import ai.okou.android.jsonResponse
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
@@ -34,7 +37,6 @@ class AuthenticatedWebRoutingApplication : TestOkouApplication() {
     internal val settings = SettingsApiFixture(transport)
     internal val fixtureReady = CountDownLatch(1)
     internal var inAppAuthWebSupported = true
-
     override val authenticatedWebSupported: Boolean
         get() = inAppAuthWebSupported
 
@@ -64,7 +66,6 @@ class AuthenticatedWebRoutingApplication : TestOkouApplication() {
     application = AuthenticatedWebRoutingApplication::class,
 )
 internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
-
     private val app
         get() = compose.activity.application as AuthenticatedWebRoutingApplication
 
@@ -118,16 +119,14 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
     @Test
     fun computersManageLimitUsesAuthenticatedWebOrCustomTabsWhenUnsupported() {
         awaitChatList()
-        desc("Search workspace").performClick()
+        desc("Search").performClick()
         waitTag("search_type_Computers")
         tag("search_type_Computers").performScrollTo().performClick()
         waitTag("cloud-manage-limit")
         tag("cloud-manage-limit").performClick()
-
         val expectedUrl =
             BuildConfig.WEB_ORIGIN.toHttpUrl().newBuilder().addPathSegment("computers").build()
         assertAuthenticatedWebLaunched(expectedUrl, "Okou Cloud Computers")
-
         app.inAppAuthWebSupported = false
         tag("cloud-manage-limit").performClick()
         assertCustomTabLaunched(expectedUrl.toString())
@@ -142,16 +141,18 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
             "[Workspace console]($firstPartyUrl)\n\n[External guide]($externalUrl)\n\n$planUrl"
         awaitChatList()
         text("Personal chat").performClick()
-        waitExists(hasText("Compare plans"))
-
+        val planCard =
+            hasTestTag("conversation_handoff") and hasText("Compare plans on Web", substring = true)
+        waitExists(planCard)
         text("Workspace console").performFirstLinkClick()
         assertAuthenticatedWebLaunched(firstPartyUrl.toHttpUrl(), "")
-
         text("External guide").performFirstLinkClick()
         assertCustomTabLaunched(externalUrl)
-
-        text("Compare plans").performClick()
-        assertAuthenticatedWebLaunched(planUrl.toHttpUrl(), "Upgrade workspace plan")
+        node(planCard).performScrollTo().performClick()
+        val comparePlans = hasText("Compare plans on Web") and hasAnyAncestor(isDialog())
+        waitExists(comparePlans)
+        node(comparePlans).performClick()
+        assertAuthenticatedWebLaunched(planUrl.toHttpUrl(), "Upgrade workspace")
     }
 
     @Test
@@ -164,16 +165,14 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
                 .setBody("[Workspace settings]($firstPartyUrl)\n\n[External docs]($externalUrl)")
         }
         awaitChatList(fixture.sourceTitle)
-        desc("Search workspace").performClick()
+        desc("Search").performClick()
         waitTag("search_type_Artifacts")
         tag("search_type_Artifacts").performScrollTo().performClick()
         waitExists(hasText(fixture.summary.title))
         text(fixture.summary.title).performClick()
         waitExists(hasText("Workspace settings"))
-
         text("Workspace settings").performFirstLinkClick()
         assertAuthenticatedWebLaunched(firstPartyUrl.toHttpUrl(), "")
-
         text("External docs").performFirstLinkClick()
         assertCustomTabLaunched(externalUrl)
     }
@@ -187,13 +186,12 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
             )
         }
         awaitChatList(fixture.sourceTitle)
-        desc("Search workspace").performClick()
+        desc("Search").performClick()
         waitTag("search_type_Artifacts")
         tag("search_type_Artifacts").performScrollTo().performClick()
         waitExists(hasText(fixture.site.title))
         text(fixture.site.title).performClick()
         waitExists(hasText("Open in browser"))
-
         text("Open in browser").performClick()
         assertCustomTabLaunched("https://pv-private-site.okou.app/")
     }

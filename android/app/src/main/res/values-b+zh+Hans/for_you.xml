@@ -2,37 +2,28 @@
 <resources>
     <string name="for_you">为你推荐</string>
     <string name="for_you_source">查看来源</string>
-    <string name="for_you_directions">接下来怎么做？</string>
     <string name="for_you_write">自己写方向</string>
-    <string name="for_you_hide_editor">收起输入区</string>
     <string name="for_you_note">你想怎么做？</string>
-    <string name="for_you_later">稍后再看</string>
-    <string name="for_you_feedback">反馈</string>
-    <string name="for_you_feedback_title">这条建议有用吗？</string>
-    <string name="for_you_feedback_done">我已经做了</string>
-    <string name="for_you_feedback_not_planned">我没打算做</string>
-    <string name="for_you_feedback_less">少推荐类似内容</string>
-    <string name="for_you_feedback_dismiss">关闭这条建议</string>
-    <string name="for_you_automation_paused">%1$s 已暂停</string>
-    <string name="for_you_automation_recovery">Okou 会尝试自动重新启用。</string>
-    <string name="for_you_enable">重新启用</string>
-    <string name="for_you_action_processing">正在处理…</string>
-    <string name="for_you_dismiss_reminder">关闭此提醒</string>
-    <string name="for_you_previous">上一条</string>
-    <string name="for_you_next">下一条</string>
-    <string name="for_you_position">%1$d / %2$d</string>
-    <string name="for_you_position_description">第 %1$d 条，共 %2$d 条</string>
+    <string name="for_you_later">晚点再看</string>
+    <string name="for_you_feedback_title">告诉 Okou 原因，之后的推荐会更准。</string>
+    <string name="for_you_feedback_done">完成</string>
+    <string name="for_you_feedback_not_planned">不做了</string>
+    <string name="for_you_feedback_less">少推荐这类内容</string>
+    <string name="for_you_feedback_dismiss">直接忽略</string>
+    <string name="for_you_automation_paused">自动化已暂停</string>
+    <string name="for_you_automation_recovery">系统已安排一次自动恢复尝试。</string>
+    <string name="for_you_enable">启用</string>
     <string name="for_you_loading">正在加载推荐</string>
-    <string name="for_you_empty">暂时没有新内容</string>
+    <string name="for_you_empty">全部处理完了</string>
     <string name="for_you_read_failed">暂时无法加载推荐内容</string>
     <string name="for_you_chat_failed">暂时无法打开此聊天</string>
     <string name="for_you_action_failed">操作未完成</string>
     <string name="for_you_pending_action">请重试上一次操作以确认结果</string>
     <string name="for_you_automation_enabled">自动化已启用</string>
     <plurals name="for_you_unread"><item quantity="other">%s 条未读</item></plurals>
-    <plurals name="for_you_automation_failures"><item quantity="other">连续失败 %d 次后暂停。</item></plurals>
+    <plurals name="for_you_automation_failures"><item quantity="other">这个自动化连续 %d 次运行未能成功完成，我们已将它暂停。你可以先看看发生了什么，再让它继续运行。</item></plurals>
     <string name="for_you_source_named">查看来源 · %1$s</string>
-    <string name="for_you_empty_detail">有新的建议或自动化事项时，会出现在这里。</string>
+    <string name="for_you_empty_detail">有值得你花时间的事时，Okou 会把下一件带到这里。</string>
     <string name="for_you_draft_option">把建议加入已有聊天的草稿</string>
     <string name="for_you_new_option">新建聊天并发送</string>
     <string name="for_you_credit_expiry_week">已购积分将在 7 天内到期</string>
@@ -40,4 +31,9 @@
     <string name="for_you_credit_expiry_acknowledge">知道了</string>
     <string name="for_you_credit_expiry_acknowledge_failed">未能确认积分到期提醒</string>
     <string name="for_you_credit_expiry_balance">你有 %1$s 积分将在 %2$s 到期。</string>
+    <string name="for_you_subtitle">Okou 为你挑出的待处理事项</string>
+    <string name="for_you_back_to_chats">回到聊天</string>
+    <string name="for_you_dismiss">忽略</string>
+    <string name="for_you_automation_system">系统更新</string>
+    <string name="for_you_automation_paused_on">%1$s 暂停</string>
 </resources>

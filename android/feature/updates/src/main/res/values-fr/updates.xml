@@ -10,14 +10,11 @@
     <string name="updates_required_incompatible">Cet appareil ne peut pas mettre à jour Okou</string>
     <string name="updates_newer_android_required">Cette mise à jour nécessite une version plus récente d’Android.</string>
     <string name="updates_required_incompatible_description">Cette version d’Okou n’est plus prise en charge. Mettez à jour Android, puis recherchez une version disponible.</string>
-    <string name="updates_required_incompatible_short">Mise à jour impossible</string>
     <string name="updates_ready">Reprendre l’installation</string>
     <string name="updates_downloading">Téléchargement · %1$s</string>
     <string name="updates_needed">Mise à jour disponible</string>
     <string name="updates_not_needed">À jour</string>
     <string name="updates_status_check_failed">Échec de la recherche</string>
-    <string name="updates_package_size">Paquet\u00A0: %1$s</string>
-    <string name="updates_version">Nouvelle version\u00A0: %1$s</string>
     <string name="updates_error_check">Impossible de rechercher les mises à jour.</string>
     <string name="updates_error_download">Le téléchargement est incomplet.</string>
     <string name="updates_error_integrity">Impossible de vérifier le fichier.</string>
@@ -33,4 +30,7 @@
     <string name="updates_later">Plus tard</string>
     <string name="updates_allow_install">Autoriser l’installation</string>
     <string name="updates_permission">Android demande votre autorisation pour installer cette mise à jour. Autorisez Okou comme source d’installation dans les paramètres, puis revenez.</string>
+    <string name="updates_fact_installed">Installée</string>
+    <string name="updates_fact_available">Disponible</string>
+    <string name="updates_fact_size">Taille</string>
 </resources>

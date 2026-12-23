@@ -2,13 +2,14 @@
 
 ## Catalog and detail
 
-Host the workflow catalog inside the `Workflows` category of
-[Workspace search](workspace-search.md) using the shared search bar (matching
-name, purpose, or command),
-[segmented directory rows](../shared/components.md#tool-directories-and-actions),
-and [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
+Host the workflow catalog inside the `Workflows` category of [Workspace
+search](workspace-search.md) using the shared search bar (matching name,
+purpose, or command), [segmented directory
+rows](../shared/components.md#tool-directories-and-actions), and [ten-minute
+catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
 Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
-`filter_list` [secondary-filter menu](../shared/components.md#search-bars-and-filters).
+`list-filter` [secondary-filter
+menu](../shared/components.md#search-bars-and-filters).
 
 Search, detail and chat share one command list per authorized workspace.
 Search loads the full catalog. Chat reuses that request and can show cached
@@ -46,18 +47,27 @@ private ID when known. A shared workflow overridden by a private one stays
 visible and manageable with its existing permissions.
 
 - **Grouping:** In `All` scope (blank or searching), split matching workflows
-  into two segmented groups—`Only me` above `Workspace shared`—omitting empty
-  groups. Show purpose, visibility, and trigger per row (single-trigger icons:
-  schedule/calendar `event`, chat `chat_bubble`, Gmail `mail`, other events
-  `bolt`, loop `update`; generic `account_tree` for manual or mixed triggers,
-  listing mixed types in the supporting line).
+  into two groups—`Only me` above `Workspace shared`—omitting empty groups. Each
+  workflow is its own card, the connector catalog's ([Catalog
+  cards](connectors.md#catalog-cards)): `8dp` apart, `44dp` logo tile, name,
+  supporting lines, `16dp` chevron; skeletons are the same card. Show purpose,
+  visibility, and trigger per row (single-trigger icons: schedule/calendar
+  `event`, chat `message-square`, Gmail `mail`, other events `bolt`, loop `update`;
+  generic `workflow` for manual or mixed triggers, listing mixed types in the
+  supporting line). A row's status follows iOS `ComputerStatus`: a `6dp` dot `6dp`
+  before a `bodySmall` `OnSurfaceVariant` label that names the state, the dot in
+  status green (`LocalOkouColors.success`) for enabled automations and `quietMark`
+  while paused. `Needs connection` is the shared attention label
+  (`OkouAttentionLabel`: a `warning` glyph before words in the text colour), as
+  iOS marks "Reconnect required". Amber is never a status colour; it stays for a
+  primary commit.
 - **Fixed catalog actions:** Place a `>= 48dp` header row at the top of the
   `Workflows` body (`Only me`, `Workspace shared`, or `Workflows` while
-  loading) with trailing `Import skills` and `New` text buttons. Align the last
-  action to the outer edge with a 16dp label inset. Wrap at narrow widths or
-  large text sizes. Keep both actions across loading, empty, failure and
-  content states, disabled until ready. With no keyword matches, replace the
-  header and rows with the search empty state and clear-query action.
+  loading) with trailing `Import skills` and `+ New` text buttons. The last
+  action's words end at the `16dp` page edge. Wrap at narrow widths or large
+  text sizes. Keep both actions across loading, empty, failure and content
+  states, disabled until ready. With no keyword matches, replace the header and
+  rows with the search empty state and clear-query action.
 - **Import skills:** Open a scrollable dialog with Claude Code and Codex
   choices. Explain that the member should paste the sensitive instructions
   only into their own desktop session. Create a session on explicit copy.
@@ -73,14 +83,22 @@ visible and manageable with its existing permissions.
   Changing providers, closing or leaving the workspace forgets the selection
   and credential. Reopening starts fresh.
 - **Detail layout:** Tapping any workflow row opens workflow detail directly
-  (full screen on phone, detail pane on wide screens; [250ms slide-over](../shared/motion.md#page-transitions-and-predictive-back)
-  for direct entries, `Use in chat`, and editor transitions). Show name,
-  purpose, read-only command badge (`OnSurface` on `SurfaceContainerHigh`,
-  `8dp` corners, `bodySmall`, `4 × 8dp` padding per
-  [color exceptions](../shared/foundations.md#color-exceptions)), and sharing
-  scope above pinned equal `PrimaryTabRow` tabs (`Instructions` rendered as
-  text, and `Automations`, each preserving scroll position with
-  [150ms tab body fade](../shared/motion.md#in-place-transitions)).
+  (full screen on phone, detail pane on wide screens; [250ms
+  slide-over](../shared/motion.md#page-transitions-and-predictive-back) for
+  direct entries, `Use in chat`, and editor transitions). Show name in iOS Title
+  3 (`okouTitle3`, semibold, the page's subject as iOS titles a computer's
+  detail), purpose in `bodyLarge` `OnSurfaceVariant`, read-only command badge
+  (`OnSurface` on the neutral `SurfaceContainerHigh` fill, small `8dp` shape,
+  `bodySmall`, `4 × 8dp` padding per [color
+  exceptions](../shared/foundations.md#color-exceptions)), and sharing scope
+  above pinned equal `PrimaryTabRow` tabs (`Instructions` rendered as text, and
+  `Automations`, each preserving scroll position with [150ms tab body
+  fade](../shared/motion.md#in-place-transitions)). The tab row keeps Material's
+  tabs, drawn in ink: selected label and indicator `OnSurface`, unselected
+  labels `OnSurfaceVariant` (never amber, which is kept for a commit). Section
+  headings inside a tab (`Instructions`, `Automations`) use the iOS section
+  header: `titleSmall` (14sp medium) `OnSurface`, with their tonal action at the
+  trailing edge.
 - **`Use in chat`:** Pinned filled bottom `Button` inserting an editable
   command into the new-chat draft (never auto-sending; surviving rotation while
   in flight, cancelling if leaving the workflow, restoring the prior tab on
@@ -178,29 +196,34 @@ while invalid.
 
 ## Automations
 
-List the signed-in member's own trigger rules under `Automations` (any member
-who can run a workflow, including shared ones, can create personal rules;
-system-managed rules stay read-only).
+List the signed-in member's own automations under `Your automations` (any member
+who can run a workflow, including shared ones, can create personal ones;
+system-managed ones stay read-only). Interface copy says "automation", never
+"rule". They stand in one card with `16dp`-inset hairlines between them.
 
-- **Row layout:** `12dp` vertical padding; event heading, wrapping watched
-  source and matching conditions, live status (`Enabled` / `Paused` / `Needs
-  connection`), optional recovery guidance on its own line, and wrapping
+A chat's own `Automations` page is a grouped page: `GroupedBackground` through
+the top bar, white cards, no line under the bar.
+
+- **Row layout:** `16dp` sideways and `12dp` vertical padding; event heading
+  (`titleMedium`), wrapping watched source and matching conditions, live status
+  (`Enabled` / `Paused` / `Needs connection`, with the catalog row's status dot
+  colours), optional recovery guidance on its own line, and wrapping tonal
   actions (`8dp` gaps). Wrap long names, IDs, and patterns in full.
-  - *Schedules:* Frequency, local time, and zone label (e.g. `Shanghai (UTC+8)`),
+  - _Schedules:_ Frequency, local time, and zone label (e.g. `Shanghai (UTC+8)`),
     plus the next run when the server supplies one. Use the offset at that
     run, or at the one-time occurrence even when paused. Show the zone and
     offset for Once in the action label and confirmation so repeated local
     times are distinguishable.
-  - *Chat run finished:* Full watched chat ID, matching run outcomes
+  - _Chat run finished:_ Full watched chat ID, matching run outcomes
     (completed/failed/canceled by default), and optional output pattern
     (distinct from rule enabled/paused status).
-  - *Google Forms / Notion:* Form title or Notion parent page / data source /
+  - _Google Forms / Notion:_ Form title or Notion parent page / data source /
     watched page title (labeling page vs. data source separately; falling back
     to full ID when blank; appending IDs whenever distinct sources with the
     same label share a trimmed title).
-  - *Gmail / GitHub / Calendar:* Thread/label/message filters, repositories and
+  - _Gmail / GitHub / Calendar:_ Thread/label/message filters, repositories and
     filters, or calendar IDs.
-  - *Webhook received:* Full rule ID (keeping webhook URL and signing secrets
+  - _Webhook received:_ Full automation ID (keeping webhook URL and signing secrets
     private).
 - **Creation & connections:** New rules start paused; after saving/closing an
   editor, scroll to and focus the saved rule. Gmail message rules can match
@@ -209,13 +232,14 @@ system-managed rules stay read-only).
   excludes any. Show each alternative as a separate input. Clearing the last
   condition disables Save until the member chooses to match all incoming
   mail or adds a filter. Show an unrestricted rule explicitly in the list.
-  Calendar rules require a trimmed Calendar ID. Both
-  require a healthy connection before saving—keeping `View connections` beside
-  `Save` (returning from Connectors with edits intact) and showing `Needs
-  connection` + `View connections` on existing rules while keeping already
-  enabled rules pauseable. Unknown creation results show
-  `Couldn’t confirm creation. Close the editor and check the rules before
-  trying again.` inside the editor.
+  Calendar rules require a trimmed Calendar ID. Both require
+  a healthy connection before saving—keeping `View connections` beside `Save`
+  (returning from Connectors with edits intact, the `Connect … to save` status
+  in warning orange) and showing `Needs connection` + `View connections` on
+  existing rules while keeping already enabled rules pauseable. The editor's
+  heading uses the same Title 3 as the detail. Unknown creation results show
+  `Couldn’t confirm creation. Close the editor and check your automations before trying again.`
+  inside the editor.
 - **Refreshing an editor:** Keep local changes and removals. Update untouched
   Gmail conditions from the latest rule, treating each field and operator
   pair as one condition. Keep errors on unrelated refreshes and clear them
@@ -231,16 +255,19 @@ system-managed rules stay read-only).
 ## Schedule editor
 
 On the Add/Edit Automation page, choosing `Schedule` presents frequency
-(`Weekdays`, `Daily`, `Weekly`, `Monthly`, `Custom cron`, `Interval`, `Once`),
-optional weekday or day-of-month picker (`16dp` field gaps, animated height change), native time picker, and
+(`Weekdays`, `Daily`, `Weekly`, `Monthly`, `Custom cron`,
+`Interval`, `Once`), optional weekday or day-of-month
+picker (`16dp` field gaps, animated height change), a Material 3 time picker
+(`OkouTimePickerDialog`: the dial, or typed fields in a narrow or short window and
+at large text; ink selection, 12/24-hour from the system), and
 shared [time zone picker](settings.md#time-zone) (preserving numeric clock time
 when changing zones; server scheduling owns DST and next run).
 
-| Frequency           | Controls                                                                                                                               | Validation & semantics                                                                          |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `Weekly`            | Wrapping multi-select `FilterChip` group (`Run days`, Mon–Sun, `4dp` row gaps, leading `check` when selected, full weekday TalkBack).  | Starts empty; requires `>= 1` day; canonicalized Mon–Sun regardless of tap order.               |
-| `Monthly`           | Read-only outlined single-select `Day of month` (`1–31` scrollable menu) with fixed supporting text `Runs only in months with this date.` | Starts empty; choose one day (`31` skips shorter months; `29` runs in leap years for February). |
-| `Weekdays` / `Daily`| Frequency, time, and time zone only.                                                                                                   | No extra date selector.                                                                         |
+| Frequency            | Controls                                                                                                                                  | Validation & semantics                                                                          |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `Weekly`             | Wrapping multi-select `FilterChip` group (`Run days`, Mon–Sun, `4dp` row gaps, leading `check` when selected, full weekday TalkBack).     | Starts empty; requires `>= 1` day; canonicalized Mon–Sun regardless of tap order.               |
+| `Monthly`            | Read-only outlined single-select `Day of month` (`1–31` scrollable menu) with fixed supporting text `Runs only in months with this date.` | Starts empty; choose one day (`31` skips shorter months; `29` runs in leap years for February). |
+| `Weekdays` / `Daily` | Frequency, time, and time zone only.                                                                                                      | No extra date selector.                                                                         |
 
 - **Custom cron** accepts an expression of up to 100 characters and a time
   zone. The server checks the expression and computes the next occurrence.
@@ -266,6 +293,12 @@ zone ID when reselecting its picker entry.
 Compare the active submission to the confirmed schedule. Equivalent durations
 and the preset or stored spelling of the same cron keep Save disabled. Keep
 the member’s enabled state on edits.
+
+## Action bars
+
+`Use in chat` on the detail and `Cancel` / `Save` in the editor stand at the
+trailing edge at their natural width, `8dp` apart and `8dp` from the bar's top
+and bottom, with no line above them.
 
 ## Verification
 
@@ -295,3 +328,5 @@ the member’s enabled state on edits.
   hour and the missing hour in spring.
 - Cancel, reject and confirm deletion with sibling rules present. Check the
   detail, directory and chat after each outcome and after a lost response.
+- Verify no amber outside `Use in chat` and `Save`: ink tabs, green / orange /
+  quiet status dots that always carry a label, in light and dark themes.

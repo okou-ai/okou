@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -272,8 +273,8 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
 
     @Test
     fun openingShareDuringBackFromAFindMatchRetiresTheOldGesture() {
-        val back = openChatActionDuringBackFromMatch("Share conversation")
-        val selection = text("Selected: 0").assertIsDisplayed()
+        val back = openChatActionDuringBackFromMatch("Share chat")
+        val selection = compose.onNodeWithText("0 selected").assertIsDisplayed()
         back.commit()
         selection.assertIsDisplayed()
 

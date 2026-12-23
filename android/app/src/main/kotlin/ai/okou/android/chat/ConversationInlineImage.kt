@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.artifacts.AnimatedImageBadge
 import ai.okou.android.artifacts.ArtifactKind
@@ -12,12 +11,19 @@ import ai.okou.android.artifacts.InlineImageGrant
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageState
 import ai.okou.android.artifacts.InlineImageStatus
-import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.actions.okouFloatingContainer
+import ai.okou.android.designsystem.components.content.OkouPictureLoading
+import ai.okou.android.designsystem.components.content.OkouPlayMark
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
@@ -25,16 +31,13 @@ import ai.okou.android.restoreFocusIfKeyboard
 import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,11 +45,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,19 +80,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
-private val imageCorner = 12.dp
+// iOS `OkouResultTile`: one fixed 200 × 180 frame at the chat card corner with a hairline, the
+// whole picture fitted on the neutral hover ground.
+private val imageCorner = OkouRadius.chat
 
 @Composable
 internal fun InlineArtifactImages.visibleImageState(
@@ -122,7 +121,7 @@ internal fun ConversationInlineImage(
     val shape = RoundedCornerShape(imageCorner)
     val density = LocalDensity.current
     BoxWithConstraints(
-        Modifier.widthIn(max = if (gallery) 480.dp else 240.dp)
+        Modifier.widthIn(max = if (gallery) 480.dp else OkouControl.mediaTileWidth)
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .then(if (gallery) Modifier else Modifier.aspectRatio(10f / 9))
@@ -167,9 +166,7 @@ internal fun ConversationInlineImage(
         val animatedOpacity by
             animateFloatAsState(
                 targetOpacity,
-                animationSpec =
-                    if (shouldAnimate) tween(OkouMotion.Short3, easing = OkouMotion.Enter)
-                    else snap(),
+                animationSpec = if (shouldAnimate) OkouMotion.press() else snap(),
                 label = "Inline image opacity",
             )
         val imageOpacity = if (shouldAnimate) animatedOpacity else targetOpacity
@@ -233,6 +230,8 @@ internal fun ConversationInlineImage(
             }
         val showFallbackAction = status == InlineImageStatus.MissingThumbnail && action != null
         val playableVideo = isVideo && !opensLink && action != null
+        // iOS draws no words in a picture's place: TalkBack reads the state set on the frame.
+        val kindGlyph = if (isVideo) UiR.drawable.okou_ic_video else UiR.drawable.okou_ic_image
         val focus = remember { FocusRequester() }
         val inputMode = LocalInputModeManager.current
         val keyboardMode = inputMode.inputMode == InputMode.Keyboard
@@ -295,7 +294,7 @@ internal fun ConversationInlineImage(
                 }
                 .clip(shape)
                 .background(colors.surfaceContainerHigh)
-                .border(1.dp, colors.outlineVariant, shape)
+                .border(OkouSpace.hairline, colors.outlineVariant, shape)
                 .semantics {
                     contentDescription = description
                     if (tileStateDescription != null) stateDescription = tileStateDescription
@@ -311,7 +310,7 @@ internal fun ConversationInlineImage(
                     contentScale = ContentScale.Fit,
                 )
                 if (playableVideo) {
-                    VideoPlayBadge(modifier = Modifier.testTag("inline_video_play_badge"))
+                    OkouPlayMark(Modifier.testTag("inline_video_play_badge"))
                 } else if (isAnimated) {
                     AnimatedImageBadge(
                         modifier =
@@ -321,57 +320,22 @@ internal fun ConversationInlineImage(
                                 .testTag("inline_image_animated_badge"),
                     )
                 }
+            } else if (status == InlineImageStatus.Loading) {
+                OkouPictureLoading(Modifier.testTag("inline_image_loading"), icon = kindGlyph)
             } else {
-                val base = with(density) { 16.sp.toDp() }
-                val narrow = frameWidth - 24.dp < base * 10
-                val hideDescription = frameWidth - (if (narrow) 16.dp else 24.dp) < base * 6
-                Column(
-                    Modifier.padding(if (narrow) 8.dp else 12.dp).clearAndSetSemantics {},
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (playableVideo && showFallbackAction) {
-                        VideoPlayBadge(
-                            modifier = Modifier.testTag("inline_video_play_badge"),
-                            size = if (narrow) 36.dp else 44.dp,
-                            iconSize = if (narrow) 20.dp else 22.dp,
-                        )
-                    } else if (!narrow) {
-                        Icon(
-                            painterResource(
-                                if (isVideo) MediaR.drawable.okou_ic_videocam
-                                else UiR.drawable.okou_ic_image,
-                            ),
-                            null,
-                            Modifier.size(20.dp),
-                            tint = colors.onSurfaceVariant,
-                        )
-                    }
-                    if (!hideDescription)
-                        Text(
-                            description,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = if (narrow) 1 else 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-                    val visibleStatusLabel =
-                        if (narrow && status == InlineImageStatus.Loading) {
-                            stringResource(R.string.inline_image_loading_short)
-                        } else statusLabel
-                    if (visibleStatusLabel != null) InlineImageCaption(visibleStatusLabel)
-                    if (showFallbackAction && (!playableVideo || !narrow)) {
-                        InlineImageCaption(actionLabel, isAction = true)
-                    }
-                }
+                Icon(
+                    painterResource(kindGlyph),
+                    null,
+                    Modifier.size(OkouIconSize.mediaOverlay).testTag("inline_image_placeholder"),
+                    tint = colors.onSurfaceVariant,
+                )
             }
             if (externalBadge) {
                 Box(
                     Modifier.align(Alignment.TopEnd)
                         .padding(8.dp)
                         .size(24.dp)
-                        .background(colors.surface, CircleShape),
+                        .okouFloatingContainer(),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -410,15 +374,3 @@ private data class VisibleImage(
     val visible: Boolean,
     val visibility: Modifier,
 )
-
-@Composable
-private fun InlineImageCaption(label: String, isAction: Boolean = false) {
-    Text(
-        label,
-        style = MaterialTheme.typography.bodySmall,
-        color =
-            if (isAction) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-    )
-}

@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.OkouMotion
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
@@ -7,9 +8,7 @@ import android.provider.Settings
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.FloatState
@@ -26,18 +25,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntSize
-
-object OkouMotion {
-    const val Short3 = 150
-    const val Short4 = 200
-    const val Medium1 = 250
-    const val Medium4 = 400
-
-    val Standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    val Enter = CubicBezierEasing(0f, 0f, 0f, 1f)
-    val Exit = CubicBezierEasing(0.3f, 0f, 1f, 1f)
-    val ContentSize = tween<IntSize>(Medium1, easing = Standard)
-}
 
 val LocalPlatformAnimationScale = compositionLocalOf<FloatState?> { null }
 
@@ -73,12 +60,12 @@ fun rememberReducedMotion(): Boolean =
     rememberSystemAnimationScale() == 0f ||
         rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
 
-/** Animate layout size changes with Okou's standard spec while honoring reduced motion. */
+/** Unfold layout size changes with the one disclosure spring, honoring reduced motion. */
 @Composable
 fun Modifier.okouAnimateContentSize(
     alignment: Alignment = Alignment.TopStart,
     enabled: Boolean = true,
-    animationSpec: FiniteAnimationSpec<IntSize> = OkouMotion.ContentSize,
+    animationSpec: FiniteAnimationSpec<IntSize> = OkouMotion.disclosure(),
 ): Modifier =
     if (enabled && !rememberReducedMotion()) {
         animateContentSize(animationSpec = animationSpec, alignment = alignment)
@@ -109,7 +96,7 @@ fun Modifier.contentFade(
     }
     if (opacity == null) return this
     LaunchedEffect(opacity) {
-        opacity.animateTo(1f, tween(OkouMotion.Short3, easing = OkouMotion.Standard))
+        opacity.animateTo(1f, OkouMotion.press())
     }
     return graphicsLayer { alpha = opacity.value }
 }

@@ -8,7 +8,6 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,13 +22,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -41,6 +40,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -52,9 +52,9 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The transcript card, iOS `ChatCardSurface` (`OkouSurfaceStyle` at the chat radius) on Material's
- * `OutlinedCard`: the card fill, a hairline `border` edge and 16 dp corners, no elevation. The
- * header and detail styles are iOS `ChatCardHeader`'s: Callout medium for the title, and
- * Subheadline, Material's `bodyMedium`, for the details.
+ * `Card`: `cardFill` and 16 dp corners, no edge or elevation. The header and detail styles are iOS
+ * `ChatCardHeader`'s: Callout medium for the title, and Subheadline, Material's `bodyMedium`, for
+ * the details.
  */
 object ChatCardDefaults {
     val shape: Shape = RoundedCornerShape(OkouRadius.chat)
@@ -74,18 +74,14 @@ object ChatCardDefaults {
     val verticalContentMinHeight = 120.dp
 
     @Composable
-    @ReadOnlyComposable
-    fun border(): BorderStroke =
-        BorderStroke(OkouSpace.hairline, LocalOkouColors.current.tokens.border)
-
-    @Composable
     fun colors(): CardColors {
-        val tokens = LocalOkouColors.current.tokens
-        return CardDefaults.outlinedCardColors(
-            containerColor = tokens.card,
+        val okou = LocalOkouColors.current
+        val tokens = okou.tokens
+        return CardDefaults.cardColors(
+            containerColor = okou.cardFill,
             contentColor = tokens.cardForeground,
             // A card that cannot open keeps its look, as iOS plain buttons do.
-            disabledContainerColor = tokens.card,
+            disabledContainerColor = okou.cardFill,
             disabledContentColor = tokens.cardForeground,
         )
     }
@@ -102,8 +98,9 @@ object ChatCardDefaults {
 }
 
 /**
- * Material 3 `OutlinedCard` themed as iOS `ChatCardSurface`. With [onClick] the whole card is the
- * button (Material's ripple); without it the card is a plain surface.
+ * iOS `ChatCardSurface` as a flat Material 3 filled `Card`: the tonal `cardFill`, no outline. With
+ * [onClick] the whole card is the button (Material's ripple); without it the card is a plain
+ * surface.
  */
 @Composable
 fun ChatCardSurface(
@@ -113,22 +110,20 @@ fun ChatCardSurface(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (onClick != null) {
-        OutlinedCard(
+        Card(
             onClick = onClick,
             // Material's clickable card announces no role of its own.
             modifier = modifier.semantics { role = Role.Button },
             enabled = enabled,
             shape = ChatCardDefaults.shape,
             colors = ChatCardDefaults.colors(),
-            border = ChatCardDefaults.border(),
             content = content,
         )
     } else {
-        OutlinedCard(
+        Card(
             modifier = modifier,
             shape = ChatCardDefaults.shape,
             colors = ChatCardDefaults.colors(),
-            border = ChatCardDefaults.border(),
             content = content,
         )
     }
@@ -170,6 +165,7 @@ fun ChatCardHeader(
         ) {
             Text(
                 title,
+                Modifier.semantics { heading() },
                 style = titleStyle,
                 color = colors.onSurface,
                 maxLines = titleMaxLines,

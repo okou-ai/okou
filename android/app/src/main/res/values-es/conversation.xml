@@ -2,24 +2,20 @@
 <resources>
     <string name="conversation_queue_count">Cola (%1$d)</string>
     <string name="conversation_queue_empty">No hay elementos en cola</string>
-    <string name="conversation_run_queued">Esperando para empezar</string>
-    <string name="conversation_welcome">¿En qué te gustaría trabajar?</string>
-    <string name="conversation_welcome_detail">Cuéntale a Okou qué quieres hacer.</string>
+    <string name="conversation_run_queued">En cola…</string>
     <string name="conversation_jump_latest">Ir al final</string>
     <string name="conversation_new_reply">Nueva respuesta</string>
     <string name="conversation_view_progress">Ver progreso</string>
-    <string name="conversation_processing">Procesando…</string>
+    <string name="conversation_processing">Pensando…</string>
     <string name="conversation_reply_summary">Resumen de la respuesta</string>
     <string name="conversation_turn_continued">Continuado en el siguiente turno</string>
     <string name="conversation_replying">Respondiendo…</string>
     <string name="conversation_turn_done">Completado</string>
-    <string name="conversation_work_ongoing">Trabajando</string>
     <string name="conversation_work_elapsed">Trabajando desde hace %1$s</string>
     <string name="conversation_work_total">Tiempo de trabajo de %1$s</string>
     <string name="conversation_work_seconds">%1$d s</string>
     <string name="conversation_work_minutes">%1$d min</string>
     <string name="conversation_work_hours">%1$d h</string>
-    <string name="conversation_work_minutes_seconds">%1$d min %2$d s</string>
     <string name="conversation_work_hours_minutes">%1$d h %2$d min</string>
     <plurals name="conversation_reply_steps">
         <item quantity="one">%d paso</item>
@@ -96,4 +92,50 @@
     <string name="response_feedback_submit">Enviar comentarios</string>
     <string name="response_feedback_load_failed">No se pudieron cargar los comentarios.</string>
     <string name="response_feedback_save_failed">No se pudieron guardar los comentarios.</string>
+    <string-array name="conversation_taglines">
+        <item>Bienvenido de nuevo.</item>
+        <item>¿Cuál es el plan?</item>
+        <item>Me alegro de verte.</item>
+        <item>¿Qué tienes en mente?</item>
+        <item>¿Listo para empezar?</item>
+        <item>¿Listo para crear algo?</item>
+        <item>¿En qué estamos trabajando?</item>
+    </string-array>
+    <string-array name="conversation_taglines_named">
+        <item>Qué bueno verte de nuevo, %1$s.</item>
+        <item>¿Cuál es el plan, %1$s?</item>
+        <item>Me alegro de verte, %1$s.</item>
+        <item>¿Qué tienes en mente, %1$s?</item>
+        <item>¿Otra victoria hoy, %1$s?</item>
+        <item>¿Listo para crear, %1$s?</item>
+        <item>%1$s ha entrado en el chat.</item>
+        <item>Te guardé un sitio, %1$s.</item>
+        <item>Aprovechemos el día de hoy, %1$s.</item>
+        <item>El café está listo, %1$s.</item>
+        <item>Sabía que volverías, %1$s.</item>
+        <item>¿Qué se está cocinando, %1$s?</item>
+        <item>¿Nuevas ideas hoy, %1$s?</item>
+        <item>Justo a tiempo, %1$s.</item>
+        <item>¿En qué estamos trabajando, %1$s?</item>
+        <item>¿Lo de siempre, %1$s?</item>
+    </string-array>
+    <string-array name="conversation_finish_phrases">
+        <item>Terminado el %1$s</item>
+        <item>Todo hecho — %1$s</item>
+        <item>Entregado el %1$s</item>
+        <item>Terminado el %1$s, a tu servicio</item>
+        <item>Eso fue todo — %1$s</item>
+        <item>Misión cumplida, %1$s</item>
+        <item>Cerrado el %1$s</item>
+        <item>Hecho y listo — %1$s</item>
+    </string-array>
+    <string name="conversation_run_paused">Ejecución en pausa: continúa cuando quieras.</string>
+    <string name="conversation_reply_more">Más acciones de la respuesta</string>
+    <string name="conversation_delivery_retry">Revisar y reintentar</string>
+    <string name="conversation_stop_unconfirmed">No se ha confirmado la detención.</string>
+    <string name="conversation_stop_check">Comprobar estado</string>
+    <string name="conversation_stop_again">Detener de nuevo</string>
+    <string name="conversation_load_failed">No se pudo cargar el chat</string>
+    <string name="conversation_load_failed_detail">Comprueba tu conexión e inténtalo de nuevo. Tu borrador sigue aquí.</string>
+    <string name="conversation_share_chat">Compartir chat</string>
 </resources>

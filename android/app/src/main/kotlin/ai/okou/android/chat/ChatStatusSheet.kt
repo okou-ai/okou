@@ -3,31 +3,30 @@ package ai.okou.android.chat
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.SettingsChoiceRow
+import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.okouLeadingSize
 import ai.okou.android.settingsChoiceListContent
 import ai.okou.android.showFeedbackFailure
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 private data class StatusChoice(val emoji: String?, @StringRes val label: Int) {
@@ -124,6 +123,7 @@ internal fun chatStatusChoices(
             selectedIndex = options.indexOfFirst { it.emoji == parts.emoji },
             optionKey = StatusChoice::key,
             selectionPending = pending != null,
+            dividerInset = OkouListDefaults.DividerInsetWithLeading,
         ) { option, position ->
             val selected = option.emoji != null && option.emoji == parts.emoji
             val savingChoice = pending != null && pending.emoji == option.emoji
@@ -166,17 +166,14 @@ private fun SavingIndicator() {
 @Composable
 private fun StatusIcon(option: StatusChoice) {
     if (option.emoji == null) {
-        Icon(painterResource(UiR.drawable.okou_ic_close), contentDescription = null)
+        SettingsIcon(UiR.drawable.okou_ic_close)
         return
     }
     // Preset labels already name the emoji. Let TalkBack read a custom marker as well.
     val modifier =
         if (option.label == R.string.chat_status_current) Modifier
         else Modifier.clearAndSetSemantics {}
-    Text(
-        option.emoji,
-        modifier.widthIn(min = 24.dp),
-        textAlign = TextAlign.Center,
-        style = MaterialTheme.typography.bodyLarge,
-    )
+    // Sized with the row's leading slot, so the emoji stops growing where the slot does.
+    val size = with(LocalDensity.current) { okouLeadingSize(17.dp).toSp() }
+    Text(option.emoji, modifier, fontSize = size, maxLines = 1, softWrap = false)
 }

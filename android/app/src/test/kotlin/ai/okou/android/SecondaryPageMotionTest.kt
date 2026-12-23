@@ -1,5 +1,7 @@
 package ai.okou.android
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
@@ -34,6 +36,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     private val motion = TestMotionDurationScale()
+
     override val composeConfig = ComposeUiTestConfig(motion)
 
     @Test
@@ -131,7 +134,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             assertEquals(listBounds, chatList.bounds())
 
             desc("Back").performSemanticsAction(SemanticsActions.OnClick)
-            advance(250)
+            advance(480)
         }
         node(hasText("Personal chat") and detailTitle).assertIsDisplayed()
         awaitText("Project update", partial = true)
@@ -159,7 +162,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         fun checkConversationSlide(push: Boolean, navigate: () -> Unit) {
             compose.runWithManualClock {
                 navigate()
-                advance(48)
+                advance(144)
                 val activeLeft = conversation.bounds().left
                 val allLefts =
                     compose
@@ -192,7 +195,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                     )
                 }
                 assertEquals(listBounds, chatList.bounds())
-                advance(300)
+                advance(480)
             }
             conversation.assertIsDisplayed()
             assertEquals(paneStart.value, conversation.bounds().left.value, 1f)
@@ -264,7 +267,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                 hasAny(hasText("Chat resources"))
             }
             text("Chat resources").performSemanticsAction(SemanticsActions.OnClick)
-            advance(300)
+            advance(480)
         }
         tag("chat_artifact_resources").assertIsDisplayed()
     }
@@ -272,8 +275,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun wideArtifactSourceChatKeepsBackControlWhileExiting() {
         openHubSummary()
-        awaitSource()
-        tag("artifact_source_conversation").performClick()
+        openSource()
         val backToPreview = desc("Back to artifact preview").assertIsDisplayed()
 
         duringExit(trigger = { backToPreview.performClick() }) {
@@ -301,25 +303,26 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             assertEquals(
                 1,
                 compose
-                    .onAllNodesWithTag("conversation_share_preview", useUnmergedTree = true)
+                    .onAllNodesWithTag("conversation_share_create", useUnmergedTree = true)
                     .fetchSemanticsNodes()
                     .size,
             )
         }
-        tag("conversation_share_preview").assertIsDisplayed()
+        tag("conversation_share_create").assertIsDisplayed()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun phoneHubArtifactKeepsPreviewAndScopeTitleWhileExiting() {
+    fun phoneHubArtifactKeepsPreviewAndTitleWhileExiting() {
         val fixture = openHubSummary(filter = "Files")
         val body = fixture.summaryBody.lineSequence().first().substringAfter(". ")
         awaitText(body, partial = true)
-        tag("artifact_preview_scope_title").assertTextEquals("Files")
+        tag("artifact_preview_title").assertTextEquals(fixture.summary.title)
 
         duringExit(trigger = { desc("Back to artifacts").performClick() }) {
             text(body, substring = true, useUnmergedTree = true).assertExists()
-            tag("artifact_preview_scope_title", useUnmergedTree = true).assertTextEquals("Files")
+            tag("artifact_preview_title", useUnmergedTree = true)
+                .assertTextEquals(fixture.summary.title)
         }
         text(fixture.summary.title).assertIsDisplayed()
     }
@@ -348,7 +351,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         }
         awaitText("Section 1: launch readiness note", partial = true)
         val scroll =
-            node(
+            compose.onNode(
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
                     hasAnyDescendant(hasTestTag("artifact_preview_surface")),
             )
@@ -358,8 +361,8 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         val scrolledOffset = scrollOffset()
         assertTrue("Expected artifact preview to scroll, saw $scrolledOffset", scrolledOffset > 0f)
 
-        tag("artifact_source_conversation").performClick()
-        waitTag("conversation")
+        openSource()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
         desc("Back to artifact preview").performClick()
         awaitText("Section 1: launch readiness note", partial = true)
         assertEquals(scrolledOffset, scrollOffset(), 1f)
@@ -396,7 +399,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             trigger()
             advance(80)
             atMidExit()
-            advance(250)
+            advance(480)
         }
 
     private fun checkSlideOverInMotion(
@@ -412,7 +415,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     ) {
         compose.runWithManualClock {
             navigate()
-            advance(48)
+            advance(144)
             if (imeHeight != null) {
                 val height = with(compose.density) { imeHeight.roundToPx() }
                 compose.runOnIdle {
@@ -448,7 +451,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             assertEquals(listBounds.right, currentList.right)
             assertEquals(listBounds.top, currentList.top)
             onMidMotion()
-            advance(300)
+            advance(480)
         }
         target.assertIsDisplayed()
         assertEquals(settledStart.value, target.bounds().left.value, 1f)

@@ -8,11 +8,12 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.WorkspaceChatFeedback
-import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.assertMissing
 import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.bounds
 import ai.okou.android.completeOnExit
+import ai.okou.android.copyTable
+import ai.okou.android.hasTableCopy
 import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
@@ -42,16 +43,11 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,7 +61,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -102,7 +97,6 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         copy.performClick()
         waitIdle { clipboard.attempts == 1 }
         assertEquals("Choose", clipboard.clipText())
-
         compose.runOnIdle { body.value = partial }
         copy.performClick()
         compose.waitUntil(5_000) { failure.get() != 0 }
@@ -170,7 +164,6 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             assertMissing(confirmation)
         }
         assertEquals(reply, clipboard.clipText())
-
         compose.runOnIdle {
             listState.value =
                 ChatListUiState(
@@ -187,7 +180,6 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         assertMissing(undo)
         compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
         waitText("Undo")
-
         compose.runOnIdle {
             listState.value = ChatListUiState()
             clipboard.rejection = CancellationException("Copy cancelled")
@@ -234,9 +226,14 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             }
         }
         completeOnExit(release) {
-            waitDesc("Copy table")
+            waitExists(hasTableCopy)
             listOf("Copy reply", "Copy table", "Copy code").forEachIndexed { index, label ->
-                desc(label).performClick()
+                if (label == "Copy table") {
+                    val table = node(hasTableCopy)
+                    compose.runOnIdle { table.copyTable() }
+                } else {
+                    desc(label).performClick()
+                }
                 waitIdle { clipboard.started == index + 1 }
             }
         }
@@ -258,13 +255,11 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val replyBefore = reply.bounds()
         val finishBefore = finishMark.bounds()
         assertNoReadingFade()
-
         fun assertStationary() {
             assertEquals(replyBefore, reply.bounds())
             assertEquals(finishBefore, finishMark.bounds())
             assertNoReadingFade()
         }
-
         val message =
             "Could not complete the operation right now because the workspace service was unavailable."
         showFeedback(model, feedback, message)
@@ -273,7 +268,6 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             text(message).assertIsDisplayed().textLayoutResult().lineCount > 1,
         )
         assertStationary()
-
         dismissFeedback(feedback)
         assertStationary()
     }
@@ -288,29 +282,25 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         text("Prompt number 12").assertIsDisplayed()
         assertNoReadingFade()
         assertMissing(tag("conversation_jump"))
-
         val conversation = tag("conversation")
         conversation.performScrollToIndex(7)
         waitTag("conversation_jump")
         val anchor = tag("message_${scrollEventId(6)}").assertIsDisplayed()
         val anchorBounds = anchor.bounds()
         val viewportBottom = conversation.bounds().bottom
-
         fun assertFadeAtBottom() {
             val fade = tagBounds("conversation_reading_fade")
             assertEquals(24f, (fade.bottom - fade.top).value, 1f)
             assertEquals(viewportBottom.value, fade.bottom.value, 1f)
         }
         assertFadeAtBottom()
-        assertEquals(4f, (viewportBottom - tagBounds("conversation_jump").bottom).value, 1f)
-
+        assertEquals(8f, (viewportBottom - tagBounds("conversation_jump").bottom).value, 1f)
         val composer = Any()
         compose.runOnIdle { workflowOverlay.register(composer, Rect.Zero) {} }
         assertMissing(tag("conversation_jump"))
         assertEquals(anchorBounds, anchor.bounds())
         compose.runOnIdle { workflowOverlay.unregister(composer) }
         waitTag("conversation_jump")
-
         showFeedback(model, feedback, "Could not archive chat")
         assertEquals(anchorBounds, anchor.bounds())
         assertEquals(
@@ -319,12 +309,10 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             1f,
         )
         assertFadeAtBottom()
-
         dismissFeedback(feedback)
         assertEquals(anchorBounds, anchor.bounds())
-        assertEquals(4f, (viewportBottom - tagBounds("conversation_jump").bottom).value, 1f)
+        assertEquals(8f, (viewportBottom - tagBounds("conversation_jump").bottom).value, 1f)
         tag("conversation_reading_fade").assertIsDisplayed()
-
         showFeedback(model, feedback, "Could not archive chat")
         tag("conversation_jump").performClick()
         waitGone(hasTestTag("conversation_jump"))
@@ -334,7 +322,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h480dp")
-    fun snackbarOverlaysInlineStopWithoutMovingTheActivityRow() {
+    fun snackbarOverlaysTheActivityRowWithoutMovingIt() {
         val feedback = SnackbarHostState()
         val events =
             promptEvents(1..10, CHAT_PERSONAL) +
@@ -342,7 +330,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         fixture.setHistoryEvents(CHAT_PERSONAL, events)
         val model = createChatModels()
         val controlsModel = createRunControlsModel(model.history)
-        compose.setOkouContent {
+        compose.setContent {
             val list = model.list.uiState.collectAsStateWithLifecycle()
             val historyState by model.history.uiState.collectAsStateWithLifecycle()
             val output by model.history.output.state.collectAsStateWithLifecycle()
@@ -365,44 +353,36 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                     presentation,
                     output = output,
                 )
-            ConversationRoute(
-                model.history,
-                CHAT_PERSONAL,
-                list,
-                controls = runControls,
-                feedback = feedback,
-            )
+            OkouTheme {
+                ConversationRoute(
+                    model.history,
+                    CHAT_PERSONAL,
+                    list,
+                    controls = runControls,
+                    feedback = feedback,
+                )
+            }
         }
         awaitOpen(model, CHAT_PERSONAL)
         val workingLabel = compose.activity.getString(R.string.conversation_processing)
-        val stopLabel = compose.activity.getString(R.string.controls_stop)
-        val inlineStop =
-            hasContentDescription(stopLabel) and hasAnyAncestor(hasTestTag("conversation"))
-
         waitText(workingLabel)
         val activityNode = text(workingLabel).assertIsDisplayed()
         val lastPrompt = tag("message_${scrollEventId(11)}").assertIsDisplayed()
         val activityBefore = activityNode.bounds()
         val promptBefore = lastPrompt.bounds()
-        val stop = node(inlineStop).assertIsDisplayed().assertHasClickAction()
-        val stopBefore = stop.bounds()
         assertNoReadingFade()
-
-        fun assertStationary() {
-            assertEquals(activityBefore, activityNode.bounds())
-            assertEquals(promptBefore, lastPrompt.bounds())
-        }
-
         showFeedback(model, feedback, "Could not stop the task")
         val feedbackBounds = tag("conversation_feedback").bounds()
-        assertTrue(feedbackBounds.top < stopBefore.bottom && feedbackBounds.bottom > stopBefore.top)
-        assertStationary()
-        assertEquals(stopBefore, stop.assertHasClickAction().bounds())
+        assertTrue(
+            feedbackBounds.top < activityBefore.bottom &&
+                feedbackBounds.bottom > activityBefore.top,
+        )
+        assertEquals(activityBefore, activityNode.bounds())
+        assertEquals(promptBefore, lastPrompt.bounds())
         assertNoReadingFade()
-
         dismissFeedback(feedback)
-        assertStationary()
-        stop.assertIsDisplayed().assertHasClickAction()
+        assertEquals(activityBefore, activityNode.bounds())
+        assertEquals(promptBefore, lastPrompt.bounds())
     }
 
     @Test
@@ -416,7 +396,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         )
         openNoticeRoute()
         val notice = tag("conversation_model_change").assertIsDisplayed()
-        text("Model changed to Gemini 4 Carbon").assertIsDisplayed()
+        text("Model: Gemini 4 Carbon").assertIsDisplayed()
         val source = tag("trigger_source_${scrollEventId(4)}")
         val bubble = tag("message_body_${scrollEventId(4)}")
         val previous = tag("message_${scrollEventId(2)}")
@@ -424,9 +404,9 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val actionBounds = actions.bounds()
         val noticeBounds = notice.bounds()
         val sourceBounds = source.bounds()
-        assertEquals(4.dp, actionBounds.top - previous.bounds().bottom)
-        assertEquals(20.dp, noticeBounds.top - actionBounds.bottom)
-        assertEquals(12.dp, sourceBounds.top - noticeBounds.bottom)
+        assertEquals(8.dp, actionBounds.top - previous.bounds().bottom)
+        assertEquals(24.dp, noticeBounds.top - actionBounds.bottom)
+        assertEquals(8.dp, sourceBounds.top - noticeBounds.bottom)
         assertEquals(8.dp, bubble.bounds().top - sourceBounds.bottom)
         text("Input 4").assertIsDisplayed()
         assertMissing(text("next-model", substring = false))
@@ -434,21 +414,23 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun nextRunNoticeUsesHeldOptimisticSaveAndRollsBackWithTheExistingFailureReceipt() {
+    fun changingTheModelOfARunningChatLeavesTheTranscriptAloneWhetherOrNotItSaves() {
         holdModelSave()
         fixture.setChatHistory(input(1, "one", "auto"))
         val model = openNoticeRoute()
-        assertMissing(tag("conversation_next_model"))
-        chooseNextModel()
-        tag("conversation_next_model").assertIsDisplayed()
+        val prompt = text("Input 1").bounds()
+        text("Choose model").performClick()
         compose.waitUntil("model save entered HTTP fixture", 5_000) { saves.get() == 1 }
+        text("Gemini 4 Carbon", substring = true).assertDoesNotExist()
+        assertEquals(prompt, text("Input 1").bounds())
         releaseSave.countDown()
         waitIdle("model write rolled back") {
             model.list.uiState.value.conversationModelEdits[CHAT_PERSONAL]
                 ?.failures
                 ?.isNotEmpty() == true
         }
-        assertMissing(tag("conversation_next_model"))
+        text("Gemini 4 Carbon", substring = true).assertDoesNotExist()
+        assertEquals(prompt, text("Input 1").bounds())
         assertEquals(
             "Input 1",
             model.history.uiState.value.transcript?.messages?.first()?.blocks?.first()?.text,
@@ -456,86 +438,12 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun switchBackAndReasoningOnlyEditsKeepTheActiveRunNoticeTruthful() {
-        holdModelSave()
-        fixture.setChatHistory(input(1, "one", "auto"))
-        val model = openNoticeRoute()
-        chooseNextModel()
-        text("Use Auto").performClick()
-        assertMissing(tag("conversation_next_model"))
-        // Only the effective effort changes; the model remains captured as Auto.
-        compose.runOnIdle {
-            model.list.saveConversationModel(
-                CHAT_PERSONAL,
-                "auto",
-                SetThreadModelRequestReasoningEffort.HIGH,
-                null,
-                selectingModel = true,
-            )
-        }
-        assertMissing(tag("conversation_next_model"))
-        fixture.setChatHistory(input(1, "one", "auto"), noticeEvent(2, "one", "run.completed"))
-        compose.runOnIdle { model.history.refresh() }
-        waitTag(ConversationCompletionKey)
-        assertMissing(tag("conversation_next_model"))
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun activeNoticeChangesKeepAnOlderMessageAtItsReadingOffset() {
-        holdModelSave()
-        val rows = buildList {
-            for (run in 1..20) {
-                val seq = (run - 1) * 3L + 1
-                add(input(seq, "run-$run", "auto"))
-                add(
-                    noticeEvent(
-                        seq + 1,
-                        "run-$run",
-                        "output.message",
-                        """{"content":"Reply $run"}""",
-                    ),
-                )
-                if (run < 20) add(noticeEvent(seq + 2, "run-$run", "run.completed"))
-            }
-        }
-        fixture.setHistoryEvents(CHAT_PERSONAL, rows)
-        openNoticeRoute()
-        val history = tag("conversation")
-        // At the end, the new notice follows into view.
-        chooseNextModel()
-        tag("conversation_next_model").assertIsDisplayed()
-        text("Use Auto").performClick()
-
-        fun assertStationaryOnToggle(anchor: SemanticsNodeInteraction, awaitSave: Boolean = false) {
-            val before = anchor.bounds()
-            text("Choose model").performClick()
-            if (awaitSave) {
-                compose.waitUntil("model save entered HTTP fixture", 5_000) { saves.get() == 1 }
-            }
-            compose.waitForIdle()
-            assertEquals(before, anchor.bounds())
-            text("Use Auto").performClick()
-            assertEquals(before, anchor.bounds())
-        }
-
-        // Just above the end, the activity is the anchor and its size can change.
-        history.performScrollToIndex(1)
-        assertStationaryOnToggle(tag("message_${scrollEventId(59)}"))
-        history.performScrollToNode(hasTestTag("message_${scrollEventId(35)}"))
-        assertStationaryOnToggle(tag("message_${scrollEventId(35)}"), awaitSave = true)
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w320dp-h892dp")
-    fun longModelLabelWrapsWithinTheNarrowTranscriptAtDoubleFontScale() {
+    fun longModelLabelStaysOnOneLineInTheNarrowTranscriptAtDoubleFontScale() {
         fixture.setChatHistory(input(1, "one", "auto"), input(2, "two", "next-model"))
         openNoticeRoute(fontScale = 2f)
-        val layout =
-            text("Model changed to Gemini 4 Carbon", useUnmergedTree = true).textLayoutResult()
-        assertTrue(layout.lineCount > 1)
-        assertFalse(layout.hasVisualOverflow)
+        val layout = text("Model: Gemini 4 Carbon", useUnmergedTree = true).textLayoutResult()
+        assertEquals(1, layout.lineCount)
         val row = tag("conversation_model_change").bounds()
         val viewport = tag("conversation").bounds()
         assertTrue(row.left >= viewport.left && row.right <= viewport.right)
@@ -563,21 +471,17 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                 LocalDensity provides Density(LocalDensity.current.density, fontScale),
             ) {
                 Column(Modifier.fillMaxSize()) {
-                    @Composable
-                    fun ModelButton(label: String, modelId: String?) =
-                        Button({
-                            model.list.saveConversationModel(
-                                CHAT_PERSONAL,
-                                modelId,
-                                null,
-                                false,
-                                selectingModel = true,
-                            )
-                        }) {
-                            Text(label)
-                        }
-                    ModelButton("Choose model", "next-model")
-                    ModelButton("Use Auto", null)
+                    Button({
+                        model.list.saveConversationModel(
+                            CHAT_PERSONAL,
+                            "next-model",
+                            null,
+                            false,
+                            selectingModel = true,
+                        )
+                    }) {
+                        Text("Choose model")
+                    }
                     ConversationRoute(
                         model.history,
                         CHAT_PERSONAL,
@@ -588,11 +492,6 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                 }
             }
         }
-
-    private fun chooseNextModel() {
-        text("Choose model").performClick()
-        waitText("Next run will use Gemini 4 Carbon")
-    }
 
     private fun noticeEvent(
         seq: Long,

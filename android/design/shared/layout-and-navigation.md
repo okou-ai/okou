@@ -39,23 +39,37 @@ panes).
   [conversation titles](../features/conversation.md#transcript-and-app-bar).
 - **Actions:** Standalone `IconButton` controls use a `48 × 48dp` minimum touch
   target with a centered `40dp` visual state layer and `4dp` gaps between
-  adjacent toolbar actions.
+  adjacent toolbar actions. Floating controls in the Inbox header and bottom
+  bar stand `8–12dp` apart.
+- **Inbox header:** Home has no `TopAppBar`. Its header row keeps the same
+  height and padding but holds only the workspace switcher at the start and the
+  floating list menu at the end; Settings and search sit in the thumb-reach
+  bottom bar ([Inbox](../features/inbox.md#home-toolbar)).
+- **Conversation:** Back and the `⋮` overflow are
+  [floating controls](components.md#floating-controls) over the transcript,
+  with no divider under the bar; the title stays between them for now, because
+  the model picker opens from it. Share mode keeps a plain bar with Close and a
+  divider ([Conversation](../features/conversation.md#transcript-and-app-bar)).
+- **Grouped pages:** Settings' top bar takes the `GroupedBackground` page
+  ground and draws no divider.
 
 ## Full-screen entry screens
 
-Sign-in, verification, workspace preparation and selection, empty workspace
-access, access recovery, signing out, and required updates share one centered
-entry layout measured inside system safe bounds. Switch to the compact layout
-when pre-IME window height is below `480dp`.
+Restoring a session, sign-in, verification, workspace preparation and selection,
+empty workspace access, access recovery, signing out, and required updates share
+one layout, iOS `SignInPage` (`EntryPage`): everything is leading-aligned, and the
+brand never moves from one page to the next. Switch to the compact layout when
+pre-IME window height is below `480dp`.
 
-| Element         | Specification                                                                                                                                                                                                                            |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Column          | Center brand, heading, copy, and primary action along one axis. Cap width at `360dp` with `18dp` side margins under `396dp`. Brand top offset is `8%` of window height clamped to `32–80dp` (`12dp` compact); group and bottom padding `24dp` (`12dp` compact). |
-| Brand           | Transparent `#FFA500` Okou mark preserving its silhouette. Standard: `64dp` mark stacked `12dp` above `headlineLarge` name. Compact: `40dp` mark beside `titleLarge` name (`8dp` gap, `>= 48dp` row height). Mark is decorative; TalkBack reads the name once. |
-| Titles and body | `headlineMedium` SemiBold (`600`), or `titleLarge` SemiBold in compact height. Supporting copy uses `bodyMedium`, `8dp` below. Wrap at scaled text, scroll the body if needed, and keep the primary action reachable (pinned on required updates). |
-| Theme           | `Background` page, `OnBackground` brand/title, `OnSurfaceVariant` supporting/temporary status, `Error` for semantic errors. Workspace picker uses the Settings group container (`SurfaceContainerLow`, `1dp` `OutlineVariant`, `16dp` radius). |
-| Actions         | Full-width filled Material 3 `Button` (`>= 48dp` touch height). Secondary checks and sign-out use `TextButton` (`8dp` gap, wrapping as needed). Keep progress copy below the action group.                                               |
-| Waiting         | Show a `20dp` indeterminate Material 3 circular indicator after `250ms` (static arc at reduced motion), balancing space on both sides of the title so centering stays fixed. Status copy sits `8dp` below the action group.                 |
+| Element         | Specification                                                                                                                                                                                                                                                                                 |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Page            | `Background` edge to edge, `24dp` insets (`12dp` vertical compact), content capped at the readable width. Content stands in the middle of the room under the brand, at least `116dp` from it (`16dp` compact). A page with a pinned action starts its content `48dp` under the brand instead. |
+| Brand           | The OKOU wordmark (`OkouWordmark`, iOS `SignInWordmark`), `96dp` wide in `OnBackground`, at the top leading edge in a `48dp` row. TalkBack reads it once as the app's name.                                                                                                                   |
+| Titles and body | Title 2 SemiBold (`titleLarge`) over `bodyMedium` `OnSurfaceVariant`, `20dp` apart. The page scrolls when text is scaled.                                                                                                                                                                     |
+| Rows            | Each invitation and workspace is its own neutral tonal button (`OkouProviderButton`: `TonalFill`, `14dp` corners, `>= 52dp` tall, `12dp` apart): `32dp` logo, then `Join <name>` for an invitation, or the name and a `16dp` chevron for a workspace.                        |
+| Actions         | Full-width, `52dp` tall. Only `Create workspace` without a workspace and the update's commit are amber; the rest are tonal. Feedback has a line kept for it under the actions.                                                                                                             |
+| Waiting         | A `20dp` indeterminate indicator after `250ms` (static arc at reduced motion), following the title. Restoring shows the brand alone, then `Restoring your session…` after the same delay.                                                                                                     |
+| Load failure    | The shared `52dp` round mark (`user-round-x`) over `Couldn’t load your session or workspace`; while the read is retried, `Trying again automatically. Check your connection.`                                                                                                                 |
 
 Authentication steps use the sign-in SDK's native fields, transitions, and
 platform Back/IME behavior. Announce step changes and material status updates.
@@ -74,12 +88,12 @@ verify authorization outcomes against the original attempt on return.
   no email app is available, show `Couldn’t open an email app.` in the
   originating conversation Snackbar.
 - **Launch failures:** If Android cannot open a browser link, show
-  `Couldn’t open a browser.` ([shared error copy](state-and-feedback.md#error-copy-and-formatting))
-  in the originating Snackbar for conversations, Settings (including child
-  pages), and previews. On full-screen entry screens and the connector
-  authorization panel (which have no Snackbar host), display the message inline
-  in their operation status area using `Error`. Android product UI never uses
-  Toasts.
+  `Couldn’t open a browser.` ([shared error
+  copy](state-and-feedback.md#error-copy-and-formatting)) in the originating
+  Snackbar for conversations, Settings (including child pages), and previews. On
+  full-screen entry screens and the connector authorization panel (which have no
+  Snackbar host), display the message inline in their operation status area
+  using `Error`. Android product UI never uses Toasts.
 
 ### Authenticated first-party in-app WebView
 
@@ -99,16 +113,17 @@ not restore and returns to the underlying native screen.
   origin without ever exposing Web sign-in or sign-up forms; route external
   links and popups to Custom Tabs (and `mailto:` to email apps). On session
   transfer failure, auth redirect, network/TLS error, or renderer crash, show
-  the shared failure illustration with a manual `Try again` reload button.
-- **Chrome & Back:** Use the small Material 3 `TopAppBar` (`close` button,
-  page title defaulting to `Okou` when no caller title is supplied, `more_horiz`
-  overflow menu with `Open in browser` for the allowed destination URL), an
-  overlay `LinearProgressIndicator` while loading with no layout shift, and a
-  theme-matched background to avoid white flashes. Support IME resizing, file
-  choosers, and Back precedence `IME → web history → close`. Close immediately
-  on sign-out, workspace switch, or required updates.
+  the shared load-failure state with a manual `Try again` reload button.
+- **Chrome & Back:** Use the small Material 3 `TopAppBar` (`x` button,
+  page title defaulting to `Okou` when no caller title is supplied, `⋮`
+  (`ellipsis-vertical`) overflow menu with `Open in browser` for the allowed
+  destination URL), an overlay `LinearProgressIndicator` while loading with no
+  layout shift, and a theme-matched background to avoid white flashes. Support IME
+  resizing, file choosers, and Back precedence `IME → web history → close`. Close
+  immediately on sign-out, workspace switch, or required updates.
 - For WebView profile isolation and implementation constraints, see
-  [Authenticated In-App WebView](../../../docs/android/android-development.md#authenticated-in-app-webview).
+  [Authenticated In-App
+  WebView](../../../docs/android/android-development.md#authenticated-in-app-webview).
 
 ## Back and restoration
 
@@ -117,14 +132,14 @@ IME → text selection → topmost menu, dialog, sheet, or system overlay →
 in-app page navigation. Toolbar Back matches system Back's page target. Back
 from workspace root leaves the app. Keep system edge gestures unobstructed.
 
-| Origin                         | What Back restores                                                                                                                                                  |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Chat list                      | Workspace, filter, expanded Projects, scroll position, and originating row focus                                                                                    |
+| Origin                         | What Back restores                                                                                                                                                   |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat list                      | Workspace, filter, expanded Projects, scroll position, and originating row focus                                                                                     |
 | Workspace search hub           | Query, category, secondary filter, scroll position, and row focus (following [workspace search return rules](../features/workspace-search.md#navigation-and-return)) |
-| Find in conversation           | Query, match list position, and focus after visiting a hit; exiting Find restores conversation, draft, and reading anchor                                           |
-| Tool details and editors       | Returns to the omnibox hub (preserving query, category, filter, and scroll) or to the contextual origin (chat, resources, or automation rule)                       |
-| Settings                       | Child page returns to its parent Settings page; exiting Settings restores the prior chat, draft, or list                                                            |
-| Preview or system confirmation | Restores the originating control or a surviving control in the same scope                                                                                           |
+| Find in conversation           | Query, match list position, and focus after visiting a hit; exiting Find restores conversation, draft, and reading anchor                                            |
+| Tool details and editors       | Returns to the omnibox hub (preserving query, category, filter, and scroll) or to the contextual origin (chat, resources, or automation rule)                        |
+| Settings                       | Child page returns to its parent Settings page; exiting Settings restores the prior chat, draft, or list                                                             |
+| Preview or system confirmation | Restores the originating control or a surviving control in the same scope                                                                                            |
 
 - **Reopening & deep entries:** Reopening the app restores the last open
   conversation, new-chat draft, or Settings destination; if a restored chat is
@@ -162,8 +177,9 @@ a source thread becomes unavailable.
   same-chat anchor jumps, and composer workflow pickers handle Back on release
   without a page-slide preview. IME insets pause page previews.
 - **Workspace Search:** When Workspace Search owns Back (including wide layouts
-  where Conversation Find is also open), dragging Back smoothly contracts the
-  shared toolbar to reveal live Home, cancelling back to the intact query and
+  where Conversation Find is also open), dragging Back smoothly shrinks the
+  search field back toward the Inbox header, fading in the workspace switcher
+  and list menu over live Home, and cancels back to the intact query and
   selection if released early.
 
 See [Motion](motion.md) for the exact page slide-over, parallax, and

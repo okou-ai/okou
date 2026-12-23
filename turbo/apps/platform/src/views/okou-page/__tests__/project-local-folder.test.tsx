@@ -1,9 +1,6 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
-import {
-  chatThreadsContract,
-  chatThreadEventsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   mockChatEventRows,
   normalizeMockChatEvents,
@@ -1057,6 +1054,9 @@ test("limits sidebar Git reads to visible folders and releases the computer afte
     await findFastControl("link", "Review changes in Folder " + index);
   }
   await screen.findByText("branch-0");
+  await expect(
+    findFastControl("link", "Review changes in Folder 0"),
+  ).resolves.toHaveAccessibleDescription("branch-0");
   await screen.findByText("branch-1");
   expect(node.fsSessionTickets()).toStrictEqual([
     "node-ticket-1",
@@ -1071,60 +1071,44 @@ test("limits sidebar Git reads to visible folders and releases the computer afte
   });
 });
 
-test("refreshes one summary for the threads that start and finish together in a visible directory", async () => {
+test("a run finishing in an unopened chat refreshes the project panel and summary", async () => {
   showProjectRows();
   const local = {
     ...project("Docs"),
     connectionId: CONNECTION_ID,
     path: HOME + "/dev/docs",
   };
-  const threads = [906, 907].map((id) => {
-    return chatListThread(id, "Edit " + id, { projectId: local.id });
-  });
-  let count = 0;
-  const node = mockTunnelNode(context, {
+  const thread = chatListThread(906, "Edit docs", { projectId: local.id });
+  const files = [{ path: "intro.md", xy: ".M" }];
+  mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
     fs({ path }) {
+      const head = { branch: "dev", oid: null };
       if (path === "/v1/fs/git/summary") {
-        return { status: 200, body: { branch: "dev", oid: null, count } };
+        return { status: 200, body: { ...head, count: files.length } };
+      }
+      if (path === "/v1/fs/git/status") {
+        return { status: 200, body: { ...head, files } };
       }
       return { status: 404, body: { error: { code: "not_found" } } };
     },
   });
   await projectEditor(context, [local], {
     featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
-    threads,
+    threads: [thread],
   });
   click(await findFastControl("button", "Show or hide chats in Docs"));
-  const link = await findFastControl("link", "Review changes in Docs");
-  const summary = within(link);
-  await summary.findByText("dev");
-  expect(link).toHaveAccessibleDescription("dev");
-  let running = true;
-  context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
-    return respond(200, {
-      threads: running
-        ? Object.fromEntries(
-            threads.map((t) => {
-              return [t.id, "active" as const];
-            }),
-          )
-        : {},
-      unreadAt: {},
-    });
-  });
-  count = 1;
-  context.mocks.ably.trigger("chatIndicatorsChanged", {});
-  await summary.findByText("1");
-  count = 1001;
-  running = false;
-  context.mocks.ably.trigger("chatIndicatorsChanged", {});
-  await summary.findByText("1001");
-  expect(node.fsSessionTickets()).toStrictEqual([
-    "node-ticket-1",
-    "node-ticket-2",
-    "node-ticket-3",
-  ]);
+  const summary = await findFastControl("link", "Review changes in Docs");
+  await within(summary).findByText("1");
+  click(summary);
+  await findFastControl("button", /intro\.md/);
+
+  files.push({ path: "install.md", xy: "??" });
+  context.mocks.ably.trigger("chatRunFinished", { threadId: thread.id });
+  await within(summary).findByText("2");
+  await expect(
+    findFastControl("button", /install\.md/),
+  ).resolves.toBeInTheDocument();
 });
 
 test("message sync keeps the selected diff visible until the refreshed patch arrives", async () => {

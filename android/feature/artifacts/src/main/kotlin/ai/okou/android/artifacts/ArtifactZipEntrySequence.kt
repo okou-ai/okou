@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberPreparationSkeleton
@@ -36,13 +37,6 @@ private val ZipArchiveEntry.usesFullViewport: Boolean
     get() =
         !isEncrypted &&
             (kind == ZipEntryKind.Image || kind == ZipEntryKind.Pdf || kind == ZipEntryKind.Video)
-
-internal fun ZipEntryOverlay.usesImageTransition(settled: Boolean): Boolean {
-    if (initiallyExpanded) return false
-    val indexInList = if (settled) selection.index else initialEntryIndex
-    val entry = index.entries.getOrNull(indexInList) ?: return false
-    return !entry.isEncrypted && entry.kind == ZipEntryKind.Image
-}
 
 @Composable
 internal fun ZipEntrySequenceScreen(
@@ -210,7 +204,7 @@ internal fun ZipEntrySequenceScreen(
                     links = null,
                     restoreSourceFocus = find.pendingRestoreTriggerFocus,
                     onSourceFocusRestored = find::consumeRestoreTriggerFocus,
-                    scopeTitle = overlay.archiveName,
+                    title = settledEntry.filename.ifBlank { overlay.archiveName },
                     imageActions =
                         settledUsesFullViewport && settledEntry.kind == ZipEntryKind.Image,
                     wideDetailInset = !settledUsesFullViewport,
@@ -234,7 +228,26 @@ internal fun ZipEntrySequenceScreen(
                 opening = pageOpening,
                 shareSnackbar = pageSnackbar,
                 onFeedback = export::reportFeedback.takeIf { active },
+                recovery =
+                    ViewerRecovery(
+                        openWith = openSettledExternally.takeIf { active },
+                        openWithEnabled = export.enabled,
+                    ),
             )
+        // Pictures have a fuller sheet of their own.
+        val readable =
+            pagePrepared != ZipEntryPrepared.Loading && pagePrepared != ZipEntryPrepared.Encrypted
+        if (active && readable && entry.kind != ZipEntryKind.Image) {
+            PreviewDetailsAction(
+                entry.filename,
+                listOf(
+                    PreviewDetail(
+                        R.string.artifact_details_kind,
+                        zipEntrySubtitle(entry.shownAs(pagePrepared)),
+                    ),
+                ),
+            )
+        }
         val pagePagingFocus = ViewerPagingFocus(actions = pagingActions)
         val matchingReturn = returnFocus.takeIf { active }
         key(overlay.overlayId, entry.key) {
@@ -378,15 +391,8 @@ private fun ZipEntryReadingPage(
     if (active && !supportsFindBranch) {
         DisablePreviewFind(find)
     }
-    val headerEntry =
-        if (inspection.genericFileType != null) entry.copy(kind = ZipEntryKind.Other) else entry
+    val icon = entry.shownAs(prepared).iconRes()
     ArtifactReadingPreviewFrame(
-        header =
-            ArtifactReadingPreviewHeader(
-                icon = headerEntry.iconRes(),
-                title = entry.filename,
-                metadata = zipEntrySubtitle(headerEntry),
-            ),
         structured = (prepared as? ZipEntryPrepared.TextReady)?.document?.structured,
         active = active,
         wide = wideDetail,
@@ -429,7 +435,8 @@ private fun ZipEntryReadingPage(
                             MediaR.string.artifact_preview_unsupported,
                             onOpenWith = onOpenWith,
                             openWithEnabled = openWithEnabled,
-                            openWithFocusable = interactiveActive,
+                            actionsFocusable = interactiveActive,
+                            icon = icon,
                         )
                     }
                 }
@@ -449,14 +456,20 @@ private fun ZipEntryReadingPage(
                     unsafeLabel = R.string.artifact_zip_entry_unsafe,
                 )
             ZipEntryPrepared.Encrypted ->
-                Box(surface) { PreviewStatus(R.string.artifact_zip_entry_encrypted) }
+                Box(surface) {
+                    PreviewStatus(
+                        R.string.artifact_zip_entry_encrypted,
+                        icon = UiR.drawable.okou_ic_lock,
+                    )
+                }
             ZipEntryPrepared.Unsupported ->
                 Box(surface) {
                     PreviewStatus(
                         MediaR.string.artifact_preview_unsupported,
                         onOpenWith = onOpenWith,
                         openWithEnabled = openWithEnabled,
-                        openWithFocusable = interactiveActive,
+                        actionsFocusable = interactiveActive,
+                        icon = icon,
                     )
                 }
             ZipEntryPrepared.TooLarge ->
@@ -465,14 +478,20 @@ private fun ZipEntryReadingPage(
                         R.string.artifact_zip_entry_too_large,
                         onOpenWith = onOpenWith,
                         openWithEnabled = openWithEnabled,
-                        openWithFocusable = interactiveActive,
+                        actionsFocusable = interactiveActive,
+                        icon = icon,
                     )
                 }
             ZipEntryPrepared.Unsafe ->
-                Box(surface) { PreviewStatus(R.string.artifact_zip_entry_unsafe) }
+                Box(surface) {
+                    PreviewStatus(R.string.artifact_zip_entry_unsafe, icon = icon)
+                }
             ZipEntryPrepared.Failed ->
                 Box(surface) {
-                    PreviewStatus(R.string.artifact_zip_entry_load_failed)
+                    PreviewStatus(
+                        R.string.artifact_zip_entry_load_failed,
+                        icon = icon,
+                    )
                 }
             ZipEntryPrepared.Loading ->
                 if (showLoading) {
@@ -493,6 +512,10 @@ private fun ZipEntryReadingPage(
         }
     }
 }
+
+/** An entry whose bytes turned out to be something else than its name says. */
+private fun ZipArchiveEntry.shownAs(prepared: ZipEntryPrepared): ZipArchiveEntry =
+    if (prepared.inspection.genericFileType != null) copy(kind = ZipEntryKind.Other) else this
 
 private suspend fun streamZipEntryToExport(
     overlay: ZipEntryOverlay,

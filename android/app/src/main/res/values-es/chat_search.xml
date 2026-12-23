@@ -1,19 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_search_workspace">Buscar en el espacio de trabajo</string>
-    <string name="chat_search_chats">Buscar chats</string>
     <string name="chat_search_messages_hint">Buscar mensajes</string>
     <string name="chat_search_recent">Chats recientes</string>
-    <string name="chat_search_empty">No hay chats que coincidan</string>
     <string name="chat_search_messages">Mensajes</string>
     <string name="chat_search_workflows">Flujos de trabajo</string>
     <string name="chat_search_artifacts">Artefactos</string>
-    <string name="chat_search_recently_opened">Abiertos recientemente</string>
     <string name="chat_search_enter_keyword">Introduce un término de búsqueda</string>
     <string name="chat_search_view_all">Ver todo</string>
     <string name="chat_search_view_type">Ver todo: %1$s</string>
     <string name="chat_search_all_types">Buscar en todos los tipos</string>
-    <string name="chat_search_no_messages">No hay mensajes que coincidan</string>
     <string name="chat_search_unavailable">No se pudieron cargar algunos resultados</string>
     <string name="chat_search_message_unavailable">Este mensaje ya no está disponible</string>
     <string name="chat_search_short">Buscar</string>
@@ -21,32 +16,20 @@
     <string name="chat_search_messages_failed">No se pudieron buscar mensajes</string>
     <string name="chat_search_loading">Buscando…</string>
     <string name="chat_search_chats_failed">No se pueden cargar los chats en este momento</string>
-    <string name="chat_search_directory_workflows">Propios y compartidos</string>
-    <string name="chat_search_directory_connectors">Apps y MCP</string>
-    <string name="chat_search_directory_artifacts">Archivos y sitios</string>
-    <plurals name="chat_search_directory_workflow_count">
-        <item quantity="one">%d flujo</item>
-        <item quantity="many">%d flujos</item>
-        <item quantity="other">%d flujos</item>
-    </plurals>
-    <plurals name="chat_search_directory_connected_count">
-        <item quantity="one">%d conectado</item>
-        <item quantity="many">%d conectados</item>
-        <item quantity="other">%d conectados</item>
-    </plurals>
     <string name="chat_search_top_match">Mejor coincidencia</string>
     <string name="chat_search_workflow_match">Flujo de trabajo</string>
     <string name="chat_search_connector_match">Conector</string>
     <string name="chat_search_count">Resultados: %1$s</string>
     <string name="chat_search_count_at_least">Al menos %1$s resultados</string>
-    <string name="connector_search">Buscar conectores</string>
     <string name="chat_search_computers">Equipos</string>
-    <string name="computer_search">Buscar equipos</string>
-    <string name="chat_search_directory_computers">Nube y dispositivos</string>
     <string name="chat_search_computer_match">Equipo</string>
-    <plurals name="chat_search_directory_computer_count">
-        <item quantity="one">%d equipo</item>
-        <item quantity="many">%d equipos</item>
-        <item quantity="other">%d equipos</item>
+    <string name="chat_search_messages_loading">Buscando mensajes…</string>
+    <string name="chat_search_messages_blank">Encuentra un mensaje por cualquier palabra que contenga.</string>
+    <string name="chat_search_no_results_messages">Los mensajes recientes pueden tardar en aparecer en la búsqueda.</string>
+    <string name="chat_search_no_results_retry">Prueba con otra búsqueda.</string>
+    <plurals name="chat_search_matches">
+        <item quantity="one">%d coincidencia</item>
+        <item quantity="many">%d coincidencias</item>
+        <item quantity="other">%d coincidencias</item>
     </plurals>
 </resources>

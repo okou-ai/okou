@@ -2322,6 +2322,14 @@ async function expectArchivedTerminal(
       return event.eventType === marker && event.runId === run.runId;
     }),
   ).toHaveLength(1);
+  expect(
+    publishedChannelMessages(context.mocks, "chatRunFinished"),
+  ).toStrictEqual([
+    {
+      channel: `user-org:${owner.actor.userId}:${owner.actor.orgId}`,
+      payload: { threadId: run.threadId },
+    },
+  ]);
   expect(archived).toBe(!unarchived);
   await expect(
     unarchivedEvents(owner.actor, run.threadId),

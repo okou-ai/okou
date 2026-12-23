@@ -123,7 +123,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         app.fixture.enabledFeatureSwitches = emptyList()
         recreate()
         openSettings()
-        awaitText("Model accounts")
+        awaitText("Subscriptions")
         text("Model usage").assertDoesNotExist()
         assertTrue(app.fixture.modelUsageReads.isEmpty())
     }

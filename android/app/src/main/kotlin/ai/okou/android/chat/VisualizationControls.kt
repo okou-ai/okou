@@ -2,12 +2,21 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
-import ai.okou.android.OkouFieldCheckbox
-import ai.okou.android.OkouFieldRadio
 import ai.okou.android.R
+import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsSection
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.selectionandinput.OkouChoiceRow
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.settingsRowClickable
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -23,12 +33,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 
 @get:StringRes
 private val VisualizationOutput.label: Int
@@ -70,6 +80,7 @@ internal fun VisualizationSelection.summary(): String {
     return labels.map { stringResource(it) }.joinToString(" · ")
 }
 
+/** The draft's choice above the composer: it opens the page again, or clears it. */
 @Composable
 internal fun VisualizationSummary(
     selection: VisualizationSelection,
@@ -77,31 +88,31 @@ internal fun VisualizationSummary(
     edit: () -> Unit,
     clear: () -> Unit,
 ) {
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
     val editLabel = stringResource(R.string.visualization_edit)
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(OkouRadius.chat))
+            .background(LocalOkouColors.current.composerFill),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             Modifier.weight(1f)
-                .heightIn(min = 48.dp)
+                .heightIn(min = OkouControl.minimumTarget)
                 .semantics { onClick(label = editLabel, action = null) }
                 .settingsRowClickable(enabled, edit)
-                .padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(start = OkouSpace.lg),
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 painterResource(UiR.drawable.okou_ic_bar_chart),
                 null,
-                Modifier.size(20.dp),
-                tint = tint,
+                Modifier.size(OkouIconSize.inline),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 selection.summary(),
                 style = MaterialTheme.typography.labelLarge,
-                color = tint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -110,52 +121,60 @@ internal fun VisualizationSummary(
             Icon(
                 painterResource(UiR.drawable.okou_ic_close),
                 stringResource(R.string.visualization_clear),
+                Modifier.size(OkouIconSize.inline),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
 }
 
+/** The formats and the chart types as two grouped lists, marked as the model page marks its own. */
 @Composable
 internal fun VisualizationOptions(
     selection: VisualizationSelection?,
     enabled: Boolean,
     onEdit: ((VisualizationSelection) -> VisualizationSelection) -> Unit,
 ) {
+    SettingsSection(stringResource(R.string.visualization_format)) {
+        SettingsGroup {
+            Column(Modifier.selectableGroup()) {
+                for (output in listOf(null) + VisualizationOutput.entries) {
+                    if (output != null) SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                    OkouChoiceRow(
+                        stringResource(output?.label ?: R.string.visualization_none),
+                        selected = selection?.output == output,
+                        enabled = enabled,
+                        onClick = { onEdit { it.copy(output = output) } },
+                    )
+                }
+            }
+        }
+    }
+    SettingsSection(stringResource(R.string.visualization_types)) {
+        SettingsGroup {
+            VisualizationChart.entries.forEachIndexed { index, chart ->
+                if (index > 0) SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                OkouChoiceRow(
+                    stringResource(chart.label),
+                    selected = chart in selection?.charts.orEmpty(),
+                    enabled = enabled,
+                    onClick = {
+                        onEdit { current ->
+                            val charts = current.charts
+                            current.copy(
+                                charts = if (chart in charts) charts - chart else charts + chart,
+                            )
+                        }
+                    },
+                    multiple = true,
+                )
+            }
+        }
+    }
     OkouActionButton(
         label = stringResource(R.string.visualization_clear),
         onClick = { onEdit { VisualizationSelection() } },
         enabled = enabled && selection != null,
         treatment = OkouActionTreatment.Text,
     )
-    ChatOptionsHeading(R.string.visualization_format)
-    Column(Modifier.selectableGroup()) {
-        OkouFieldRadio(
-            stringResource(R.string.visualization_none),
-            selection?.output == null,
-            enabled,
-        ) {
-            onEdit { it.copy(output = null) }
-        }
-        for (output in VisualizationOutput.entries) {
-            OkouFieldRadio(stringResource(output.label), selection?.output == output, enabled) {
-                onEdit { it.copy(output = output) }
-            }
-        }
-    }
-    ChatOptionsHeading(R.string.visualization_types)
-    for (chart in VisualizationChart.entries) {
-        OkouFieldCheckbox(
-            stringResource(chart.label),
-            chart in selection?.charts.orEmpty(),
-            enabled,
-        ) { checked ->
-            onEdit { current ->
-                current.copy(
-                    charts =
-                        if (checked) (current.charts + chart).distinct()
-                        else current.charts - chart,
-                )
-            }
-        }
-    }
 }

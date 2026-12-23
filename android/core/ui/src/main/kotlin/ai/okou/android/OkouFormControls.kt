@@ -1,25 +1,26 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.actions.OkouButtonDefaults
+import ai.okou.android.designsystem.components.actions.OkouButtonFrame
+import ai.okou.android.designsystem.components.actions.OkouButtonKind
+import ai.okou.android.designsystem.components.content.ChatCardButtonDefaults
+import ai.okou.android.designsystem.components.content.LocalChatCardActions
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -49,12 +50,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.material3.TextFieldLabelScope
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,9 +62,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -73,16 +70,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
@@ -143,6 +139,34 @@ class FormFieldValidation {
 
 @Composable fun okouFormInputStyle() = MaterialTheme.typography.bodyLarge
 
+/**
+ * Material's OutlinedTextField themed as iOS `OkouTextFieldStyle`: the 14 dp control corner, the
+ * `input` fill, placeholder grey hints and an ink cursor. Material keeps its edges (the 3:1
+ * `outline` at rest, a 2 dp ink edge when focused), its label above the field and its 56 dp row.
+ */
+object OkouTextFieldDefaults {
+    val shape: Shape = RoundedCornerShape(OkouRadius.control)
+
+    @Composable
+    fun colors(): TextFieldColors {
+        val okou = LocalOkouColors.current
+        val fill = okou.fieldFill
+        return OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = fill,
+            unfocusedContainerColor = fill,
+            disabledContainerColor = fill,
+            errorContainerColor = fill,
+            // The fill is the field; a line marks only focus and an error.
+            unfocusedBorderColor = Color.Transparent,
+            disabledBorderColor = Color.Transparent,
+            cursorColor = okou.tokens.foreground,
+            focusedPlaceholderColor = okou.placeholder,
+            unfocusedPlaceholderColor = okou.placeholder,
+            errorPlaceholderColor = okou.placeholder,
+        )
+    }
+}
+
 // Compose Material 3 adds 4 dp below and on either side of an above-field label.
 val NativeAboveLabelPadding = 4.dp
 
@@ -180,14 +204,19 @@ fun OkouOutlinedSelectionField(
                     .onFocusChanged { focused = it.isFocused }
                     .semantics { contentDescription = label },
                 enabled = enabled,
-                shape = OutlinedTextFieldDefaults.shape,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
+                shape = OkouTextFieldDefaults.shape,
+                colors =
+                    ButtonDefaults.outlinedButtonColors(
+                        containerColor = LocalOkouColors.current.fieldFill,
+                        contentColor = colors.onSurface,
+                        disabledContainerColor = LocalOkouColors.current.fieldFill,
+                    ),
                 border =
                     when {
-                        !enabled -> BorderStroke(1.dp, colors.onSurface.copy(alpha = 0.12f))
+                        !enabled -> null
                         isError -> BorderStroke(if (focused) 2.dp else 1.dp, colors.error)
                         focused -> BorderStroke(2.dp, colors.primary)
-                        else -> BorderStroke(1.dp, colors.outline)
+                        else -> null
                     },
                 contentPadding = OutlinedTextFieldDefaults.contentPaddingWithoutLabel(),
             ) {
@@ -293,7 +322,7 @@ fun okouFormSupportingHeight(
     val animated =
         animateDpAsState(
             targetValue = target,
-            animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
+            animationSpec = OkouMotion.disclosure(),
         )
     return animated.value
 }
@@ -390,7 +419,7 @@ fun OkouOutlinedTextField(
     onKeyboardAction: KeyboardActionHandler? = null,
     lineLimits: TextFieldLineLimits = TextFieldLineLimits.SingleLine,
     scrollState: ScrollState = rememberScrollState(),
-    shape: Shape = OutlinedTextFieldDefaults.shape,
+    shape: Shape = OkouTextFieldDefaults.shape,
     contentPadding: PaddingValues = OutlinedTextFieldDefaults.contentPaddingWithoutLabel(),
 ) {
     OkouOutlinedFieldFrame(
@@ -421,6 +450,7 @@ fun OkouOutlinedTextField(
             lineLimits = lineLimits,
             scrollState = scrollState,
             shape = shape,
+            colors = OkouTextFieldDefaults.colors(),
             contentPadding = contentPadding,
         )
     }
@@ -471,6 +501,8 @@ fun OkouOutlinedSecureTextField(
             textObfuscationMode = textObfuscationMode,
             keyboardOptions = keyboardOptions,
             onKeyboardAction = onKeyboardAction,
+            shape = OkouTextFieldDefaults.shape,
+            colors = OkouTextFieldDefaults.colors(),
         )
     }
 }
@@ -481,6 +513,43 @@ enum class OkouActionTreatment {
     Text,
 }
 
+private val OkouActionTreatment.kind: OkouButtonKind
+    get() =
+        when (this) {
+            OkouActionTreatment.Primary -> OkouButtonKind.Primary
+            OkouActionTreatment.Outline -> OkouButtonKind.Tonal
+            OkouActionTreatment.Text -> OkouButtonKind.Text
+        }
+
+/**
+ * An [OkouActionButton]'s default padding, from iOS `OkouButtonStyle`: 12 × 8 dp compact, 20 × 12
+ * dp full size. A capsule keeps 20 dp sideways so its title clears the rounded ends.
+ */
+fun okouActionContentPadding(
+    treatment: OkouActionTreatment,
+    isCompact: Boolean = true,
+    isCapsule: Boolean = true,
+): PaddingValues =
+    when {
+        !isCompact -> OkouButtonDefaults.ContentPadding
+        isCapsule && treatment != OkouActionTreatment.Text ->
+            PaddingValues(
+                horizontal = OkouButtonDefaults.CapsuleSidePadding,
+                vertical = OkouSpace.sm,
+            )
+        else -> OkouButtonDefaults.CompactContentPadding
+    }
+
+/**
+ * The app's action button: Material's Button, FilledTonalButton or TextButton themed as iOS
+ * `OkouButtonStyle` (see [OkouButtonDefaults]). [OkouActionTreatment.Primary] is amber with an ink
+ * label, [OkouActionTreatment.Outline] iOS's name for the neutral tonal button, and
+ * [OkouActionTreatment.Text] an ink text action; a disabled one is drawn at half opacity. It is
+ * iOS's compact size by default (15 sp semibold, 48 dp tall, a leading glyph 6 dp before the title)
+ * on a capsule; [isCompact] = false gives the full-size 52 dp, 17 sp action and [isCapsule] = false
+ * the 14 dp corner. Inside a card's action row ([LocalChatCardActions]) it takes iOS
+ * `ChatCardButtonStyle`'s metrics instead (see [OkouActionSurface]).
+ */
 @Composable
 fun OkouActionButton(
     label: String,
@@ -493,32 +562,25 @@ fun OkouActionButton(
     announcePending: Boolean = pending,
     contentPadding: PaddingValues? = null,
     destructive: Boolean = false,
-    labelLineBreak: LineBreak = MaterialTheme.typography.labelLarge.lineBreak,
+    labelLineBreak: LineBreak = LineBreak.Unspecified,
+    isCompact: Boolean = true,
+    isCapsule: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null,
 ) {
-    val resolvedContentPadding =
-        contentPadding
-            ?: when {
-                leadingIcon != null && treatment == OkouActionTreatment.Text ->
-                    ButtonDefaults.TextButtonWithIconContentPadding
-                leadingIcon != null -> ButtonDefaults.ButtonWithIconContentPadding
-                treatment == OkouActionTreatment.Text -> ButtonDefaults.TextButtonContentPadding
-                else -> ButtonDefaults.ContentPadding
-            }
-    val style = MaterialTheme.typography.labelLarge.copy(lineBreak = labelLineBreak)
     val text: @Composable () -> Unit = {
-        if (layoutLabels.isEmpty()) Text(label, style = style, textAlign = TextAlign.Center)
+        val style = LocalTextStyle.current.merge(lineBreak = labelLineBreak)
+        if (layoutLabels.isEmpty()) Text(label, textAlign = TextAlign.Center, style = style)
         else
             Box(contentAlignment = Alignment.Center) {
                 for (layoutLabel in layoutLabels) {
                     Text(
                         layoutLabel,
                         Modifier.clearAndSetSemantics {}.alpha(0f),
-                        style = style,
                         textAlign = TextAlign.Center,
+                        style = style,
                     )
                 }
-                Text(label, style = style, textAlign = TextAlign.Center)
+                Text(label, textAlign = TextAlign.Center, style = style)
             }
     }
     OkouActionSurface(
@@ -528,20 +590,36 @@ fun OkouActionButton(
         treatment = treatment,
         pending = pending,
         announcePending = announcePending,
-        contentPadding = resolvedContentPadding,
+        contentPadding =
+            contentPadding ?: okouActionDefaultPadding(treatment, isCompact, isCapsule),
         destructive = destructive,
+        isCompact = isCompact,
+        isCapsule = isCapsule,
     ) {
         if (leadingIcon != null) {
             leadingIcon()
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+            Spacer(Modifier.size(OkouButtonDefaults.IconSpacing))
         }
         text()
     }
 }
 
+@Composable
+private fun okouActionDefaultPadding(
+    treatment: OkouActionTreatment,
+    isCompact: Boolean,
+    isCapsule: Boolean,
+): PaddingValues =
+    if (LocalChatCardActions.current) ChatCardButtonDefaults.contentPadding
+    else okouActionContentPadding(treatment, isCompact, isCapsule)
+
 /**
- * Shared Material 3 button pill surface that keeps its inset keyboard focus outline inside the
- * clipped pill while suppressing hover/press ripples during [pending] writes.
+ * The Material button behind [OkouActionButton], for callers that draw their own label. While
+ * [pending] it keeps keyboard focus and its inset focus ring, reads as disabled, ignores clicks and
+ * draws no hover or press ripple. Inside a card's action row ([LocalChatCardActions]) it draws iOS
+ * `ChatCardButtonStyle` (`ChatCardButton`'s metrics): 8 dp corners, 12 × 8 dp padding, a 44 dp
+ * control in a 48 dp target, a medium 15 sp label, and the outline on the page fill, with the same
+ * pending, focus and semantics behavior.
  */
 @Composable
 fun OkouActionSurface(
@@ -551,88 +629,43 @@ fun OkouActionSurface(
     treatment: OkouActionTreatment = OkouActionTreatment.Primary,
     pending: Boolean = false,
     announcePending: Boolean = pending,
-    contentPadding: PaddingValues =
-        if (treatment == OkouActionTreatment.Text) ButtonDefaults.TextButtonContentPadding
-        else ButtonDefaults.ContentPadding,
+    contentPadding: PaddingValues = okouActionDefaultPadding(treatment, true, true),
     destructive: Boolean = false,
+    isCompact: Boolean = true,
+    isCapsule: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val active = enabled && !pending
-    val activate = { if (active) onClick() }
-    val themeColors = MaterialTheme.colorScheme
-    val shape =
-        when (treatment) {
-            OkouActionTreatment.Text -> ButtonDefaults.textShape
-            OkouActionTreatment.Outline -> ButtonDefaults.outlinedShape
-            OkouActionTreatment.Primary -> ButtonDefaults.shape
-        }
-    val colors =
-        when (treatment) {
-            OkouActionTreatment.Text ->
-                if (destructive) ButtonDefaults.textButtonColors(contentColor = themeColors.error)
-                else ButtonDefaults.textButtonColors()
-            OkouActionTreatment.Outline ->
-                if (destructive) {
-                    ButtonDefaults.outlinedButtonColors(contentColor = themeColors.error)
-                } else ButtonDefaults.outlinedButtonColors()
-            OkouActionTreatment.Primary -> ButtonDefaults.buttonColors()
-        }
-    val containerColor = if (active) colors.containerColor else colors.disabledContainerColor
-    val contentColor = if (active) colors.contentColor else colors.disabledContentColor
-    val border =
-        if (treatment == OkouActionTreatment.Outline) {
-            ButtonDefaults.outlinedButtonBorder(enabled = active)
-        } else null
-    val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val shadowElevation =
-        if (active && treatment == OkouActionTreatment.Primary && hovered) 1.dp else 0.dp
-    val focusOutlineColor =
-        if (active && treatment == OkouActionTreatment.Primary) themeColors.onPrimary
-        else themeColors.onSurface
-    val stateLayerIndication = remember { ripple(enableFocusIndication = false) }
-    val pendingSemantics =
-        if (pending) {
-            Modifier.semantics {
-                disabled()
-                if (announcePending) liveRegion = LiveRegionMode.Polite
-            }
-        } else Modifier
-    CompositionLocalProvider(
-        LocalContentColor provides contentColor,
-        LocalTextStyle provides MaterialTheme.typography.labelLarge,
-    ) {
-        Row(
-            modifier =
-                modifier
-                    .minimumInteractiveComponentSize()
-                    .then(
-                        if (shadowElevation > 0.dp) {
-                            Modifier.shadow(shadowElevation, shape, clip = false)
-                        } else Modifier,
-                    )
-                    .then(if (border != null) Modifier.border(border, shape) else Modifier)
-                    .background(containerColor, shape)
-                    .clip(shape)
-                    .updateFocusOutline(shape, focusOutlineColor)
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = if (pending) null else stateLayerIndication,
-                        enabled = active || pending,
-                        role = Role.Button,
-                        onClick = activate,
-                    )
-                    .then(pendingSemantics)
-                    .defaultMinSize(
-                        minWidth = ButtonDefaults.MinWidth,
-                        minHeight = ButtonDefaults.MinHeight,
-                    )
-                    .padding(contentPadding),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
+    if (LocalChatCardActions.current) {
+        OkouButtonFrame(
+            kind = treatment.kind,
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            pending = pending,
+            announcePending = announcePending,
+            destructive = destructive,
+            isCompact = true,
+            shape = ChatCardButtonDefaults.shape,
+            contentPadding = contentPadding,
+            minHeight = ChatCardButtonDefaults.minHeight,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             content = content,
         )
+        return
     }
+    OkouButtonFrame(
+        kind = treatment.kind,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        pending = pending,
+        announcePending = announcePending,
+        destructive = destructive,
+        isCompact = isCompact,
+        shape = if (isCapsule) OkouButtonDefaults.capsuleShape else OkouButtonDefaults.shape,
+        contentPadding = contentPadding,
+        content = content,
+    )
 }
 
 @Composable
@@ -647,6 +680,8 @@ fun OkouFormActions(
     confirmLayoutLabels: List<String> = emptyList(),
     confirmMinWidth: Dp = 0.dp,
     confirmPending: Boolean = false,
+    cancelModifier: Modifier = Modifier,
+    confirmModifier: Modifier = Modifier,
     secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     FlowRow(
@@ -657,6 +692,7 @@ fun OkouFormActions(
         OkouActionButton(
             cancelLabel,
             cancel,
+            modifier = cancelModifier,
             enabled = cancelEnabled,
             treatment = OkouActionTreatment.Text,
         )
@@ -665,7 +701,7 @@ fun OkouFormActions(
             OkouActionButton(
                 confirmLabel,
                 confirm,
-                modifier = Modifier.widthIn(min = confirmMinWidth),
+                modifier = Modifier.widthIn(min = confirmMinWidth).then(confirmModifier),
                 enabled = confirmEnabled,
                 layoutLabels = confirmLayoutLabels,
                 pending = confirmPending,

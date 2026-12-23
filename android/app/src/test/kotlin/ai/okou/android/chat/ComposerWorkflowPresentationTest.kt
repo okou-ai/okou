@@ -90,13 +90,11 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             val betaBounds = text("/deploy-beta").getUnclippedBoundsInRoot()
             val updated = alpha.copy(displayName = "New label")
             picker.refresh(listOf(updated, beta), listOf(beta.id))
-
             assertMissing("Recently used", "New label")
             assertEquals(alphaBounds, text("/deploy-alpha").getUnclippedBoundsInRoot())
             assertEquals(betaBounds, text("/deploy-beta").getUnclippedBoundsInRoot())
             text("/deploy-alpha").performClick()
             assertEquals(alpha, picker.selected)
-
             val search = tag("composer-workflow-search")
             search.performClick().performTextInput("deploy")
             waitExists(hasText("New label"), 5_000)
@@ -107,7 +105,6 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             picker.refresh(listOf(beta), emptyList())
             text("/deploy-alpha-new").assertDoesNotExist()
             text("/deploy-beta").assertIsDisplayed()
-
             search.performTextReplacement("")
             waitExists(hasText("/deploy-beta"), 5_000)
             assertMissing("/deploy-alpha-new", "Recently used")
@@ -119,13 +116,11 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     fun deletingOneCommandRetainsOtherMatchesUntilTheNextQuery() =
         withPicker(alpha, beta) { picker ->
             assertDisplayed("/deploy-alpha", "/deploy-beta")
-
             val updated = beta.copy(displayName = "New title")
             picker.refresh(listOf(updated, item("gamma")), emptyList())
             text("/deploy-alpha").assertDoesNotExist()
             text("/deploy-beta").assertIsDisplayed()
             assertMissing("New title", "/deploy-gamma")
-
             tag("composer-workflow-search").performClick().performTextInput("deploy")
             waitExists(hasText("/deploy-gamma"), 5_000)
             text("New title").assertIsDisplayed()
@@ -197,7 +192,6 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             response.completeExceptionally(httpError(403))
             picker.awaitCatalogIdle()
             assertNull(picker.catalog.state.value.snapshot)
-
             // A pending send can repopulate the catalog before UI collection resumes.
             compose.runOnUiThread {
                 picker.read = { listOf(beta) }
@@ -310,7 +304,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             text("After").assertIsDisplayed()
             text("Before").assertDoesNotExist()
             tag("message_input").performTextInput("review")
-            waitExists(hasText("Review changes · Review the current changes"), 5_000)
+            waitExists(hasText("Review changes") and hasText("Review the current changes"), 5_000)
         }
     }
 
@@ -366,7 +360,6 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             fun selection() =
                 input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
             assertEquals(TextRange(3), selection())
-
             val binding = ComposerInlineMention(0, text.length, skill)
             drafts[path] = plainDraftDocument(text, mentions = listOf(binding))
             compose.runOnIdle { model.open(target) }
@@ -415,73 +408,6 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     }
 
     @Test
-    fun addingAQuoteWhileBrowsingWorkflowsFromPlusCancelsTheSelection() {
-        withComposer { model, _ ->
-            val target = ComposerTarget()
-            fun notes() = model.uiState.value.draft(target)?.feedbackBlocks.orEmpty()
-            fun refresh(vararg quotes: String) {
-                drafts["/api/chat-drafts/composer"] =
-                    EditableComposerDraft(
-                            feedbackBlocks = quotes.map { ComposerFeedbackBlock(it, it, "note") },
-                        )
-                        .draftDocument()
-                compose.runOnIdle { model.open(target) }
-                waitMainIdle(5_000) { notes().map { it.quote } == quotes.toList() }
-            }
-
-            refresh("A", "B")
-            tag("composer_quote_note_${notes().first().id}").performClick().assertIsFocused()
-            openWorkflowMenu()
-            refresh("A", "B", "C")
-            waitGone(hasTestTag("composer-workflow-search"), 5_000)
-            assertEquals(listOf("note", "note", "note"), notes().map { it.noteText })
-        }
-    }
-
-    @Test
-    fun selectingAWorkflowFromPlusKeepsTheJustEmptiedEditorBetweenQuotes() {
-        withComposer { model, _ ->
-            val target = ComposerTarget()
-            val label = skill.displayToken()
-            val binding = ComposerInlineMention(0, label.length, skill)
-            drafts["/api/chat-drafts/composer"] =
-                EditableComposerDraft(
-                        feedbackBlocks =
-                            listOf(
-                                ComposerFeedbackBlock("a", "A"),
-                                ComposerFeedbackBlock("b", "B"),
-                            ),
-                        textGaps =
-                            listOf(
-                                ComposerTextGap("before"),
-                                ComposerTextGap("middle", label, listOf(binding)),
-                                ComposerTextGap("after"),
-                            ),
-                    )
-                    .draftDocument()
-            compose.runOnIdle { model.open(target) }
-            fun draft() = model.uiState.value.draft(target)
-            waitMainIdle(5_000) { draft()?.feedbackBlocks?.size == 2 }
-            val gap = checkNotNull(draft()).textGaps[1]
-            val input = tag("composer_gap_${gap.id}")
-            input.performClick().performTextReplacement("")
-            waitMainIdle(5_000) { draft()?.blockContent(gap.id)?.text == "" }
-            openWorkflowMenu()
-            text("/release-check").performClick()
-            input.assertIsFocused().assertTextContains("/release-check ")
-            assertEquals(ComposerInlineContent("/release-check "), draft()?.blockContent(gap.id))
-            assertEquals(listOf("", ""), draft()?.feedbackBlocks?.map { it.noteText })
-        }
-    }
-
-    private fun openWorkflowMenu() {
-        tag("chat-options-button").performClick()
-        tag("chat-options-workflows").performClick()
-        waitTag("composer-workflow-search", 5_000)
-        waitExists(hasText("/release-check"), 5_000)
-    }
-
-    @Test
     fun bindingAnExistingSkillLabelInAQuoteKeepsTheFocusedNoteAndSurroundingEditors() {
         withComposer { model, _ ->
             val target = ComposerTarget()
@@ -506,7 +432,6 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             val input = tag("composer_quote_note_$noteId")
             input.performClick().performTextInputSelection(TextRange(3))
             waitTag("composer-workflow-popup", 5_000)
-
             drafts[path] = document(listOf(binding))
             compose.runOnIdle { model.open(target) }
             waitMainIdle(5_000) {

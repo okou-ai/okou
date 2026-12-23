@@ -5,7 +5,7 @@ import ai.okou.android.artifacts.ArtifactExportFeedback
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationQueueModal
-import ai.okou.android.chat.CreateProjectSheet
+import ai.okou.android.chat.CreateProjectDialog
 import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.FirstInputDestinationSheet
 import ai.okou.android.chat.ProjectCreationEditor
@@ -54,13 +54,18 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -105,7 +110,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                         )
                         SettingsRow(
                             setting,
-                            leading = {},
+                            leading = null,
                             modifier = Modifier.testTag("setting"),
                             supportingText = supporting,
                         )
@@ -113,28 +118,29 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                 }
             }
         }
-
-        val choiceRow = tag("choice")
-        val settingsRow = tag("setting")
-        val baselineChoice = choiceRow.bounds()
-        val baselineSettings = settingsRow.bounds()
+        val choiceRow = compose.onNodeWithTag("choice")
+        val settingsRow = compose.onNodeWithTag("setting")
+        val baselineChoice = choiceRow.getUnclippedBoundsInRoot()
+        val baselineSettings = settingsRow.getUnclippedBoundsInRoot()
         assertEquals(56.dp, baselineChoice.bottom - baselineChoice.top)
         assertEquals(72.dp, baselineSettings.bottom - baselineSettings.top)
-
         compose.runOnIdle { fontScale.floatValue = 2f }
-        val choiceBounds = choiceRow.bounds()
-        val settingsBounds = settingsRow.bounds()
-        val choiceLabel = text(choice, useUnmergedTree = true).bounds()
-        val title = text(setting).bounds()
-        val description = text(supporting).bounds()
+        val choiceBounds = choiceRow.getUnclippedBoundsInRoot()
+        val settingsBounds = settingsRow.getUnclippedBoundsInRoot()
+        val choiceLabel =
+            compose.onNodeWithText(choice, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val title =
+            compose.onNodeWithText(setting, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val description =
+            compose.onNodeWithText(supporting, useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue(choiceBounds.bottom - choiceBounds.top > 56.dp)
         assertTrue(settingsBounds.bottom - settingsBounds.top > 72.dp)
         assertEquals(16.dp, choiceLabel.left - choiceBounds.left)
-        assertEquals(10.dp, choiceLabel.top - choiceBounds.top)
-        assertEquals(10.dp, choiceBounds.bottom - choiceLabel.bottom)
+        assertEquals(15.dp, choiceLabel.top - choiceBounds.top)
+        assertEquals(15.dp, choiceBounds.bottom - choiceLabel.bottom)
         assertEquals(16.dp, title.left - settingsBounds.left)
-        assertEquals(10.dp, title.top - settingsBounds.top)
-        assertEquals(10.dp, settingsBounds.bottom - description.bottom)
+        assertEquals(15.dp, title.top - settingsBounds.top)
+        assertEquals(15.dp, settingsBounds.bottom - description.bottom)
     }
 
     @Test
@@ -146,7 +152,6 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         text("Choose entry").assertIsDisplayed()
         option(17).assertIsDisplayed().assertIsSelected().assertIsFocused()
         option(0).assertDoesNotExist()
-
         compose.runOnIdle { selected.intValue = 2 }
         option(17)
             .assertIsDisplayed()
@@ -156,13 +161,11 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         option(18).assertIsFocused().assertIsNotSelected()
         text("Choose entry").assertIsDisplayed()
         compose.runOnIdle { assertEquals(emptyList<Int>(), submissions) }
-
         restoration.emulateSavedInstanceStateRestore()
         text("Choose entry").assertIsDisplayed()
         option(18).assertIsDisplayed().assertIsFocused()
         option(2).assertDoesNotExist()
         compose.runOnIdle { assertEquals(emptyList<Int>(), submissions) }
-
         option(18).press(Key.Enter)
         text("Choose entry").assertDoesNotExist()
         text("Settings entry").assertIsFocused()
@@ -186,16 +189,13 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         tag("compact-panel-top-app-bar").assertDoesNotExist()
         option(17).assertIsFocused().press(Key.DirectionDown)
         option(18).assertIsFocused()
-
         compose.runOnIdle { windowWidth.intValue = 900 }
-
         option(18)
             .assertIsDisplayed()
             .assertIsFocused()
             .assertIsNotSelected()
             .press(Key.DirectionDown)
         option(19).assertIsFocused()
-
         compose.runOnIdle { windowHeight.intValue = 479 }
         val bar = tag("compact-panel-top-app-bar").assertIsDisplayed()
         val divider = tag("compact-panel-divider").assertIsDisplayed().assertHeightIsEqualTo(1.dp)
@@ -208,7 +208,6 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             windowWidth.intValue = 360
             windowHeight.intValue = 480
         }
-
         option(19).assertIsDisplayed().assertIsFocused().assertIsNotSelected()
         bar.assertDoesNotExist()
         option(19).press(Key.Enter)
@@ -272,17 +271,17 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                 dismiss = {},
             )
         }
-        val firstRow = node(hasText(first.label) and isSelectable())
-        val secondRow = node(hasText(second.label) and isSelectable())
-        firstRow.assertIsSelected().assertIsFocused().press(Key.DirectionDown)
+        val firstRow = compose.onNode(hasText(first.label) and isSelectable())
+        val secondRow = compose.onNode(hasText(second.label) and isSelectable())
+        compose.onNodeWithTag("chat-model-list").assertIsFocused().press(Key.Enter)
+        firstRow.assertIsSelected().assertIsFocused()
+        firstRow.press(Key.DirectionDown)
         secondRow.assertIsFocused().assertIsNotSelected()
-
         compose.runOnIdle { windowWidth.intValue = 900 }
         secondRow.assertIsDisplayed().assertIsFocused().assertIsNotSelected()
         firstRow.assertIsSelected()
         compose.runOnIdle { windowHeight.intValue = 400 }
         secondRow.assertIsDisplayed().assertIsFocused().assertIsNotSelected()
-
         compose.runOnIdle {
             choices.value = listOf(first, second.copy(canSelect = false))
             windowWidth.intValue = 360
@@ -291,12 +290,9 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         secondRow.assertIsNotEnabled()
         firstRow.assertIsFocused().assertIsSelected()
         compose.runOnIdle { assertEquals(emptyList<String?>(), submissions) }
-
         firstRow.press(Key.DirectionUp)
-        node(hasText("Okou") and isSelectable())
-            .assertIsFocused()
-            .assertIsNotSelected()
-            .press(Key.Enter)
+        val auto = compose.onNode(hasText("Okou") and isSelectable()).assertIsFocused()
+        auto.assertIsNotSelected().press(Key.Enter)
         compose.runOnIdle { assertEquals(listOf<String?>(null), submissions) }
     }
 
@@ -328,25 +324,20 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                     ) {}
                 }
             }
-
             text("Settings entry").focus().assertIsFocused()
-
             compose.runOnIdle { visible.value = false }
             assertMissing(text("Settings entry"), text("Related setting"))
-
             compose.runOnIdle {
                 fallbackReady.value = true
                 awaitingFallback.value = false
             }
             text("Related setting").assertIsFocused()
-
             compose.runOnIdle {
                 fallbackReady.value = false
                 awaitingFallback.value = true
                 visible.value = true
             }
             text("Settings entry").focus().assertIsFocused()
-
             compose.runOnIdle { visible.value = false }
             compose.runOnIdle { currentMode.value = InputMode.Touch }
             compose.runOnIdle {
@@ -361,13 +352,10 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
     fun disabledSettingsTriggerClosesWithoutReopeningWhenReenabled(): Unit = withTouchModeDisabled {
         val enabled = mutableStateOf(true)
         show(value = "Option 0", enabled = { enabled.value }, options = listOf(0, 1))
-
         open()
         text("Choose entry").assertIsDisplayed()
-
         compose.runOnIdle { enabled.value = false }
         text("Choose entry").assertDoesNotExist()
-
         compose.runOnIdle { enabled.value = true }
         text("Choose entry").assertDoesNotExist()
         text("Settings entry").assertIsFocused()
@@ -377,9 +365,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
     @Config(qualifiers = "en-rUS-w440dp-h800dp")
     fun artifactExportRejectionPreemptsSavedAndDoesNotRequeueIt() {
         val saved =
-            mutableStateOf<Pair<String, ArtifactSaveResult>?>(
-                "preview" to ArtifactSaveResult.Saved,
-            )
+            mutableStateOf<Pair<String, ArtifactSaveResult>?>("preview" to ArtifactSaveResult.Saved)
         val failure = mutableStateOf<FeedbackReceipt<Int>?>(null)
         val snackbar = SnackbarHostState()
         compose.setOkouContent {
@@ -397,7 +383,6 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         val savedMessage = textOf(MediaR.string.artifact_saved)
         val failureMessage = textOf(MediaR.string.artifact_share_denied)
         savedMessage.assertIsDisplayed()
-
         compose.runOnIdle { failure.value = FeedbackReceipt(MediaR.string.artifact_share_denied) }
         failureMessage.assertIsDisplayed()
         savedMessage.assertDoesNotExist()
@@ -429,14 +414,11 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         val first = textOf(older.message)
         val second = textOf(newer.message)
         assertMissing(first, second)
-
         compose.runOnIdle { interactive.value = true }
         first.assertIsDisplayed()
         second.assertDoesNotExist()
-
         advance(5_300)
         second.assertIsDisplayed()
-
         // Exiting the child scope retires displayed and waiting notices while preserving
         // any unrelated orders the parent still retains.
         compose.runOnIdle {
@@ -453,7 +435,6 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             assertTrue(announcements.contains(11L))
             assertFalse(announcements.contains(12L))
         }
-
         // A new round in the remounted scope still announces normally.
         compose.runOnIdle { notices.value = listOf(newer.copy(order = 12)) }
         second.assertIsDisplayed()
@@ -461,19 +442,17 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w480dp-h260dp")
-    fun shortProjectFormKeepsItsTitleAndCanSubmitAtLargeTextSize() = largeText {
+    fun shortProjectDialogKeepsItsTitleAndCanSubmitAtLargeTextSize() = largeText {
         val editor = ProjectCreationEditor(restoreFocus = false)
         var submitted: String? = null
-        compose.setOkouContent {
-            CreateProjectSheet(editor, null, create = { submitted = it }, dismiss = {})
+        compose.setContent {
+            OkouTheme {
+                CreateProjectDialog(editor, null, create = { submitted = it }, dismiss = {})
+            }
         }
-
-        val bar = tag("compact-panel-top-app-bar")
-        val before = bar.bounds()
-        text("New Project").assertIsDisplayed()
-        desc("Project name").performTextReplacement("Field notes")
-        text("Create").performScrollTo().assertIsDisplayed().performClick()
-        assertEquals(before, bar.bounds())
+        compose.onNodeWithText("New project").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Project name").performTextReplacement("Field notes")
+        compose.onNodeWithText("Create").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("Field notes", submitted) }
     }
 
@@ -487,24 +466,32 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                 DefaultModelChoice("model-$it", "Model $it", true, emptyList(), null, null)
             }
         withTouchModeDisabled {
-            compose.setOkouContent {
-                if (open.value) {
-                    ModelPickerSheet(
-                        title = "Model",
-                        choices = choices,
-                        selectedId = selected.value,
-                        effort = null,
-                        fast = false,
-                        select = { selected.value = it },
-                        selectEffort = {},
-                        selectFast = {},
-                        dismiss = { open.value = false },
-                    )
+            compose.setContent {
+                OkouTheme {
+                    if (open.value) {
+                        ModelPickerSheet(
+                            title = "Model",
+                            choices = choices,
+                            selectedId = selected.value,
+                            effort = null,
+                            fast = false,
+                            select = { selected.value = it },
+                            selectEffort = {},
+                            selectFast = {},
+                            dismiss = { open.value = false },
+                        )
+                    }
                 }
             }
-            val back = desc("Back")
+            val back = compose.onNodeWithContentDescription("Back")
             back.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).assertIsDisplayed()
-            assertDisplayed(text("Model 12").assertIsSelected(), text("Model"))
+            tag("chat-model-list").performClick()
+            assertDisplayed(
+                node(hasText("Model 12") and isSelectable()).assertIsSelected(),
+                text("Chat models"),
+            )
+            back.performClick()
+            tag("chat-model-list").assertTextContains("Model 12")
             back.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
             tag("model-picker").assertDoesNotExist()
         }
@@ -515,14 +502,13 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun compactModelSaveFeedbackLeavesShortChoicesAvailable() =
         showModelSaveFeedback { label, fail ->
-            val row = text(label).assertIsDisplayed()
-            val rowBounds = row.bounds()
-            row.performTouchInput { click() }.assertIsSelected()
-            val notice = text(fail(true)).assertIsDisplayed()
-            row.assertIsNotSelected()
-            assertEquals(rowBounds, row.bounds())
-            val noticeBounds = notice.bounds()
-            row.performTouchInput { click() }.assertIsSelected()
+            val row = compose.onNodeWithTag("chat-model-list").assertIsDisplayed()
+            val rowBounds = row.getUnclippedBoundsInRoot()
+            pickModel(label)
+            val notice = compose.onNodeWithText(fail(true)).assertIsDisplayed()
+            row.assertTextContains("Okou")
+            assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
+            val noticeBounds = notice.getUnclippedBoundsInRoot()
             assertTrue(
                 "Notice $noticeBounds covers the model row $rowBounds",
                 noticeBounds.top >= rowBounds.bottom,
@@ -534,19 +520,20 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun phoneModelSaveFeedbackKeepsSheetBoundsAndScrollsShortChoicesClear() =
         showModelSaveFeedback { label, fail ->
-            val picker = tag("model-picker")
-            val initialPickerBounds = picker.bounds()
-            val row = text(label).assertIsDisplayed()
-            row.performTouchInput { click() }.assertIsSelected()
-            val notice = text(fail(true)).assertIsDisplayed()
-            assertEquals(initialPickerBounds, picker.bounds())
-            row.assertIsNotSelected()
-            row.performScrollTo().assertIsDisplayed()
+            val picker = compose.onNodeWithTag("model-picker")
+            val initialPickerBounds = picker.getUnclippedBoundsInRoot()
+            val row = compose.onNodeWithTag("chat-model-list").assertIsDisplayed()
+            pickModel(label)
+            val notice = compose.onNodeWithText(fail(true)).assertIsDisplayed()
+            assertEquals(initialPickerBounds, picker.getUnclippedBoundsInRoot())
+            row.assertTextContains("Okou")
+            val noticeBounds = notice.getUnclippedBoundsInRoot()
+            val rowBounds = row.assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue(
-                "Notice ${notice.bounds()} still covers ${row.bounds()}",
-                row.bounds().bottom <= notice.bounds().top,
+                "Notice $noticeBounds covers $rowBounds",
+                noticeBounds.bottom <= rowBounds.top || rowBounds.bottom <= noticeBounds.top,
             )
-            row.performTouchInput { click() }.assertIsSelected()
+            pickModel(label)
         }
 
     @Test
@@ -556,18 +543,15 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         var dismissed = false
         showModelSaveFeedback(dismiss = { dismissed = true }) { label, fail ->
             val failure = fail(false)
-            val back = desc("Back").assertIsDisplayed()
-            val backBounds = back.bounds()
-            val row = text(label)
-            row.performScrollTo()
-                .assertIsDisplayed()
-                .performTouchInput { click() }
-                .assertIsSelected()
-            val notice = text(failure)
+            val back = compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+            val backBounds = back.getUnclippedBoundsInRoot()
+            compose.onNodeWithTag("chat-model-list").performScrollTo()
+            pickModel(label)
+            val notice = compose.onNodeWithText(failure)
             notice.performScrollTo().assertIsDisplayed()
             assertTrue(
-                "Notice ${notice.bounds()} covers Back $backBounds",
-                notice.bounds().top >= backBounds.bottom,
+                "Notice ${notice.getUnclippedBoundsInRoot()} covers Back $backBounds",
+                notice.getUnclippedBoundsInRoot().top >= backBounds.bottom,
             )
             back.performTouchInput { click() }
             compose.runOnIdle { assertTrue(dismissed) }
@@ -580,62 +564,51 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         val step = mutableIntStateOf(0)
         var dismissedStep = -1
         val editor = ProjectCreationEditor(restoreFocus = false)
-        compose.setOkouContent {
-            when (step.intValue) {
-                0 ->
-                    CreateProjectSheet(
-                        editor = editor,
-                        phase = null,
-                        create = {},
-                        dismiss = { dismissedStep = 0 },
-                        useNameOnly = true,
-                    )
-                1 ->
-                    PersonalInstructionsSettings(
-                        model = null,
-                        dismiss = { dismissedStep = 1 },
-                    )
-                2 ->
-                    FirstInputDestinationSheet(
-                        projects =
-                            listOf(
-                                ConfirmedProject(
-                                    id = "p-1",
-                                    name = "Roadmap",
-                                    createdAt = "2026-01-01T00:00:00Z",
-                                    updatedAt = "2026-01-01T00:00:00Z",
+        compose.setContent {
+            OkouTheme {
+                when (step.intValue) {
+                    0 -> PersonalInstructionsSettings(model = null, dismiss = { dismissedStep = 0 })
+                    1 ->
+                        FirstInputDestinationSheet(
+                            projects =
+                                listOf(
+                                    ConfirmedProject(
+                                        id = "p-1",
+                                        name = "Roadmap",
+                                        createdAt = "2026-01-01T00:00:00Z",
+                                        updatedAt = "2026-01-01T00:00:00Z",
+                                    ),
                                 ),
-                            ),
-                        selected = DraftSendDestination(),
-                        dismiss = { dismissedStep = 2 },
-                        select = {},
-                        nameProject = {},
-                    )
-                3 ->
-                    ConversationQueueModal(
-                        entries = emptyList(),
-                        controls = null,
-                        snackbar = null,
-                        position = rememberLazyListState(),
-                        onDismiss = { dismissedStep = 3 },
-                    )
-                4 ->
-                    SettingsSheet(
-                        title = "Google Calendar",
-                        onDismiss = { dismissedStep = 4 },
-                        pinActions = true,
-                        fullScreenInShortWindow = true,
-                    ) {}
+                            selected = DraftSendDestination(),
+                            dismiss = { dismissedStep = 1 },
+                            select = {},
+                            nameProject = {},
+                        )
+                    2 ->
+                        ConversationQueueModal(
+                            entries = emptyList(),
+                            controls = null,
+                            snackbar = null,
+                            position = rememberLazyListState(),
+                            onDismiss = { dismissedStep = 2 },
+                        )
+                    3 ->
+                        SettingsSheet(
+                            title = "Google Calendar",
+                            onDismiss = { dismissedStep = 3 },
+                            pinActions = true,
+                            fullScreenInShortWindow = true,
+                        ) {}
+                }
             }
         }
-
-        for (current in 0..4) {
+        for (current in 0..3) {
             compose.runOnIdle {
                 dismissedStep = -1
                 step.intValue = current
             }
-            tag("compact-panel-top-app-bar").assertIsDisplayed()
-            val back = desc("Back")
+            compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
+            val back = compose.onNodeWithContentDescription("Back")
             back.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).assertIsDisplayed()
             back.performClick()
             compose.runOnIdle { assertEquals(current, dismissedStep) }
@@ -770,6 +743,16 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
     private fun open() = text("Settings entry").focus(assertSuccess = false).press(Key.Enter)
 
     private fun option(index: Int) = node(hasText("Option $index") and isSelectable())
+
+    /** Opens the model list and picks [label], which returns to the form that names it. */
+    private fun pickModel(label: String) {
+        compose.onNodeWithTag("chat-model-list").performTouchInput { click() }
+        val _ =
+            compose.onNode(hasText(label) and isSelectable()).performScrollTo().performTouchInput {
+                click()
+            }
+        val _ = compose.onNodeWithTag("chat-model-list").assertTextContains(label)
+    }
 
     private fun readNoticePair() =
         PaneReadNotice(1, ConnectorsR.string.connector_refresh_failed) to

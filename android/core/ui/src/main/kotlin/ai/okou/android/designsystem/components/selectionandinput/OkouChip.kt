@@ -4,7 +4,6 @@ import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,12 +30,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 
 /**
- * Material's [FilterChip] themed as iOS `OkouChip` (web directory colours): a 36 dp capsule on
- * `gray-50` with a `gray-400` hairline and supporting text; the selected chip takes the
- * `state-selected` layer and the text colour at the same weight, so selecting a chip never widens
- * it. The label is iOS Subheadline medium (Material `labelLarge`, 15 sp) 16 dp from each end; a
- * leading icon starts 8 dp in, Material's chip rule, with 8 dp to the label. Flat in every state:
- * no elevation or shadow.
+ * Material's [FilterChip] themed as iOS `OkouChip` (web directory colours): a 36 dp capsule in the
+ * light `cardFill` with supporting text and no outline; the selected chip steps to `gray-300` and
+ * the text colour at the same weight, so selecting a chip never widens it. The label is iOS
+ * Subheadline medium (Material `labelLarge`, 15 sp) 16 dp from each end; a leading icon starts 8 dp
+ * in, Material's chip rule, with 8 dp to the label. Flat in every state: no elevation or shadow.
  */
 object OkouChipDefaults {
     /** iOS `OkouControl.chipHeight`. Material still extends the touch target to 48 dp. */
@@ -56,17 +54,17 @@ object OkouChipDefaults {
     @Composable fun labelStyle(): TextStyle = MaterialTheme.typography.labelLarge
 
     /**
-     * On the page canvas, iOS `OkouChip`'s web colours. On the [grouped] ground `gray-50` and the
-     * selected layer both disappear into the ground, so a chip there is the white row surface and
-     * the selected one is a step darker than the ground.
+     * On the page canvas two steps of the neutral ramp. On the [grouped] ground those disappear
+     * into the ground, so a chip there is the white row surface and the selected one is a step
+     * darker than the ground.
      */
     @Composable
     fun colors(grouped: Boolean = false): SelectableChipColors {
         val okou = LocalOkouColors.current
         val tokens = okou.tokens
         val disabledLabel = tokens.mutedForeground.copy(alpha = DisabledContentAlpha)
-        val container = if (grouped) okou.groupedRow else tokens.gray50
-        val selectedContainer = if (grouped) okou.groupedSelected else okou.fillSelected
+        val container = if (grouped) okou.groupedRow else okou.cardFill
+        val selectedContainer = if (grouped) okou.groupedSelected else tokens.gray300
         return FilterChipDefaults.filterChipColors(
             containerColor = container,
             labelColor = tokens.mutedForeground,
@@ -80,24 +78,6 @@ object OkouChipDefaults {
             selectedLabelColor = tokens.foreground,
             selectedLeadingIconColor = tokens.foreground,
             selectedTrailingIconColor = tokens.foreground,
-        )
-    }
-
-    /** A `gray-400` hairline; on the [grouped] ground the selected chip's edge is ink. */
-    @Composable
-    fun border(enabled: Boolean, selected: Boolean, grouped: Boolean = false): BorderStroke {
-        val tokens = LocalOkouColors.current.tokens
-        val edge = tokens.gray400
-        val selectedEdge = if (grouped) tokens.foreground else edge
-        return FilterChipDefaults.filterChipBorder(
-            enabled = enabled,
-            selected = selected,
-            borderColor = edge,
-            selectedBorderColor = selectedEdge,
-            disabledBorderColor = edge.copy(alpha = DisabledContentAlpha),
-            disabledSelectedBorderColor = selectedEdge.copy(alpha = DisabledContentAlpha),
-            borderWidth = OkouSpace.hairline,
-            selectedBorderWidth = OkouSpace.hairline,
         )
     }
 }
@@ -137,7 +117,7 @@ fun OkouChip(
         colors = OkouChipDefaults.colors(grouped),
         // Flat, as on iOS: chips cast no shadow in any state.
         elevation = null,
-        border = OkouChipDefaults.border(enabled, selected, grouped),
+        border = null,
         horizontalArrangement = Arrangement.Center,
         contentPadding = OkouChipDefaults.contentPadding(hasLeadingIcon = leadingIcon != null),
         interactionSource = interactionSource,

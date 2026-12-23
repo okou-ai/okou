@@ -448,7 +448,9 @@ explicitly, sets a 6 GiB workflow heap with `-Dorg.gradle.parallel=true` and
 (`:app` sets `lint.checkReleaseBuilds = false` so `assembleRelease` skips redundant fatal-only
 release lint and R8 runs without lint contention, while `check.sh --ci-lint` enforces full Debug
 lint with `warningsAsErrors = true` across every Android module), and also verifies generated
-palettes using the pinned Node and pnpm toolchain. CI runs `check.sh --ci-build` and
+palettes using the pinned Node and pnpm toolchain. Only the `release-smoke` and `play-bundle`
+validation steps enable Parallel GC in the Gradle JVM that runs R8. Publishing, manual builds
+and local builds keep their default collector. CI runs `check.sh --ci-build` and
 `check.sh --ci-lint` on separate runners, each with its own four workers and heap, so Debug lint
 analysis runs alongside module tests. The default local `check.sh` still runs the full suite in
 one Gradle invocation.
@@ -652,7 +654,7 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
   `app_name` and shared navigation/dialog/feedback labels) live in `core/ui/src/main/res/` under
   namespace `ai.okou.android.core.ui`. Other modules reference them via
   `import ai.okou.android.core.ui.R as UiR`. Shared `:core:ui` drawables use the `okou_` prefix
-  (`okou_ic_*`, `okou_entry_mark`, `okou_content_empty`, `okou_load_failed`) so flat Android
+  (`okou_ic_*`, `okou_wordmark`) so flat Android
   resource merging cannot collide with third-party AAR drawables (such as `clerk-android-ui`).
 - Shared media viewer/export resources (`okou_ic_*` viewer icons, export/playback strings, and
   `artifact_share_paths.xml`) live in `core/media/src/main/res/` under namespace

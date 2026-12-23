@@ -14,7 +14,6 @@ import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -143,21 +142,19 @@ fun okouLeadingSize(size: Dp): Dp = scaledWithBody(size).coerceIn(size, size * M
 /**
  * iOS inset-grouped card (`Form`/`List` section): the white row surface on the grouped ground, with
  * iOS 26's 26 dp corners and no border or shadow, as a flat Material [Card]. On the page canvas
- * instead of the grouped ground, pass the card [color], [OkouRadius.card] corners and a hairline
- * [border], as iOS `OkouSurfaceStyle` draws a card there.
+ * instead of the grouped ground, pass the tonal `cardFill` as [color] and [OkouRadius.card]
+ * corners: white rows would melt into a white page.
  */
 @Composable
 fun OkouInsetGroup(
     modifier: Modifier = Modifier,
     color: Color = LocalOkouColors.current.groupedRow,
     shape: Shape = OkouListDefaults.GroupShape,
-    border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
         modifier.fillMaxWidth(),
         shape = shape,
-        border = border,
         colors =
             CardDefaults.cardColors(
                 containerColor = color,

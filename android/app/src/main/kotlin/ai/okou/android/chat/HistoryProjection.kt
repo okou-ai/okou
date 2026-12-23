@@ -301,6 +301,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                     HistoryRole.User
                 }
                 "output.message" -> {
+                    occurredAtMillis = row.timeMillis()
                     val recap = row.workflowRecap
                     val content = row.content
                     val runId = row.runId
@@ -332,6 +333,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 }
                 "run.failed" -> HistoryRole.System
                 "output.error" -> {
+                    occurredAtMillis = row.timeMillis()
                     if (legacyReason != KnownRunFailureReason.SAFETY_POLICY_REFUSAL) {
                         row.content
                             ?.takeIf { it.isNotBlank() }

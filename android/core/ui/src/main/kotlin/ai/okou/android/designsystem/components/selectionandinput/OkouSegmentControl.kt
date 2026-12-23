@@ -1,6 +1,5 @@
 package ai.okou.android.designsystem.components.selectionandinput
 
-import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
@@ -81,11 +80,9 @@ fun <T> OkouSegmentControl(
             .fillMaxWidth()
             .height(OkouSegmentControlDefaults.Height)
             .background(
-                LocalOkouColors.current.tokens.segmentTrack,
+                LocalOkouColors.current.tonalFill,
                 OkouSegmentControlDefaults.TrackShape,
             )
-            // The track alone is 1.05:1 on the grouped ground; the edge keeps the switch a shape.
-            .border(OkouFloatingControlDefaults.edge, OkouSegmentControlDefaults.TrackShape)
             .padding(OkouSegmentControlDefaults.Inset),
         space = 0.dp,
     ) {

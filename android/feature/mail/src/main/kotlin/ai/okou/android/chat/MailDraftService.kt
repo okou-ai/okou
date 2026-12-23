@@ -183,8 +183,9 @@ data class MailDraftBatchSendResponse(
 val MailDraftBatchMember.isAvailable: Boolean
     get() = provider != null && status != null
 
+/** The provider every email that can still be read shares; a deleted email has none. */
 val MailDraftBatch.commonProvider: MailDraftProvider?
-    get() = drafts.map { it.provider }.distinct().singleOrNull()
+    get() = drafts.mapNotNull { it.provider }.distinct().singleOrNull()
 
 val MailDraftStatus.isTerminal: Boolean
     get() = this == MailDraftStatus.SENT || this == MailDraftStatus.DELETED

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="result_slides">Diapositivas</string>
+    <string name="result_document">Documento</string>
+    <string name="result_spreadsheet">Hoja de cálculo</string>
+    <string name="result_preview">Vista previa de %1$s</string>
+    <string name="result_loading_preview">Cargando vista previa</string>
+    <string name="result_load_preview">Toca para cargar la vista previa</string>
+    <string name="result_download_preview">Toca para descargar la vista previa</string>
+    <string name="result_retry_preview">Reintentar vista previa</string>
+    <string name="result_unavailable">Ya no está disponible</string>
+    <string name="result_deliverables">Entregables</string>
+    <string name="result_deliverables_count">Entregables (%1$d)</string>
+    <string name="result_view_all">Ver todo</string>
+    <plurals name="result_images">
+        <item quantity="one">%1$d imagen</item>
+        <item quantity="many">%1$d de imágenes</item>
+        <item quantity="other">%1$d imágenes</item>
+    </plurals>
+    <string name="result_denied">Sin acceso</string>
+</resources>

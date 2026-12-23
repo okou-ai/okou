@@ -12,7 +12,7 @@ import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.allowAnimatedImage
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.uploadedAttachmentVideoPosterKey
-import ai.okou.android.bounds
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
 import ai.okou.android.setOkouContent
@@ -23,6 +23,7 @@ import android.graphics.Bitmap
 import android.graphics.drawable.Animatable
 import android.util.Base64
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,10 +49,13 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
@@ -117,7 +121,6 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 "Expected a static $format preview, got $preview",
                 preview is SuccessResult && preview.image is BitmapImage,
             )
-
             val original = loader.execute(request.newBuilder().allowAnimatedImage().build())
             assertTrue(
                 "Expected a playable $format original, got $original",
@@ -144,7 +147,6 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 InlineSpecimen(4, "statgif004.gif", "Static GIF", "still.gif", staticGif),
             )
         val byRef = specimens.associateBy { it.reference }
-
         withInlineImages { api, images ->
             api.interceptCommand { request ->
                 val path = checkNotNull(request.requestUrl).encodedPath
@@ -165,7 +167,6 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     else -> null
                 }
             }
-
             val artifacts = artifactActions(images = images)
             val active = mutableStateOf(specimens.first())
             setInteractiveContent {
@@ -181,7 +182,6 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     )
                 }
             }
-
             fun assertAnimated(specimen: InlineSpecimen) {
                 compose.runOnIdle { active.value = specimen }
                 waitExists(animatedImageMatcher(specimen.alt), 5_000)
@@ -189,9 +189,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 text("GIF", useUnmergedTree = true).assertIsDisplayed()
                 text("GIF").assertDoesNotExist()
             }
-
             specimens.take(3).forEach(::assertAnimated)
-
             val staticSpecimen = specimens[3]
             compose.runOnIdle { active.value = staticSpecimen }
             compose.waitUntilExactlyOneExists(
@@ -209,32 +207,53 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         val gifFile = File(temporary.root, "loop.gif").apply { writeBytes(animatedGif) }
         val webpFile = File(temporary.root, "dance.webp").apply { writeBytes(animatedWebP) }
         val staticFile = File(temporary.root, "still.gif").apply { writeBytes(staticGif) }
-
-        val gifAttachment = imageRef("att-gif", "loop.gif", "image/gif", animatedGif)
-        val webpAttachment = imageRef("att-webp", "dance.webp", "image/webp", animatedWebP)
-        val staticAttachment = imageRef("att-static", "still.gif", "image/gif", staticGif)
-
+        val gifAttachment =
+            ChatAttachmentReference(
+                id = "att-gif",
+                filename = "loop.gif",
+                contentType = "image/gif",
+                size = animatedGif.size.toLong(),
+            )
+        val webpAttachment =
+            ChatAttachmentReference(
+                id = "att-webp",
+                filename = "dance.webp",
+                contentType = "image/webp",
+                size = animatedWebP.size.toLong(),
+            )
+        val staticAttachment =
+            ChatAttachmentReference(
+                id = "att-static",
+                filename = "still.gif",
+                contentType = "image/gif",
+                size = staticGif.size.toLong(),
+            )
         setInteractiveContent {
             Box(Modifier.width(320.dp).padding(16.dp)) {
-                ChatMessageAttachments(
-                    messageId = "msg-anim",
-                    attachments = listOf(gifAttachment, webpAttachment, staticAttachment),
-                    actions = artifactActions(),
-                    localFiles =
-                        mapOf(
-                            gifAttachment.id to gifFile,
-                            webpAttachment.id to webpFile,
-                            staticAttachment.id to staticFile,
-                        ),
-                )
+                // Neighbouring pictures of one message stack, so each is its own here.
+                Column {
+                    listOf(
+                            gifAttachment to gifFile,
+                            webpAttachment to webpFile,
+                            staticAttachment to staticFile,
+                        )
+                        .forEach { (attachment, file) ->
+                            ChatMessageAttachments(
+                                messageId = "msg-${attachment.id}",
+                                attachments = listOf(attachment),
+                                actions = artifactActions(),
+                                localFiles = mapOf(attachment.id to file),
+                            )
+                        }
+                }
             }
         }
-
         waitExists(animatedImageMatcher("loop.gif"), 5_000)
         waitExists(animatedImageMatcher("dance.webp"), 5_000)
         unmergedTag("chat_attachment_animated_badge").assertCountEquals(2)
         compose.onAllNodesWithText("GIF", useUnmergedTree = true).assertCountEquals(2)
-        desc("still.gif")
+        compose
+            .onNodeWithContentDescription("still.gif")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
     }
 
@@ -262,7 +281,6 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     modifier = Modifier.size(180.dp),
                 )
             }
-
             waitExists(animatedImageMatcher("remote.webp"), 5_000)
             tag("chat_attachment_animated_badge", useUnmergedTree = true).assertIsDisplayed()
             text("GIF", useUnmergedTree = true).assertIsDisplayed()
@@ -278,7 +296,6 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 reference = imageRef("uploaded-static", "still.gif", "image/gif", staticGif),
             )
         val displayed = mutableStateOf(listOf(animatedDraft, staticDraft))
-
         withDraftComposer(
             compose.activity,
             temporary.root,
@@ -286,7 +303,6 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         ) { model ->
             model.writeStagedBytes(animatedDraft.key, animatedGif)
             model.writeStagedBytes(staticDraft.key, staticGif)
-
             setInteractiveContent {
                 DraftAttachmentPreviewHost(
                     model = model,
@@ -296,10 +312,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     openUploaded = {},
                 )
             }
-
             compose.waitForIdle()
             unmergedTag("chat_draft_animated_badge").assertCountEquals(0)
-
             val uploadedAnimated =
                 animatedDraft.copy(
                     reference = imageRef("uploaded-anim", "party.gif", "image/gif", animatedGif),
@@ -335,14 +349,12 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     MockResponse().setResponseCode(500)
                 },
             )
-
             releaseLatches(releaseResolve) {
                 runBlocking { api.service.artifacts.cacheUploadedVisual(attachment, staged) }
                 val expectedRequest =
                     InlineImageRequest(CHAT_PERSONAL, attachment.attachmentPreviewId(), 180)
                 var localFile by mutableStateOf<File?>(staged)
                 var routeEpoch by mutableIntStateOf(0)
-
                 setInteractiveContent {
                     key(routeEpoch) {
                         ChatAttachmentImage(
@@ -354,12 +366,10 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                         )
                     }
                 }
-
                 // Frame 0 while sending: image renders immediately with zero placeholder and
                 // without hitting /api/web/file-url before settle.
                 assertNoPlaceholder()
                 assertEquals(0, resolveCalls.get())
-
                 // Settle clears localFile, deletes staged file, remounts route (NewChat -> Chat),
                 // and calls revisit(); image stays displayed while resolveChatUpload is in flight.
                 assertTrue(staged.delete())
@@ -370,7 +380,6 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 }
                 waitIdle("image resolution to start", 5_000) { resolveCalls.get() > 0 }
                 assertNoPlaceholder()
-
                 releaseResolve.countDown()
                 waitIdle(5_000) {
                     images.get(expectedRequest)?.status == InlineImageStatus.Ready
@@ -399,7 +408,6 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     MockResponse().setResponseCode(500)
                 },
             )
-
             // Seed the shared poster cache entry as upload poster extraction does on device.
             runBlocking {
                 assertTrue(
@@ -409,7 +417,6 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     ),
                 )
             }
-
             setInteractiveContent {
                 ChatAttachmentImage(
                     file = video,
@@ -419,13 +426,11 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     modifier = Modifier.size(180.dp),
                 )
             }
-
             val contentMatcher = hasTestTag("chat_attachment_image_content")
             compose.waitUntil(5_000) { hasAny(contentMatcher) }
             tag("chat_attachment_image_content").assertIsDisplayed()
             tag("chat_attachment_video_play_badge").assertIsDisplayed()
             assertEquals(0, videoDownloads.get())
-
             denied.set(true)
             compose.runOnUiThread { images.revisit(CHAT_PERSONAL) }
             compose.waitUntil(5_000) { !hasAny(contentMatcher) }
@@ -466,7 +471,6 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             ) { model ->
                 model.writeStagedBytes(initial.key, png)
                 var currentAttachment by mutableStateOf(initial)
-
                 setInteractiveContent {
                     ChatDraftAttachments(
                         model,
@@ -481,17 +485,14 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                         onImageFocusRestored = {},
                     )
                 }
-
                 // Before upload completion: local AsyncImage is rendered.
                 tag("chat-draft-local-image", useUnmergedTree = true).assertExists()
-
                 // Upload completes (reference arrives while local staged file still exists):
                 // stays on the same local composable without switching to ChatAttachmentImage.
                 compose.runOnUiThread { currentAttachment = initial.copy(reference = reference) }
                 compose.waitForIdle()
                 tag("chat-draft-local-image", useUnmergedTree = true).assertExists()
                 assertEquals(0, resolveCalls.get())
-
                 // Restored cross-device draft (staged == false -> local == null):
                 // falls back to remote ChatAttachmentImage and loads from server.
                 compose.runOnUiThread { currentAttachment = reference.restoredAttachment() }
@@ -538,7 +539,6 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             fileNode.performClick()
             assertEquals(0, restored)
             assertTrue(opened.isEmpty())
-
             compose.runOnIdle { interactive = true }
             desc("photo.png").assertIsFocused()
             assertEquals(1, restored)
@@ -549,7 +549,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
-    fun centersOneSentImageAtFourByThreeAcrossWidths() {
+    fun oneSentImageKeepsTheTranscriptTileAtTheTrailingEdgeAcrossWidths() {
         val width = mutableStateOf(400.dp)
         val image = ChatAttachmentReference("image", "Rollout diagram.png", "image/png")
         val entry =
@@ -559,16 +559,20 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         compose.setContent {
             OkouTheme { Box(Modifier.width(width.value)) { ConversationMessageRow(entry) } }
         }
-
-        val attachment = desc(image.filename)
-        attachment.assertWidthIsEqualTo(240.dp).assertHeightIsEqualTo(180.dp)
-        val wide = attachment.bounds()
-        val group = tag("chat-message-attachments").bounds()
-        assertEquals(10.dp, wide.left - group.left)
-        assertEquals(10.dp, group.right - wide.right)
-
+        val attachment = compose.onNodeWithContentDescription(image.filename)
+        val group = compose.onNodeWithTag("chat-message-attachments")
+        fun assertTile() {
+            attachment
+                .assertWidthIsEqualTo(OkouControl.mediaTileWidth)
+                .assertHeightIsEqualTo(OkouControl.cardMediaHeight)
+            assertEquals(
+                group.getUnclippedBoundsInRoot().right,
+                attachment.getUnclippedBoundsInRoot().right,
+            )
+        }
+        assertTile()
         compose.runOnIdle { width.value = 240.dp }
-        attachment.assertWidthIsEqualTo(172.dp).assertHeightIsEqualTo(129.dp)
+        assertTile()
     }
 
     private fun artifactActions(
@@ -597,12 +601,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         }
     }
 
-    private fun imageRef(
-        id: String,
-        filename: String,
-        contentType: String,
-        bytes: ByteArray,
-    ) = ChatAttachmentReference(id, filename, contentType, bytes.size.toLong())
+    private fun imageRef(id: String, filename: String, contentType: String, bytes: ByteArray) =
+        ChatAttachmentReference(id, filename, contentType, bytes.size.toLong())
 
     private fun animatedImageMatcher(description: String) =
         hasContentDescription(description) and

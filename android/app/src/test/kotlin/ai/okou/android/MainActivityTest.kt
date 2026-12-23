@@ -16,6 +16,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -49,19 +51,32 @@ internal class MainActivityTest : MainActivityComposeFixture {
         compose.runOnIdle { auth.account.value = NativeAccount("user-a", email) }
         assertEquals(
             1,
-            text(email, useUnmergedTree = true)
+            compose
+                .onAllNodesWithText(email, useUnmergedTree = true)[0]
                 .performScrollTo()
                 .assertIsDisplayed()
                 .textLayoutResult()
                 .lineCount,
         )
+        // Sign out is on the Settings home page, in the destructive colour, as on iOS.
+        text("Appearance").assertExists()
         val signOut = text("Sign out")
         signOut.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
-        signOut.assertIsFocused().performClick()
-        text("Sign out?").assertIsDisplayed()
+        signOut.assertIsFocused()
+        val destructive = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
+        assertEquals(
+            destructive,
+            compose
+                .onNodeWithText("Sign out", useUnmergedTree = true)
+                .textLayoutResult()
+                .layoutInput
+                .style
+                .color,
+        )
+        signOut.performClick()
+        text("Sign out of Okou?").assertIsDisplayed()
         text("Cancel").performClick()
         signOut.assertIsFocused()
-        text("Display mode").assertExists()
         compose.runOnIdle { assertTrue(auth.state.value.session?.active == true) }
     }
 
@@ -81,7 +96,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
         text("Sign out").performScrollTo().performClick()
         text(app.getString(R.string.settings_sign_out_body)).assertIsDisplayed()
         node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
-        waitExists(hasText("Choose your workspace"), 5_000)
+        waitExists(hasText("Choose a workspace"), 5_000)
         assertMissing(text("Account and security"), text(app.getString(R.string.auth_signing_out)))
         assertEquals(other.session, auth.state.value.session)
     }
@@ -125,14 +140,13 @@ internal class MainActivityTest : MainActivityComposeFixture {
             assertMissing(text(email), text("Sign out"))
             compose.activityRule.scenario.recreate()
             text(signingOut).assertIsDisplayed()
-
             response.complete(Unit)
             waitExists(hasText(failed), 5_000)
             text(failed).performScrollTo().assertIsDisplayed()
             text("Account and security").performScrollTo().assertIsDisplayed()
-            text(email).assertIsDisplayed()
-            text("Sign out?").assertDoesNotExist()
-            text("Display mode").assertExists()
+            compose.onAllNodesWithText(email)[0].assertExists()
+            text("Sign out of Okou?").assertDoesNotExist()
+            text("Appearance").assertExists()
         }
     }
 

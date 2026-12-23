@@ -1,19 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_attachments">첨부파일</string>
-    <string name="chat_attachment_photos">사진 및 동영상</string>
-    <string name="chat_attachment_take_photo">사진 촬영</string>
+    <string name="chat_attachment_photos">모든 사진</string>
     <string name="chat_attachment_camera_unavailable">카메라 앱을 열지 못했습니다</string>
-    <string name="chat_attachment_files">파일</string>
+    <string name="chat_attachment_files">파일 선택</string>
     <string name="chat_attachment_count">첨부파일 %1$d개</string>
     <string name="chat_attachment_done">완료</string>
     <string name="chat_attachment_remove">%1$s 삭제</string>
     <string name="chat_attachment_uploading">업로드 중 %1$d%%</string>
-    <string name="chat_attachment_waiting">업로드 대기 중</string>
+    <string name="chat_attachment_waiting">업로드 대기 중…</string>
     <string name="chat_attachment_failed">업로드 실패</string>
     <string name="chat_attachment_reselect">파일 다시 선택</string>
     <string name="chat_attachment_too_large">파일이 512 MiB를 초과합니다</string>
     <string name="chat_attachment_type_image">이미지</string>
     <string name="chat_attachment_type_text">텍스트</string>
     <string name="chat_attachment_preview_unavailable">미리보기를 사용할 수 없습니다</string>
+    <string name="chat_attachment_camera">카메라</string>
+    <string name="chat_attachment_checking">업로드한 파일 확인 중…</string>
+    <string name="chat_attachment_retry">첨부 파일 다시 시도</string>
 </resources>

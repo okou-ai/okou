@@ -259,8 +259,7 @@ class ChatUpdatesModelTest {
 
     @Test
     fun firstReplyKeepsTheActivityHeaderAndTheNextStepFadesOnlyItsBody() {
-        val activity =
-            ConversationActivityRow(0, showHeader = true, runId = "run", modelNotice = null)
+        val activity = ConversationActivityRow(0, showHeader = true, runId = "run")
         val first = motionReply("first", sequence = 1)
         val working = motionFrame(listOf(activity))
         val replying = motionFrame(listOf(activity.copy(showHeader = false), first), liveAfter = 0)
@@ -341,21 +340,15 @@ class ChatUpdatesModelTest {
     }
 
     @Test
-    fun completionAndLateFollowupAnimateOnTheirOwnArrivals() {
+    fun completionAnimatesOnItsOwnArrival() {
         val reply = motionReply("reply", sequence = 1)
         val first = motionFrame(listOf(reply))
         val completion =
             ConversationCompletion(reply.key, 123, followupKey = "input", terminalSequence = 2)
-        val completed =
-            motionFrame(listOf(completion, reply), liveAfter = 1).copy(followupKey = "input")
+        val completed = motionFrame(listOf(completion, reply), liveAfter = 1)
         val finish = checkNotNull(completed.arrivalsAfter(first, emptySet()))
         assertEquals(setOf(completion.key), finish.rows.keys)
-        assertNull(finish.followupKey)
-
-        val offered = completed.copy(hasFollowup = true)
-        assertEquals("input", offered.arrivalsAfter(completed, emptySet())?.followupKey)
-        assertNull(offered.arrivalsAfter(offered, emptySet()))
-        assertNull(offered.arrivalsAfter(first, emptySet())?.followupKey)
+        assertNull(completed.arrivalsAfter(completed, emptySet()))
     }
 
     private fun readSessionTest(
@@ -431,8 +424,6 @@ class ChatUpdatesModelTest {
             liveAfter,
             output,
             preview,
-            followupKey = null,
-            hasFollowup = false,
         )
     }
 

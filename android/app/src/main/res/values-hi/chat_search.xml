@@ -1,19 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_search_workspace">वर्कस्पेस में खोजें</string>
-    <string name="chat_search_chats">चैट खोजें</string>
     <string name="chat_search_messages_hint">संदेश खोजें</string>
     <string name="chat_search_recent">हाल की चैट</string>
-    <string name="chat_search_empty">कोई मिलती-जुलती चैट नहीं</string>
     <string name="chat_search_messages">संदेश</string>
     <string name="chat_search_workflows">वर्कफ़्लो</string>
     <string name="chat_search_artifacts">आर्टिफ़ैक्ट</string>
-    <string name="chat_search_recently_opened">हाल में खोले गए</string>
     <string name="chat_search_enter_keyword">खोजने के लिए कोई शब्द डालें</string>
     <string name="chat_search_view_all">सभी देखें</string>
     <string name="chat_search_view_type">सभी देखें: %1$s</string>
     <string name="chat_search_all_types">सभी प्रकारों में खोजें</string>
-    <string name="chat_search_no_messages">कोई मिलता-जुलता संदेश नहीं</string>
     <string name="chat_search_unavailable">कुछ नतीजे लोड नहीं हो सके</string>
     <string name="chat_search_message_unavailable">यह संदेश अब उपलब्ध नहीं है</string>
     <string name="chat_search_short">खोजें</string>
@@ -21,29 +16,19 @@
     <string name="chat_search_messages_failed">मैसेज में खोज नहीं हो सकी</string>
     <string name="chat_search_loading">खोज जारी है…</string>
     <string name="chat_search_chats_failed">फ़िलहाल चैट लोड नहीं हो सकीं</string>
-    <string name="chat_search_directory_workflows">आपके और साझा</string>
-    <string name="chat_search_directory_connectors">ऐप और MCP</string>
-    <string name="chat_search_directory_artifacts">फ़ाइलें और साइटें</string>
-    <plurals name="chat_search_directory_workflow_count">
-        <item quantity="one">%d वर्कफ़्लो</item>
-        <item quantity="other">%d वर्कफ़्लो</item>
-    </plurals>
-    <plurals name="chat_search_directory_connected_count">
-        <item quantity="one">%d कनेक्टेड</item>
-        <item quantity="other">%d कनेक्टेड</item>
-    </plurals>
     <string name="chat_search_top_match">सबसे अच्छा मिलान</string>
     <string name="chat_search_workflow_match">वर्कफ़्लो</string>
     <string name="chat_search_connector_match">कनेक्टर</string>
     <string name="chat_search_count">नतीजे: %1$s</string>
     <string name="chat_search_count_at_least">कम से कम %1$s नतीजे</string>
-    <string name="connector_search">कनेक्टर खोजें</string>
     <string name="chat_search_computers">कंप्यूटर</string>
-    <string name="computer_search">कंप्यूटर खोजें</string>
-    <string name="chat_search_directory_computers">क्लाउड और डिवाइस</string>
     <string name="chat_search_computer_match">कंप्यूटर</string>
-    <plurals name="chat_search_directory_computer_count">
-        <item quantity="one">%d कंप्यूटर</item>
-        <item quantity="other">%d कंप्यूटर</item>
+    <string name="chat_search_messages_loading">संदेश खोजे जा रहे हैं…</string>
+    <string name="chat_search_messages_blank">किसी भी शब्द से संदेश ढूँढें।</string>
+    <string name="chat_search_no_results_messages">हाल के संदेश खोज में दिखने में समय ले सकते हैं।</string>
+    <string name="chat_search_no_results_retry">कोई दूसरी खोज आज़माएं।</string>
+    <plurals name="chat_search_matches">
+        <item quantity="one">%d परिणाम</item>
+        <item quantity="other">%d परिणाम</item>
     </plurals>
 </resources>

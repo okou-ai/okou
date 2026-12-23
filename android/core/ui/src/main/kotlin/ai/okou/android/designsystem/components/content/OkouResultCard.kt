@@ -43,6 +43,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 
 /**
  * What a result's picture area shows (iOS `OkouPreviewState`): the neutral ground under the shimmer
@@ -175,7 +176,7 @@ fun OkouPictureLoading(
 /**
  * iOS `OkouResultTile`, the web's Markdown image: one fixed 200 × 180 dp frame with the whole
  * picture fitted inside on the neutral ground, nothing cropped, so a run of them stays even. The
- * chat card corner and hairline. A video's frame carries the play mark.
+ * chat card corner. A video's frame carries the play mark.
  */
 @Composable
 fun OkouResultTile(
@@ -190,8 +191,7 @@ fun OkouResultTile(
         modifier
             .size(OkouControl.mediaTileWidth, OkouControl.cardMediaHeight)
             .clip(outline)
-            .background(okou.fillHover)
-            .border(OkouSpace.hairline, okou.tokens.border, outline),
+            .background(okou.cardFill),
         contentAlignment = Alignment.Center,
     ) {
         when (state) {
@@ -224,11 +224,11 @@ fun OkouResultTile(
  * circle, drawn from the glyph's 24-unit geometry (circle r 10, triangle 10,8 16,12 10,16).
  */
 @Composable
-fun OkouPlayMark(modifier: Modifier = Modifier) {
+fun OkouPlayMark(modifier: Modifier = Modifier, diameter: Dp = OkouIconSize.mediaOverlay) {
     val okou = LocalOkouColors.current
     Canvas(
         modifier
-            .size(OkouIconSize.mediaOverlay)
+            .size(diameter)
             .background(okou.mediaScrim.copy(alpha = PlayMarkScrim), CircleShape),
     ) {
         val unit = size.minDimension / 24f

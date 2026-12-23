@@ -12,7 +12,6 @@ import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -146,7 +145,11 @@ internal fun WithReferenceSelectionColors(hasReferences: Boolean, content: @Comp
 
 // Selection paths can fill the rest of a line at a soft break. Use the occupied width of
 // each line in the isolated label, including RTL runs, and leave the line spacing clear.
-private fun TextLayoutResult.referenceBounds(range: TextRange, height: Float): List<Rect> {
+private fun TextLayoutResult.referenceBounds(
+    range: TextRange,
+    height: Float,
+    lineGap: Float,
+): List<Rect> {
     val boxes = multiParagraph.fillBoundingBoxes(range, FloatArray(range.length * 4), 0)
     return buildList {
         for (line in getLineForOffset(range.start)..getLineForOffset(range.end - 1)) {
@@ -163,7 +166,7 @@ private fun TextLayoutResult.referenceBounds(range: TextRange, height: Float): L
             if (left >= right) continue
             val top = getLineTop(line)
             val bottom = getLineBottom(line)
-            val inset = ((bottom - top - height) / 2).coerceAtLeast(0f)
+            val inset = ((bottom - top - height) / 2).coerceAtLeast(lineGap / 2)
             add(Rect(left, top + inset, right, bottom - inset))
         }
     }
@@ -209,7 +212,7 @@ internal fun Modifier.referenceDecoration(
                 val nameStart = span.start + mark.prefix.length
                 ReferenceDecoration(
                     mark.painter,
-                    result.referenceBounds(TextRange(start, span.end - 1), fillHeight),
+                    result.referenceBounds(TextRange(start, span.end - 1), fillHeight, 3.dp.toPx()),
                     result.slotCenter(start, span.start + mark.iconSlot.length),
                     result.slotCenter(nameStart - mark.dividerSlot.length, nameStart),
                 )
@@ -253,12 +256,18 @@ internal fun Modifier.referenceDecoration(
     }
 }
 
+/**
+ * The words as typed, with addresses that open, and the chats and projects they name opening what
+ * they name (iOS `UserMessageInlineText`). Without [links] the text is only read.
+ */
 @Composable
 internal fun InlineUserText(
     run: List<HistoryBlock>,
     style: TextStyle,
     foreground: Color,
     forShare: Boolean,
+    key: String,
+    links: ConversationLinkActions?,
 ) {
     val colors = MaterialTheme.colorScheme
     val marks = referenceMarks(run.mapNotNull { it.inlineReference?.kind })
@@ -283,7 +292,7 @@ internal fun InlineUserText(
                 for (part in run) {
                     val kind = part.inlineReference?.kind
                     if (kind == null) {
-                        append(part.text)
+                        appendTyped(part.text)
                         continue
                     }
                     val start = length
@@ -292,6 +301,9 @@ internal fun InlineUserText(
                     val display = mark.display(name)
                     append(display)
                     addStyle(emphasis, start, length)
+                    part.referencePath()?.let {
+                        addStringAnnotation(ConversationLinkAnnotation, it, start, length)
+                    }
                     addStringAnnotation(Decoration, "", start, start + mark.prefix.length)
                     var original = 0
                     for (i in mark.prefix.length until display.length) {
@@ -303,13 +315,14 @@ internal fun InlineUserText(
         }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     WithReferenceSelectionColors(marks.isNotEmpty()) {
-        Text(
+        ConversationLinkText(
             visual,
-            modifier =
-                Modifier.semantics { text = AnnotatedString(readable) }
-                    .referenceDecoration(marks.values, colors) { layout },
-            style = style,
-            color = foreground,
+            style.copy(color = foreground),
+            key,
+            links,
+            Modifier.semantics { text = AnnotatedString(readable) }
+                .referenceDecoration(marks.values, colors) { layout },
+            chatIcon = false,
             onTextLayout = { layout = it },
         )
     }

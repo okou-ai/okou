@@ -7,6 +7,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontWeight
 import build.raft.mermaid.core.MermaidParseResult
 import build.raft.mermaid.core.MermaidParser
 import build.raft.mermaid.layout.DiagramPalette
@@ -133,6 +134,23 @@ class ConversationCodeSourceTest {
         assertEquals("Protobuf", codeLanguageName("proto"))
         assertEquals("GraphQL", codeLanguageName("gql"))
         assertEquals("PowerShell", codeLanguageName("ps1"))
+    }
+
+    @Test
+    fun appSchemesKeepSyntaxInColor() {
+        for (dark in listOf(false, true)) {
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
+            val source = "return 1 // note\n\"text\""
+            val code = codeHighlight(source, "kotlin", colors, colors.surface)
+            assertEquals(4, code.spanStyles.map { it.item.color }.distinct().size)
+            val diff = codeHighlight("-old\n+new", "diff", colors, colors.surface)
+            val (deleted, inserted) = diff.spanStyles.map { it.item.color }
+            assertTrue("A deleted line reads red", deleted.red > deleted.green + 0.2f)
+            assertTrue("An added line reads green", inserted.green > inserted.red + 0.2f)
+            for (span in code.spanStyles + diff.spanStyles) {
+                assertTrue(span.item.color != colors.onSurface)
+            }
+        }
     }
 
     @Test
@@ -271,15 +289,25 @@ class ConversationCodeSourceTest {
     }
 
     @Test
-    fun syntaxUpdatesOnlyColorsAndFallsBackForLowContrastOrUnknownLanguages() {
-        val colors = lightColorScheme(primary = Color.White, onSurface = Color.Black)
+    fun syntaxKeepsTheTextAndMovesUnreadableInksTowardItsColor() {
+        val colors = lightColorScheme(onSurface = Color.Black)
         val text = "val attempt = 3 // result"
-        val styled = codeHighlight(text, "kt", colors, Color.White)
+        val readable = codeHighlight(text, "kt", colors, Color.White)
+        // No syntax ink reads on a middle gray.
+        val gray = Color(0xff808080)
+        val moved = codeHighlight(text, "kt", colors, gray)
 
-        assertEquals(text, styled.text)
-        val keyword = styled.spanStyles.single { it.start == 0 && it.end == 3 }
-        assertEquals(colors.onSurface, keyword.item.color)
-        assertEquals(3, styled.spanStyles.size)
+        assertEquals(text, readable.text)
+        assertEquals(3, readable.spanStyles.size)
+        assertEquals(FontWeight.SemiBold, readable.spanStyles.first().item.fontWeight)
+        assertEquals(
+            readable.spanStyles.map { it.start to it.end },
+            moved.spanStyles.map { it.start to it.end },
+        )
+        for (span in moved.spanStyles) {
+            val ink = span.item.color.luminance()
+            assertTrue((gray.luminance() + 0.05f) / (ink + 0.05f) >= 4.5f)
+        }
         assertTrue(codeHighlight(text, "unknown", colors, Color.White).spanStyles.isEmpty())
     }
 

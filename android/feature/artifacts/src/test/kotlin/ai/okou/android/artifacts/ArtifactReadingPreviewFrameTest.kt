@@ -3,7 +3,6 @@ package ai.okou.android.artifacts
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.core.media.R as MediaR
-import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -26,7 +25,6 @@ import org.robolectric.annotation.Config
 @OptIn(ExperimentalTestApi::class)
 @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
 internal class ArtifactReadingPreviewFrameTest : ArtifactPreviewFixture() {
-
     private val politeLiveRegion =
         SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
@@ -39,12 +37,6 @@ internal class ArtifactReadingPreviewFrameTest : ArtifactPreviewFixture() {
             OkouTheme(dark = false) {
                 CompositionLocalProvider(LocalDestinationInteractive provides true) {
                     ArtifactReadingPreviewFrame(
-                        header =
-                            ArtifactReadingPreviewHeader(
-                                UiR.drawable.okou_ic_description,
-                                "Release Notes",
-                                "Document",
-                            ),
                         wide = false,
                         saveResult = saveResult.value,
                         sharing = sharing.value,
@@ -56,23 +48,19 @@ internal class ArtifactReadingPreviewFrameTest : ArtifactPreviewFixture() {
                 }
             }
         }
-
         val savingLabel = compose.activity.getString(MediaR.string.artifact_saving)
         val sharePreparing = compose.activity.getString(MediaR.string.artifact_share_preparing)
         val body = tag("reading_frame_body")
         val baseline = body.getUnclippedBoundsInRoot()
-
         compose.runOnIdle { saveResult.value = ArtifactSaveResult.Saving }
         text(savingLabel).assertIsDisplayed().assert(politeLiveRegion)
         assertEquals(baseline, body.getUnclippedBoundsInRoot())
-
         compose.runOnIdle {
             saveResult.value = ArtifactSaveResult.Failed
             sharing.value = true
         }
         text(sharePreparing).assertIsDisplayed()
         assertEquals(baseline, body.getUnclippedBoundsInRoot())
-
         compose.runOnIdle { sharing.value = false }
         text(savingLabel).assertDoesNotExist()
         text(sharePreparing).assertDoesNotExist()

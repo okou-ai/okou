@@ -1,32 +1,25 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
-import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
-import ai.okou.android.OkouFormLayout
 import ai.okou.android.R
 import ai.okou.android.RenameFieldError
 import ai.okou.android.RenameTextField
-import ai.okou.android.SettingsSheet
-import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.normalizedRenameName
 import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 
 internal const val ComposerProjectNameInputLimit = 256
 
@@ -39,20 +32,26 @@ internal enum class RenameStatus {
     Rejected,
 }
 
+/** A name being edited: whether it can be saved, what to say about it, and its field. */
+private class RenameForm(
+    val canSave: Boolean,
+    val submit: () -> Unit,
+    val body: @Composable () -> Unit,
+)
+
+/** Null once the server has the name that is still in the field. */
 @Composable
-internal fun renamePage(
+private fun renameForm(
     editor: RenameEditor,
     confirmedName: String,
     confirmedEventId: String?,
-    @StringRes titleRes: Int,
     @StringRes labelRes: Int,
     enabled: Boolean,
     status: RenameStatus,
-    dismiss: () -> Unit,
     saved: () -> Unit,
     save: (String) -> RenameSubmission?,
-    projectName: Boolean = false,
-): EditorPage? {
+    projectName: Boolean,
+): RenameForm? {
     val input = editor.field.input
     val submitted = editor.submitted
     val saving = status == RenameStatus.Saving
@@ -84,30 +83,13 @@ internal fun renamePage(
             UiR.string.chat_rename_save_failed
         else null
     val label = stringResource(labelRes)
-    val saveLabel = stringResource(UiR.string.instructions_save)
-    val savingLabel = stringResource(UiR.string.settings_saving)
     val submit: () -> Unit = {
         if (form.canSave) {
             val submittedName = if (projectName) editor.field.submitProjectName() else form.name
             submittedName?.let(save)?.let { editor.submitted = it }
         }
     }
-    return EditorPage(
-        title = titleRes,
-        dismissible = !saving,
-        actions = {
-            OkouFormActions(
-                cancelLabel = stringResource(UiR.string.settings_cancel),
-                confirmLabel = if (saving) savingLabel else saveLabel,
-                cancel = dismiss,
-                confirm = submit,
-                confirmEnabled = form.canSave,
-                cancelEnabled = !saving,
-                confirmLayoutLabels = listOf(saveLabel, savingLabel),
-                confirmPending = saving,
-            )
-        },
-    ) {
+    return RenameForm(form.canSave, submit) {
         WorkspaceNameFormBody(
             field = editor.field,
             label = label,
@@ -123,8 +105,96 @@ internal fun renamePage(
     }
 }
 
+/** A chat's name, as a page of the shared editor panel. */
 @Composable
-internal fun CreateProjectSheet(
+internal fun renamePage(
+    editor: RenameEditor,
+    confirmedName: String,
+    confirmedEventId: String?,
+    @StringRes titleRes: Int,
+    @StringRes labelRes: Int,
+    enabled: Boolean,
+    status: RenameStatus,
+    dismiss: () -> Unit,
+    saved: () -> Unit,
+    save: (String) -> RenameSubmission?,
+): EditorPage? {
+    val form =
+        renameForm(
+            editor,
+            confirmedName,
+            confirmedEventId,
+            labelRes,
+            enabled,
+            status,
+            saved,
+            save,
+            projectName = false,
+        ) ?: return null
+    val saving = status == RenameStatus.Saving
+    val saveLabel = stringResource(UiR.string.instructions_save)
+    val savingLabel = stringResource(UiR.string.settings_saving)
+    return EditorPage(
+        title = titleRes,
+        dismissible = !saving,
+        actions = {
+            OkouFormActions(
+                cancelLabel = stringResource(UiR.string.settings_cancel),
+                confirmLabel = if (saving) savingLabel else saveLabel,
+                cancel = dismiss,
+                confirm = form.submit,
+                confirmEnabled = form.canSave,
+                cancelEnabled = !saving,
+                confirmLayoutLabels = listOf(saveLabel, savingLabel),
+                confirmPending = saving,
+            )
+        },
+        content = form.body,
+    )
+}
+
+/** iOS `OkouNameDialog` for a project's name: the shared dialog over one field. */
+@Composable
+internal fun RenameProjectDialog(
+    editor: RenameEditor,
+    confirmedName: String,
+    confirmedEventId: String?,
+    enabled: Boolean,
+    status: RenameStatus,
+    dismiss: () -> Unit,
+    saved: () -> Unit,
+    save: (String) -> RenameSubmission?,
+) {
+    val form =
+        renameForm(
+            editor,
+            confirmedName,
+            confirmedEventId,
+            R.string.chat_project_name,
+            enabled,
+            status,
+            saved,
+            save,
+            projectName = true,
+        ) ?: return
+    val saving = status == RenameStatus.Saving
+    OkouConfirmationDialog(
+        title = stringResource(R.string.chat_rename_project),
+        confirm = stringResource(UiR.string.instructions_save),
+        onDismiss = dismiss,
+        onConfirm = form.submit,
+        confirmEnabled = form.canSave,
+        dismissEnabled = !saving,
+        pendingConfirmLabel = stringResource(UiR.string.settings_saving),
+        confirmPending = saving,
+    ) {
+        form.body()
+    }
+}
+
+/** iOS names a new project in the same dialog. */
+@Composable
+internal fun CreateProjectDialog(
     editor: ProjectCreationEditor,
     phase: ProjectCreatePhase?,
     canSubmit: Boolean = true,
@@ -155,39 +225,16 @@ internal fun CreateProjectSheet(
     val submit: () -> Unit = {
         if (confirmEnabled) field.submitProjectName()?.let(create)
     }
-    SettingsSheet(
+    OkouConfirmationDialog(
         title = stringResource(R.string.chat_project_create),
+        confirm = idleLabel,
         onDismiss = dismiss,
-        modifier = Modifier.testTag("create_project_sheet"),
-        actionSpacing = OkouFormLayout.GroupGap,
-        scroll = SettingsSheetScroll.Panel,
-        dismissible = !busy,
-        fullScreenInShortWindow = true,
-        actions = {
-            if (useNameOnly) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    OkouActionButton(idleLabel, submit, enabled = confirmEnabled)
-                }
-            } else {
-                OkouFormActions(
-                    cancelLabel = stringResource(UiR.string.settings_cancel),
-                    confirmLabel =
-                        when (phase) {
-                            ProjectCreatePhase.Creating,
-                            ProjectCreatePhase.Confirmed -> creatingLabel
-                            ProjectCreatePhase.Checking -> checkingLabel
-                            else -> idleLabel
-                        },
-                    cancel = dismiss,
-                    confirm = submit,
-                    cancelEnabled = !busy,
-                    confirmEnabled = confirmEnabled,
-                    confirmLayoutLabels = listOf(idleLabel, creatingLabel, checkingLabel),
-                    confirmMinWidth = 89.dp,
-                    confirmPending = busy,
-                )
-            }
-        },
+        onConfirm = submit,
+        confirmEnabled = confirmEnabled,
+        dismissEnabled = !busy,
+        pendingConfirmLabel =
+            if (phase == ProjectCreatePhase.Checking) checkingLabel else creatingLabel,
+        confirmPending = busy,
     ) {
         WorkspaceNameFormBody(
             field,
@@ -240,7 +287,9 @@ private fun WorkspaceNameFormBody(
         retainedSelection = { field.focusedSelection },
         retainSelection = { field.focusedSelection = it },
         readOnly = readOnly,
-        showLabel = projectName,
+        modifier = Modifier.testTag("name_dialog_field"),
+        // The dialog's title says what is named; the field only prompts for it, as on iOS.
+        placeholder = label,
         message = validationMessage ?: notice?.let { stringResource(it) },
         hasError = validationMessage != null || noticeIsError,
         supportReferences = listOfNotNull(requiredMessage, lengthMessage, saveFailure),

@@ -19,7 +19,6 @@ import ai.okou.android.chat.FullCodePage
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.jsonResponse
 import ai.okou.android.politeLiveRegion
 import ai.okou.android.setOkouContent
@@ -167,7 +166,6 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
         compose.waitUntil(5_000) { onIdle { players.current != null } }
         onIdle { checkNotNull(players.current).emitGenericError() }
         waitOne(hasText(previewFailedLabel))
-
         onIdle(replace)
         waitOne(hasContentDescription(playLabel))
         text(previewFailedLabel).assertDoesNotExist()
@@ -222,7 +220,6 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                     }
                 }
                 advanceFrameAndIdle()
-
                 desc(string(MediaR.string.artifact_play)).performClick()
                 advanceAndIdle(100L)
                 val pauseButton = desc(string(MediaR.string.artifact_pause))
@@ -233,7 +230,6 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 pauseButton.assertIsFocused()
                 val boundsBefore = tag("artifact_audio_player").getUnclippedBoundsInRoot()
                 tag("artifact_audio_buffering").assertDoesNotExist()
-
                 advanceAndIdle(250L)
                 assertPoliteLiveRegion(
                     "artifact_audio_buffering",
@@ -250,7 +246,6 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 pauseButton.assertIsDisplayed().assertIsFocused()
                 desc(string(MediaR.string.artifact_play_media)).assertIsDisplayed()
                 assertEquals(boundsBefore, tag("artifact_audio_player").getUnclippedBoundsInRoot())
-
                 pauseButton.performClick()
                 advanceFrameAndIdle()
                 assertFalse(checkNotNull(players.current).playWhenReady)
@@ -286,7 +281,6 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             )
             desc(string(MediaR.string.artifact_play)).performClick()
             waitOne(hasContentDescription(string(MediaR.string.artifact_pause)))
-
             val edgeBounds = tag("video_edge_probe").getUnclippedBoundsInRoot()
             val controlsBounds = tag("artifact_video_controls").getUnclippedBoundsInRoot()
             assertTrue(
@@ -296,7 +290,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
         }
 
     @Test
-    fun chatArtifactLinkPreviewPopulatesCenteredScopeTitleAcrossEntryTypes() =
+    fun chatArtifactLinkPreviewNamesItsFileAcrossEntryTypes() =
         withArtifactCatalog { fixture, model ->
             val linkState = mutableStateOf(fixture.summary.id)
             val threadState = mutableStateOf<String?>(null)
@@ -310,22 +304,21 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                     actions = rememberArtifactPreviewActions(),
                 )
             }
-            val title = tag("artifact_preview_scope_title")
-            title.assertIsDisplayed().assertTextEquals(string(ArtifactsR.string.artifact_title))
-
+            val title = tag("artifact_preview_title")
+            waitForTextOnMain(fixture.summary.title)
+            title.assertIsDisplayed().assertTextEquals(fixture.summary.title)
             compose.runOnIdle { threadState.value = CHAT_PERSONAL }
-            title.assertTextEquals(string(R.string.artifact_scope_reply_content))
-
+            waitForTextOnMain(fixture.summary.title)
             compose.runOnIdle {
                 linkState.value =
                     ChatAttachmentReference("att-1", "report.txt", "text/plain")
                         .attachmentPreviewId()
             }
-            title.assertTextEquals(string(R.string.chat_attachments))
+            title.assertTextEquals("report.txt")
         }
 
     @Test
-    fun documentLinkedArtifactOverlaySetsArtifactsScopeTitle() =
+    fun documentLinkedArtifactOverlayIsNamedByItsFile() =
         withArtifactCatalog(
             customize = { api ->
                 val previous = api.commandResponse
@@ -349,9 +342,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             waitForTextOnMain("Checklist")
             text("Checklist").performFirstLinkClick()
             waitForTextOnMain("Check the release notes")
-            tag("artifact_preview_scope_title")
-                .assertIsDisplayed()
-                .assertTextEquals(string(ArtifactsR.string.artifact_title))
+            tag("artifact_preview_title").assertIsDisplayed().assertTextEquals("checklist.md")
         }
 
     @Test
@@ -388,17 +379,10 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
         compose.mainClock.autoAdvance = false
         try {
             setInteractiveContent {
-                FullCodePage(
-                    source = null,
-                    wide = false,
-                    expanded = false,
-                    back = {},
-                    expand = {},
-                )
+                FullCodePage(source = null, wide = false, expanded = false, back = {}, expand = {})
             }
             advanceAndIdle(200L)
             assertMissing(tag("conversation_full_code_loading"), text(loadingLabel))
-
             advanceAndIdle(100L)
             assertPoliteLiveRegion("conversation_full_code_loading", loadingLabel)
             text(loadingLabel).assertDoesNotExist()
@@ -408,7 +392,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
     }
 
     @Test
-    fun imageViewerToolbarShowsOverflowMenuWhenOnlyShareIsProvided() {
+    fun imageViewerToolbarPutsShareInTheBarAndDropsAnEmptyMenu() {
         var shared = false
         setInteractiveContent {
             ImageViewerToolbar(
@@ -422,16 +406,16 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 onShare = { shared = true },
                 onSource = null,
                 links = null,
-                scopeTitle = "Images",
+                title = "Images",
             )
         }
-        desc(string(MediaR.string.artifact_image_actions)).assertIsDisplayed().performClick()
-        text(string(MediaR.string.artifact_share_image)).assertIsDisplayed().performClick()
+        desc(string(MediaR.string.artifact_image_actions)).assertDoesNotExist()
+        desc(string(MediaR.string.artifact_share_image)).assertIsDisplayed().performClick()
         assertTrue(shared)
     }
 
     @Test
-    fun narrowInlineImageFrameShowsShortLoadingCaptionAndFullStateDescription() {
+    fun loadingInlineImageShowsNoWordsAndDescribesItsState() {
         ChatListApiFixture().use { api ->
             val gate = CountDownLatch(1)
             val previous = api.commandResponse
@@ -459,15 +443,8 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                         )
                     }
                 }
-                val shortLoading = string(R.string.inline_image_loading_short)
                 val fullLoading = string(MediaR.string.artifact_image_loading)
-                compose.waitUntil(5_000) {
-                    compose
-                        .onAllNodes(hasText(shortLoading), useUnmergedTree = true)
-                        .fetchSemanticsNodes()
-                        .size == 1
-                }
-                text(shortLoading, useUnmergedTree = true).assertIsDisplayed()
+                waitOne(hasTestTag("inline_image_loading"))
                 text(fullLoading, useUnmergedTree = true).assertDoesNotExist()
                 desc("Diagram")
                     .assert(
@@ -496,7 +473,6 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             triggerErrorAndRecover(players) {
                 sourceState.value = ViewerMediaSource.Local(LocalFileState.Ready(secondFile))
             }
-
             val item = ArtifactItem("vid-unavail", "Expired video", ArtifactKind.Video, null)
             onIdle {
                 sourceState.value =
@@ -522,28 +498,23 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             val pauseLabel = string(MediaR.string.artifact_pause)
             renderVideoPage("Stream clip", { source })
             advanceFrameAndIdle()
-
             desc(string(MediaR.string.artifact_play)).performClick()
             advanceAndIdle(100L)
             assertDisplayed(tag("artifact_video_controls"), desc(pauseLabel))
             tag("artifact_video_buffering").assertDoesNotExist()
-
             advanceAndIdle(250L)
             assertPoliteLiveRegion(
                 "artifact_video_buffering",
                 string(MediaR.string.artifact_preview_loading),
             )
             desc(pauseLabel).assertIsDisplayed()
-
             compose.runOnIdle { checkNotNull(players.current).emitReady() }
             advanceFrameAndIdle()
             tag("artifact_video_buffering").assertDoesNotExist()
-
             // Mid-playback/seek rebuffering shows the same delayed polite indicator on controls.
             compose.runOnIdle { checkNotNull(players.current).emitBuffering() }
             advanceAndIdle(100L)
             tag("artifact_video_buffering").assertDoesNotExist()
-
             advanceAndIdle(250L)
             assertPoliteLiveRegion("artifact_video_buffering")
             desc(pauseLabel).assertIsDisplayed()
@@ -594,18 +565,12 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                                 ),
                             position = rememberScrollState(),
                             wide = false,
-                            sourceChat = null,
-                            restoreSourceFocus = false,
-                            onSourceFocusRestored = {},
-                            onSource = {},
                             chrome = ViewerPageChrome(),
-                            onBrowserLaunchFailure = null,
                             modifier = Modifier.size(360.dp, 480.dp),
                         )
                     }
                 }
                 triggerErrorAndRecover(players) { localState.value = secondFile }
-
                 // Slow local audio readability check shows the delayed loading skeleton (>250ms).
                 compose.mainClock.autoAdvance = false
                 compose.runOnUiThread {
@@ -624,10 +589,8 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 }
                 advanceMain(100L)
                 tag("artifact_preview_loading").assertDoesNotExist()
-
                 advanceMain(250L)
                 assertPoliteLiveRegion("artifact_preview_loading")
-
                 releaseCheck.countDown()
                 compose.mainClock.autoAdvance = true
                 waitOne(hasTestTag("artifact_audio_player"))
@@ -735,7 +698,6 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             val visitState =
                 mutableStateOf(singleVisit("missing-img", "Missing photo", ArtifactKind.Image))
             val openedSources = mutableListOf<ArtifactChatSourceRequest>()
-
             setInteractiveContent {
                 ChatArtifactSequence(
                     model,
@@ -749,14 +711,12 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                         ),
                 )
             }
-
             val imageActions = string(MediaR.string.artifact_image_actions)
             val moreActions = string(UiR.string.chat_more_actions)
             val viewSource = string(MediaR.string.artifact_view_source)
             val imageUnavailable = string(MediaR.string.artifact_image_unavailable)
             val sourceUnavailable = string(MediaR.string.artifact_preview_source_unavailable)
             val accessDenied = string(MediaR.string.artifact_access_denied)
-
             fun showVisit(id: String, title: String, kind: ArtifactKind, errorText: String) {
                 compose.runOnIdle { visitState.value = singleVisit(id, title, kind) }
                 waitForTextOnMain(errorText)
@@ -766,36 +726,28 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 text(viewSource).assertIsDisplayed().performClick()
                 assertEquals(expectedCount, openedSources.size)
             }
-
             // Missing Image: keeps View source conversation in overflow menu.
             waitForTextOnMain(imageUnavailable)
             clickMenuSource(imageActions, expectedCount = 1)
-
             // Missing PDF: keeps View source conversation in overflow menu and shows Source
             // unavailable.
             showVisit("missing-pdf", "Missing PDF", ArtifactKind.Pdf, sourceUnavailable)
             clickMenuSource(moreActions, expectedCount = 2)
-
-            // Missing Document: keeps inline source conversation action.
+            // Missing Document: the same menu keeps it.
             showVisit("missing-doc", "Missing doc", ArtifactKind.File, sourceUnavailable)
-            tag("artifact_source_conversation").assertIsDisplayed().performClick()
-            assertEquals(3, openedSources.size)
-
+            clickMenuSource(moreActions, expectedCount = 3)
             // Authorized metadata + file-reference 403 keeps View source conversation consistently
             // across Image and Document (matching Presentation and ArtifactPreviewRootTest).
             showVisit("denied-ref-img", "Denied ref photo", ArtifactKind.Image, imageUnavailable)
             clickMenuSource(imageActions, expectedCount = 4)
-
             showVisit("denied-ref-doc", "Denied ref doc", ArtifactKind.File, accessDenied)
-            tag("artifact_source_conversation").assertIsDisplayed().performClick()
-            assertEquals(5, openedSources.size)
-
+            clickMenuSource(moreActions, expectedCount = 5)
             // Catalog-level 403 clears metadata and hides View source conversation across modes.
             showVisit("denied-img", "Denied photo", ArtifactKind.Image, imageUnavailable)
             assertMissing(desc(imageActions), text(viewSource))
-
             showVisit("denied-doc", "Denied doc", ArtifactKind.File, accessDenied)
-            tag("artifact_source_conversation").assertDoesNotExist()
+            desc(moreActions).assertDoesNotExist()
+            compose.onNodeWithText(viewSource).assertDoesNotExist()
         }
     }
 
@@ -809,23 +761,15 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             )
         setInteractiveContent {
             Box(Modifier.size(320.dp, 400.dp)) {
-                FullCodePage(
-                    source = code,
-                    wide = false,
-                    expanded = false,
-                    back = {},
-                    expand = {},
-                )
+                FullCodePage(source = code, wide = false, expanded = false, back = {}, expand = {})
             }
         }
-
         val pageBounds = tag("conversation_full_code").getUnclippedBoundsInRoot()
         val toolbarBounds = tag("conversation_code_toolbar").getUnclippedBoundsInRoot()
         val codeBounds = tag("conversation_code_source").getUnclippedBoundsInRoot()
         val scrollContainers = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes()
         assertTrue("Expected scrollable container for FullCodePage", scrollContainers.isNotEmpty())
         val outerScrollBounds = compose.onAllNodes(hasScrollAction())[0].getUnclippedBoundsInRoot()
-
         assertEquals(pageBounds.left, outerScrollBounds.left)
         assertEquals(pageBounds.right, outerScrollBounds.right)
         assertEquals(toolbarBounds.bottom, outerScrollBounds.top)

@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.File
+import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -146,6 +147,23 @@ class SqliteDatabaseReaderTest {
         assertFalse(File(dir, "wal.sqlite-wal").exists())
         assertFalse(File(dir, "wal.sqlite-shm").exists())
         assertFalse(File(dir, "wal.sqlite-journal").exists())
+    }
+
+    @Test
+    fun opensThroughALinkedFolderButRefusesALinkedFile() = runTest {
+        val db = createDatabase("real.sqlite", "CREATE TABLE items (id INTEGER PRIMARY KEY)")
+        val links = temporary.newFolder().toPath()
+        val folder = Files.createSymbolicLink(links.resolve("folder"), db.parentFile!!.toPath())
+        val file = Files.createSymbolicLink(links.resolve("linked.sqlite"), db.toPath())
+
+        val throughFolder = File(folder.toFile(), db.name)
+        val inspect = SqliteDatabaseReader.inspectSchema(throughFolder)
+        assertTrue(inspect is SqliteInspectResult.Ready)
+        val table = (inspect as SqliteInspectResult.Ready).index.tables.single()
+        assertTrue(
+            SqliteDatabaseReader.readTablePage(throughFolder, table) is SqliteTableReadResult.Ready,
+        )
+        assertEquals(SqliteInspectResult.Corrupt, SqliteDatabaseReader.inspectSchema(file.toFile()))
     }
 
     @Test

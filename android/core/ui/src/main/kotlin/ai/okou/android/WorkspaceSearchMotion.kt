@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.Transition
@@ -27,7 +28,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 const val WorkspacePageExitMillis = 90
-const val WorkspaceSearchMotionMillis = OkouMotion.Medium1
+const val WorkspaceSearchMotionMillis = OkouMotion.transitionMillis
 
 @Composable
 fun rememberWorkspaceSearchTransition(
@@ -59,7 +60,7 @@ fun rememberWorkspaceSearchTransition(
             .collectLatest { (retired, progress) ->
                 when {
                     !animate -> state.snapTo(searchActive)
-                    progress != null -> state.seekTo(OkouMotion.Standard.transform(progress), false)
+                    progress != null -> state.seekTo(OkouMotion.standard.transform(progress), false)
                     // Ownership can change during a rewind, when progress is already absent.
                     retired && !state.targetState -> state.snapTo(searchActive)
                     searchActive == state.currentState && searchActive != state.targetState ->
@@ -77,7 +78,7 @@ fun rememberWorkspaceSearchTransition(
                                 animationSpec =
                                     tween(
                                         (WorkspaceSearchMotionMillis * fraction.value).roundToInt(),
-                                        easing = OkouMotion.Standard,
+                                        easing = OkouMotion.standard,
                                     ),
                             )
                             rewind.cancelAndJoin()

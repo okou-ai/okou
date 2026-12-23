@@ -99,13 +99,13 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
         render()
         val signOut = text("Sign out").performScrollTo().focus(assertSuccess = false)
         signOut.assertIsFocused().press(Key.Enter)
-        text("Sign out?").assertIsDisplayed()
+        text("Sign out of Okou?").assertIsDisplayed()
         compose.runOnIdle {
             windowFocused = false
             focus.clearFocus(force = true)
         }
         text("Cancel").performTouchInput { click() }
-        text("Sign out?").assertDoesNotExist()
+        text("Sign out of Okou?").assertDoesNotExist()
         compose.runOnIdle {
             mode = InputMode.Touch
             windowFocused = true
