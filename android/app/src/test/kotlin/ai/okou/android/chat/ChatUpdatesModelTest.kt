@@ -40,7 +40,8 @@ class ChatUpdatesModelTest {
             )
         runCurrent()
         assertEquals(RealtimePhase.Connected, owner.phase.value)
-        assertTrue(reads > disconnected)
+        assertEquals(disconnected + 1, reads)
+        assertEquals(1, external.opened.get())
         owner.close()
         runCurrent()
         assertEquals(external.opened.get(), external.closed.get())
@@ -81,8 +82,13 @@ class ChatUpdatesModelTest {
         cleanup.complete(Unit)
         runCurrent()
         assertEquals(2, observers.size)
-        observers.last()(RealtimeSnapshot(RealtimePhase.Connected, 1))
+        val reconnected =
+            RealtimeSnapshot(RealtimePhase.Connected, 1, changes = ChatChanges(list = true))
+        val afterRestart = reads
+        old(reconnected)
+        observers.last()(reconnected)
         runCurrent()
+        assertEquals(afterRestart + 1, reads)
         assertEquals(RealtimePhase.Connected, owner.phase.value)
         val before = reads
         active = false

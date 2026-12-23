@@ -121,7 +121,7 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
                 runCurrent()
                 val ready = session.readyWorkspace()
                 assertSame(cached.entries.connectors, ready.connectors)
-                ready.chats.updates.foreground(true)
+                ready.updates.foreground(true)
                 runCurrent()
                 exercise(session, resources, api)
             }
