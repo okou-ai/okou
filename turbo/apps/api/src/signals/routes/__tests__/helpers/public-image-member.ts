@@ -6,7 +6,6 @@ import { setupApp } from "../../../../__tests__/test-helpers";
 import { createAppWithRoutes } from "../../../../app-factory-core";
 import { now } from "../../../../lib/time";
 import { server } from "../../../../mocks/server";
-import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../../utils";
 import { billingStatusRoutes } from "../../billing-status";
 import { webhooksBuiltInGenerationRoutes } from "../../webhooks-built-in-generations";
@@ -93,7 +92,6 @@ export async function createPublicImageMember(
           errors.push(result.error);
         }
       }
-      await settle(flushApiTasksForTest);
       for (const callback of callbacks) {
         await settle(async () => {
           const url = new URL(callback);
@@ -112,7 +110,6 @@ export async function createPublicImageMember(
           expect(response.status).toBe(200);
         });
       }
-      await settle(flushApiTasksForTest);
       if (errors.length) {
         throw new AggregateError(errors, "Image provider cleanup failed");
       }
@@ -153,7 +150,6 @@ export async function createPublicImageMember(
         [200],
         owner.run,
       );
-      await flushApiTasksForTest();
     }
     createRouteMocks(context).clerk.session(actor.userId, orgId, actor.orgRole);
     const status = await accept(

@@ -17,7 +17,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -156,7 +155,6 @@ async function failedRunReads(
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
   );
-  await flushApiTasksForTest();
   const [{ events }, rows, outcome] = await Promise.all([
     fixture.chat.listThreadEvents(owner.actor, sent.body.threadId),
     fixture.chat.listThreadEventRows(owner.actor, sent.body.threadId),
@@ -339,7 +337,6 @@ describe("CHAT-02: failed chat callbacks", () => {
       await fixture.completeChatRunOk(retry.runId, {
         authorization: `Bearer ${retry.sandboxToken}`,
       });
-      await flushApiTasksForTest();
       await expect(
         runs.readThreadRunOutcome(owner.actor, reads.threadId, retry.runId),
       ).resolves.toMatchObject({ status: "completed" });
@@ -412,7 +409,6 @@ async function completedRunWithDevice(
   const run = await launch(owner, "Prepare the weekly summary");
   await beforeCompletion({ owner, threadId: run.threadId });
   await fixture.completeChatRunOk(run.runId, run.headers);
-  await flushApiTasksForTest();
   return apns.requests.map((request) => {
     return request.payload;
   });
@@ -501,7 +497,6 @@ describe("CHAT-02: chat output extraction and terminal callbacks", () => {
       await fixture.completeChatRunOk(run.runId, run.headers, {
         lastEventSequence: 0,
       });
-      await flushApiTasksForTest();
       const [{ events }, thread] = await Promise.all([
         fixture.chat.listThreadEvents(owner.actor, run.threadId),
         fixture.chat.requestReadThreadMetadata(
@@ -549,7 +544,6 @@ describe("CHAT-02: chat output extraction and terminal callbacks", () => {
       await fixture.completeChatRunOk(run.runId, run.headers, {
         lastEventSequence: 1,
       });
-      await flushApiTasksForTest();
       const outputs = await runOutputs(owner, run.threadId, run.runId);
       expect(
         outputs.map((output) => {
@@ -596,7 +590,6 @@ describe("CHAT-02: chat output extraction and terminal callbacks", () => {
       await fixture.completeChatRunOk(run.runId, run.headers, {
         lastEventSequence: 3,
       });
-      await flushApiTasksForTest();
       const outputs = await runOutputs(owner, run.threadId, run.runId);
       expect(
         outputs.map(({ content, runEventId, sequenceNumber }) => {
@@ -722,17 +715,22 @@ describe("CHAT-02: queued input after terminal callbacks", () => {
         },
       });
       const run = await runWithQueuedMessage(owner, queued);
+      const cancellationStarted = createDeferredPromise<void>(context.signal);
       if (order === "after") {
         // Keep the cancellation callback pending until the Runner has the prompt.
         context.mocks.ably.publish.mockImplementation((event) => {
-          return event === "cancel"
-            ? replacementReceived.promise
-            : Promise.resolve();
+          if (event === "cancel") {
+            cancellationStarted.resolve();
+            return replacementReceived.promise;
+          }
+          return Promise.resolve();
         });
       }
-      await runs.requestCancelRun(owner.actor, run.runId, [200]);
+      const cancellation = runs.requestCancelRun(owner.actor, run.runId, [200]);
       if (order === "before") {
-        await flushApiTasksForTest();
+        await cancellation;
+      } else {
+        await cancellationStarted.promise;
       }
       const completed = await webhooks.requestAgentComplete(
         {
@@ -743,8 +741,8 @@ describe("CHAT-02: queued input after terminal callbacks", () => {
         run.headers,
         [200],
       );
+      await cancellation;
       expect(completed.body).toStrictEqual({ success: true, status: "failed" });
-      await flushApiTasksForTest();
       const replacement = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(replacement.runId, replacement.sandboxToken);
       expect(publishedChannelMessages(context.mocks, "cancel")).toContainEqual({
@@ -804,7 +802,6 @@ async function completedThenRunning(owner: ChatOwner) {
   owner.rememberExecution(first.runId, first.sandboxToken);
   const firstHeaders = { authorization: `Bearer ${first.sandboxToken}` };
   await fixture.completeChatRunOk(first.runId, firstHeaders);
-  await flushApiTasksForTest();
   await accept(
     fixture.chat.requestSendEvent(
       owner.actor,
@@ -934,7 +931,6 @@ describe("CHAT-02: auto-send across a model switch", () => {
         [201],
       );
       await fixture.completeChatRunOk(second.runId, second.headers);
-      await flushApiTasksForTest();
       const resumed = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(resumed.runId, resumed.sandboxToken);
       expect(resumed.prompt).toBe("Compare it with the DOM approach");
@@ -980,7 +976,6 @@ describe("CHAT-02: auto-send across a model switch", () => {
       await fixture.completeChatRunOk(second.runId, second.headers, {
         lastEventSequence: 0,
       });
-      await flushApiTasksForTest();
       const { events } = await fixture.chat.listThreadEvents(
         owner.actor,
         threadId,
@@ -1036,7 +1031,6 @@ async function completedNotifications(presenceOrg: "same-org" | "other-org") {
   await fixture.completeChatRunOk(run.runId, run.headers, {
     lastEventSequence: 0,
   });
-  await flushApiTasksForTest();
   const { events } = await fixture.chat.listThreadEvents(
     owner.actor,
     run.threadId,
@@ -1139,7 +1133,6 @@ describe("CHAT-02: completed chat callback notifications", () => {
       await fixture.completeChatRunOk(run.runId, run.headers, {
         lastEventSequence: 0,
       });
-      await flushApiTasksForTest();
 
       const ownRequest = `${request}[Q3 plan](/chats/${linked.id})`;
       expect(
@@ -1172,7 +1165,6 @@ describe("CHAT-02: auto-send after failures", () => {
       const s3 = installS3Fixture(context);
       const anchor = await launch(owner, "Anchor the conversation");
       await fixture.completeChatRunOk(anchor.runId, anchor.headers);
-      await flushApiTasksForTest();
       const filename = "request-notes.txt";
       const fileId = await uploadTemplateFile(
         context,
@@ -1215,7 +1207,6 @@ describe("CHAT-02: auto-send after failures", () => {
         { authorization: `Bearer ${failed.sandboxToken}` },
         [200],
       );
-      await flushApiTasksForTest();
 
       const probeText = "What happened to my last request?";
       await accept(
@@ -1262,7 +1253,6 @@ describe("CHAT-02: native badge updates", () => {
       await registerIosPush(context, { userId: owner.actor.userId, orgId });
       const run = await launch(owner, "Prepare the weekly summary");
       await fixture.completeChatRunOk(run.runId, run.headers);
-      await flushApiTasksForTest();
       const { actor } = owner;
       const changes = [
         () => {
@@ -1297,7 +1287,6 @@ describe("CHAT-02: native badge updates", () => {
       ];
       for (const change of changes) {
         await change();
-        await flushApiTasksForTest();
       }
       const payloads = apns.requests.map((request) => {
         return request.payload;
@@ -1339,7 +1328,6 @@ describe("CHAT-02: completed chat callback concurrency", () => {
       );
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
       await fixture.completeChatRunOk(first.runId, first.headers);
-      await flushApiTasksForTest();
       const pending = await fixture.chat.listThreadEventRows(
         owner.actor,
         first.threadId,
@@ -1377,7 +1365,6 @@ describe("CHAT-02: completed chat callback concurrency", () => {
 async function denseRunInThread(owner: ChatOwner) {
   const anchor = await launch(owner, "Anchor the dense conversation");
   await fixture.completeChatRunOk(anchor.runId, anchor.headers);
-  await flushApiTasksForTest();
   const densePrompt = "Stream a long numbered checklist";
   await accept(
     fixture.chat.requestSendEvent(
@@ -1436,7 +1423,6 @@ describe("CHAT-02: dense output across event pages", () => {
       await fixture.completeChatRunOk(dense.runId, headers, {
         lastEventSequence: 204,
       });
-      await flushApiTasksForTest();
       const { events } = await fixture.chat.listThreadEvents(
         owner.actor,
         threadId,
@@ -1464,7 +1450,6 @@ describe("CHAT-02: dense output across event pages", () => {
       expect(probe.continueSession).toBeTruthy();
       const probeHeaders = { authorization: `Bearer ${probe.sandboxToken}` };
       await fixture.completeChatRunOk(probe.runId, probeHeaders);
-      await flushApiTasksForTest();
       await expect(
         runs.readThreadRunOutcome(owner.actor, threadId, probe.runId),
       ).resolves.toMatchObject({ status: "completed" });
@@ -1488,7 +1473,6 @@ describe("CHAT-02: dense output across event pages", () => {
         headers,
         [200],
       );
-      await flushApiTasksForTest();
       const { events } = await fixture.chat.listThreadEvents(
         owner.actor,
         threadId,
@@ -1561,7 +1545,6 @@ describe("CHAT-02: queued input after a failed Run", () => {
       const s3 = installS3Fixture(context);
       const first = await launch(owner, "Start the research notes");
       await fixture.completeChatRunOk(first.runId, first.headers);
-      await flushApiTasksForTest();
       fixture.chatCallbacks.enableVapid();
       const upload = async (filename: string, body: string) => {
         const id = await uploadTemplateFile(
@@ -1608,7 +1591,6 @@ describe("CHAT-02: queued input after a failed Run", () => {
         authorization: `Bearer ${failing.sandboxToken}`,
       };
       await webhooks.requestAgentComplete(failure, failingHeaders, [200]);
-      await flushApiTasksForTest();
       const resent = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(resent.runId, resent.sandboxToken);
       expect(resent.prompt).toContain(queuedText);
@@ -1634,7 +1616,6 @@ describe("CHAT-02: queued input after a failed Run", () => {
       const laterText = "Then compare both notes";
       await send({ prompt: laterText });
       await webhooks.requestAgentComplete(failure, failingHeaders, [200]);
-      await flushApiTasksForTest();
       expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
       await expect(
         promptRuns(owner, first.threadId, laterText),
@@ -1704,7 +1685,6 @@ describe("CHAT-02: generated follow-ups", () => {
       await fixture.completeChatRunOk(firstRun.runId, {
         authorization: `Bearer ${firstRun.sandboxToken}`,
       });
-      await flushApiTasksForTest();
       const secondEventId = randomUUID();
       await accept(
         fixture.chat.requestSendEvent(
@@ -1737,7 +1717,6 @@ describe("CHAT-02: generated follow-ups", () => {
       await fixture.completeChatRunOk(second.runId, secondHeaders, {
         lastEventSequence: 0,
       });
-      await flushApiTasksForTest();
       const userEventId = await latestInputEventId(owner.actor, threadId);
       const suggested = await suggestFollowup(
         owner.actor,
@@ -1811,8 +1790,16 @@ describe("CHAT-02: native push envelope", () => {
       apns.responses.push({ status: 410, reason: "Unregistered", pause: true });
       const first = await launch(owner, "Prepare the board update");
       const arrived = apns.nextRequest();
-      await fixture.completeChatRunOk(first.runId, first.headers);
-      await arrived;
+      const completion = fixture.completeChatRunOk(first.runId, first.headers);
+      const firstResult = await Promise.race([
+        arrived.then(() => {
+          return "delivery";
+        }),
+        completion.then(() => {
+          return "response";
+        }),
+      ]);
+      expect(firstResult).toBe("delivery");
       const newToken = "ef".repeat(32);
       await registerIosPush(context, actor, {
         installationId: binding.installationId,
@@ -1820,7 +1807,7 @@ describe("CHAT-02: native push envelope", () => {
         deviceToken: newToken,
       });
       apns.reply();
-      await flushApiTasksForTest();
+      await completion;
 
       apns.responses.push({ status: 410, reason: "Unregistered" });
       const second = await launch(owner, "Retry the board update");
@@ -1829,10 +1816,8 @@ describe("CHAT-02: native push envelope", () => {
         second.headers,
         [200],
       );
-      await flushApiTasksForTest();
       const third = await launch(owner, "Share the board update");
       await fixture.completeChatRunOk(third.runId, third.headers);
-      await flushApiTasksForTest();
 
       expect(apns.requests).toHaveLength(2);
       const [completed, failed] = apns.requests;
@@ -1910,7 +1895,6 @@ async function completedOutputs(
   await fixture.completeChatRunOk(run.runId, run.headers, {
     lastEventSequence,
   });
-  await flushApiTasksForTest();
   const outputs = await runOutputs(owner, run.threadId, run.runId);
   return {
     run,
@@ -1983,7 +1967,6 @@ describe("CHAT-02: assistant output extraction fallbacks", () => {
       await fixture.completeChatRunOk(run.runId, run.headers, {
         lastEventSequence: 2,
       });
-      await flushApiTasksForTest();
       await webhooks.requestAgentEvents(
         {
           runId: run.runId,
@@ -1994,7 +1977,6 @@ describe("CHAT-02: assistant output extraction fallbacks", () => {
         run.headers,
         [200],
       );
-      await flushApiTasksForTest();
       // Only output messages are replies; a framework result never becomes one.
       const outputs = await runOutputs(owner, run.threadId, run.runId);
       expect(outputs).toStrictEqual([]);
@@ -2108,7 +2090,6 @@ describe("CHAT-02: terminal callbacks after earlier revisits", () => {
       await fixture.completeChatRunOk(run.runId, run.headers, {
         lastEventSequence: 0,
       });
-      await flushApiTasksForTest();
       const outputs = await runOutputs(owner, run.threadId, run.runId);
       expect(
         outputs.map((output) => {
@@ -2131,7 +2112,6 @@ describe("CHAT-02: terminal callbacks after earlier revisits", () => {
         ),
       ).not.toHaveLength(0);
       await fixture.chat.requestDeleteThread(owner.actor, run.threadId, [204]);
-      await flushApiTasksForTest();
       await expect(
         runs.readRunnerCancellation(
           run.sandboxToken,
@@ -2169,7 +2149,6 @@ describe("CHAT-02: terminal callbacks after earlier revisits", () => {
       await fixture.completeChatRunOk(run.runId, run.headers, {
         lastEventSequence: 0,
       });
-      await flushApiTasksForTest();
       const { events } = await fixture.chat.listThreadEvents(
         owner.actor,
         run.threadId,
@@ -2219,7 +2198,6 @@ describe("CHAT-02: terminal callbacks after earlier revisits", () => {
       await fixture.completeChatRunOk(run.runId, run.headers, {
         lastEventSequence: 0,
       });
-      await flushApiTasksForTest();
       expect(
         context.mocks.webpush.sendNotification.mock.calls.map((call) => {
           return JSON.parse(String(call[1])) as unknown;
@@ -2259,7 +2237,6 @@ describe("CHAT-02: terminal callbacks after earlier revisits", () => {
       await fixture.completeChatRunOk(run.runId, run.headers, {
         lastEventSequence: 0,
       });
-      await flushApiTasksForTest();
       const { events } = await fixture.chat.listThreadEvents(
         owner.actor,
         run.threadId,
@@ -2307,7 +2284,6 @@ async function archivedTerminal(
       [200],
     );
   }
-  await flushApiTasksForTest();
   const [{ events }, sidebar] = await Promise.all([
     fixture.chat.listThreadEvents(owner.actor, run.threadId),
     fixture.chat.requestReadThreadMetadata(owner.actor, run.threadId, [200]),
@@ -2433,7 +2409,6 @@ async function expectMutedArchivedTerminal(terminal: "complete" | "fail") {
       [200],
     );
   }
-  await flushApiTasksForTest();
   await expect(indicators()).resolves.toStrictEqual({
     state: undefined,
     unreadAt: undefined,
@@ -2446,7 +2421,6 @@ async function expectMutedArchivedTerminal(terminal: "complete" | "fail") {
   await expect(unarchivedEvents(actor, run.threadId)).resolves.toHaveLength(0);
   await fixture.chat.requestMarkAllThreadsRead(actor, [204]);
   await fixture.chat.requestSetThreadMuted(actor, run.threadId, false, [204]);
-  await flushApiTasksForTest();
   await expect(indicators()).resolves.toMatchObject({ state: "unread" });
   await expect(thread()).resolves.toStrictEqual({
     archived: true,
@@ -2504,7 +2478,6 @@ describe("CHAT-02: workflow and email follow-ups", () => {
       await fixture.completeChatRunOk(run.runId, run.headers, {
         lastEventSequence: 0,
       });
-      await flushApiTasksForTest();
       const userEventId = await latestInputEventId(owner.actor, run.threadId);
       const suggested = await suggestFollowup(
         owner.actor,
@@ -2577,7 +2550,6 @@ async function expectPresentedRunFailure(
       [200],
     );
   }
-  await flushApiTasksForTest();
   expect(
     channelsPublishedTo(context.mocks, `chatThreadMessageCreated:${threadId}`),
   ).not.toHaveLength(0);
@@ -2839,7 +2811,6 @@ describe("CHAT-02: completed chat callback chain", () => {
       await fixture.completeChatRunOk(first.runId, first.headers, {
         lastEventSequence: 0,
       });
-      await flushApiTasksForTest();
       const resent = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(resent.runId, resent.sandboxToken);
       const [{ events }, rows, thread] = await Promise.all([

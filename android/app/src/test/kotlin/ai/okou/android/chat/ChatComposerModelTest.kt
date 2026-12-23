@@ -1411,6 +1411,31 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun targetedRefreshKeepsNewerTypingForTheSavedDraftAndTheNextSend() =
+        check { service, store, create ->
+            service.drafts[existingRemote] = plainDraftDocument("Original")
+            val model = openModel(create)
+            val read = service.gate()
+            service.draftRead = {
+                read.await()
+                plainDraftDocument("Remote edit")
+            }
+            model.draftChanged(CHAT_PERSONAL)
+            runCurrent()
+            assertEquals(ComposerSync.Loading, model.sync())
+            model.edit(existing, "Keep typing")
+            read.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals("Keep typing", model.entry().text)
+            assertEquals("Keep typing", service.draftText())
+            assertFalse(store.journal().drafts.getValue(existing.key).dirty)
+            model.send(existing)
+            runCurrent()
+            assertEquals("Keep typing", service.requests.single().prompt)
+        }
+
+    @Test
     fun replacingAnOversizedAttachmentPreservesItsSlotAndUploadedSibling() =
         check { service, store, create ->
             service.enableAttachments()
@@ -1990,6 +2015,78 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             assertNull(second.entry(real).pending)
             assertEquals(Disposition.Accepted, second.entry(real).receipt!!.disposition)
             assertEquals(second.uiState.value.journal, store.journal())
+        }
+
+    @Test
+    fun recoveringAProjectDraftDoesNotReopenAnEarlierAcceptedChat() =
+        checkOpened(homeTarget) { service, store, model ->
+            editAndSend(model, homeTarget, "First chat")
+            val first = service.firstInputs.single()
+            val thread = ComposerTarget(first.clientThreadId)
+            model.edit(homeTarget, "Follow-up for the first chat")
+            model.beginNew(CHAT_PROJECT)
+            model.open(projectTarget)
+            runCurrent()
+            model.edit(projectTarget, "Unsent project draft")
+            assertEquals(first.clientThreadId, model.entry(homeTarget).createdThreadId)
+
+            assertTrue(model.recoverDeletedProjectDraft(projectTarget) { it == CHAT_PROJECT })
+            assertEquals("Unsent project draft", model.entry(homeTarget).text)
+            assertTrue(model.canSend(homeTarget))
+            assertEquals("Follow-up for the first chat", model.entry(thread).text)
+            assertEquals(first.clientEventId, model.entry(thread).receipt?.eventId)
+            advanceUntilIdle()
+            val saved = store.journal()
+            assertEquals("Unsent project draft", saved.drafts.getValue(homeTarget.key).text)
+            assertEquals("Follow-up for the first chat", saved.drafts.getValue(thread.key).text)
+            assertNull(saved.entries[homeTarget.key]?.createdThreadId)
+        }
+
+    @Test
+    fun recoveringAProjectDraftKeepsItsNewDestinationAfterAnEarlierHomeRejection() =
+        checkOpened(homeTarget) { service, store, model ->
+            val unavailable = "44444444-4444-4444-8444-555555555555"
+            val accept = service.firstWrite
+            service.firstWrite = { throw httpError(404, "PROJECT_DESTINATION_UNAVAILABLE") }
+            editAndSend(model, homeTarget, "Keep this draft", DraftSendDestination(unavailable))
+            assertFalse(model.recoverDeletedProjectDraft(homeTarget) { it == unavailable })
+            assertFalse(model.canSend(homeTarget))
+
+            model.beginNew(CHAT_PROJECT)
+            model.open(projectTarget)
+            runCurrent()
+            val selected = DraftSendDestination(projectName = "Interviews")
+            model.selectDestination(projectTarget, selected)
+            assertTrue(model.recoverDeletedProjectDraft(projectTarget) { it == CHAT_PROJECT })
+            advanceUntilIdle()
+            assertTrue(model.canSend(homeTarget))
+            assertEquals(selected, store.journal().entries.getValue(homeTarget.key).sendDestination)
+
+            service.firstWrite = accept
+            model.send(homeTarget)
+            runCurrent()
+            val sent = service.firstInputs.last()
+            assertEquals("Keep this draft", sent.prompt)
+            assertEquals("Interviews", (sent.destination as NewProjectDest).name)
+        }
+
+    @Test
+    fun deletingTheDestinationDuringSendKeepsTheFirstInputAndItsFollowUpTogether() =
+        checkOpened(projectTarget) { service, _, model ->
+            val receipt = service.holdFirstInput()
+            editAndSend(model, projectTarget, "First input")
+            val request = service.firstInputs.single()
+            model.edit(projectTarget, "Follow-up")
+            fun recover() = model.recoverDeletedProjectDraft(projectTarget) { it == CHAT_PROJECT }
+            assertFalse(recover())
+            assertEquals("Follow-up", model.entry(projectTarget).text)
+
+            receipt.complete(Unit)
+            runCurrent()
+            assertFalse(recover())
+            assertEquals(request.clientThreadId, model.entry(projectTarget).createdThreadId)
+            assertEquals("Follow-up", model.entry(ComposerTarget(request.clientThreadId)).text)
+            assertEquals(listOf(request), service.firstInputs)
         }
 
     @Test

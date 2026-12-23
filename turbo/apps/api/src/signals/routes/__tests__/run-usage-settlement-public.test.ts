@@ -17,7 +17,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { usageMembersRoutes } from "../usage-members";
@@ -151,7 +150,6 @@ test(
     expect(ended.body).toStrictEqual({ success: true, status: "completed" });
     expect(first.body).toStrictEqual({ success: true });
     expect(second.body).toStrictEqual({ success: true });
-    await flushApiTasksForTest();
     const beforeReplay = await usage(scene);
     expect(beforeReplay.body.runs).toStrictEqual([
       {
@@ -199,7 +197,6 @@ test(
     await expect(complete(reported)).resolves.toMatchObject({
       body: { success: true, status: "completed" },
     });
-    await flushApiTasksForTest();
 
     const quiet = await launchUsageRun(
       reported.owner,
@@ -209,7 +206,6 @@ test(
     await expect(complete(quiet)).resolves.toMatchObject({
       body: { success: true, status: "completed" },
     });
-    await flushApiTasksForTest();
 
     const [settled, noUsage, wrongChat] = await Promise.all([
       usage(reported),
@@ -249,7 +245,6 @@ test(
       3,
     );
     await runs.requestCancelRun(scene.actor, scene.run.runId, [200]);
-    await flushApiTasksForTest();
     expect((await runs.readBillingStatus(scene.actor)).credits).toBe(
       before - 3,
     );
@@ -259,7 +254,6 @@ test(
       scene.headers,
       [200],
     );
-    await flushApiTasksForTest();
     expect((await runs.readBillingStatus(scene.actor)).credits).toBe(
       before - 3,
     );
@@ -288,7 +282,6 @@ test(
     await expect(complete(scene)).resolves.toMatchObject({
       body: { success: true, status: "completed" },
     });
-    await flushApiTasksForTest();
 
     const usageRecordApi = setupApp({ context, routes: usageRecordRoutes })(
       usageRecordContract,

@@ -107,7 +107,8 @@ assert pathlib.Path(os.environ['TRANSCRIPT']).read_text().splitlines() == [
 sys.exit('An error occurred (NoSuchKey) when calling the GetObject operation')
 """)
     aws.chmod(0o755)
-    for definition, job in [(release, 'publish-android'), (manual, 'build-release-apk')]:
+    for definition, job in [(release, 'publish-android'), (release, 'publish-android-play'),
+                            (manual, 'build-release-apk')]:
         restore, = (s for s in definition[job]['steps'] if s.get('id') == 'gradle-r2')
         bindings = resolve(definition, tmp)
         lines, outputs = run(restore, bindings, tmp)

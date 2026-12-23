@@ -510,11 +510,6 @@ export function ThreeColumnSearchDialog({
     trimmedQuery,
   );
   const showNoResults = !visibleSearching && resultCount === 0;
-  const selectThread = (threadId: string) => {
-    onOpenChange(false);
-    onSelectChatThread(threadId);
-  };
-
   return (
     <CommandDialog
       open
@@ -555,7 +550,7 @@ export function ThreeColumnSearchDialog({
             threadMatches[index]?.id ??
             visibleMessages[index - threadMatches.length]?.thread.id;
           if (threadId) {
-            selectThread(threadId);
+            onSelectChatThread(threadId);
           }
         }}
       >
@@ -587,7 +582,7 @@ export function ThreeColumnSearchDialog({
               messages={visibleMessages}
               searching={visibleSearching}
               showNoResults={showNoResults}
-              onSelectChatThread={selectThread}
+              onSelectChatThread={onSelectChatThread}
             />
           </>
         )}

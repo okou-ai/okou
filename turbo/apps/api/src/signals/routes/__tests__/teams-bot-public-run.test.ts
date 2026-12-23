@@ -21,7 +21,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadRoutes } from "../chat-threads";
 import { integrationsTeamsDownloadFileRoutes } from "../integrations-teams-download-file";
 import { teamsBotRoutes } from "../teams-bot";
@@ -122,7 +121,6 @@ async function deliver(activity: Record<string, unknown>) {
     }),
     [200],
   );
-  await flushApiTasksForTest();
   return response.body;
 }
 
@@ -144,7 +142,6 @@ async function complete(execution: RunnerExecutionInput) {
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
   );
-  await flushApiTasksForTest();
 }
 
 function downloadAttachment(id: string, name: string) {
@@ -366,7 +363,6 @@ function teamsInbox() {
       expect(
         redirect && new URL(redirect).searchParams.get("error"),
       ).toBeNull();
-      await flushApiTasksForTest();
     }
     if (confirm) {
       await deliver(personal("/connect", `identity-${installation.fixtureId}`));
@@ -693,7 +689,6 @@ test(
       { authorization: `Bearer ${first.sandboxToken}` },
       [200],
     );
-    await flushApiTasksForTest();
     const notices = inbox.userNotices().filter((text) => {
       return text?.includes(notice);
     });
@@ -897,7 +892,6 @@ test(
       { type: "text", text: `@Nova ${secondText}` },
     ]);
     await createChatFilesBddApi(context).deleteThread(actor, threadOf(initial));
-    await flushApiTasksForTest();
   },
 );
 
@@ -1450,7 +1444,6 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushApiTasksForTest();
     expect(ping.body).toStrictEqual({ ok: true });
     expect(tokenRequests).toBe(0);
     expect(emitted).toStrictEqual([]);
@@ -1608,7 +1601,6 @@ test(
       [200],
     );
     expect(completed.body).toMatchObject({ status: "failed" });
-    await flushApiTasksForTest();
     const notices = inbox.userNotices().filter((notice) => {
       return notice?.includes("?settings=billing");
     });
@@ -1772,7 +1764,6 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushApiTasksForTest();
 
     const switchActionData = inbox.messages
       .flatMap(({ body }) => {
@@ -1850,7 +1841,6 @@ test(
       }),
     );
     expect(ownerResult.task.value).toContain("Switched to Okou");
-    await flushApiTasksForTest();
     const continuedRun = await fixture.next();
     expect(threadOf(continuedRun)).toBe(threadId);
     await expect(

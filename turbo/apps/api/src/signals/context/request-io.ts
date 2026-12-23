@@ -1,23 +1,33 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { ApiContinuation, WakeApiTask } from "../../lib/api-continuation";
 import { singleton } from "../../lib/singleton";
 import { monotonicNow } from "../../lib/time";
 import { isAbortError, settleIncludingAbort } from "../utils";
 
-/**
- * Per-invocation concurrency for speculative reads and disposable I/O only.
- * Start work alongside the critical path, observe rejection immediately and
- * join every branch before returning. Business delivery needs a durable owner.
- */
+/** Concurrent branches belong to the request, including nested publications. */
 class RequestIO {
-  constructor(readonly wake?: WakeApiTask) {}
+  private readonly required: Promise<
+    Awaited<ReturnType<typeof settleIncludingAbort>>
+  >[] = [];
 
-  readonly jobs: ApiContinuation[] = [];
-
-  // A job is a data-only intent. The owner persists the batch before returning.
-  enqueue(input: ApiContinuation) {
-    this.jobs.push(input);
+  // Observe rejection immediately while allowing independent operations to overlap.
+  // The HTTP handler joins all siblings before propagating the first failure.
+  join(work: Promise<unknown>) {
+    this.required.push(settleIncludingAbort(work));
   }
+
+  async finishRequired() {
+    let failure: { error: unknown } | undefined;
+    while (this.required.length) {
+      const batch = await Promise.all(this.required.splice(0));
+      failure ??= batch.find((result) => {
+        return !result.ok;
+      });
+    }
+    if (failure) {
+      throw failure.error;
+    }
+  }
+
   private readonly reads = new Set<Promise<unknown>>();
   private readonly pending: Promise<unknown>[] = [];
   private hintFailures = 0;
@@ -82,40 +92,16 @@ export interface InvocationMetrics {
 
 export function runInvocation<T>(
   work: () => Promise<T>,
-  admit: (
-    jobs: readonly ApiContinuation[],
-    wake: WakeApiTask | undefined,
-    deadline: AbortSignal,
-  ) => Promise<void>,
-  wake?: WakeApiTask,
   onComplete?: (metrics: InvocationMetrics) => Promise<void> | undefined,
 ): Promise<T> {
-  const io = new RequestIO(wake);
+  const io = new RequestIO();
   return invocation().run(io, async () => {
     const result = await settleIncludingAbort(work);
     const joinStarted = monotonicNow();
-    // Publish even when a later statement failed. A committed input, released
-    // slot or admitted ingress can still need its own independent wake.
-    const admission = await settleIncludingAbort(async () => {
-      // Commit the initial batch without waiting on disposable I/O. The
-      // second pass also captures intents registered by a joined branch.
-      do {
-        const jobs = io.jobs.splice(0);
-        const [published] = await Promise.all([
-          settleIncludingAbort(async () => {
-            if (jobs.length) {
-              // A committed mutation still needs its follow-up after a
-              // disconnect. Give each nonempty batch an independent deadline.
-              await admit(jobs, wake, AbortSignal.timeout(10_000));
-            }
-          }),
-          io.drain(),
-        ]);
-        if (!published.ok) {
-          throw published.error;
-        }
-      } while (io.jobs.length);
-    });
+    // A throwing handler can leave required work in flight. Always join it
+    // before releasing the invocation, preserving the handler's own error.
+    const joined = await settleIncludingAbort(io.finishRequired());
+    await io.drain();
     if (onComplete) {
       await settleIncludingAbort(() => {
         return onComplete({
@@ -127,8 +113,8 @@ export function runInvocation<T>(
     if (!result.ok) {
       throw result.error;
     }
-    if (!admission.ok) {
-      throw admission.error;
+    if (!joined.ok) {
+      throw joined.error;
     }
     return result.value;
   });

@@ -10,7 +10,6 @@ import { expect } from "vitest";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
-import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { joinAll } from "../../../utils";
 import { mcpConnectorsRoutes } from "../../mcp-connectors";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
@@ -120,7 +119,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     const actor = { ...bdd.user(), orgId: "org_" + randomUUID() };
     // The Runner is an HTTP fixture. Drain its work before the isolated
     // database is discarded. No shared queue needs to reclaim these Runs.
-    const owner = createFixtureOperationOwner(flushApiTasksForTest);
+    const owner = createFixtureOperationOwner();
     const { runs, runnerGroup: runnerGroupPromise } = sharedState();
     mockGmailConnectorOAuth({
       subject: actor.userId,

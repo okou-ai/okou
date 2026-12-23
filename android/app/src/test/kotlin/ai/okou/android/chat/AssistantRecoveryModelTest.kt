@@ -186,7 +186,7 @@ internal abstract class AssistantRecoveryTestFixture {
                         failure,
                         {},
                         recovery,
-                        chatList = list,
+                        sendActions = list?.composerSendActions(),
                     )
                     .also {
                         owners.put("composer", it)

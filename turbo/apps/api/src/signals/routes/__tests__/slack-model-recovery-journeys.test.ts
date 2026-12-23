@@ -11,7 +11,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { slackEventsRoutes } from "../slack-events";
 import { slackInteractiveRoutes } from "../slack-interactive";
@@ -92,7 +91,6 @@ async function complete(
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
   );
-  await flushApiTasksForTest();
 }
 
 async function slackInbox() {
@@ -144,7 +142,6 @@ async function slackInbox() {
   );
   runs.acceptStorageDownloads();
   slack.acceptSlackSessionHistoryDownloads();
-  await flushApiTasksForTest();
   slack.clearSlackCallHistory();
   const stamp = Math.floor(now() / 1000);
   const root = `${stamp}.000001`;
@@ -182,7 +179,6 @@ async function slackInbox() {
       }),
       [200],
     );
-    await flushApiTasksForTest();
   }
   await deliver("Prepare the release checklist");
   const first = await next();
@@ -255,7 +251,6 @@ async function slackInbox() {
       channel: { id: channel },
       actions: [action],
     });
-    await flushApiTasksForTest();
     const updated = views.update.mock.lastCall?.[0];
     const view = object({
       view: object({
@@ -503,7 +498,6 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushApiTasksForTest();
     const events = await readProjectedChatEvents(context, {
       threadId: threadOf(execution),
       headers: session(actor),

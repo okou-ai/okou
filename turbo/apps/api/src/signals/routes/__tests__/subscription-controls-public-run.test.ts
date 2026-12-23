@@ -15,7 +15,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { now } from "../../../lib/time";
 import { webhooksSubscriptionUsageRoutes } from "../webhooks-subscription-usage";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { meThirdPartySubscriptionsListRoutes } from "../me-model-providers-list";
@@ -140,7 +139,6 @@ async function subscriptionScene(addSecond = false) {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushApiTasksForTest();
     },
   };
 }

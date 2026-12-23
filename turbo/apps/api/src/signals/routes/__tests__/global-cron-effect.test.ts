@@ -94,7 +94,6 @@ import { server } from "../../../mocks/server";
 import { prepareIsolatedBaseline } from "../../../test-fixtures/case-database";
 import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise, joinAll } from "../../utils";
 import { auditEventsRoutes } from "../audit-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -367,7 +366,6 @@ describe("usage compaction", () => {
       await reportModelOutput(turn1.runId, exec1.sandboxToken, 10_000);
       await reportModelOutput(turn1.runId, exec1.sandboxToken, 20_000);
       await finishRun(turn1.runId, exec1.sandboxToken);
-      await flushApiTasksForTest();
 
       // Verify per-turn hot usage before compaction
       const hotUsage = await accept(
@@ -520,7 +518,6 @@ describe("usage compaction", () => {
           { authorization: `Bearer ${execution.sandboxToken}` },
           [200],
         );
-        await flushApiTasksForTest();
         return { ...turn, actor: owner.actor };
       };
       const readTurnUsage = async (turn: {
@@ -631,7 +628,6 @@ describe("chat event snapshots", () => {
     await sendAuto(owner, { ...input, threadId: source.threadId });
     const { id: threadId } = await chat.createThread(owner, { model: null });
     await sendAuto(owner, { ...input, threadId });
-    await flushApiTasksForTest();
 
     await expect(archive()).resolves.toMatchObject({
       snapshots: 1,
@@ -645,7 +641,6 @@ describe("chat event snapshots", () => {
     expect(missing.body.error.code).toBe("CHAT_EVENT_SNAPSHOT_NOT_FOUND");
 
     await sendAuto(owner, { threadId, prompt: "New message", model: null });
-    await flushApiTasksForTest();
     const { first, rows } = await coldStartRows(owner, threadId);
     expect(first.seqId).toBeGreaterThan(1);
     await archive();
@@ -670,7 +665,6 @@ describe("chat event snapshots", () => {
       clientEventId: nextId,
       model: null,
     });
-    await flushApiTasksForTest();
     const tail = await chat.listThreadEventRows(
       owner,
       threadId,
@@ -770,7 +764,6 @@ describe("chat event search projection", () => {
         },
         [201],
       );
-      await flushApiTasksForTest();
       await regularTickAfter(3);
 
       const beforeRevoke = await search(firstKeyword);
@@ -788,7 +781,6 @@ describe("chat event search projection", () => {
         },
         [201],
       );
-      await flushApiTasksForTest();
       await projectSearch();
 
       const afterRevoke = await search(firstKeyword);
@@ -804,7 +796,6 @@ describe("chat event search projection", () => {
         },
         [201],
       );
-      await flushApiTasksForTest();
       await projectSearch();
 
       await Promise.all([
@@ -825,7 +816,6 @@ describe("chat event search projection", () => {
           [201],
         ),
       ]);
-      await flushApiTasksForTest();
 
       const webhookEventsClient = operator(webhookEventsContract);
       const execution = await fixture.api.executionInput(runId);
@@ -853,7 +843,6 @@ describe("chat event search projection", () => {
         }),
         [200],
       );
-      await flushApiTasksForTest();
 
       const { events } = await fixture.chat.listThreadEvents(actor, threadId);
       const outputs = eventBackedContents(events, runId);
@@ -951,7 +940,6 @@ describe("chat thread run estimates", () => {
           },
           [201],
         );
-        await flushApiTasksForTest();
         const next = await fixture.api.nextSteerableInput(
           execution.sandboxToken,
           run.runId,
@@ -991,7 +979,6 @@ describe("chat thread run estimates", () => {
       ).toBe(0);
       mockNow(midnight);
       await fixture.completeChatRunOk(run.runId, sandboxHeaders);
-      await flushApiTasksForTest();
       expect(
         (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
       ).toBe(1);
@@ -1226,7 +1213,6 @@ describe("connector catalog preparation", () => {
         [200],
       );
       expect(initialSync.body.outcome).toBe("accepted");
-      await flushApiTasksForTest();
 
       const firstExecution = await launchAndComplete(
         runnerGroup,
@@ -1297,7 +1283,6 @@ describe("connector catalog preparation", () => {
       expect(thirdExecution.networkPolicies?.reap).toStrictEqual(
         secondExecution.networkPolicies?.reap,
       );
-      await flushApiTasksForTest();
 
       const rotatedVersion = `20261206-${randomUUID().slice(0, 8)}`;
       const rotatedFigmaSkillVersionId = createHash("sha256")
@@ -1386,7 +1371,6 @@ describe("connector catalog preparation", () => {
         runnerGroup,
         "Run 4 immediately after catalog generation rotation",
       );
-      await flushApiTasksForTest();
       expect(fourthExecution.secretConnectorMap?.RUNTIME_API_KEY).toBe(
         "runtime",
       );
@@ -1481,7 +1465,6 @@ describe("connector catalog preparation", () => {
       const initialSync = await catalog.sync();
       expect(initialSync.body.outcome).toBe("accepted");
       expect(ablyBatches).toStrictEqual([]);
-      await flushApiTasksForTest();
 
       const firstExecution = await launchAndComplete(
         runnerGroup,
@@ -1512,7 +1495,6 @@ describe("connector catalog preparation", () => {
         firstExecution.networkPolicies?.[firstCustomFirewall.firewall.name]
           ?.deny,
       ).toContain("chat:write");
-      await flushApiTasksForTest();
 
       const diagnostics = setupApp({ context, routes: connectorCheckRoutes })(
         connectorCheckContract,
@@ -1552,7 +1534,6 @@ describe("connector catalog preparation", () => {
         runnerGroup,
         "Run 2 after delisting Reap on rotated generation",
       );
-      await flushApiTasksForTest();
       expect(secondExecution.connectorRuntimeTargets).toStrictEqual([
         expect.objectContaining({
           kind: "custom",
@@ -1568,7 +1549,6 @@ describe("connector catalog preparation", () => {
         runnerGroup,
         "Run 3 with Reap still delisted",
       );
-      await flushApiTasksForTest();
       expect(thirdExecution.connectorRuntimeTargets).toStrictEqual(
         secondExecution.connectorRuntimeTargets,
       );
@@ -1642,7 +1622,6 @@ describe("Connector tool catalog promotion", () => {
       { authorization: "Bearer " + execution.sandboxToken },
       [200],
     );
-    await flushApiTasksForTest();
     const outcome = await workspace.owner.run(() => {
       return workspace.runs.readThreadRunOutcome(
         run.actor,
@@ -1664,7 +1643,6 @@ describe("Connector tool catalog promotion", () => {
     const start = now() - 46 * hour;
     async function sync() {
       expect((await setup.sync()).body.outcome).toBe("accepted");
-      await flushApiTasksForTest();
     }
     async function prune() {
       return (await accept(cron.prune(auth), [200])).body;
@@ -1779,7 +1757,6 @@ describe("Connector tool catalog promotion", () => {
       return (await accept(grants.get({ headers, query: target }), [200])).body;
     };
     expect((await setup.sync()).body.outcome).toBe("accepted");
-    await flushApiTasksForTest();
     const bdd = createBddApi(context);
     const workflows = createWorkflowsBddApi(context);
     const actor = bdd.user();
@@ -1892,7 +1869,6 @@ describe("Connector tool catalog promotion", () => {
       }),
       [200],
     );
-    await flushApiTasksForTest();
     const { firewalls } = catalogResponse.body;
     expect(firewalls.gmail?.apis).toMatchObject([
       { mcpEndpoint: "https://gmailmcp.googleapis.com/mcp/v1" },
@@ -2164,7 +2140,6 @@ describe("Connector tool catalog promotion", () => {
     )(connectorCatalogContract);
     const setup = workspaceCatalog(context);
     expect((await setup.sync()).body.outcome).toBe("accepted");
-    await flushApiTasksForTest();
     // All Runs must use the same promotion across mixed and Team workspaces.
     const mixed = await prepareWorkspace("mixed");
     const team = await prepareWorkspace("team");
@@ -2222,7 +2197,6 @@ describe("Connector tool catalog promotion", () => {
     )(connectorPermissionsContract);
     const catalog = workspaceCatalog(context, { gmailForward: true });
     expect((await catalog.sync()).body.outcome).toBe("accepted");
-    await flushApiTasksForTest();
     const connectors = createConnectorBddApi(context);
     const denied = await prepareWorkspace();
     createRouteMocks(context).clerk.session(
@@ -4115,14 +4089,12 @@ describe("user export publication", () => {
           accept(exportsApi.post({ headers, body: undefined }), [202]),
         ]);
         expect(second.body.jobId).toBe(first.body.jobId);
-        await flushApiTasksForTest();
         await accept(
           cron.process({
             headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
           }),
           [200],
         );
-        await flushApiTasksForTest();
 
         const status = await accept(
           exportsApi.get({ headers: signIn(owner) }),
@@ -4350,7 +4322,6 @@ describe("memory version retention", () => {
           existing: true,
         });
 
-        await flushApiTasksForTest();
         const sweeping = hoursLater(48, prune);
         const committing = (async () => {
           const keys = await Promise.race([
@@ -4414,7 +4385,6 @@ describe("memory version retention", () => {
         const checklistObjects = storedObjects(memory, checklist);
         expect(checklistObjects).toHaveLength(2);
         expect(storedObjects(memory, rollout)).toHaveLength(2);
-        await flushApiTasksForTest();
 
         // The replaced HEAD stays available during the one-day retention window.
         await hoursLater(12, prune);
@@ -4437,7 +4407,6 @@ describe("memory version retention", () => {
           versionId: checklist,
           existing: true,
         });
-        await flushApiTasksForTest();
 
         // A day after it left HEAD, retention removes it before the Run commits it.
         await hoursLater(48, prune);
@@ -4469,7 +4438,6 @@ describe("memory version retention", () => {
         );
         expect(committed.body).toMatchObject({ versionId: checklist });
         await memory.completePublication(reviver, checklist);
-        await flushApiTasksForTest();
 
         // The restored HEAD survives later sweeps; the version it replaced goes.
         await hoursLater(48, prune);
@@ -4507,7 +4475,6 @@ describe("memory version retention", () => {
           }),
         );
         await memory.publish(first, notes(CHECKLIST));
-        await flushApiTasksForTest();
         expect(warmed).toHaveLength(1);
 
         await hoursLater(48, () => {
@@ -4522,7 +4489,6 @@ describe("memory version retention", () => {
         const clear = await memory.startExecution("Remove all notes");
         const empty = await memory.publish(clear, []);
         expect(empty).toBe(first.memory.versionId);
-        await flushApiTasksForTest();
         expect(warmed).toHaveLength(1);
       });
     },
@@ -4583,7 +4549,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         status: "failed",
         failureReason: "unknown",
       });
-      await expect(ingest.completions(launched.runId)).resolves.toMatchObject([
+      expect(ingest.completions(launched.runId)).toMatchObject([
         {
           status: "timeout",
           orgId: setup.actor.orgId,
@@ -4877,7 +4843,6 @@ describe("proactive billing", () => {
           ),
           [201],
         );
-        await flushApiTasksForTest();
       }
       await sendManualMessage();
       const activityRun = await runs.nextReceivedExecution(group);
@@ -4913,7 +4878,6 @@ describe("proactive billing", () => {
         { authorization: `Bearer ${activityRun.sandboxToken}` },
         [200],
       );
-      await flushApiTasksForTest();
 
       expect((await runs.readBillingStatus(actor)).credits).toBeLessThanOrEqual(
         0,
@@ -5030,7 +4994,6 @@ describe("proactive billing", () => {
           { authorization: `Bearer ${run.sandboxToken}` },
           [200],
         );
-        await flushApiTasksForTest();
       }
       await completeProactiveRun(claimed);
 
@@ -5144,7 +5107,6 @@ describe("Morning Brief dispatch", () => {
         ),
         [201],
       );
-      await flushApiTasksForTest();
       if (!("threadId" in sent.body)) {
         throw new Error("Expected thread ID");
       }
@@ -5169,7 +5131,6 @@ describe("Morning Brief dispatch", () => {
       [200],
     );
     expect(cronRes.body.enqueued).toBeGreaterThanOrEqual(1);
-    await flushApiTasksForTest();
   }
 
   it(
@@ -5384,7 +5345,6 @@ describe("Morning Brief dispatch", () => {
         }),
         [200],
       );
-      await flushApiTasksForTest();
 
       const brief = await runs.nextReceivedExecution(group);
       expect(brief.runId).not.toBe(visible.runId);
@@ -5488,7 +5448,6 @@ describe("Morning Brief dispatch", () => {
           }),
           [200],
         );
-        await flushApiTasksForTest();
       }
       expect(completionInputs).toContainEqual(
         expect.stringContaining(visibleText),
@@ -5588,8 +5547,7 @@ describe("Nightly Learning", () => {
       mockNow(Date.UTC(2025, 0, 1, 2, 29, 50));
       const group = await runs.configureRunnerGroup({ maxConcurrent: 3 });
 
-      async function takeRun(threadId: string) {
-        await flushApiTasksForTest();
+      function takeRun(threadId: string) {
         const matches = runs
           .unobservedDispatches(group)
           .filter(({ executionContext: run }) => {
@@ -5629,7 +5587,6 @@ describe("Nightly Learning", () => {
         { authorization: `Bearer ${activity.sandboxToken}` },
         [200],
       );
-      await flushApiTasksForTest();
       const threads = await accept(
         app(chatThreadsContract).events({ headers, query: {} }),
         [200],
@@ -5675,7 +5632,6 @@ describe("Nightly Learning", () => {
         auth,
         [200],
       );
-      await flushApiTasksForTest();
       await dispatch();
       await expect(readNote()).resolves.toMatchObject({ content });
 
@@ -5762,7 +5718,6 @@ describe("Run credit budget", () => {
           [200],
         );
         await settle();
-        await flushApiTasksForTest();
         const { input } = await fixture.api.nextSteerableInput(
           execution.sandboxToken,
           run.runId,

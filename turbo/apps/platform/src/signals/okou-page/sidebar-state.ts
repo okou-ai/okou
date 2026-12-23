@@ -106,14 +106,12 @@ export const closeRenameChatThreadDialog$ = command(({ set }) => {
 // ---------------------------------------------------------------------------
 // Emoji picker menu state (chat header)
 // ---------------------------------------------------------------------------
-const internalEmojiMenuThreadId$ = state<string | null>(null);
-export const emojiMenuThreadId$ = computed((get) => {
-  return get(internalEmojiMenuThreadId$);
-});
-
-const internalEmojiMenuTitle$ = state<string | null>(null);
-export const emojiMenuTitle$ = computed((get) => {
-  return get(internalEmojiMenuTitle$);
+const internalEmojiMenu$ = state<{
+  threadId: string;
+  title: string | null;
+} | null>(null);
+export const emojiMenu$ = computed((get) => {
+  return get(internalEmojiMenu$);
 });
 
 export const openChatThreadEmojiMenu$ = command(
@@ -121,18 +119,16 @@ export const openChatThreadEmojiMenu$ = command(
     { get, set },
     { threadId, title }: { threadId: string; title: string | null | undefined },
   ) => {
-    if (get(internalEmojiMenuThreadId$) !== threadId) {
+    if (get(internalEmojiMenu$)?.threadId !== threadId) {
       set(resetChatThreadEmojiPicker$);
     }
-    set(internalEmojiMenuTitle$, title?.trim() || null);
-    set(internalEmojiMenuThreadId$, threadId);
+    set(internalEmojiMenu$, { threadId, title: title?.trim() || null });
   },
 );
 
 export const closeChatThreadEmojiMenu$ = command(({ set }) => {
   set(cancelChatThreadEmojiCategoryJump$);
-  set(internalEmojiMenuThreadId$, null);
-  set(internalEmojiMenuTitle$, null);
+  set(internalEmojiMenu$, null);
 });
 
 // ---------------------------------------------------------------------------

@@ -9,7 +9,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { feedRoutes } from "../feed";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { proactiveSuggestionsRoutes } from "../proactive-preferences";
@@ -74,7 +73,6 @@ async function launchPrimaryRun(actor: ApiTestUser) {
       { authorization: `Bearer ${active.sandboxToken}` },
       [200],
     );
-    await flushApiTasksForTest();
   });
 
   await chat.requestSendEvent(
@@ -104,7 +102,6 @@ async function launchPrimaryRun(actor: ApiTestUser) {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushApiTasksForTest();
       settled = true;
     },
   };
