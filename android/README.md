@@ -762,10 +762,10 @@ under `$ANDROID_AVD_HOME/gradle-managed/`) in parallel with Debug and AndroidTes
 APK assembly, moves the SDK packages into `ANDROID_HOME` once both finish, and
 reuses the warm Gradle daemon for `:app:pixel2Api35DebugAndroidTest`. A separate
 `instrumentation-avd` job on clean `main` pushes builds and publishes the snapshot
-via `:app:pixel2Api35Setup` (`android-gradle-dependencies/gmd-avd-v1/<sha256>.tar.zst`,
+via `:app:pixel2Api35Setup` (`android-gradle-dependencies/gmd-avd-v1/pixel2-api35-<script-hash>.tar.zst`,
 14-day expiry, 7-day refresh) without installing Okou. Fork and Dependabot PRs, or
 any incompatible/missing snapshot, fall back cleanly to AGP's standard cold setup.
-After verifying the archive digest and extracting the snapshot, CI records the
+After verifying the snapshot response headers and extracting the archive, CI records the
 inode, size and modification time of `default_boot/ram.bin` on that runner.
 Rewriting or replacing the RAM file during device setup requests a refresh.
 A warm boot can update load counters in `snapshot.pb` without triggering one.
@@ -806,13 +806,14 @@ during assembly. A separate job on a successful main Release smoke run creates
 the snapshot when missing, unusable or seven days old. This job never installs
 Okou. It saves only the stopped AVD, excluding host ADB keys and signing files.
 It publishes to the development bucket under
-`android-gradle-dependencies/avd-v1/<sha256>.tar.zst` (14-day expiry), then
-saves the receipt in Actions cache. This is separate from the Gradle archives.
+`android-gradle-dependencies/avd-v1/pixel2-api35-<script-hash>.tar.zst` (14-day
+expiry) with `inputs` object metadata. This is separate from the Gradle archives.
 The Android gate does not wait for snapshot maintenance.
 
-Only eligible jobs get a short-lived URL for the exact archive. Fork and
-Dependabot PRs cold boot. Restore checks the script key, SDK revisions, image,
-device profile, paths, age and SHA-256. Each job uses a disposable copy with
+Only eligible jobs get a short-lived URL for the snapshot archive. Fork and
+Dependabot PRs cold boot. Restore verifies the `x-amz-meta-inputs` fingerprint
+(covering SDK revisions, image, device profile and paths) and `Last-Modified` age
+from the R2 response before extracting. Each job uses a disposable copy with
 snapshot saving disabled. The harness checks that the boot ID survived resume,
 the package service is ready and Okou is absent. A miss starts one fresh
 AVD. A failed restore or resume releases the unusable device's disk space
@@ -922,21 +923,20 @@ via `okouNodeJniDir`. Gradle checks all three libraries during variant
 configuration. Only `arm64-v8a` libraries go into the Release APK.
 
 The four workflows cache each compressed library in the private R2 development
-bucket at `android-gradle-dependencies/node-jni-v1/<sha256>.so.zst` under the
-existing 14-day lifecycle rule. GitHub Actions Cache keeps only the SHA-256
-of the compressed bytes, scoped by GitHub ref, ABI and build inputs (including
-Cargo configuration files). Each job verifies the download before decompression.
-A missing checksum, expired object, failed download or digest mismatch triggers a
-build with the pinned NDK. Android Capture invokes `android-node.yml` with
-`read_only_cache: true` so captures never publish back into `node-jni-v1` or
-`refs/heads/main`'s Actions Cache; when `source_sha` differs from `github.sha`,
-the job enables R2 `sccache` only after verifying `source_sha` is an ancestor of
-`main` or the head of a non-Dependabot branch in this repository and refreshing
-`.github/actions/setup-r2-sccache/action.yml` from the trusted driver revision.
-For writable callers, only a successful upload publishes a new checksum, and an
-upload failure leaves the fresh library available to this run. Fork and Dependabot
-PRs, as well as reusable capture callers that omit R2 secrets, build from source
-without R2 credentials.
+bucket at `android-gradle-dependencies/node-jni-v1/<abi>-<inputs>.so.zst` under
+the 14-day lifecycle rule, keyed by ABI and build inputs (including
+Cargo configuration files). Writable callers publish with `If-None-Match: *`
+for first-writer-wins immutability so PRs, merge groups, main pushes, captures
+and releases share built libraries across refs. A missing or expired object,
+failed download or invalid archive triggers a clean build with the pinned NDK.
+Android Capture invokes `android-node.yml` with `read_only_cache: true` so
+captures never publish back into `node-jni-v1`; when `source_sha` differs from
+`github.sha`, the job enables R2 `sccache` only after verifying `source_sha` is
+an ancestor of `main` or the head of a non-Dependabot branch in this repository
+and refreshing `.github/actions/setup-r2-sccache/action.yml` from the trusted
+driver revision. An upload failure leaves the fresh library available to this
+run. Fork and Dependabot PRs, as well as reusable capture callers that omit R2
+secrets, build from source without R2 credentials.
 
 Ordinary change selection (`scripts/ci-changed.sh`) includes Android sources and
 linked docs (`docs/android/`, `docs/docs.md`), native JNI crate inputs,
@@ -968,8 +968,8 @@ releases or configure FCM credentials.
 Android CI, capture runs and signed APK builds use the same private R2 bucket
 as Rust sccache. Cache steps use the existing repository variables
 `R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
-`R2_SECRET_ACCESS_KEY`. Gradle dependency archives are content-addressed at
-`android-gradle-dependencies/dependencies-v2/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`,
+`R2_SECRET_ACCESS_KEY`. Gradle dependency archives are stored at
+`android-gradle-dependencies/dependencies-v1/<os>-<arch>/<wrapper-hash>.tar.zst`,
 and the bucket expires objects under `android-gradle-dependencies/` after 14
 days via an R2 Object Lifecycle Rule. Gradle resolves additional dependencies
 online when build scripts change.
@@ -985,24 +985,21 @@ Only instrumentation shard 0 on a successful main push refreshes the Wrapper,
 Maven files and metadata. Publication reuses the restore-time `GRADLE_INPUTS`
 fingerprint passed through `steps.gradle-r2.outputs.inputs`, so generated build
 files (such as `android/.gradle/`) cannot trigger redundant refreshes. It
-validates the archive with the same checks as readers before uploading it under
-its SHA-256 key, so concurrent readers holding an earlier pointer never race
-with an in-place overwrite and a failed pointer save leaves the previous seed
-intact. After a successful upload, the job saves that SHA-256 in GitHub Actions
-cache (`android-gradle-r2-v2-...`). Without a trusted checksum, only the writer
-schedules a refresh without contacting R2.
+validates the archive with the same checks as readers before uploading it with
+`inputs` object metadata via an atomic R2 `PutObject`.
 
-Readers validate that independent SHA-256 before contacting R2 and verify the
-downloaded bytes before extracting anything from the shared bucket. When a
-verified seed is at least 7 days old (half of the 14-day lifecycle TTL) or its
-`LastModified` timestamp is unavailable, restore still unpacks the warm seed
-and schedules a refresh so active seeds renew before expiration. Restore and
-publish steps log numeric per-phase timing diagnostics (`helper_ms` on
-CI and capture runs, `transfer_ms`, `sha256_ms`, `extract_ms`, `archive_ms`,
-`validate_ms`, `upload_ms`, `total_ms`, `bytes`, and `files`) without exposing
-object URLs, keys or credentials. If the checksum is missing, the archive fails
-validation or storage is unavailable, CI, capture runs and signed builds use
-normal Gradle downloads.
+Readers download the wrapper-scoped seed from R2 and validate every
+tar entry and zstd frame before unpacking into `~/.gradle`. When a seed's
+`inputs` metadata differs from the current `GRADLE_INPUTS`, restore still
+unpacks the compatible warm seed and schedules a refresh on main. When a seed is
+at least 7 days old (half of the 14-day lifecycle TTL) or its `LastModified`
+timestamp is unavailable, restore unpacks the warm seed and schedules a refresh
+so active seeds renew before expiration. Restore and publish steps log numeric
+per-phase timing diagnostics (`helper_ms` on CI and capture runs, `transfer_ms`,
+`extract_ms`, `archive_ms`, `validate_ms`, `upload_ms`, `total_ms`, `bytes`, and
+`files`) without exposing object URLs, keys or credentials. If no seed exists,
+the archive fails validation or storage is unavailable, CI, capture runs and
+signed builds use normal Gradle downloads.
 
 Fork and Dependabot PRs skip credentialed reads. Cache commands require the
 repository account and keys and reject any bucket without the `-dev` suffix
@@ -1020,7 +1017,7 @@ from the repository root with GNU tar and zstd for offline transfer tests.
 [Android Capture](../.github/workflows/android-capture.yml) share per-entry Gradle
 Build Cache artifacts across `build`, `lint`, `build-test`, `instrumentation`,
 `release-smoke`, `play-bundle`, and `capture` in the development R2 bucket at
-`android-gradle-dependencies/gradle-cache-v1/<gradle-key>` under the existing
+`android-gradle-dependencies/gradle-cache-v1/<gradle-key>` under the
 14-day lifecycle prefix.
 
 `android/scripts/r2-ci-cache.py` runs under the same runner trust boundary as
@@ -1032,7 +1029,7 @@ cache pushes (`OKOU_GRADLE_REMOTE_CACHE_PUSH=false`, appended after
 `start-gradle-proxy`; the proxy itself stays unchanged). Both the proxy and
 `gmd-avd-v1` snapshot authorization start only when `commit_sha` is verified as
 an ancestor of `main` or the head of a non-Dependabot repository branch
-(unverified/fork targets fall back to pre-target read-only `dependencies-v2` and
+(unverified/fork targets fall back to pre-target read-only `dependencies-v1` and
 `node-jni-v1` restores that exit before target code executes, plus a cold managed
 device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy

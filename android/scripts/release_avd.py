@@ -1,10 +1,13 @@
 """CI-only Quick Boot transfer. The seed contains one clean AVD, never the SDK or host ADB keys.
 
 Both jobs use the same private OKOU_AVD_ROOT under RUNNER_TEMP for absolute SDK/AVD
-paths. The workflow supplies an independently trusted receipt and a short-lived GET.
-Requires Linux, GNU tar, zstd and curl. A restore miss leaves no ready marker.
+paths. The workflow supplies a short-lived presigned GET URL; R2 returns the
+inputs fingerprint and Last-Modified headers with the snapshot. Requires Linux,
+GNU tar, zstd and curl. A restore miss leaves no ready marker.
 """
 
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import os
 from pathlib import Path
@@ -16,6 +19,7 @@ import sys
 import time
 
 
+AVD_NAME = "okou-release-smoke-api35"
 IMAGE = "system-images;android-35;google_apis;x86_64"
 PROFILE = "pixel_2"
 GPU = "swiftshader_indirect"
@@ -25,6 +29,7 @@ GMD_AVD_NAME = "dev35_default_x86_64_Pixel_2"
 MAX_BYTES = 4 * 1024**3
 MAX_EXPANDED = 16 * 1024**3
 DAY = 86400
+MAX_CLOCK_SKEW = 300
 
 
 def terminate(signum, _frame):
@@ -33,11 +38,8 @@ def terminate(signum, _frame):
     raise SystemExit(128 + signum)
 
 
-def device_home(root, name):
-    # Only a disposable device below this job's root may be removed on failure.
-    if not re.fullmatch("okou-release-smoke-[a-z0-9_]+", name):
-        raise ValueError("invalid AVD name")
-    return root / name
+def device_home(root):
+    return root / AVD_NAME
 
 
 def gmd_home(root):
@@ -86,12 +88,35 @@ def gmd_fingerprint(root, sdk_runtime, sdk_packages, *, versions_toml=None):
     return _package_fingerprint(seed, Path(sdk_packages), GMD_IMAGE)
 
 
-def digest(path):
-    with path.open("rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest()
+def parse_last_modified(value):
+    if not value:
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        modified = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return None
+    if modified is None or modified.tzinfo is None:
+        return None
+    return modified.astimezone(timezone.utc)
 
 
-def _pack_directory(root, home, snapshot_pb, receipt_path, inputs, name, label):
+def parse_response_headers(path):
+    raw = path.read_text(encoding="latin-1")
+    blocks = [block for block in re.split(r"\r?\n\r?\n", raw) if block.strip()]
+    if not blocks:
+        return {}
+    headers = {}
+    for line in blocks[-1].splitlines()[1:]:
+        if ":" in line:
+            name, value = line.split(":", 1)
+            headers[name.strip().lower()] = value.strip()
+    return headers
+
+
+def _pack_directory(root, home, snapshot_pb, inputs, label):
     if not snapshot_pb.stat().st_size:
         raise ValueError("missing Quick Boot metadata")
     size = 0
@@ -109,74 +134,83 @@ def _pack_directory(root, home, snapshot_pb, receipt_path, inputs, name, label):
     )
     if archive.stat().st_size > MAX_BYTES:
         raise ValueError("oversized snapshot")
-    receipt = f"{digest(archive)} {inputs} {int(time.time())} {name}\n"
-    receipt_path.write_text(receipt, encoding="ascii")
+    (root / "avd-inputs").write_text(f"{inputs}\n", encoding="ascii")
     print(f"{label} packed {archive.stat().st_size} bytes")
 
 
-def _restore_directory(root, receipt_path, request_path, expected_inputs, resolve_home, label, *,
-                       ready_value=None):
+def _restore_directory(root, request_path, expected_inputs, home, label, *, ready_value=None):
     start = time.monotonic()
     if not request_path.is_file():
-        print(f"{label} has no trusted download")
-        return
-    expected, inputs, created, name = receipt_path.read_text(encoding="ascii").split()
-    age = time.time() - int(created)
-    if (not re.fullmatch("[a-f0-9]{64}", expected) or inputs != expected_inputs
-            or not 0 <= age < 14 * DAY):
-        print(f"{label} is incompatible or expired")
+        print(f"{label} has no download URL")
         return
     archive = root / "avd.tar.zst"
-    home = resolve_home(name)
+    headers_path = root / "avd.headers"
     home.parent.mkdir(exist_ok=True)
     home.mkdir()
     try:
         # Keep the signed URL out of argv, logs and the Gradle environment.
         with request_path.open("rb") as config:
-            subprocess.run(
-                ["curl", "-q", "--silent", "--fail", "--proto", "=https", "--config", "-",
-                 "--max-filesize", str(MAX_BYTES), "--max-time", "150", "-o", archive],
-                stdin=config, check=True, timeout=160,
+            result = subprocess.run(
+                ["curl", "-q", "--silent", "--proto", "=https", "--config", "-",
+                 "--max-filesize", str(MAX_BYTES), "--max-time", "150",
+                 "--dump-header", headers_path, "--write-out", "%{http_code}",
+                 "-o", archive],
+                stdin=config, capture_output=True, text=True, timeout=160,
             )
+        if result.returncode:
+            raise subprocess.CalledProcessError(result.returncode, ["curl"])
+        status = result.stdout.strip()
+        if status == "404":
+            print(f"{label} snapshot miss")
+            return
+        if status != "200":
+            raise ValueError(f"unexpected HTTP status: {status}")
         downloaded = time.monotonic()
-        if archive.stat().st_size > MAX_BYTES or digest(archive) != expected:
-            raise ValueError("bad AVD digest")
-        # Only extract the exact bytes checked and packed by the main producer.
+        if archive.stat().st_size > MAX_BYTES:
+            raise ValueError("oversized snapshot")
+        headers = parse_response_headers(headers_path)
+        inputs = headers.get("x-amz-meta-inputs", "")
+        modified = parse_last_modified(headers.get("last-modified"))
+        if inputs != expected_inputs or modified is None:
+            print(f"{label} is incompatible or expired")
+            return
+        age = (datetime.now(timezone.utc) - modified).total_seconds()
+        if not -MAX_CLOCK_SKEW <= age < 14 * DAY:
+            print(f"{label} is incompatible or expired")
+            return
         subprocess.run(
             ["tar", "--zstd", "--no-same-owner", "-xf", archive, "-C", home],
             check=True, timeout=90,
         )
-        marker = ready_value(home) if ready_value else name
+        marker = ready_value(home) if ready_value is not None else "ready"
         if marker is None:
             raise ValueError("incomplete Quick Boot snapshot")
         print(f"{label} restored {archive.stat().st_size} bytes in {time.monotonic() - start:.1f}s "
               f"(download {downloaded - start:.1f}s)")
         if age >= 7 * DAY:
             (root / "refresh").touch()
-        # A timeout or disk error must never expose a partial name to callers.
+        # A timeout or disk error must never expose a partial ready marker to callers.
         staged = root / "ready.tmp"
         staged.write_text(marker, encoding="ascii")
         staged.rename(root / "ready")
     finally:
         archive.unlink(missing_ok=True)
+        headers_path.unlink(missing_ok=True)
         if not (root / "ready").is_file():
             shutil.rmtree(home)
 
 
-def pack(home):
+def pack(root):
     """Only the dedicated producer calls this, after the emulator exits."""
-    root = home.parent
-    snapshot_pb = home / f"{home.name}.avd/snapshots/default_boot/snapshot.pb"
-    _pack_directory(
-        root, home, snapshot_pb, root.parent / "avd-receipt",
-        fingerprint(root), home.name, "Release AVD",
-    )
+    home = device_home(root)
+    snapshot_pb = home / f"{AVD_NAME}.avd/snapshots/default_boot/snapshot.pb"
+    _pack_directory(root, home, snapshot_pb, fingerprint(root), "Release AVD")
 
 
 def restore(root):
     _restore_directory(
-        root, root.parent / "avd-receipt", root.parent / "avd-url",
-        fingerprint(root), lambda name: device_home(root, name), "Release AVD",
+        root, root.parent / "avd-url", fingerprint(root),
+        device_home(root), "Release AVD",
     )
 
 
@@ -187,23 +221,15 @@ def pack_gmd(root, sdk_runtime, *, versions_toml=None):
         raise ValueError("incomplete Quick Boot snapshot")
     snapshot_pb = gmd_snapshot(home)
     inputs = gmd_fingerprint(root, sdk_runtime, sdk_runtime, versions_toml=versions_toml)
-    _pack_directory(
-        root, home, snapshot_pb, root.parent / "gmd-avd-receipt",
-        inputs, GMD_AVD_NAME, "Instrumentation AVD",
-    )
+    _pack_directory(root, home, snapshot_pb, inputs, "Instrumentation AVD")
 
 
 def restore_gmd(root, sdk_runtime, sdk_packages, *, versions_toml=None):
     inputs = gmd_fingerprint(root, sdk_runtime, sdk_packages, versions_toml=versions_toml)
-
-    def resolve_home(name):
-        if name != GMD_AVD_NAME:
-            raise ValueError("invalid GMD AVD name")
-        return gmd_home(root)
-
     _restore_directory(
-        root, root.parent / "gmd-avd-receipt", root.parent / "gmd-avd-url",
-        inputs, resolve_home, "Instrumentation AVD", ready_value=_gmd_snapshot_marker,
+        root, root.parent / "gmd-avd-url", inputs,
+        gmd_home(root), "Instrumentation AVD",
+        ready_value=_gmd_snapshot_marker,
     )
 
 

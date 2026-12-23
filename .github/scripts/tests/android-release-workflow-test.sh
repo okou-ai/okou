@@ -172,14 +172,55 @@ credentials = {
     'AWS_ACCESS_KEY_ID': '${{ secrets.R2_ACCESS_KEY_ID }}',
     'AWS_SECRET_ACCESS_KEY': '${{ secrets.R2_SECRET_ACCESS_KEY }}',
 }
+
+
+def assert_trusted_r2_if(expr, label):
+    cond = (
+        expr
+        .replace('&&', 'and')
+        .replace('||', 'or')
+        .replace('github.event.pull_request.head.repo.full_name', 'head_repo')
+        .replace('github.event.pull_request.user.login', 'pr_user')
+        .replace('github.event_name', 'event_name')
+        .replace('github.actor', 'actor')
+        .replace('github.repository', 'repo')
+    )
+    for event_name, actor, pr_user, head_repo, allowed in [
+        ('pull_request', 'alice', 'alice', 'okou-ai/okou', True),
+        ('pull_request', 'alice', 'alice', 'fork/okou', False),
+        ('pull_request', 'dependabot[bot]', 'dependabot[bot]', 'okou-ai/okou', False),
+        ('pull_request', 'alice', 'dependabot[bot]', 'okou-ai/okou', False),
+        ('pull_request', 'dependabot[bot]', 'alice', 'okou-ai/okou', False),
+        ('pull_request', 'alice', 'alice', '', False),
+        ('merge_group', 'github-merge-queue[bot]', '', '', True),
+        ('merge_group', 'dependabot[bot]', '', '', False),
+        ('push', 'alice', '', '', True),
+        ('push', 'dependabot[bot]', '', '', False),
+        ('workflow_dispatch', 'alice', '', '', True),
+        ('workflow_dispatch', 'dependabot[bot]', '', '', False),
+    ]:
+        assert eval(
+            cond,
+            {'__builtins__': {}},
+            {
+                'event_name': event_name,
+                'actor': actor,
+                'pr_user': pr_user,
+                'head_repo': head_repo,
+                'repo': 'okou-ai/okou',
+            },
+        ) is allowed, (label, event_name, actor, pr_user, head_repo)
+
+
 cache_drivers = set()
 ci_restores = set()
-checksums = []
+gradle_inputs = []
 avd_steps = android['release-smoke']['steps']
 authorize, = (s for s in avd_steps if s.get('id') == 'authorize-avd')
-assert authorize['env'] == credentials
-assert 'github.event.pull_request.head.repo.full_name == github.repository' in authorize['if']
-assert 'dependabot[bot]' in authorize['if']
+assert authorize['env'] == credentials | {
+    'AVD_KEY': "${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}",
+}
+assert_trusted_r2_if(authorize['if'], 'release-smoke:authorize-avd')
 assert avd_steps.index(authorize) < avd_steps.index(smoke)
 avd_job = android['release-avd']
 assert avd_job['needs'] == 'release-smoke'
@@ -187,31 +228,25 @@ assert 'release-avd' not in android['ci-gate-android']['needs']
 assert avd_job['if'].startswith("github.event_name == 'push' && github.ref == 'refs/heads/main' && ")
 publish_avd, = (s for s in avd_job['steps'] if 'secrets.R2_' in str(s))
 assert credentials.items() <= publish_avd['env'].items()
-save_avd, = (s for s in avd_job['steps'] if s.get('uses', '').startswith('actions/cache/save@'))
-restore_avd, = (s for s in avd_steps if s.get('id') == 'avd-receipt')
-assert avd_job['steps'].index(publish_avd) < avd_job['steps'].index(save_avd)
+assert publish_avd['env']['AVD_KEY'] == authorize['env']['AVD_KEY']
 assert not publish_avd.get('continue-on-error', False)
-assert save_avd['with']['path'] == restore_avd['with']['path']
-assert save_avd['with']['key'].startswith(restore_avd['with']['restore-keys'])
 
 gmd_steps = android['instrumentation']['steps']
 gmd_device_step, = (s for s in gmd_steps if s.get('id') == 'device-test')
 assert android['instrumentation']['outputs']['refresh-avd'] == '${{ steps.device-test.outputs.refresh-avd }}'
 authorize_gmd, = (s for s in gmd_steps if s.get('id') == 'authorize-gmd-avd')
-assert authorize_gmd['env'] == credentials
-assert 'github.event.pull_request.head.repo.full_name == github.repository' in authorize_gmd['if']
-assert 'dependabot[bot]' in authorize_gmd['if']
+assert authorize_gmd['env'] == credentials | {
+    'AVD_KEY': "${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh') }}",
+}
+assert_trusted_r2_if(authorize_gmd['if'], 'instrumentation:authorize-gmd-avd')
 assert gmd_steps.index(authorize_gmd) < gmd_steps.index(gmd_device_step)
 capture_steps = capture_job['steps']
-capture_restore_gmd, = (s for s in capture_steps if s.get('id') == 'gmd-avd-receipt')
 capture_authorize_gmd, = (s for s in capture_steps if s.get('id') == 'authorize-gmd-avd')
 capture_prepare_gmd, = (s for s in capture_steps if s.get('name') == 'Prepare managed emulator and restore snapshot')
-assert capture_authorize_gmd['env'] == credentials
-assert 'github.event.pull_request.head.repo.full_name == github.repository' in capture_authorize_gmd['if']
-assert 'dependabot[bot]' in capture_authorize_gmd['if']
+assert capture_authorize_gmd['env'] == authorize_gmd['env']
+assert capture_authorize_gmd['continue-on-error'] is True
 assert (
-    capture_steps.index(capture_restore_gmd)
-    < capture_steps.index(capture_authorize_gmd)
+    capture_steps.index(capture_authorize_gmd)
     < capture_steps.index(capture_prepare_gmd)
     < capture_steps.index(capture_run)
 )
@@ -225,20 +260,11 @@ assert gmd_avd_job['if'].startswith("github.event_name == 'push' && github.ref =
 gmd_avd_reader, = (s for s in gmd_avd_job['steps'] if s.get('id') == 'gradle-r2')
 publish_gmd_avd, = (s for s in gmd_avd_job['steps'] if s.get('id') == 'publish-gmd-avd')
 assert credentials.items() <= publish_gmd_avd['env'].items()
+assert publish_gmd_avd['env']['AVD_KEY'] == authorize_gmd['env']['AVD_KEY']
+assert not publish_gmd_avd.get('continue-on-error', False)
 for step in gmd_avd_job['steps']:
     if step not in (gmd_avd_reader, publish_gmd_avd):
         assert 'secrets.R2_' not in str(step)
-save_gmd_avd, = (s for s in gmd_avd_job['steps'] if s.get('uses', '').startswith('actions/cache/save@'))
-restore_gmd_avd, = (s for s in gmd_steps if s.get('id') == 'gmd-avd-receipt')
-assert capture_restore_gmd['uses'] == restore_gmd_avd['uses']
-assert capture_restore_gmd['with'] == restore_gmd_avd['with']
-assert capture_restore_gmd['continue-on-error'] is True
-assert capture_authorize_gmd['continue-on-error'] is True
-assert gmd_avd_job['steps'].index(publish_gmd_avd) < gmd_avd_job['steps'].index(save_gmd_avd)
-assert not publish_gmd_avd.get('continue-on-error', False)
-assert save_gmd_avd['with']['path'] == restore_gmd_avd['with']['path']
-assert save_gmd_avd['with']['key'].startswith(restore_gmd_avd['with']['restore-keys'])
-assert 'libs.versions.toml' not in restore_gmd_avd['with']['restore-keys']
 prepare_gmd_avd, = (s for s in gmd_avd_job['steps'] if s.get('name') == 'Prepare an empty Pixel 2 API 35 managed device')
 assert gmd_avd_job['steps'].index(prepare_gmd_avd) < gmd_avd_job['steps'].index(publish_gmd_avd)
 
@@ -284,43 +310,62 @@ printf '%s\\n' "$@" > "$FIXTURE/setup-args.log"
 with tempfile.TemporaryDirectory() as temp:
     runner = Path(temp)
     sha = 'b' * 64
+    inputs_sha = 'c' * 64
     aws = runner / 'aws'
     aws.write_text('#!/bin/bash\necho "$@" > "$RUNNER_TEMP/request"\necho https://example.org/snapshot\n')
     aws.chmod(0o755)
-    for auth_step, pub_step, receipt_name, prefix in [
-        (authorize, publish_avd, 'avd-receipt', 'android-gradle-dependencies/avd-v1/'),
-        (authorize_gmd, publish_gmd_avd, 'gmd-avd-receipt', 'android-gradle-dependencies/gmd-avd-v1/'),
-        (capture_authorize_gmd, publish_gmd_avd, 'gmd-avd-receipt', 'android-gradle-dependencies/gmd-avd-v1/'),
+    for auth_step, pub_step, avd_dir, prefix in [
+        (authorize, publish_avd, 'okou-release', 'android-gradle-dependencies/avd-v1/'),
+        (authorize_gmd, publish_gmd_avd, 'okou-gmd', 'android-gradle-dependencies/gmd-avd-v1/'),
+        (capture_authorize_gmd, publish_gmd_avd, 'okou-gmd', 'android-gradle-dependencies/gmd-avd-v1/'),
     ]:
-        receipt = runner / receipt_name
-        key = f'{prefix}{sha}.tar.zst'
-        for step in (auth_step, pub_step):
-            for bucket, digest, allowed in [('cache-dev', sha, True), ('cache-prod', sha, False),
-                                            ('cache-dev', '../other', False)]:
-                receipt.write_text(f'{digest} inputs time device\n')
-                request = runner / 'request'
-                request.unlink(missing_ok=True)
-                env = dict(
-                    PATH=f'{runner}:/usr/bin:/bin', RUNNER_TEMP=temp, R2_BUCKET_NAME=bucket,
-                    R2_ACCOUNT_ID='a' * 32, AWS_ACCESS_KEY_ID='sample', AWS_SECRET_ACCESS_KEY='sample',
-                    GITHUB_REPOSITORY='okou-ai/okou',
-                    GITHUB_WORKFLOW_REF='okou-ai/okou/.github/workflows/android-capture.yml@refs/heads/main',
-                )
-                result = subprocess.run(['bash', '-c', step['run']], env=env, capture_output=True, text=True)
-                assert (result.returncode == 0) == allowed, result.stderr
-                assert request.exists() == allowed
-                if allowed:
-                    args = shlex.split(request.read_text())
-                    if step is auth_step:
-                        assert args[:3] == ['s3', 'presign', f's3://{bucket}/{key}']
-                        assert args[args.index('--expires-in') + 1] == '600'
-                    else:
-                        assert args[:2] == ['s3api', 'put-object']
-                        assert args[args.index('--key') + 1] == key
+        (runner / avd_dir).mkdir(exist_ok=True)
+        inputs_file = runner / avd_dir / 'avd-inputs'
+        key = f'{prefix}pixel2-api35-{sha}.tar.zst'
+        for bucket, avd_key, allowed in [
+            ('cache-dev', sha, True),
+            ('cache-prod', sha, False),
+            ('cache-dev', '../other', False),
+        ]:
+            request = runner / 'request'
+            request.unlink(missing_ok=True)
+            env = dict(
+                PATH=f'{runner}:/usr/bin:/bin', RUNNER_TEMP=temp, R2_BUCKET_NAME=bucket,
+                R2_ACCOUNT_ID='a' * 32, AWS_ACCESS_KEY_ID='sample', AWS_SECRET_ACCESS_KEY='sample',
+                AVD_KEY=avd_key, GITHUB_REPOSITORY='okou-ai/okou',
+                GITHUB_WORKFLOW_REF='okou-ai/okou/.github/workflows/android-capture.yml@refs/heads/main',
+            )
+            result = subprocess.run(['bash', '-c', auth_step['run']], env=env, capture_output=True, text=True)
+            assert (result.returncode == 0) == allowed, result.stderr
+            assert request.exists() == allowed
+            if allowed:
+                args = shlex.split(request.read_text())
+                assert args[:3] == ['s3', 'presign', f's3://{bucket}/{key}']
+                assert args[args.index('--expires-in') + 1] == '600'
+        for bucket, avd_key, meta_inputs, allowed in [
+            ('cache-dev', sha, inputs_sha, True),
+            ('cache-prod', sha, inputs_sha, False),
+            ('cache-dev', '../other', inputs_sha, False),
+            ('cache-dev', sha, '../bad', False),
+        ]:
+            inputs_file.write_text(f'{meta_inputs}\n')
+            request = runner / 'request'
+            request.unlink(missing_ok=True)
+            env = dict(
+                PATH=f'{runner}:/usr/bin:/bin', RUNNER_TEMP=temp, R2_BUCKET_NAME=bucket,
+                R2_ACCOUNT_ID='a' * 32, AWS_ACCESS_KEY_ID='sample', AWS_SECRET_ACCESS_KEY='sample',
+                AVD_KEY=avd_key,
+            )
+            result = subprocess.run(['bash', '-c', pub_step['run']], env=env, capture_output=True, text=True)
+            assert (result.returncode == 0) == allowed, result.stderr
+            assert request.exists() == allowed
+            if allowed:
+                args = shlex.split(request.read_text())
+                assert args[:2] == ['s3api', 'put-object']
+                assert args[args.index('--key') + 1] == key
+                assert args[args.index('--metadata') + 1] == f'inputs={inputs_sha}'
     # Capture authorize-gmd-avd skips cleanly when a reusable caller omits both R2 secrets,
     # while direct dispatch and partial grants still fail closed.
-    receipt = runner / 'gmd-avd-receipt'
-    receipt.write_text(f'{sha} inputs time device\n')
     for workflow_name, access, secret, expected_rc, expects_url in [
         ('android-capture', '', '', 1, False),
         ('android', '', '', 0, False),
@@ -334,31 +379,25 @@ with tempfile.TemporaryDirectory() as temp:
         env = dict(
             PATH=f'{runner}:/usr/bin:/bin', RUNNER_TEMP=temp, R2_BUCKET_NAME='cache-dev',
             R2_ACCOUNT_ID='a' * 32, AWS_ACCESS_KEY_ID=access, AWS_SECRET_ACCESS_KEY=secret,
-            GITHUB_REPOSITORY='okou-ai/okou', GITHUB_WORKFLOW_REF=caller,
+            AVD_KEY=sha, GITHUB_REPOSITORY='okou-ai/okou', GITHUB_WORKFLOW_REF=caller,
         )
         result = subprocess.run(['bash', '-c', capture_authorize_gmd['run']], env=env, capture_output=True, text=True)
         assert result.returncode == expected_rc, (workflow_name, access, secret, result.returncode, result.stderr)
         assert (runner / 'gmd-avd-url').exists() == expects_url, (workflow_name, access, secret)
         assert (runner / 'request').exists() == expects_url, (workflow_name, access, secret)
 validation_jobs = ('build', 'lint', 'build-test', 'instrumentation', 'release-smoke', 'play-bundle')
-for consumer in [android[name] for name in validation_jobs] + [capture_job, job, manual_job]:
+for consumer in [android[name] for name in validation_jobs] + [android['instrumentation-avd'], capture_job, job, manual_job]:
     steps = consumer['steps']
     setup, = (s for s in steps if s.get('uses', '').startswith('gradle/actions/setup-gradle@'))
     assert setup['with']['cache-provider'] == 'external'
-    checksum, = (s for s in steps if s.get('id') == 'gradle-checksum')
     reader, = (s for s in steps if s.get('id') == 'gradle-r2')
-    assert steps.index(checksum) < steps.index(reader)
-    assert checksum['continue-on-error']
+    assert steps.index(setup) < steps.index(reader)
     assert not reader.get('continue-on-error', False)
-    checksums.append((checksum['uses'], checksum['with'], reader['env']['GRADLE_INPUTS']))
-    assert checksum['with']['path'] == '~/.gradle/android-r2.sha256'
-    assert checksum['with']['restore-keys'].startswith('android-gradle-r2-v2-')
-    assert 'gradle-wrapper.properties' in checksum['with']['restore-keys']
-    assert checksum['with']['key'].startswith(checksum['with']['restore-keys'])
+    gradle_inputs.append(reader['env']['GRADLE_INPUTS'])
     if consumer is job or consumer is manual_job:
         build = next(s for s in steps if 'SENTRY_DSN_ANDROID' in s.get('env', {}))
         assert steps.index(reader) < steps.index(build)
-        assert reader['if'] == "steps.gradle-checksum.outputs.cache-matched-key != ''"
+        assert 'if' not in reader
         assert 'R2_USER_STORAGES_BUCKET_NAME' not in str(consumer)
         assert 'secrets.R2_ACCESS_KEY_ID' not in str(consumer)
         assert 'secrets.R2_SECRET_ACCESS_KEY' not in str(consumer)
@@ -367,7 +406,6 @@ for consumer in [android[name] for name in validation_jobs] + [capture_job, job,
                 assert 'GRAFANA_CLOUD_API_KEY' not in str(step)
                 assert 'needs.resolve-r2-cache-credentials.outputs' not in str(step)
             assert 'gradle-cache.py publish' not in str(step)
-            assert not step.get('uses', '').startswith('actions/cache/save@')
         continue
     assert 'environment' not in consumer
     assert credentials.items() <= reader['env'].items()
@@ -378,30 +416,21 @@ for consumer in [android[name] for name in validation_jobs] + [capture_job, job,
     assert 'github.event.merge_group.base_sha' in driver
     assert 'github.workflow_sha' in driver
     assert pr_head_expr == '${{ github.event.pull_request.head.sha }}'
-    assert 'github.event.pull_request.head.repo.full_name == github.repository' in reader['if']
-    assert 'dependabot[bot]' in reader['if']
+    assert_trusted_r2_if(reader['if'], 'gradle-r2')
     if consumer is capture_job:
         capture_restore = reader['run']
     else:
         ci_restores.add(reader['run'])
     writers = [s for s in steps if s.get('id') == 'publish-gradle']
-    saves = [s for s in steps if s.get('uses', '').startswith('actions/cache/save@')]
     if consumer is android['instrumentation']:
         writer, = writers
-        save, = saves
-        for step in (writer, save):
-            assert "matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main'" in step['if']
+        assert "matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main'" in writer['if']
         assert not writer.get('continue-on-error', False)
-        assert save['continue-on-error']
         assert credentials.items() <= writer['env'].items()
         assert "steps.gradle-r2.outputs.refresh == 'true'" in writer['if']
         assert writer['env']['GRADLE_INPUTS'] == '${{ steps.gradle-r2.outputs.inputs }}'
-        assert 'hashFiles' not in writer['env']['GRADLE_INPUTS']
-        assert "steps.publish-gradle.outputs.published == 'true'" in save['if']
-        assert save['with']['path'] == checksum['with']['path']
-        assert save['with']['key'] == '${{ steps.gradle-checksum.outputs.cache-primary-key }}'
     else:
-        assert not saves and not writers
+        assert not writers
     r2_gradle_proxies = [s for s in steps if s.get('id') == 'r2-gradle-cache']
     if consumer in [android[name] for name in validation_jobs] + [capture_job]:
         assert len(r2_gradle_proxies) == 1
@@ -413,6 +442,7 @@ for consumer in [android[name] for name in validation_jobs] + [capture_job, job,
             and step is not authorize
             and step is not authorize_gmd
             and step is not capture_authorize_gmd
+            and step is not publish_gmd_avd
             and step not in writers
             and step not in r2_gradle_proxies
         ):
@@ -421,13 +451,12 @@ assert len(cache_drivers) == 1
 assert len(ci_restores) == 1
 ci_restore, = ci_restores
 assert capture_restore.endswith(ci_restore)
-assert all(spec == checksums[0] for spec in checksums)
+assert all(spec == gradle_inputs[0] for spec in gradle_inputs)
 
 # Compilation and per-module lint analysis share per-entry R2 remote build cache entries across
 # trusted PR, merge_group, and main runs without exposing R2 credentials to Gradle or tests.
 gate_steps = android['ci-gate-android']['steps']
 assert any('check-native-results.py' in s.get('run', '') for s in gate_steps)
-assert not any(s.get('uses', '').startswith('actions/cache/save@') for s in gate_steps)
 
 settings_gradle = (root / 'android/settings.gradle.kts').read_text()
 assert 'import org.gradle.caching.http.HttpBuildCache' in settings_gradle
@@ -451,42 +480,6 @@ expected_gradle_steps = {
     'release-smoke': ('Smoke-test the optimized Release APK',),
     'play-bundle': ('Verify the unsigned Play bundle',),
 }
-def assert_trusted_r2_if(expr, label):
-    cond = (
-        expr
-        .replace('&&', 'and')
-        .replace('||', 'or')
-        .replace('github.event.pull_request.head.repo.full_name', 'head_repo')
-        .replace('github.event.pull_request.user.login', 'pr_user')
-        .replace('github.event_name', 'event_name')
-        .replace('github.actor', 'actor')
-        .replace('github.repository', 'repo')
-    )
-    for event_name, actor, pr_user, head_repo, allowed in [
-        ('pull_request', 'alice', 'alice', 'okou-ai/okou', True),
-        ('pull_request', 'alice', 'alice', 'fork/okou', False),
-        ('pull_request', 'dependabot[bot]', 'dependabot[bot]', 'okou-ai/okou', False),
-        ('pull_request', 'alice', 'dependabot[bot]', 'okou-ai/okou', False),
-        ('pull_request', 'dependabot[bot]', 'alice', 'okou-ai/okou', False),
-        ('pull_request', 'alice', 'alice', '', False),
-        ('merge_group', 'github-merge-queue[bot]', '', '', True),
-        ('merge_group', 'dependabot[bot]', '', '', False),
-        ('push', 'alice', '', '', True),
-        ('push', 'dependabot[bot]', '', '', False),
-        ('workflow_dispatch', 'alice', '', '', True),
-        ('workflow_dispatch', 'dependabot[bot]', '', '', False),
-    ]:
-        assert eval(
-            cond,
-            {'__builtins__': {}},
-            {
-                'event_name': event_name,
-                'actor': actor,
-                'pr_user': pr_user,
-                'head_repo': head_repo,
-                'repo': 'okou-ai/okou',
-            },
-        ) is allowed, (label, event_name, actor, pr_user, head_repo)
 
 
 for name in validation_jobs:
@@ -538,13 +531,9 @@ assert_trusted_r2_if(
     capture_proxy['if'].removeprefix("steps.target-trust.outputs.trusted == 'true' &&").strip(),
     'capture:r2-gradle-cache',
 )
-assert capture_authorize_gmd['if'].startswith(
-    "steps.target-trust.outputs.trusted == 'true' && steps.gmd-avd-receipt.outputs.cache-matched-key != '' &&"
-)
+assert capture_authorize_gmd['if'].startswith("steps.target-trust.outputs.trusted == 'true' &&")
 assert_trusted_r2_if(
-    capture_authorize_gmd['if']
-    .removeprefix("steps.target-trust.outputs.trusted == 'true' && steps.gmd-avd-receipt.outputs.cache-matched-key != '' &&")
-    .strip(),
+    capture_authorize_gmd['if'].removeprefix("steps.target-trust.outputs.trusted == 'true' &&").strip(),
     'capture:authorize-gmd-avd',
 )
 assert 'python3 -I android/scripts/release_avd.py --restore-gmd' in capture_prepare_gmd['run']
@@ -1003,7 +992,7 @@ for call, consumer, sha in [
 ]:
     assert call['if'] == consumer['if']
     assert call['uses'] == './.github/workflows/android-node.yml'
-    assert call['with']['source_sha'] == sha
+    assert call['with'] == {'source_sha': sha}
     assert call['secrets'] == {
         'R2_ACCESS_KEY_ID': '${{ secrets.R2_ACCESS_KEY_ID }}',
         'R2_SECRET_ACCESS_KEY': '${{ secrets.R2_SECRET_ACCESS_KEY }}',
@@ -1024,6 +1013,7 @@ native_workflow = json.loads(subprocess.check_output(
 assert 'r2-ci-cache.py' not in str(native_workflow)
 assert 'OKOU_GRADLE_REMOTE_CACHE_URL' not in str(native_workflow)
 assert set(native_workflow['on']) == {'workflow_call'}
+assert set(native_workflow['on']['workflow_call']['inputs']) == {'source_sha', 'allow_missing_r2_secrets', 'read_only_cache'}
 assert native_workflow['on']['workflow_call']['inputs']['allow_missing_r2_secrets']['default'] is False
 assert native_workflow['on']['workflow_call']['inputs']['read_only_cache']['default'] is False
 assert native_workflow['permissions'] == {'contents': 'read'}
@@ -1045,11 +1035,9 @@ assert ndk_version_text not in json.dumps(node_steps), 'native builds must read 
 assert node['env'] == {'ABI': '${{ matrix.abi }}'}
 by_id = {s['id']: s for s in node_steps if 'id' in s}
 node_key = by_id['node-key']
-node_checksum = by_id['node-checksum']
 node_cache = by_id['node-cache']
 trusted_sccache = by_id['trusted-sccache']
 node_publish = by_id['node-publish']
-save_checksum, = (s for s in node_steps if s.get('uses', '').startswith('actions/cache/save@'))
 install_sccache, = (s for s in node_steps if s.get('name') == 'Install sccache')
 setup_sccache = by_id['sccache']
 build_node, = (s for s in node_steps if s.get('name') == 'Build viewer and host together')
@@ -1059,7 +1047,6 @@ assert (
     node_steps.index(validate_source)
     < node_steps.index(node_checkout)
     < node_steps.index(node_key)
-    < node_steps.index(node_checksum)
     < node_steps.index(node_cache)
     < node_steps.index(trusted_sccache)
     < node_steps.index(install_sccache)
@@ -1067,7 +1054,6 @@ assert (
     < node_steps.index(build_node)
     < node_steps.index(report_sccache)
     < node_steps.index(node_publish)
-    < node_steps.index(save_checksum)
     < node_steps.index(node_upload)
 )
 inputs = node_key['env']['INPUTS']
@@ -1077,26 +1063,19 @@ assert 'android/app/build.gradle.kts' not in inputs and ndk_version_text not in 
 assert "github.actor != 'dependabot[bot]'" in node_key['if']
 assert "github.event.pull_request.user.login != 'dependabot[bot]'" in node_key['if']
 assert 'github.event.pull_request.head.repo.full_name == github.repository' in node_key['if']
-assert node_checksum['uses'].startswith('actions/cache/restore@')
-assert node_checksum['if'] == "steps.node-key.outputs.prefix != ''"
-assert node_checksum['with']['restore-keys'] == '${{ steps.node-key.outputs.prefix }}'
-assert node_checksum['with']['key'] == node_checksum['with']['restore-keys'] + '${{ github.run_id }}-${{ github.run_attempt }}'
-assert node_cache['if'] == "steps.node-checksum.outputs.cache-matched-key != ''"
-assert save_checksum['if'] == "steps.node-publish.outcome == 'success'"
-assert save_checksum['with']['key'] == '${{ steps.node-checksum.outputs.cache-primary-key }}'
-assert [s for s in node_steps if s.get('uses', '').startswith('actions/cache')] == [node_checksum, save_checksum]
-assert node_checksum['with']['path'] == save_checksum['with']['path'] == '${{ runner.temp }}/node-jni.sha256'
+assert node_cache['if'] == "steps.node-key.outputs.key != ''"
 assert credentials.items() <= node_cache['env'].items() and node_cache['env'] == node_publish['env']
+assert node_cache['env']['CACHE_KEY'] == '${{ steps.node-key.outputs.key }}'
 assert [s for s in node_steps if 'secrets.R2_' in str(s)] == [node_key, node_cache, setup_sccache, node_publish]
 assert 'secrets.' not in str(trusted_sccache)
-for step in (node_checksum, node_cache, report_sccache, node_publish, save_checksum):
+for step in (node_cache, report_sccache, node_publish):
     assert step['continue-on-error'] is True
 assert install_sccache['with']['tool'] == 'sccache@0.18.0'
 assert setup_sccache['uses'] == './.github/actions/setup-r2-sccache'
 assert setup_sccache['with']['architecture'] == 'x86_64'
 assert build_node['if'] == "steps.node-cache.outcome != 'success'"
-assert trusted_sccache['if'] == node_checksum['if'] + ' && ' + build_node['if']
-assert node_publish['if'] == '!inputs.read_only_cache && ' + node_checksum['if'] + ' && ' + build_node['if']
+assert trusted_sccache['if'] == "steps.node-key.outputs.key != '' && " + build_node['if']
+assert node_publish['if'] == "!inputs.read_only_cache && steps.node-key.outputs.key != '' && " + build_node['if']
 for step in (install_sccache, setup_sccache):
     assert step['if'] == "steps.trusted-sccache.outputs.ready == 'true'"
 assert 'android/ndk-version.txt' in build_node['run'] and ndk_version_text not in build_node['run'], build_node['run']
@@ -1134,21 +1113,32 @@ def option(name):
     return sys.argv[sys.argv.index(name) + 1]
 
 assert sys.argv[1] == 's3api'
-assert option('--bucket') == 'cache-dev'
+if option('--bucket') != 'cache-dev':
+    sys.stderr.write('An error occurred (AccessDenied) when calling the S3 operation\\n')
+    sys.exit(254)
 assert option('--endpoint-url') == 'https://' + 'b' * 32 + '.r2.cloudflarestorage.com'
 obj = Path(os.environ['RUNNER_TEMP']) / 'r2' / option('--key')
 if sys.argv[2] == 'put-object':
+    assert option('--if-none-match') == '*'
+    if obj.exists():
+        sys.stderr.write('An error occurred (PreconditionFailed) when calling the PutObject operation: At least one of the pre-conditions you specified did not hold\\n')
+        sys.exit(254)
     obj.parent.mkdir(parents=True, exist_ok=True)
     obj.write_bytes(Path(option('--body')).read_bytes())
 else:
     assert sys.argv[2] == 'get-object'
     assert option('--range') == 'bytes=0-67108863'
+    if not obj.is_file():
+        sys.stderr.write('An error occurred (NoSuchKey) when calling the GetObject operation: The specified key does not exist.\\n')
+        sys.exit(254)
     Path(sys.argv[-1]).write_bytes(obj.read_bytes())
 ''')
     aws.chmod(0o755)
+    cache_key = f"android-gradle-dependencies/node-jni-v1/arm64-v8a-{'a' * 64}.so.zst"
     env = dict(node_cache['env'], RUNNER_TEMP=temp, PATH=temp + ':' + os.environ['PATH'],
                R2_BUCKET_NAME='cache-dev', R2_ACCOUNT_ID='b' * 32, ABI='arm64-v8a',
-               ALLOW_MISSING_R2_SECRETS='false', AWS_ACCESS_KEY_ID='key', AWS_SECRET_ACCESS_KEY='secret',
+               ALLOW_MISSING_R2_SECRETS='false', CACHE_KEY=cache_key,
+               AWS_ACCESS_KEY_ID='key', AWS_SECRET_ACCESS_KEY='secret',
                GITHUB_OUTPUT=str(runner / 'output'), INPUTS='a' * 64)
 
     def run_native(step, success=True, **overrides):
@@ -1157,41 +1147,48 @@ else:
         assert (result.returncode == 0) == success, result
         return result
 
+    expected_node_key_output = 'key=' + cache_key
     run_native(node_key, False, R2_BUCKET_NAME='cache-prod')
+    run_native(node_key, False, ABI='../escape')
+    run_native(node_key, False, INPUTS='../escape')
     run_native(node_key, False, AWS_ACCESS_KEY_ID='', AWS_SECRET_ACCESS_KEY='')
     run_native(node_key, False, ALLOW_MISSING_R2_SECRETS='true', AWS_ACCESS_KEY_ID='key', AWS_SECRET_ACCESS_KEY='')
     run_native(node_key, False, ALLOW_MISSING_R2_SECRETS='true', AWS_ACCESS_KEY_ID='', AWS_SECRET_ACCESS_KEY='secret')
     run_native(node_key, True, ALLOW_MISSING_R2_SECRETS='true', AWS_ACCESS_KEY_ID='', AWS_SECRET_ACCESS_KEY='')
     assert (runner / 'output').read_text().strip() == ''
     run_native(node_key, True, ALLOW_MISSING_R2_SECRETS='true')
-    assert (runner / 'output').read_text().strip() == 'prefix=android-node-r2-v1-arm64-v8a-' + env['INPUTS'] + '-'
+    assert (runner / 'output').read_text().strip() == expected_node_key_output
     run_native(node_key)
-    assert (runner / 'output').read_text().strip() == 'prefix=android-node-r2-v1-arm64-v8a-' + env['INPUTS'] + '-'
+    assert (runner / 'output').read_text().strip() == expected_node_key_output
+
     library = runner / 'node-jni' / env['ABI'] / 'libokou_node_android.so'
     library.parent.mkdir(parents=True)
+    obj = runner / 'r2' / cache_key
+    miss_res = run_native(node_cache, False)
+    assert 'Native cache miss for arm64-v8a' in miss_res.stdout and '::warning::' not in miss_res.stdout
+    assert not library.exists() and not (runner / 'node-cache.err').exists()
+    err_res = run_native(node_cache, False, R2_BUCKET_NAME='unavailable-dev')
+    assert '::warning::Native cache unavailable, rebuilding arm64-v8a' in err_res.stdout
+    assert not library.exists() and not (runner / 'node-cache.err').exists()
     library.write_bytes(b'compiled library')
-    receipt = runner / 'node-jni.sha256'
-    run_native(node_publish)
-    digest = receipt.read_text().strip()
-    obj = runner / 'r2/android-gradle-dependencies/node-jni-v1' / (digest + '.so.zst')
-    assert hashlib.sha256(obj.read_bytes()).hexdigest() == digest
+    run_native(node_publish, True)
+    assert obj.exists() and not (runner / 'node-publish.err').exists()
+    first_bytes = obj.read_bytes()
+    library.write_bytes(b'concurrent competitor library')
+    race_res = run_native(node_publish, True)
+    assert '::warning::' not in race_res.stdout and obj.read_bytes() == first_bytes
     library.unlink()
     (runner / 'node-jni.so.zst').unlink()
-    run_native(node_cache)
+    run_native(node_cache, True)
     assert library.read_bytes() == b'compiled library'
     library.unlink()
-    obj.write_bytes(subprocess.check_output(['zstd', '-qc'], input=b'wrong library'))
-    run_native(node_cache, False)
-    assert not library.exists()
-    obj.unlink()
-    run_native(node_cache, False)
-    assert not library.exists()
+    obj.write_bytes(b'not a valid zstd frame')
+    corrupt_res = run_native(node_cache, False)
+    assert '::warning::Native cache archive invalid' in corrupt_res.stdout
+    assert not library.exists() and not (library.parent / 'libokou_node_android.so.tmp').exists()
     library.write_bytes(b'rebuilt library')
-    run_native(node_publish)
-    assert receipt.read_text().strip() != digest
-    receipt.unlink()
-    run_native(node_publish, False, R2_BUCKET_NAME='unavailable-dev')
-    assert not receipt.exists() and library.read_bytes() == b'rebuilt library'
+    fail_pub = run_native(node_publish, False, R2_BUCKET_NAME='unavailable-dev')
+    assert '::warning::Could not cache' in fail_pub.stdout and library.read_bytes() == b'rebuilt library'
 
     # Exercise trusted-sccache provenance gate and action refresh across same-SHA, cross-SHA
     # (main ancestor, repo branch head, fork/Dependabot rejections), PR merge, symlink, and failure paths.
