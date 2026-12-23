@@ -17,7 +17,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -25,6 +27,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -62,6 +65,8 @@ class AndroidNodeHostControllerTest {
         private val hostEvents = ConcurrentHashMap<Long, Channel<EmbeddedHostEvent?>>()
         @Volatile private var currentHostHandle = 0L
         var configureRelaysReturn = false
+        var closeEventsOnNullReply = false
+        var emitReadyBeforeCloseOnNullReply = false
         var registrationCounter = AtomicInteger(0)
 
         suspend fun sendEvent(event: EmbeddedHostEvent) {
@@ -131,6 +136,12 @@ class AndroidNodeHostControllerTest {
 
         override fun reply(hostHandle: Long, replyId: Long, payload: ByteArray?) {
             replies += Triple(hostHandle, replyId, payload?.decodeToString())
+            if (payload == null && closeEventsOnNullReply) {
+                if (emitReadyBeforeCloseOnNullReply) {
+                    hostEvents[hostHandle]?.trySend(EmbeddedHostEvent.Ready)
+                }
+                hostEvents[hostHandle]?.trySend(null)
+            }
         }
 
         override fun watchNetworkChanges(hostHandle: Long): AutoCloseable {
@@ -237,8 +248,8 @@ class AndroidNodeHostControllerTest {
         userId: String = "user-1",
         workspaceId: String = "org-1",
         identityStore: AndroidHostIdentityStore? = null,
+        dispatcher: CoroutineDispatcher = StandardTestDispatcher(testScheduler),
     ): Triple<AndroidNodeHostController, FakeHostApi, FakeHostEngine> {
-        val dispatcher = StandardTestDispatcher(testScheduler)
         val store =
             identityStore
                 ?: FileAndroidHostIdentityStore(
@@ -535,6 +546,97 @@ class AndroidNodeHostControllerTest {
                 AndroidNodeHostError.UpgradeRequired("0.201.0"),
                 controller.state.value.error,
             )
+            assertEquals(1, engine.closedHandles.size)
+            assertEquals(null, engine.replies.single().third)
+            controller.close()
+        }
+    }
+
+    @Test
+    fun terminalRealtimeTokenFailureBeatsPresenceStreamShutdownNetworkError() = runTest {
+        // 1. Eager resumption during reply(..., null): proves requestSessionTermination runs
+        // before reply(..., null) wakes Rust and closes the presence stream.
+        val cases =
+            listOf(
+                ApiFailure.Http(401, null, "expired", null) to AndroidNodeHostError.Authentication,
+                ApiFailure.Http(409, "HOST_CONNECTION_INVALID", "superseded", null) to
+                    AndroidNodeHostError.ConnectionInvalid,
+                ApiFailure.UpdateRequired(RequiredUpdate("0.202.0")) to
+                    AndroidNodeHostError.UpgradeRequired("0.202.0"),
+            )
+        for ((failure, expectedError) in cases) {
+            val api = FakeHostApi()
+            api.realtimeTokenHandler = { _, _ -> throw failure }
+            val engine = FakeHostEngine().apply { closeEventsOnNullReply = true }
+            val (controller, _, _) =
+                newController(
+                    api = api,
+                    engine = engine,
+                    dispatcher = UnconfinedTestDispatcher(testScheduler),
+                )
+            controller.start()
+            advanceUntilIdle()
+            engine.sendEvent(EmbeddedHostEvent.RealtimeToken(replyId = 301L))
+            advanceUntilIdle()
+
+            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            assertEquals(expectedError, controller.state.value.error)
+            assertEquals(1, engine.closedHandles.size)
+            assertEquals(null, engine.replies.single().third)
+            controller.close()
+        }
+
+        // 2. Delayed termination coroutine (simulating multi-threaded Dispatchers.IO): proves the
+        // per-generation terminatingGeneration latch suppresses both stale Ready updates and
+        // competing nextEvent() == null Network terminations until terminateFromSession runs.
+        run {
+            val delegate = StandardTestDispatcher(testScheduler)
+            var holdNextDispatch = false
+            val held = ArrayDeque<Pair<CoroutineContext, Runnable>>()
+            val latchingDispatcher =
+                object : CoroutineDispatcher() {
+                    override fun dispatch(context: CoroutineContext, block: Runnable) {
+                        if (holdNextDispatch) {
+                            holdNextDispatch = false
+                            held.addLast(context to block)
+                        } else {
+                            delegate.dispatch(context, block)
+                        }
+                    }
+                }
+            val api = FakeHostApi()
+            api.realtimeTokenHandler = { _, _ ->
+                holdNextDispatch = true
+                throw ApiFailure.Http(401, null, "expired", null)
+            }
+            val engine =
+                FakeHostEngine().apply {
+                    closeEventsOnNullReply = true
+                    emitReadyBeforeCloseOnNullReply = true
+                }
+            val (controller, _, _) =
+                newController(api = api, engine = engine, dispatcher = latchingDispatcher)
+            controller.start()
+            advanceUntilIdle()
+            assertEquals(AndroidNodeHostStatus.Connecting, controller.state.value.status)
+
+            engine.sendEvent(EmbeddedHostEvent.RealtimeToken(replyId = 302L))
+            runCurrent()
+
+            // terminateFromSession(Authentication) is still held while driveEventLoop has already
+            // drained both the stale Ready event and the null stream-close event.
+            assertEquals(1, held.size)
+            assertEquals(AndroidNodeHostStatus.Connecting, controller.state.value.status)
+            assertNull(controller.state.value.error)
+
+            while (held.isNotEmpty()) {
+                val (context, block) = held.removeFirst()
+                delegate.dispatch(context, block)
+            }
+            advanceUntilIdle()
+
+            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            assertEquals(AndroidNodeHostError.Authentication, controller.state.value.error)
             assertEquals(1, engine.closedHandles.size)
             assertEquals(null, engine.replies.single().third)
             controller.close()

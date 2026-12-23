@@ -284,6 +284,7 @@ class AndroidNodeHostController(
 
     private var closed = false
     private var generation = 0L
+    private var terminatingGeneration = 0L
     private val activeHost = AtomicReference<ActiveHost?>(null)
     private val pendingIdentityHandle = AtomicLong(0L)
     @Volatile private var lastKnownHostId: String? = null
@@ -780,11 +781,11 @@ class AndroidNodeHostController(
             throw error
         } catch (error: Throwable) {
             if (isCurrent(currentGeneration)) {
-                engine.reply(host.hostHandle, replyId, null)
-                replied = true
                 if (isTerminalAuthorityFailure(error)) {
                     requestSessionTermination(currentGeneration, mapError(error))
                 }
+                engine.reply(host.hostHandle, replyId, null)
+                replied = true
             }
         } finally {
             if (!replied && isCurrent(currentGeneration)) {
@@ -805,11 +806,11 @@ class AndroidNodeHostController(
             throw error
         } catch (error: Throwable) {
             if (isCurrent(currentGeneration)) {
-                engine.reply(host.hostHandle, replyId, null)
-                replied = true
                 if (isTerminalAuthorityFailure(error)) {
                     requestSessionTermination(currentGeneration, mapError(error))
                 }
+                engine.reply(host.hostHandle, replyId, null)
+                replied = true
             }
         } finally {
             if (!replied && isCurrent(currentGeneration)) {
@@ -830,11 +831,11 @@ class AndroidNodeHostController(
             throw error
         } catch (error: Throwable) {
             if (isCurrent(currentGeneration)) {
-                engine.reply(host.hostHandle, replyId, null)
-                replied = true
                 if (isTerminalAuthorityFailure(error)) {
                     requestSessionTermination(currentGeneration, mapError(error))
                 }
+                engine.reply(host.hostHandle, replyId, null)
+                replied = true
             }
         } finally {
             if (!replied && isCurrent(currentGeneration)) {
@@ -847,7 +848,19 @@ class AndroidNodeHostController(
         expectedGeneration: Long,
         error: AndroidNodeHostError,
     ) {
-        if (!isCurrent(expectedGeneration)) return
+        val shouldLaunch =
+            synchronized(stateLock) {
+                if (
+                    closed ||
+                        generation != expectedGeneration ||
+                        terminatingGeneration == expectedGeneration
+                ) {
+                    return@synchronized false
+                }
+                terminatingGeneration = expectedGeneration
+                true
+            }
+        if (!shouldLaunch) return
         scope.launch { terminateFromSession(expectedGeneration, error) }
     }
 
@@ -939,7 +952,13 @@ class AndroidNodeHostController(
         transform: (AndroidNodeHostState) -> AndroidNodeHostState,
     ) {
         synchronized(stateLock) {
-            if (closed || generation != expectedGeneration) return
+            if (
+                closed ||
+                    generation != expectedGeneration ||
+                    terminatingGeneration == expectedGeneration
+            ) {
+                return
+            }
             mutableState.value = transform(mutableState.value)
         }
     }
