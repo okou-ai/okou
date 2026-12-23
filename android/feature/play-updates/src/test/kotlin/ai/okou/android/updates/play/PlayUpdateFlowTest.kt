@@ -186,10 +186,41 @@ class PlayUpdateFlowTest {
     }
 
     @Test
+    fun immediateOnlyOfferStillIndicatesAnUpdateWithoutLaunchingConsent() = runTest {
+        play.setUpdateAvailable(42, AppUpdateType.IMMEDIATE)
+        flow.refresh(false, launcher)
+        assertEquals(PlayPhase.Store, flow.phase)
+        assertTrue(flow.status.hasUpdate)
+        assertFalse(flow.status.deliveryFailed)
+        assertFalse(play.isImmediateFlowVisible)
+        assertFalse(play.isConfirmationDialogVisible)
+
+        play.setUpdateNotAvailable()
+        flow.refresh(false, launcher)
+        assertEquals(PlayPhase.Current, flow.phase)
+        assertFalse(flow.status.hasUpdate)
+    }
+
+    @Test
+    fun aStoreFailureWhileRestartingIsADeliveryFailure() = runTest {
+        checkOffer()
+        startDownload()
+        play.downloadCompletes()
+        shadowOf(Looper.getMainLooper()).idle()
+        play.setInstallErrorCode(InstallErrorCode.ERROR_PLAY_STORE_NOT_FOUND)
+        flow.refresh(false, launcher, PlayRequest.Install)
+        assertEquals(PlayPhase.Store, flow.phase)
+        assertTrue(flow.status.deliveryFailed)
+        assertFalse(play.isInstallSplashScreenVisible)
+    }
+
+    @Test
     fun unavailableStoreFailedCheckAndConfirmedCurrentAreDistinct() = runTest {
         play.setInstallErrorCode(InstallErrorCode.ERROR_PLAY_STORE_NOT_FOUND)
         flow.refresh(false, launcher)
         assertEquals(PlayPhase.Store, flow.phase)
+        assertFalse(flow.status.hasUpdate)
+        assertFalse(flow.status.deliveryFailed)
         play.setInstallErrorCode(InstallErrorCode.ERROR_INTERNAL_ERROR)
         flow.refresh(false, launcher)
         assertEquals(PlayPhase.CheckFailed, flow.phase)

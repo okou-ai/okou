@@ -70,6 +70,11 @@ Keep the required decision for the installed version across restarts.
   cannot launch Play confirmation, offer
   `Open Google Play`. Open the listing only on user action, following
   [external link failures](../shared/layout-and-navigation.md#external-links).
+  Keep the update indicator when Play confirms an offer but requires the
+  store. An unavailable store alone does not establish that an update exists.
+  If Play cannot recheck an update when the user chooses to install it from
+  the Snackbar, offer to open the recovery action in Okou. Keep routine
+  discovery silent.
   If no release is available for a blocked device, allow another check
   without repeatedly sending the user to the store.
 
@@ -100,8 +105,9 @@ confirmed release. Report saving failures without assuming storage is full.
 Discard incomplete or corrupt downloads and download again. Never install
 a mismatched package. After an identity mismatch, show `Retry check` and
 keep the rejected package unavailable for download. Show checking progress
-until the request finishes. If this device needs a newer Android version,
-offer a check for compatible releases.
+until the request finishes. Report a failed check for a replacement. If
+the check confirms the same package, keep the identity warning. If this
+device needs a newer Android version, offer a check for compatible releases.
 
 Keep verified packages for `Continue installation`. For a required
 download, begin the handoff when in the foreground. Explain missing

@@ -129,6 +129,15 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         text("This package can’t update this installation of Okou.").assertIsDisplayed()
         assertFalse(app.updates.state.value.canDownload)
 
+        compose.runOnIdle { app.fixture.failCheck = true }
+        text("Retry check").performClick()
+        text("Couldn’t check for updates.").assertIsDisplayed()
+        assertFalse(app.updates.state.value.canDownload)
+        compose.runOnIdle { app.fixture.failCheck = false }
+        text("Retry check").performClick()
+        text("This package can’t update this installation of Okou.").assertIsDisplayed()
+        assertFalse(app.updates.state.value.canDownload)
+
         val check = CompletableDeferred<Unit>()
         completeOnExit(check) {
             compose.runOnIdle {

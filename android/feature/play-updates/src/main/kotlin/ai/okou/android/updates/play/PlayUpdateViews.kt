@@ -146,21 +146,16 @@ internal fun PlayUpdateContent(
                 {
                     UpdateSettingsRow(
                         installedVersion,
-                        phase.status(percent),
-                        phase.hasUpdate,
+                        status.settingsLabel(percent),
+                        status.hasUpdate,
                         details,
                         open,
                     )
-                    val feedback =
-                        when (phase) {
-                            PlayPhase.DownloadFailed ->
-                                stringResource(UiR.string.updates_error_download)
-                            PlayPhase.Downloaded -> stringResource(UiR.string.updates_downloaded)
-                            PlayPhase.InstallFailed ->
-                                stringResource(R.string.play_update_install_failed)
-                            else -> null
-                        }
                     val ready = phase == PlayPhase.Downloaded
+                    val feedback =
+                        if (ready || status.deliveryFailed)
+                            phase.message(required = false)?.let { stringResource(it) }
+                        else null
                     UpdateFeedback(
                         it,
                         details,
@@ -172,10 +167,11 @@ internal fun PlayUpdateContent(
                         ),
                         ready = ready,
                     ) {
-                        if (ready) request(PlayRequest.Install) else open()
+                        // Show the recovery action before another check can replace it.
+                        if (ready) request(PlayRequest.Install) else details = true
                     }
                 },
-                phase.hasUpdate,
+                status.hasUpdate,
                 { details = false },
             )
         }
@@ -274,8 +270,8 @@ internal fun PlayUpdateContent(
 }
 
 @Composable
-private fun PlayPhase.status(percent: Int?): String? =
-    when (this) {
+private fun PlayUpdateStatus.settingsLabel(percent: Int?): String? =
+    when (phase) {
         PlayPhase.Checking -> stringResource(UiR.string.chat_project_checking)
         PlayPhase.Current -> stringResource(UiR.string.updates_not_needed)
         PlayPhase.CheckFailed -> stringResource(UiR.string.updates_status_check_failed)
@@ -289,7 +285,7 @@ private fun PlayPhase.status(percent: Int?): String? =
         PlayPhase.Installing -> stringResource(UiR.string.updates_installing)
         PlayPhase.Available,
         PlayPhase.Storage -> stringResource(UiR.string.updates_needed)
-        PlayPhase.Store -> null
+        PlayPhase.Store -> if (hasUpdate) stringResource(UiR.string.updates_needed) else null
     }
 
 private fun PlayPhase.message(required: Boolean): Int? =

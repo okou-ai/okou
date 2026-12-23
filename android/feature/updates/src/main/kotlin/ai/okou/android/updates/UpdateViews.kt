@@ -59,6 +59,13 @@ private val UpdateTransfer.progress: UpdateProgress?
 private val UpdateUiState.interrupted
     get() = transfer is UpdateTransfer.Failed || transfer is UpdateTransfer.Interrupted
 
+private val UpdateUiState.checkFailed
+    get() = check == UpdateCheck.Failed || check == UpdateCheck.Waiting
+
+// A rejected package stays blocked, but the result of checking for a replacement takes priority.
+private val UpdateUiState.recheckFailed
+    get() = problem == UpdateProblem.Identity && checkFailed
+
 private val UpdateUiState.checkingRelease
     get() =
         check == UpdateCheck.Checking &&
@@ -137,7 +144,8 @@ fun AppUpdateSettings(
                     ?: stringResource(UiR.string.updates_preparing)
             installFailed -> stringResource(UiR.string.updates_install_failed)
             state.canInstall -> stringResource(installProgress ?: UiR.string.updates_downloaded)
-            transfer is UpdateTransfer.Waiting || (state.interrupted && !state.checkingRelease) ->
+            transfer is UpdateTransfer.Waiting ||
+                (state.interrupted && !state.checkingRelease && !state.recheckFailed) ->
                 stringResource(UiR.string.updates_download_failed)
             else ->
                 when (state.check) {
@@ -302,6 +310,7 @@ private fun UpdateMetadata(
 
 @StringRes
 private fun UpdateUiState.updateProblemMessage(requiresNewerAndroid: Boolean): Int? {
+    if (recheckFailed) return UiR.string.updates_error_check
     val latestProblem =
         when (problem) {
             UpdateProblem.Check -> UiR.string.updates_error_check
@@ -315,8 +324,7 @@ private fun UpdateUiState.updateProblemMessage(requiresNewerAndroid: Boolean): I
         }
     return when {
         latestProblem != null -> latestProblem
-        (check == UpdateCheck.Failed || check == UpdateCheck.Waiting) &&
-            transfer !is UpdateTransfer.Downloading -> UiR.string.updates_error_check
+        checkFailed && transfer !is UpdateTransfer.Downloading -> UiR.string.updates_error_check
         !requiresNewerAndroid &&
             check != UpdateCheck.Checking &&
             (required || available) &&
@@ -387,8 +395,7 @@ private fun UpdateAction(
                     else R.string.updates_download
                 label to { download(checkNotNull(state.candidate)) }
             }
-            state.check == UpdateCheck.Waiting || state.check == UpdateCheck.Failed ->
-                UiR.string.updates_retry_check to check
+            state.checkFailed -> UiR.string.updates_retry_check to check
             state.required || state.requiresNewerAndroid ->
                 R.string.updates_check_compatible to check
             else -> UiR.string.updates_check to check

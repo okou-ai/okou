@@ -46,7 +46,7 @@ class PlayUpdateViewsTest {
             }
         }
 
-    private val phase = mutableStateOf(PlayPhase.Available)
+    private val status = mutableStateOf(PlayUpdateStatus(PlayPhase.Available))
     private val requests = mutableListOf<PlayRequest>()
     private val snackbar = SnackbarHostState()
 
@@ -57,10 +57,7 @@ class PlayUpdateViewsTest {
                     "ai.okou.android",
                     "1.0.0",
                     required,
-                    PlayUpdateStatus(
-                        phase.value,
-                        if (phase.value == PlayPhase.Downloading) UpdateProgress(53, 100) else null,
-                    ),
+                    status.value,
                     { requests += it },
                 ) { settings, _, _ ->
                     settings(snackbar)
@@ -78,14 +75,16 @@ class PlayUpdateViewsTest {
         assertEquals(listOf(PlayRequest.Check), requests)
         compose.onNodeWithText("Update").performClick()
         assertEquals(listOf(PlayRequest.Check, PlayRequest.Download), requests)
-        compose.runOnIdle { phase.value = PlayPhase.Downloading }
+        compose.runOnIdle {
+            status.value = PlayUpdateStatus(PlayPhase.Downloading, UpdateProgress(53, 100))
+        }
         compose.onNodeWithText("Downloading · 53%").assertIsDisplayed().assertHasNoClickAction()
         compose.onNodeWithText("Close").performClick()
         compose.onNodeWithText("53%").assertIsDisplayed()
         compose.onNodeWithText("App updates").performClick()
-        compose.runOnIdle { phase.value = PlayPhase.DownloadFailed }
+        compose.runOnIdle { status.value = PlayUpdateStatus(PlayPhase.DownloadFailed) }
         compose.onNodeWithText("Retry download").assertIsEnabled().performClick()
-        compose.runOnIdle { phase.value = PlayPhase.Downloaded }
+        compose.runOnIdle { status.value = PlayUpdateStatus(PlayPhase.Downloaded) }
         compose.onNodeWithText("Install and restart").assertIsEnabled().performClick()
         assertEquals(
             listOf(
@@ -101,11 +100,11 @@ class PlayUpdateViewsTest {
 
     @Test
     fun completionAfterDismissalOffersOneDirectRestart() {
-        phase.value = PlayPhase.Downloading
+        status.value = PlayUpdateStatus(PlayPhase.Downloading, UpdateProgress(53, 100))
         render()
         compose.onNodeWithText("App updates").performClick()
         compose.onNodeWithText("Close").performClick()
-        compose.runOnIdle { phase.value = PlayPhase.Downloaded }
+        compose.runOnIdle { status.value = PlayUpdateStatus(PlayPhase.Downloaded) }
         compose.runOnIdle {
             val notice = checkNotNull(snackbar.currentSnackbarData)
             assertEquals("Install and restart", notice.visuals.actionLabel)
@@ -116,7 +115,7 @@ class PlayUpdateViewsTest {
             assertEquals(listOf(PlayRequest.Install), requests)
         }
         compose.onNodeWithText("Close").assertDoesNotExist()
-        compose.runOnIdle { phase.value = PlayPhase.InstallFailed }
+        compose.runOnIdle { status.value = PlayUpdateStatus(PlayPhase.InstallFailed) }
         compose.onNodeWithText("Install failed").assertIsDisplayed()
         compose.runOnIdle {
             val error = checkNotNull(snackbar.currentSnackbarData)
@@ -128,13 +127,13 @@ class PlayUpdateViewsTest {
 
     @Test
     fun lostPackageAfterRestartActionOffersRecoveryWithoutReopeningThePanel() {
-        phase.value = PlayPhase.Downloading
+        status.value = PlayUpdateStatus(PlayPhase.Downloading, UpdateProgress(53, 100))
         render()
-        compose.runOnIdle { phase.value = PlayPhase.Downloaded }
+        compose.runOnIdle { status.value = PlayUpdateStatus(PlayPhase.Downloaded) }
         compose.runOnIdle { checkNotNull(snackbar.currentSnackbarData).performAction() }
         compose.runOnIdle {
             assertEquals(listOf(PlayRequest.Install), requests)
-            phase.value = PlayPhase.DownloadFailed
+            status.value = PlayUpdateStatus(PlayPhase.DownloadFailed)
         }
         compose.onNodeWithText("Download failed").assertIsDisplayed()
         compose.onNodeWithText("Close").assertDoesNotExist()
@@ -150,32 +149,63 @@ class PlayUpdateViewsTest {
 
     @Test
     fun checkFailureOffersRetryAndConfirmedLowStorageCanOpenSettings() {
-        phase.value = PlayPhase.CheckFailed
+        status.value = PlayUpdateStatus(PlayPhase.CheckFailed)
         render()
         compose.onNodeWithText("App updates").performClick()
         compose.onNodeWithText("You are up to date").assertDoesNotExist()
         compose.onNodeWithText("Retry check").performClick()
         assertEquals(listOf(PlayRequest.Check, PlayRequest.Check), requests)
-        compose.runOnIdle { phase.value = PlayPhase.Storage }
+        compose.runOnIdle { status.value = PlayUpdateStatus(PlayPhase.Storage) }
         compose.onNodeWithText("Free up space").performClick()
         assertEquals(Settings.ACTION_INTERNAL_STORAGE_SETTINGS, launches.single().action)
     }
 
     @Test
     fun failedInstallationRequiresConfirmationThatTheDownloadStillExists() {
-        phase.value = PlayPhase.InstallFailed
+        status.value = PlayUpdateStatus(PlayPhase.InstallFailed)
         render()
         compose.onNodeWithText("App updates").performClick()
         compose.onNodeWithText("Install and restart").assertDoesNotExist()
         compose.onNodeWithText("Retry check").performClick()
         assertEquals(listOf(PlayRequest.Check), requests)
-        compose.runOnIdle { phase.value = PlayPhase.Downloaded }
+        compose.runOnIdle { status.value = PlayUpdateStatus(PlayPhase.Downloaded) }
         compose.onNodeWithText("Install and restart").assertIsEnabled()
     }
 
     @Test
+    fun aStoreOnlyOfferIsVisibleButDoesNotInterruptSettings() {
+        render()
+        compose.runOnIdle { status.value = PlayUpdateStatus(PlayPhase.Store, hasUpdate = true) }
+        compose.onNodeWithText("New version").assertIsDisplayed()
+        compose.runOnIdle { assertNull(snackbar.currentSnackbarData) }
+        compose.onNodeWithText("App updates").performClick()
+        compose.onNodeWithText("Open Google Play").assertIsEnabled()
+        assertTrue(launches.isEmpty())
+    }
+
+    @Test
+    fun failedRestartLookupShowsRecoveryWithoutRetryingOrRedirecting() {
+        status.value = PlayUpdateStatus(PlayPhase.Downloading)
+        render()
+        compose.runOnIdle { status.value = PlayUpdateStatus(PlayPhase.Downloaded) }
+        compose.runOnIdle { checkNotNull(snackbar.currentSnackbarData).performAction() }
+        compose.runOnIdle { status.value = PlayUpdateStatus(PlayPhase.Checking) }
+        compose.runOnIdle {
+            status.value = PlayUpdateStatus(PlayPhase.Store, deliveryFailed = true)
+        }
+        compose.runOnIdle {
+            val notice = checkNotNull(snackbar.currentSnackbarData)
+            assertEquals("Check Google Play to update Okou.", notice.visuals.message)
+            notice.performAction()
+        }
+        compose.onNodeWithText("Open Google Play").assertIsDisplayed().assertIsEnabled()
+        assertEquals(listOf(PlayRequest.Install), requests)
+        assertTrue(launches.isEmpty())
+    }
+
+    @Test
     fun onlyTheExplicitStoreActionLeavesTheApp() {
-        phase.value = PlayPhase.Store
+        status.value = PlayUpdateStatus(PlayPhase.Store)
         render()
         compose.onNodeWithText("App updates").performClick()
         assertTrue(launches.isEmpty())
@@ -190,7 +220,7 @@ class PlayUpdateViewsTest {
     fun requiredUpdateAllowsRetryAndKeepsTheBlockWhenTheStoreIsUnavailable() {
         storeAvailable = false
         browserAvailable = false
-        phase.value = PlayPhase.Store
+        status.value = PlayUpdateStatus(PlayPhase.Store)
         render(required = true)
         val update = compose.onNodeWithText("Open Google Play")
         update.performClick()

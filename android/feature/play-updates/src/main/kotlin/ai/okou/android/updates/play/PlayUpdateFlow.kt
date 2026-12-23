@@ -48,7 +48,7 @@ internal enum class PlayPhase {
     val transferring
         get() = this == Waiting || this == Downloading
 
-    val hasUpdate
+    val confirmsUpdate
         get() =
             when (this) {
                 Checking,
@@ -59,7 +59,13 @@ internal enum class PlayPhase {
             }
 }
 
-internal data class PlayUpdateStatus(val phase: PlayPhase, val progress: UpdateProgress? = null)
+internal data class PlayUpdateStatus(
+    val phase: PlayPhase,
+    val progress: UpdateProgress? = null,
+    val hasUpdate: Boolean = phase.confirmsUpdate,
+    val deliveryFailed: Boolean =
+        phase == PlayPhase.DownloadFailed || phase == PlayPhase.InstallFailed,
+)
 
 // The activity owns consent and observation. Play owns the transfer across recreation.
 internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
@@ -72,9 +78,11 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
     private var revision = 0
     private var declined = false
 
-    private fun show(next: PlayPhase, progress: UpdateProgress? = null) {
+    private fun show(phase: PlayPhase) = show(PlayUpdateStatus(phase))
+
+    private fun show(next: PlayUpdateStatus) {
         revision++
-        status = PlayUpdateStatus(next, progress)
+        status = next
     }
 
     private val listener = InstallStateUpdatedListener { state ->
@@ -109,18 +117,22 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
             result.resultCode == Activity.RESULT_OK -> show(PlayPhase.Waiting)
             // AndroidX also reports RESULT_CANCELED when the intent sender could not start.
             result.data?.hasExtra(StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION) == true ->
-                show(PlayPhase.Store)
+                confirmationUnavailable()
             result.resultCode == Activity.RESULT_CANCELED -> show(PlayPhase.Available)
             else -> show(PlayPhase.DownloadFailed)
         }
     }
 
     private fun downloading(bytes: Long, total: Long) {
-        show(PlayPhase.Downloading, UpdateProgress(bytes, total))
+        show(PlayUpdateStatus(PlayPhase.Downloading, UpdateProgress(bytes, total)))
     }
 
-    private fun failure(code: Int?, fallback: PlayPhase) {
-        show(
+    private fun confirmationUnavailable() {
+        show(PlayUpdateStatus(PlayPhase.Store, hasUpdate = true, deliveryFailed = true))
+    }
+
+    private fun failure(code: Int?, fallback: PlayPhase, delivery: Boolean = true) {
+        val outcome =
             when (code) {
                 InstallErrorCode.ERROR_PLAY_STORE_NOT_FOUND,
                 InstallErrorCode.ERROR_API_NOT_AVAILABLE,
@@ -128,8 +140,8 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
                 InstallErrorCode.ERROR_INSTALL_UNAVAILABLE -> PlayPhase.Store
                 InstallErrorCode.ERROR_DOWNLOAD_NOT_PRESENT -> PlayPhase.DownloadFailed
                 else -> fallback
-            },
-        )
+            }
+        show(PlayUpdateStatus(outcome, deliveryFailed = delivery))
     }
 
     // Fetch a new, single-use AppUpdateInfo before every user-initiated attempt.
@@ -151,7 +163,8 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
                 previous == PlayPhase.Current ||
                 previous == PlayPhase.CheckFailed
         )
-            show(PlayPhase.Checking)
+            show(PlayUpdateStatus(PlayPhase.Checking, hasUpdate = status.hasUpdate))
+        val delivery = request == PlayRequest.Download || request == PlayRequest.Install
         val ticket = ++revision
         val info =
             try {
@@ -159,7 +172,11 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (ticket == revision)
-                    failure((error as? InstallException)?.errorCode, PlayPhase.CheckFailed)
+                    failure(
+                        (error as? InstallException)?.errorCode,
+                        PlayPhase.CheckFailed,
+                        delivery,
+                    )
                 return
             }
         if (revision != ticket) return
@@ -192,21 +209,23 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
                 UpdateAvailability.UPDATE_NOT_AVAILABLE -> return show(PlayPhase.Current)
                 UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS,
                 UpdateAvailability.UPDATE_AVAILABLE -> Unit
-                else -> return show(PlayPhase.CheckFailed)
+                else ->
+                    return show(PlayUpdateStatus(PlayPhase.CheckFailed, deliveryFailed = delivery))
             }
         }
         val type = if (required) AppUpdateType.IMMEDIATE else AppUpdateType.FLEXIBLE
         val options = AppUpdateOptions.newBuilder(type).build()
         if (!info.isUpdateTypeAllowed(options)) {
             val conditions = info.getFailedUpdatePreconditions(options)
-            return show(
+            val outcome =
                 when {
                     UpdatePrecondition.INSUFFICIENT_STORAGE in conditions -> PlayPhase.Storage
                     UpdatePrecondition.NEED_STORE_TO_PROCEED in conditions ||
                         conditions.isEmpty() -> PlayPhase.Store
                     else -> PlayPhase.CheckFailed
-                },
-            )
+                }
+            // Play confirmed an offer, even when this type of in-app flow is unavailable.
+            return show(PlayUpdateStatus(outcome, hasUpdate = true, deliveryFailed = delivery))
         }
         // A retry can only do what the user selected. A missing download requires a new tap.
         if (request != PlayRequest.Download && !resume) {
@@ -229,7 +248,7 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
             } catch (_: SecurityException) {
                 false
             }
-        if (!started) show(PlayPhase.Store)
+        if (!started) confirmationUnavailable()
     }
 
     private suspend fun complete() {
