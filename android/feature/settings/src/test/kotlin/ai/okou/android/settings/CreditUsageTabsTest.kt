@@ -80,11 +80,20 @@ internal class CreditUsageTabsTest : SettingsLayoutFixture() {
         val tab = text(label).assertIsSelected().assertIsFocused().assertIsDisplayed()
         assertEquals(tab.getUnclippedBoundsInRoot().width, tab.getBoundsInRoot().width)
         val layouts = mutableListOf<TextLayoutResult>()
-        text(label, useUnmergedTree = true).performSemanticsAction(
-            SemanticsActions.GetTextLayoutResult,
-        ) {
+        val textNode = text(label, useUnmergedTree = true)
+        textNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
             assertTrue(it(layouts))
         }
-        assertFalse(label, layouts.single().hasVisualOverflow)
+        val layout = layouts.single()
+        val visible = textNode.fetchSemanticsNode().boundsInRoot
+        assertEquals("$label width was clipped", layout.size.width.toFloat(), visible.width, 1f)
+        assertEquals("$label height was clipped", layout.size.height.toFloat(), visible.height, 1f)
+        assertFalse("$label overflowed vertically", layout.didOverflowHeight)
+        // Semantics can center a short label in a wider paragraph. Check the glyph span.
+        for (line in 0 until layout.lineCount) {
+            assertFalse("$label was ellipsized", layout.isLineEllipsized(line))
+            val width = layout.getLineRight(line) - layout.getLineLeft(line)
+            assertTrue("$label needs $width px in $visible", width <= visible.width + 1f)
+        }
     }
 }
