@@ -150,7 +150,7 @@ public enum ChatArtifactReference {
   }
 
   private static func isPreviewPlatform(_ host: String) -> Bool {
-    (host.hasSuffix(".vm6.ai") || host.hasSuffix(".vm7.ai"))
+    host.hasSuffix(".vm7.ai")
       && host.range(of: #"(^|-)(platform|app|www|api)\."#, options: .regularExpression) != nil
   }
 

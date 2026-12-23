@@ -76,14 +76,14 @@ class TestTlsClienthello:
     ):
         data = make_tls_data(
             client_ip="10.200.0.1",
-            sni="pr-test-api.vm6.ai",
+            sni="pr-test-api.test",
             client_sni="",
         )
         data.context.client.peername = cast(tuple[str, int], ["10.200.0.1", 12345])
 
         with mitm_ctx(
             registry_path=str(registry_file),
-            api_url="https://pr-test-api.vm6.ai",
+            api_url="https://pr-test-api.test",
         ):
             mitm_addon.tls_clienthello(data)
 
@@ -96,23 +96,23 @@ class TestTlsClienthello:
     ):
         data = make_tls_data(
             client_ip="10.200.0.1",
-            sni="pr-test-api.vm6.ai",
+            sni="pr-test-api.test",
             client_sni="",
         )
 
         with (
             mitm_ctx(
                 registry_path=str(registry_file),
-                api_url="https://pr-test-api.vm6.ai",
+                api_url="https://pr-test-api.test",
             ),
         ):
             mitm_addon.tls_clienthello(data)
 
         assert data.ignore_connection is False
-        assert data.context.server.address == ("pr-test-api.vm6.ai", 443)
-        assert data.context.server.sni == "pr-test-api.vm6.ai"
+        assert data.context.server.address == ("pr-test-api.test", 443)
+        assert data.context.server.sni == "pr-test-api.test"
         binding = upstream_destination_binding.binding_snapshot_for_tests()[data.context.server.id]
-        assert binding.host == "pr-test-api.vm6.ai"
+        assert binding.host == "pr-test-api.test"
         assert binding.port == 443
         assert binding.kinds == frozenset(("api_allow",))
         assert binding.original_address == ("203.0.113.10", 443)
@@ -145,13 +145,13 @@ class TestTlsClienthello:
     ):
         data = make_tls_data(
             client_ip="10.200.0.1",
-            sni="pr-test-api.vm6.ai",
+            sni="pr-test-api.test",
             client_sni="",
         )
 
         with mitm_ctx(
             registry_path=str(registry_file),
-            api_url="http://pr-test-api.vm6.ai:443",
+            api_url="http://pr-test-api.test:443",
         ):
             mitm_addon.tls_clienthello(data)
 
@@ -164,7 +164,7 @@ class TestTlsClienthello:
     ):
         data = make_tls_data(
             client_ip="10.200.0.1",
-            sni="pr-test-api.vm6.ai",
+            sni="pr-test-api.test",
             client_sni="",
             server_address=("76.76.21.164", 443),
             server_peername=("76.76.21.164", 443),
@@ -173,7 +173,7 @@ class TestTlsClienthello:
 
         with mitm_ctx(
             registry_path=str(registry_file),
-            api_url="https://pr-test-api.vm6.ai",
+            api_url="https://pr-test-api.test",
         ):
             mitm_addon.tls_clienthello(data)
 
@@ -227,14 +227,14 @@ class TestTlsClienthello:
     ):
         data = make_tls_data(
             client_ip="10.200.0.1",
-            sni="pr-test-api.vm6.ai",
+            sni="pr-test-api.test",
             client_sni="",
         )
 
         with (
             mitm_ctx(
                 registry_path=str(registry_file),
-                api_url="https://pr-test-api.vm6.ai",
+                api_url="https://pr-test-api.test",
             ),
         ):
             mitm_addon.tls_clienthello(data)

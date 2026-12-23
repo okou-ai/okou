@@ -56,7 +56,7 @@ class MessageArtifactResolutionTest {
         val cover = "coverfile1.png"
         val origUrl = api.server.url("/downloads/original.png").toString()
         val coverUrl = api.server.url("/downloads/cover.png").toString()
-        val coverRef = "https://pr-42-platform.vm6.ai/artifacts/$cover"
+        val coverRef = "https://pr-42-platform.vm7.ai/artifacts/$cover"
         val origBytes = samplePng(8, Color.RED)
         val coverBytes = samplePng(8, Color.BLUE)
         val seen = CopyOnWriteArrayList<String>()

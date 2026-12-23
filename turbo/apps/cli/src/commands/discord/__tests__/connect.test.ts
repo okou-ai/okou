@@ -80,8 +80,6 @@ describe("okou discord connect", () => {
       api: "https://okou-api-preview-pr-123.vm0.workers.dev",
       app: "https://pr-123-app.omby.ai",
     },
-    { api: "https://staging-api.vm6.ai", app: "https://staging-app.omby.ai" },
-    { api: "https://pr-123-api.vm6.ai", app: "https://pr-123-app.omby.ai" },
   ])("reuses canonical API-to-App mapping for $api", async ({ api, app }) => {
     vi.stubEnv("OKOU_APP_URL", "");
     vi.stubEnv("OKOU_API_BACKEND_URL", api);
