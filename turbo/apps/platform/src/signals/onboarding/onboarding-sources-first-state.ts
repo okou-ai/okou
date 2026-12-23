@@ -16,7 +16,10 @@ import {
   loadServerOnboardingDraft$,
 } from "./onboarding-server-draft.ts";
 
-export type SourcesFirstFlow = "owner" | "member";
+interface SourcesFirstFlow {
+  readonly isOwner: boolean;
+  readonly developer: boolean;
+}
 export type SourcesFirstStep = NonNullable<OnboardingDraftPayload["step"]>;
 
 export const SOURCES_FIRST_STEP_ROUTES: Readonly<
@@ -207,7 +210,10 @@ export const clearSourcesFirstDraft$ = command(({ set }): void => {
 /**
  * Keep workspace role for funnel telemetry; both roles use the same steps.
  */
-const internalFlow$ = state<SourcesFirstFlow>("owner");
+const internalFlow$ = state<SourcesFirstFlow>({
+  isOwner: true,
+  developer: false,
+});
 
 /**
  * One `onboarding-start` per application start, beside the draft it belongs
@@ -301,47 +307,14 @@ export const selectStartingPromptOutput$ = command(
   },
 );
 
-/** A subscription adds Skills; everyone chooses Capabilities before the first task. */
-export function sourcesFirstSteps(
-  provider: SubscriptionProvider | null,
-): readonly SourcesFirstStep[] {
-  return [
-    "industry",
-    "sources",
-    "experience",
-    ...(provider === null ? [] : ["skills" as const]),
-    "slack",
-    "capabilities",
-    "ready",
-  ];
-}
-
-/** Progress markers: one per step of this run. */
-export function sourcesFirstProgress(
-  step: SourcesFirstStep,
-  provider: SubscriptionProvider | null,
-): { readonly current: number; readonly total: number } {
-  const steps = sourcesFirstSteps(provider);
-  const index = steps.indexOf(step);
-  return { current: (index === -1 ? 0 : index) + 1, total: steps.length };
-}
-
-/** The step before `step`, or null when it is the first one. */
-export function previousSourcesFirstStep(
-  step: SourcesFirstStep,
-  provider: SubscriptionProvider | null,
-): SourcesFirstStep | null {
-  const steps = sourcesFirstSteps(provider);
-  const index = steps.indexOf(step);
-  return index > 0 ? (steps[index - 1] ?? null) : null;
-}
-
-/** The step after `step`, or null when the flow is finished. */
-export function nextSourcesFirstStep(
-  step: SourcesFirstStep,
-  provider: SubscriptionProvider | null,
-): SourcesFirstStep | null {
-  const steps = sourcesFirstSteps(provider);
-  const index = steps.indexOf(step);
-  return index === -1 ? null : (steps[index + 1] ?? null);
-}
+/** Navigation, progress and telemetry all follow the selected plan. */
+export const sourcesFirstSteps$ = computed(
+  (get): readonly SourcesFirstStep[] => {
+    const { provider } = get(sourcesFirstDraft$);
+    const plan: SourcesFirstStep[] =
+      provider === null ? ["experience"] : ["experience", "skills"];
+    return get(sourcesFirstFlow$).developer
+      ? plan
+      : ["industry", "sources", ...plan, "slack", "capabilities", "ready"];
+  },
+);

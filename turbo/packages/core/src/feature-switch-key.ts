@@ -4,6 +4,7 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
+  DeveloperOnboarding = "developerOnboarding",
   SessionRestore = "sessionRestore",
   RealtimeDrafts = "realtimeDrafts",
   ForYouReflection = "forYouReflection",

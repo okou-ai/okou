@@ -9,9 +9,8 @@ import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-id
 import type { OnboardingIndustry } from "@okouai/core/onboarding-industry";
 import { captureOnboardingEvent } from "../../lib/posthog.ts";
 import {
-  sourcesFirstDraft$,
   sourcesFirstFlow$,
-  sourcesFirstSteps,
+  sourcesFirstSteps$,
   type ChatChannelId,
   type SourcesFirstStep,
   type SubscriptionProvider,
@@ -32,14 +31,14 @@ const captureStepEvent$ = command(
     properties: TelemetryProperties = {},
   ): void => {
     const flow = get(sourcesFirstFlow$);
-    const steps = sourcesFirstSteps(get(sourcesFirstDraft$).provider);
+    const steps = get(sourcesFirstSteps$);
     captureOnboardingEvent(name, {
-      flow: "source_first",
+      flow: flow.developer ? "developer" : "source_first",
       step_key: step,
       step_index: steps.indexOf(step),
       step_count: steps.length,
       route_path: window.location.pathname,
-      is_owner: flow === "owner",
+      is_owner: flow.isOwner,
       ...properties,
     });
   },

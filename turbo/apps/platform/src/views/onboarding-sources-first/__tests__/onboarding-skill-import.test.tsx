@@ -57,6 +57,25 @@ async function chooseCodex() {
   click(await screen.findByRole("radio", { name: /Codex/i }));
   click(await findAction("button", "Continue"));
 }
+test("developer onboarding opens Home after importing Codex skills", async () => {
+  newcomer();
+  const arrive = arrivingSkill();
+  await setupPage({ context, path: "/onboarding?flow=developer" });
+  click(await screen.findByRole("radio", { name: /Codex/i }));
+  click(await findAction("button", "Continue"));
+  await screen.findByLabelText(label);
+  await waitFor(() => {
+    return expect(
+      context.mocks.ably.hasSubscription("skillImportChanged"),
+    ).toBeTruthy();
+  });
+  arrive();
+  await screen.findByRole("heading", { name: "Your skills are in Okou" });
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("textbox", { name: "Message" });
+  expect(location.pathname).toBe("/");
+});
+
 test("onboarding-skill-import-001 copying the mobile import session and receiving a skill unlocks chat-app choice", async () => {
   newcomer();
   context.mocks.browser.matchMedia((q) => {

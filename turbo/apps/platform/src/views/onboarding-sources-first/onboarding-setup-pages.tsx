@@ -16,10 +16,7 @@ import {
   answerSourcesFirstExperience$,
   selectSourcesFirstIndustry$,
 } from "../../signals/onboarding/onboarding-actions.ts";
-import {
-  nextSourcesFirstStep,
-  type SubscriptionProvider,
-} from "../../signals/onboarding/onboarding-sources-first-state.ts";
+import type { SubscriptionProvider } from "../../signals/onboarding/onboarding-sources-first-state.ts";
 import {
   onboardingSourceConnectors$,
   continueSourcesFirstIndustry$,
@@ -324,15 +321,6 @@ export function OnboardingExperiencePage() {
   const flow = useSourcesFirstFlow("experience");
   const { experienced, provider } = flow.draft;
 
-  // The answer decides the branch, so the next step is resolved from the
-  // answer itself instead of the one this render was built from.
-  const goNext = (): void => {
-    const next = nextSourcesFirstStep("experience", provider);
-    if (next) {
-      flow.goTo(next);
-    }
-  };
-
   return (
     <>
       <OnboardingStepLayout
@@ -357,7 +345,7 @@ export function OnboardingExperiencePage() {
         })}
         // The connect is its own action: answering the question is what this
         // step asks for, so the way on never waits on the plan.
-        onPrimary={goNext}
+        onPrimary={flow.goNext}
         primaryDisabled={experienced === null}
         onBack={flow.goBack}
       >

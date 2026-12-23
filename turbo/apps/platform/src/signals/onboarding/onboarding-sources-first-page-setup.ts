@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import { discardRetiredTaskLink$ } from "../prompt-page/retired-task-link.ts";
 import { OnboardingCapabilitiesPage } from "../../views/onboarding-sources-first/onboarding-capabilities-page.tsx";
 import { startOnboardingCapabilitiesDiscovery$ } from "./onboarding-capabilities.ts";
@@ -47,8 +49,7 @@ import {
   saveSourcesFirstStep$,
   setSourcesFirstFlow$,
   SOURCES_FIRST_STEP_ROUTES,
-  sourcesFirstDraft$,
-  sourcesFirstSteps,
+  sourcesFirstSteps$,
   type SourcesFirstStep,
 } from "./onboarding-sources-first-state.ts";
 
@@ -111,12 +112,24 @@ function createSourcesFirstPageSetup(
       set(redirectTo$, ROUTES.onboarding);
       return;
     }
+    const developer =
+      get(searchParams$).get("flow") === "developer" &&
+      (await get(featureSwitches$))[FeatureSwitchKey.DeveloperOnboarding];
+    signal.throwIfAborted();
+    set(setSourcesFirstFlow$, { isOwner: status.isAdmin, developer });
+    const steps = get(sourcesFirstSteps$);
     if (
       config.step === "industry" &&
       resumeStep !== null &&
-      resumeStep !== "industry"
+      resumeStep !== "industry" &&
+      steps.includes(resumeStep)
     ) {
       set(redirectTo$, SOURCES_FIRST_STEP_ROUTES[resumeStep]);
+      return;
+    }
+    if (!steps.includes(config.step)) {
+      // Developer links start with plan selection. Skills require a provider.
+      set(redirectTo$, ROUTES.onboardingExperience);
       return;
     }
     // The run started, whichever step this setup ended up on: a guard redirect
@@ -125,19 +138,8 @@ function createSourcesFirstPageSetup(
       set(sendAcquisitionEvent$, "onboarding-start");
     }
 
-    // Retain the role for funnel telemetry.
-    const flow = status.isAdmin ? "owner" : "member";
-    set(setSourcesFirstFlow$, flow);
-
     if (config.step !== "industry") {
       set(subscribeBuiltinConnectorChanges$, signal);
-    }
-
-    const draft = get(sourcesFirstDraft$);
-    if (!sourcesFirstSteps(draft.provider).includes(config.step)) {
-      // The optional skills step requires a selected subscription provider.
-      set(redirectTo$, ROUTES.onboardingExperience);
-      return;
     }
 
     if (config.step === "capabilities") {

@@ -48,6 +48,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.DeveloperOnboarding]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Offer plan selection and optional skill import on the developer onboarding link.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ForYouReflection]: {
     maintainer: "ethan@okou.ai",
     description:
