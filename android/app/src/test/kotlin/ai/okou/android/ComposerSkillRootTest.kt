@@ -155,18 +155,19 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
     fun theActiveNoteAndGapKeepTheirOwnChoicesWhenSwitchingEditors() {
         openProjectChat()
         val model = checkNotNull(editor)
+        input().performClick().performTextInput("Before ")
         compose.runOnIdle {
             assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Quoted")))
         }
         val draft = checkNotNull(model.uiState.value.draft(target))
         val note = "composer_quote_note_${draft.feedbackBlocks.single().id}"
-        val gap = "composer_gap_${draft.textGaps.last().id}"
+        val gap = "composer_gap_${draft.textGaps.first().id}"
         waitTag(note)
         tag(note).performClick().performTextInput("Note /rev")
         waitExists(hasText("Personal skill"))
         text("Personal skill").performClick()
         tag(note).assertIsFocused()
-        tag(gap).performClick().performTextInput("After /rev")
+        tag(gap).performClick().performTextReplacement("Before /rev")
         waitExists(hasText("Workspace skill"))
         text("Workspace skill").performClick()
         tag(gap).assertIsFocused()
@@ -174,7 +175,8 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         val block = edited.feedbackBlocks.single()
         assertEquals("Note /review ", block.noteText)
         assertEquals(personal, block.noteMentions.single().target)
-        assertEquals(workspace, edited.textGaps.last().mentions.single().target)
+        assertEquals("Before /review ", edited.textGaps.first().text)
+        assertEquals(workspace, edited.textGaps.first().mentions.single().target)
         assertTrue(app.fixture.inputs.isEmpty())
     }
 
@@ -249,11 +251,11 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             request.release.countDown()
             awaitConversation { finished.count == 0L }
             waitExists(hasText("No matching workflows"))
-            input().performTextReplacement("/review")
+            input().performTextReplacement("/rev")
             waitExists(hasText("/review") and hasClickAction())
             text("Personal skill").assertDoesNotExist()
             text("Workspace skill").assertDoesNotExist()
-            input().assertIsFocused().assertTextContains("/review")
+            input().assertIsFocused().assertTextContains("/rev")
         }
     }
 }
