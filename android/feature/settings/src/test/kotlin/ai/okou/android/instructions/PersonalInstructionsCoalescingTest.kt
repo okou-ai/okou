@@ -142,14 +142,23 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             settle()
         }
 
-        fun window(): Pair<ViewModelStore, PersonalInstructionsModel> {
+        fun window(
+            foreground: () -> Boolean = { true },
+        ): Pair<ViewModelStore, PersonalInstructionsModel> {
             val owner = ViewModelStore().also { viewModelStores += it }
             val model =
                 ViewModelProvider(
                     owner,
                     viewModelFactory {
                         initializer {
-                            PersonalInstructionsModel(service, store, identity, { true }, {})
+                            PersonalInstructionsModel(
+                                service,
+                                store,
+                                identity,
+                                { true },
+                                {},
+                                foreground = foreground,
+                            )
                         }
                     },
                 )[PersonalInstructionsModel::class.java]
@@ -464,6 +473,94 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         assertEquals("Later edit", owner.uiState.value.content)
         assertTrue(owner.uiState.value.saveConfirmed)
         assertEquals(listOf("Mine" to "v1"), service.writes)
+    }
+
+    @Test
+    fun saveInterruptingANoticeReadStillFetchesTheConflictingVersion() = withHarness {
+        val (_, model) = openWindow()
+        model.edit("My edit")
+        val held = deferred()
+        service.updateSaved("Changed on Web", "v2")
+        queueReads({ held.await() }, { service.saved })
+        model.refreshFromForeground()
+        runCurrent()
+        assertEquals(1, service.reads)
+
+        model.save()
+        runCurrent()
+        val state = model.uiState.value
+        assertTrue(state.saveRejected)
+        assertEquals("My edit", state.content)
+        assertEquals("v2", state.saved?.version)
+        assertEquals(2, service.reads)
+        assertEquals(listOf("My edit" to "v1"), service.writes)
+        assertTrue(model.discardEdits(state.draftRevision))
+        assertEquals("Changed on Web", model.uiState.value.content)
+    }
+
+    @Test
+    fun retiringTheWriterKeepsTheNoticeQueuedByAnotherWindow() = withHarness {
+        val (_, observer) = openWindow()
+        val (window, writer) = openWindow()
+        val receipt = deferred()
+        service.write = { _, _ -> receipt.await() }
+        writer.edit("My edit")
+        writer.save()
+        runCurrent()
+        assertEquals(InstructionsRequest.Sending, writer.uiState.value.request)
+        service.updateSaved("Changed on Web", "v2")
+        observer.refreshFromForeground()
+        runCurrent()
+        assertEquals(2, service.reads)
+
+        window.clear()
+        runCurrent()
+        val state = observer.uiState.value
+        assertEquals(3, service.reads)
+        assertEquals("v2", state.saved?.version)
+        assertEquals("My edit", state.content)
+        assertTrue(state.saveRejected)
+        assertEquals(listOf("My edit" to "v1"), service.writes)
+    }
+
+    @Test
+    fun postSaveReadMovesOnlyToAForegroundWindowWhenItsReaderRetires() {
+        for (backgrounded in listOf(false, true)) {
+            withHarness {
+                val (writerWindow, writer) = openWindow()
+                var visible = true
+                val (_, observer) = window { visible }
+                observer.open()
+                runCurrent()
+                val receipt = deferred()
+                val held = deferred()
+                service.write = { _, _ -> receipt.await() }
+                writer.edit("My edit")
+                writer.save()
+                runCurrent()
+                writer.refreshFromForeground()
+                observer.refreshFromForeground()
+                queueReads({ held.await() }, { service.saved })
+                val saved = service.updateSaved("My edit", "v2")
+                service.updateSaved("Later edit", "v3")
+                receipt.completeNow(saved)
+                assertEquals(1, service.reads)
+                assertEquals("My edit", observer.uiState.value.content)
+
+                visible = !backgrounded
+                writerWindow.clear()
+                runCurrent()
+                if (backgrounded) {
+                    assertEquals(1, service.reads)
+                    visible = true
+                    observer.refreshFromForeground()
+                    runCurrent()
+                }
+                assertEquals(2, service.reads)
+                assertEquals("Later edit", observer.uiState.value.content)
+                assertEquals(listOf("My edit" to "v1"), service.writes)
+            }
+        }
     }
 
     @Test

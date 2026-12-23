@@ -40,7 +40,11 @@ internal class PersonalInstructionsOwner(
         var retired = false
             private set
 
+        var awaitingForegroundRead = false
+
         fun current() = !retired && scope.isActive && authorized()
+
+        fun canRefresh() = current() && foreground()
 
         fun retire() {
             retired = true
@@ -204,8 +208,8 @@ internal class PersonalInstructionsOwner(
     }
 
     fun refreshFromForeground(connection: Connection) {
-        if (connection !in openPanels || !connection.foreground() || !connection.current()) return
-        // A member notice can arrive before the conditional write returns its receipt.
+        if (connection !in openPanels || !connection.canRefresh()) return
+        connection.awaitingForegroundRead = true
         if (mutable.value.saveInProgress) pendingRefreshes += connection else refresh(connection)
     }
 
@@ -241,6 +245,7 @@ internal class PersonalInstructionsOwner(
 
     fun closePanel(connection: Connection, clearFeedback: Boolean = false) {
         openPanels -= connection
+        connection.awaitingForegroundRead = false
         if (operation?.connection === connection) {
             operation?.handoffEligible = false
         }
@@ -272,6 +277,8 @@ internal class PersonalInstructionsOwner(
         }
         pendingRefreshes.clear()
         handoffs.clear()
+        // A shared post-save read may need to move to another window if this one retires.
+        openPanels.filterTo(handoffs) { it !== connection && it.awaitingForegroundRead }
         startRefresh(connection, continuing = null)
     }
 
@@ -373,6 +380,8 @@ internal class PersonalInstructionsOwner(
         val attempt =
             checkNotNull(before.draft).copy(base = checkNotNull(before.saved), attempted = true)
         pendingRefreshes.clear()
+        // Save cancels the active read. A version conflict won't publish another member notice.
+        openPanels.filterTo(pendingRefreshes) { it.awaitingForegroundRead }
         handoffs.clear()
         val op = Operation(connection, before)
         val refresh = operation
@@ -539,7 +548,7 @@ internal class PersonalInstructionsOwner(
         if (error.isWorkspaceSessionFailure()) connection.onFailure(error)
     }
 
-    private fun queuedRefresh() = pendingRefreshes.firstOrNull { it.current() && it.foreground() }
+    private fun queuedRefresh() = pendingRefreshes.firstOrNull(Connection::canRefresh)
 
     private fun finish(op: Operation, interrupted: Boolean = false) {
         if (operation !== op) return
@@ -549,7 +558,7 @@ internal class PersonalInstructionsOwner(
                 state.request == InstructionsRequest.Refreshing
         val queued =
             queuedRefresh()
-                ?: handoffs.takeIf { reading && interrupted }?.firstOrNull { it.current() }
+                ?: handoffs.takeIf { reading && interrupted }?.firstOrNull(Connection::canRefresh)
         val carryHandoffs =
             if (reading && queued != null) {
                 buildList {
@@ -572,6 +581,7 @@ internal class PersonalInstructionsOwner(
             startRefresh(queued, continuing = state)
             return
         }
+        if (queued == null) openPanels.forEach { it.awaitingForegroundRead = false }
         val interruptedRead = interrupted && reading && state.read != InstructionsRead.Unavailable
         val next =
             state.copy(
@@ -589,6 +599,6 @@ internal class PersonalInstructionsOwner(
             }
             else -> mutable.value = next
         }
-        if (!interrupted && queued != null) refreshFromForeground(queued)
+        if (queued != null) refreshFromForeground(queued)
     }
 }
