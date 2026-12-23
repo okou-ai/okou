@@ -263,8 +263,10 @@ final class ChatComposerMentionTests: XCTestCase {
   }
 
   func testKeyboardSelectsTheIntendedDesktopAndSendsItsIdentityAfterEditing() async throws {
+    let directoryRequested = expectation(description: "The composer requests the device directory")
     let fixture = AttachmentFlowFixture(computerDirectory: { request in
       XCTAssertEqual(request.value(forHTTPHeaderField: "X-Okou-Service-Access"), "1")
+      directoryRequested.fulfill()
       return ChatHTTPResponse(
         body: """
           {"devices":[
@@ -290,6 +292,8 @@ final class ChatComposerMentionTests: XCTestCase {
     try await focusMentionInput(input)
     let composer = workspace.newComposer
     input.insertText("@mAc")
+    // Observe the directory read separately from rendering its rows in the keyboard menu.
+    await fulfillment(of: [directoryRequested], timeout: 3)
     try await waitForMentionRows(composer.editor, input: input, host: host.view)
     let selectedID = "19000000-0000-4000-8000-000000000004"
     XCTAssertEqual(
