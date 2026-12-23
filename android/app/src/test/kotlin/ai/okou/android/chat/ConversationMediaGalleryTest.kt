@@ -41,6 +41,75 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
 
     @Test fun squareLoadsFirst() = verifyDelayedPreviews(landscapeFirst = false)
 
+    @Test
+    fun proseAfterAGalleryContinuationKeepsOneParagraphGap() {
+        ChatListApiFixture().use { api ->
+            api.interceptCommand { MockResponse().setResponseCode(404) }
+            var media by mutableStateOf("[First](https://a.okou.io/aaaaaaaaaa.png)\n\n")
+            withGallery(api, { "${media}Read on" }) {
+                fun anchor() = text("Read on", substring = true).getUnclippedBoundsInRoot().top
+                val top = anchor()
+                compose.runOnIdle { media += "[Second](https://a.okou.io/bbbbbbbbbb.png) " }
+                waitDesc("Media thumbnails, 1 of 2")
+                assertEquals(top, anchor())
+                compose.runOnIdle { media += "\n\n![Third](/artifacts/cccccccccc.png) " }
+                waitDesc("Media thumbnails, 1 of 3")
+                assertEquals(top, anchor())
+            }
+        }
+    }
+
+    @Test
+    fun thumbnailsWithoutAltTextAnnounceOnlyAuthorizedNamesOrMediaTypes() {
+        ChatListApiFixture().use { api ->
+            val fixture = InlineImageFixture(api).apply { install(earlier = false) }
+            api.interceptCommandPath("/api/artifact-references/recording1.mp4") {
+                MockResponse().setResponseCode(404)
+            }
+            val source =
+                "![](/artifacts/${fixture.readyReference}) ![](/artifacts/${fixture.deniedReference}) ![](/artifacts/recording1.mp4)"
+            withGallery(api, { source }) {
+                text("1/3").performClick()
+                waitExists(hasContentDescription(fixture.filename) and isSelected(), 5_000)
+                node(hasContentDescription("Video") and isNotSelected()).assertIsDisplayed()
+                node(hasContentDescription("Image") and isNotSelected()).performClick()
+                waitDesc("Media thumbnails, 2 of 3")
+                node(hasContentDescription("Image") and isSelected()).assertIsDisplayed()
+            }
+        }
+    }
+
+    private fun withGallery(api: ChatListApiFixture, source: () -> String, verify: () -> Unit) {
+        compose.withViewModel(
+            "gallery",
+            { ArtifactCatalogModel(api.service.artifacts) { throw it } },
+        ) { catalog ->
+            compose.setContent {
+                OkouTheme {
+                    Column(Modifier.width(240.dp)) {
+                        HistoryMarkdown(
+                            source = source(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            artifacts =
+                                ChatArtifactActions(
+                                    open = { _, _ -> },
+                                    restoreKey = null,
+                                    restored = {},
+                                    images = catalog.inlineImages,
+                                    threadId = CHAT_PERSONAL,
+                                    mediaGalleryEnabled = true,
+                                ),
+                            messageId = "gallery",
+                            artifactTurnKey = "gallery",
+                            links = ConversationLinkActions({ _, _ -> }, null, {}),
+                        )
+                    }
+                }
+            }
+            verify()
+        }
+    }
+
     private fun verifyDelayedPreviews(landscapeFirst: Boolean) {
         ChatListApiFixture().use { api ->
             val fixture = InlineImageFixture(api).apply { install(earlier = false) }
