@@ -15,6 +15,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -330,7 +331,7 @@ class InlineArtifactImagesTest {
         withCatalogFixture { api, model ->
             val attachment = api.cacheUploadedPng("uploaded-img-1", "photo.png")
             val gate = RequestGate()
-            var beforeResolve: () -> Unit = gate::blockOnce
+            val beforeResolve = AtomicReference<() -> Unit>(gate::blockOnce)
             val resolveCount = AtomicInteger()
             val downloadCount = AtomicInteger()
             val denied = AtomicBoolean(false)
@@ -340,7 +341,7 @@ class InlineArtifactImagesTest {
                 denied = denied,
                 resolveCount = resolveCount,
                 downloadCount = downloadCount,
-                beforeResolve = { beforeResolve() },
+                beforeResolve = { beforeResolve.get().invoke() },
             )
 
             val images = model.inlineImages
@@ -371,7 +372,7 @@ class InlineArtifactImagesTest {
             // Even after invalidation clears denied, a previously revoked upload must wait
             // for fresh server authorization before displaying any cached bytes again.
             val retryGate = RequestGate()
-            beforeResolve = retryGate::blockOnce
+            beforeResolve.set(retryGate::blockOnce)
             denied.set(false)
             images.invalidate(setOf(CHAT_PERSONAL), discardActive = false)
             whileBlocked(retryGate) { assertNull(images.get(request)?.bitmap) }
