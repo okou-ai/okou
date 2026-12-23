@@ -13,12 +13,15 @@ import { array, number, object, string, url, enum as zEnum } from "zod";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { singleton } from "../../lib/singleton";
 import { env } from "../../lib/env";
+import { logger } from "../../lib/log";
 import {
   safeJsonParse,
   settle,
   settleIncludingAbort,
   startUntrackedBestEffortCleanup,
 } from "../utils";
+
+const L = logger("Clerk");
 
 export interface ClerkOAuthIdentity {
   readonly userId: string;
@@ -964,6 +967,17 @@ export const clerk$: Computed<ClerkClient> = computed((): ClerkClient => {
   return clerkClient();
 });
 
+// Clerk 3.13.1 throws bare SyntaxErrors from JSON and base64url decoding
+// during cookie selection. Only recognize that path, since a provider response
+// can also fail to parse. Bundling can rename decodeJwt to decodeJwt$1.
+function isMalformedSessionCookie(error: unknown): error is SyntaxError {
+  return (
+    error instanceof SyntaxError &&
+    error.stack?.includes(".usesSuffixedCookies (") === true &&
+    /\bat decodeJwt(?:\$\d+)? \(/u.test(error.stack)
+  );
+}
+
 /**
  * Clerk's `RequestState` is a wide union whose members disagree about what
  * `toAuth()` returns, so it is collapsed here rather than mirrored: callers
@@ -973,11 +987,25 @@ export async function authenticateClerkSession(
   request: Request,
   options?: { readonly authorizedParties: readonly string[] },
 ): Promise<ClerkSessionAuthentication> {
-  const requestState = await clerkSdk().authenticateRequest(request, {
-    acceptsToken: "session_token",
-    ...(options ? { authorizedParties: [...options.authorizedParties] } : {}),
-  });
+  const result = await settle(
+    clerkSdk().authenticateRequest(request, {
+      acceptsToken: "session_token",
+      ...(options ? { authorizedParties: [...options.authorizedParties] } : {}),
+    }),
+  );
+  if (!result.ok) {
+    if (!isMalformedSessionCookie(result.error)) {
+      throw result.error;
+    }
+    // The exception message and stack can contain decoded credential data.
+    L.warn("Rejected malformed Clerk session cookie", {
+      phase: "session_cookie_decode",
+      error_class: result.error.name,
+    });
+    return { identity: null };
+  }
 
+  const requestState = result.value;
   if (!requestState.isAuthenticated) {
     return { identity: null };
   }

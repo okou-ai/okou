@@ -2915,12 +2915,15 @@ function createChatThreadComposerSignals(
   const { modelSelection, messageActions } = options;
   const composerModelSelection$ = computed(
     async (get): Promise<ModelProviderSelection> => {
-      const selectedModel = await get(modelSelection.effectiveSelectedModel$);
-      const modelSettings = get(modelSelection.modelSettings$);
+      // Both mounted computations refresh together when the identity changes.
+      const [selectedModel, codexServiceTier] = await Promise.all([
+        get(modelSelection.effectiveSelectedModel$),
+        get(modelSelection.codexServiceTier$),
+      ]);
       return {
         selectedModel,
-        codexServiceTier: await get(modelSelection.codexServiceTier$),
-        modelSettings,
+        codexServiceTier,
+        modelSettings: get(modelSelection.modelSettings$),
       };
     },
   );

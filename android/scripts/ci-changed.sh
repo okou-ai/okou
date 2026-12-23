@@ -28,8 +28,8 @@ while IFS= read -r -d '' path; do
       needed=true
       ;;
     android/* | .node-version | docs/android/* | docs/docs.md | \
-      .github/workflows/android.yml | .github/workflows/android-node.yml | \
-      .github/scripts/artifacts/*okou-android-apk.sh | \
+      .github/workflows/android.yml | .github/workflows/android-node.yml | .github/workflows/android-release-apk.yml | \
+      .github/scripts/artifacts/*okou-android-apk.sh | .github/scripts/artifacts/*okou-android-aab.sh | \
       .github/scripts/checks/changed-base-ref.sh | .github/scripts/checks/android_launcher.py | \
       ios/Okou/Resources/Fonts/* | turbo/packages/api-contracts/src/validators/fixtures/*)
       needed=true
@@ -43,7 +43,8 @@ while IFS= read -r -d '' path; do
       shallow_discovery=true
       play_needed=true
       ;;
-    android/app/src/play/* | android/app/src/apk/* | android/app/src/main/AndroidManifest.xml | \
+    .github/workflows/android-release-apk.yml | .github/scripts/artifacts/*okou-android-aab.sh | \
+      android/app/src/play/* | android/app/src/apk/* | android/app/src/main/AndroidManifest.xml | \
       android/app/src/main/*/MainActivity.kt | android/app/src/main/*/OkouApplication.kt | \
       android/app/src/main/*/AppUpdateControls.kt | \
       android/feature/updates/* | android/feature/play-updates/* | \

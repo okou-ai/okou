@@ -15,10 +15,12 @@ import ai.okou.android.text
 import ai.okou.android.waitAny
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -28,11 +30,13 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.net.ConnectException
+import java.net.URLEncoder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -52,6 +56,7 @@ internal class RemoteDeviceBatchOverlayTest : ComposeRuleFixture {
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val threadId = "11111111-1111-4111-8111-111111111111"
+    private val otherThreadId = "44444444-4444-4444-8444-444444444444"
     private val deviceId = "22222222-2222-4222-8222-222222222222"
     private val actionId = "33333333-3333-4333-8333-333333333333"
     private val inSheet = hasAnyAncestor(hasTestTag("remote_device_batch_sheet"))
@@ -78,6 +83,7 @@ internal class RemoteDeviceBatchOverlayTest : ComposeRuleFixture {
             text("Review").assertDoesNotExist()
 
             compose.runOnIdle {
+                cards.onConversationChanged(threadId)
                 directoryGate.complete(RemoteDeviceDirectorySnapshot(listOf(batchHost())))
             }
             text("Review").assertIsDisplayed().assertIsEnabled().performClick()
@@ -104,14 +110,54 @@ internal class RemoteDeviceBatchOverlayTest : ComposeRuleFixture {
             text("24 hours").performClick()
             sheetText("24 hours").assertIsDisplayed()
 
-            compose.runOnIdle { cards.dismissOverlays() }
+            compose.runOnIdle { cards.onConversationChanged(otherThreadId) }
             tag("remote_device_batch_sheet").assertDoesNotExist()
 
+            compose.runOnIdle { cards.onConversationChanged(threadId) }
             text("Review").performClick()
             sheetText("1 hour").assertIsDisplayed()
         } finally {
             directoryGate.cancel()
         }
+    }
+
+    @Test
+    fun markdownRejectsCrossChatRequestsAndReleasesTheReviewWhenTheDeviceDisappears() {
+        val items =
+            """[{"deviceId":"$deviceId","service":"control","reason":"Build","operations":["exec"]}]"""
+        fun link(thread: String) =
+            "$RemoteBatchPath?threadId=$thread&actionId=$actionId&callbackPrompt=Continue" +
+                "&items=${URLEncoder.encode(items, "UTF-8")}"
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var devices = listOf(batchHost())
+        setHostedContent(
+            service = remoteDeviceService(directory = { RemoteDeviceDirectorySnapshot(devices) }),
+            changes = changes,
+        ) {
+            HistoryMarkdown(
+                source = "[Other chat](${link(otherThreadId)})\n\n[This chat](${link(threadId)})",
+                style = MaterialTheme.typography.bodyLarge,
+                artifacts = null,
+                messageId = "reply",
+                artifactTurnKey = "reply",
+                actionContext = ConversationActionContext(threadId),
+            )
+        }
+
+        text("Action unavailable").assertIsDisplayed()
+        text("Review").performClick()
+        sheetText("Build Mac").assertIsDisplayed()
+        sheetText("1 hour").performClick()
+        text("24 hours").performClick()
+        sheetText("24 hours").assertIsDisplayed()
+
+        compose.emitUnitChange(changes) { devices = emptyList() }
+        tag("remote_device_batch_sheet").assertDoesNotExist()
+        compose.onAllNodesWithText("Action unavailable").assertCountEquals(2)
+
+        compose.emitUnitChange(changes) { devices = listOf(batchHost()) }
+        text("Review").performClick()
+        sheetText("1 hour").assertIsDisplayed()
     }
 
     @Test

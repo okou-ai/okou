@@ -3161,7 +3161,7 @@
       "uninstalling": "Uninstalling..."
     },
     "authorizationWindow": {
-      "description": "You're verified. {{connector}} opens in a new window. Sign in and approve access to finish.",
+      "description": "{{connector}} opens in a new window. Sign in and approve access to finish.",
       "open": "Open {{connector}}",
       "titleConnect": "Continue connecting {{connector}}",
       "titleReconnect": "Continue reconnecting {{connector}}"

@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1347.1](https://github.com/okou-ai/okou/compare/app-v0.1347.0...app-v0.1347.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **platform:** cancel pending billing and model reads on forced upgrade ([#58881](https://github.com/okou-ai/okou/issues/58881)) ([2832ac3](https://github.com/okou-ai/okou/commit/2832ac3c40304c37dc737685178bff077c03af5f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.102.0
+    * @okouai/core bumped to 8.1026.1
+    * @okouai/ui bumped to 1.33.26
+
 ## [0.1347.0](https://github.com/okou-ai/okou/compare/app-v0.1346.4...app-v0.1347.0) (2026-12-23)
 
 

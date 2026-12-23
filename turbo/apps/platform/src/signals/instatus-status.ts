@@ -1,4 +1,4 @@
-import { fetchResource } from "../lib/resource-fetch.ts";
+import { fetchStartupResource } from "../lib/resource-fetch.ts";
 import { command, computed, state } from "ccstate";
 import { IN_VITEST } from "../env.ts";
 import { readTestMonotonicClock } from "../lib/time.ts";
@@ -98,7 +98,10 @@ const activeInstatusIssues$ = computed(
       return [];
     }
 
-    const response = await fetchResource(config.issuesUrl, {});
+    const response = await fetchStartupResource(config.issuesUrl, {
+      resource: "service_status",
+      operation: "issues",
+    });
     if (!response.ok) {
       throw new Error(`Instatus issues request failed with ${response.status}`);
     }

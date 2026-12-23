@@ -522,8 +522,12 @@ class RealtimeRoutingTest {
 
     @Test
     fun heldHistoryAndFailedIndicatorsDoNotBlockListOrDropTrailingCanonicalChange() =
-        withReadyModel { api, model, realtime ->
-            model.updates.foreground(false)
+        withReadyChatListModel(
+            temporary.newFolder(),
+            onError = { throw it },
+            refreshMetadata = true,
+        ) {
+            updates.foreground(false)
             runCurrent()
             withGate { gate ->
                 api.beforeHistoryResponse = { request ->
@@ -537,7 +541,7 @@ class RealtimeRoutingTest {
                         """{"events":[${if (fresh) chatEventWire(seq = 30, id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", kind = "renamed", title = "External title") else ""}],"hasMore":false}""",
                     )
                 }
-                model.updates.foreground(true)
+                updates.foreground(true)
                 model.uiState.first {
                     it.threads.any { row -> row.title == "External title" } &&
                         it.indicatorsRetryProgressVisible

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ConversationShareCreated
@@ -10,11 +11,20 @@ import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateConversationShareRequestAudience
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
+import ai.okou.android.auth.clearAndJoin
+import ai.okou.android.testConfirmedChat
+import androidx.lifecycle.ViewModelStore
 import java.net.SocketTimeoutException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,6 +33,70 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationSharingTest {
+    @Test
+    fun sharingRequiresAccessAndEligibleHistoryForTheSelectedThread() {
+        val prompt = message(1, HistoryRole.User)
+        val ready = ConversationUiState(testConfirmedChat(), transcript(prompt), HistoryPhase.Ready)
+        val history = MutableStateFlow(ready)
+        var authorized = true
+        val owner =
+            ConversationSharingModel(ShareService(), history, { authorized }, { throw it }, {})
+        assertTrue(owner.canShare(CHAT_PERSONAL))
+        assertFalse(owner.open(CHAT_IN_PROJECT))
+        history.value = ready.copy(phase = HistoryPhase.Missing)
+        assertFalse(owner.open(CHAT_PERSONAL))
+        history.value = ready.copy(transcript = null)
+        assertFalse(owner.open(CHAT_PERSONAL))
+        history.value = ready.copy(transcript = transcript(prompt.copy(sourceSeqId = null)))
+        assertFalse(owner.open(CHAT_PERSONAL))
+        history.value = ready
+        authorized = false
+        assertFalse(owner.canShare(CHAT_PERSONAL))
+        assertFalse(owner.open(CHAT_PERSONAL))
+        assertNull(owner.visit.value)
+    }
+
+    @Test
+    fun switchingThreadsDuringPreparationRetiresTheOpeningSnapshot() = runTest {
+        val prompt = message(1, HistoryRole.User)
+        val answer = message(2, HistoryRole.Assistant)
+        val initial =
+            ConversationUiState(testConfirmedChat(), transcript(prompt, answer), HistoryPhase.Ready)
+        val history = MutableStateFlow(initial)
+        val store = ViewModelStore()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val owner =
+                ConversationSharingModel(ShareService(), history, { true }, { throw it }, {})
+            store.put("sharing", owner)
+            assertTrue(owner.open(CHAT_PERSONAL, answer.id))
+            val first = checkNotNull(owner.visit.value)
+            assertEquals(ConversationShareProgress.Preparing, first.state.value.progress)
+            val nextPrompt = message(3, HistoryRole.User)
+            history.value =
+                initial.copy(
+                    thread = testConfirmedChat(CHAT_IN_PROJECT),
+                    transcript = transcript(nextPrompt),
+                    generation = 1,
+                )
+            runCurrent()
+            assertNull(owner.visit.value)
+            assertTrue(first.state.value.rows.isEmpty())
+            assertTrue(owner.open(CHAT_IN_PROJECT))
+            val current = checkNotNull(owner.visit.value)
+            assertEquals(CHAT_IN_PROJECT, current.threadId)
+            val selection = current.settled()
+            assertEquals(listOf(nextPrompt.id), selection.rows.map { it.message.id })
+            assertTrue(selection.selected.isEmpty())
+        } finally {
+            try {
+                store.clearAndJoin()
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+    }
+
     @Test
     fun inlineOptionsWarnOnlyForSelectedCardsAndKeepTheOriginalShareRequest() = runTest {
         val prompt = message(1, HistoryRole.User, PlanOptionsFence)

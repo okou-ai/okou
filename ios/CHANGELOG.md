@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.127.0](https://github.com/okou-ai/okou/compare/ios-v0.126.2...ios-v0.127.0) (2026-12-23)
+
+
+### Features
+
+* **mobile:** review gmail attachments inline and resume chat once ([#58808](https://github.com/okou-ai/okou/issues/58808)) ([7c61351](https://github.com/okou-ai/okou/commit/7c61351e00337fbffa8de8263124e76e7fa8d3fb))
+
 ## [0.126.2](https://github.com/okou-ai/okou/compare/ios-v0.126.1...ios-v0.126.2) (2026-12-23)
 
 

@@ -4,18 +4,15 @@ import {
   and,
   asc,
   count,
-  desc,
   eq,
   exists,
   gt,
   gte,
   inArray,
-  lte,
   notExists,
   sql,
   type SQL,
 } from "drizzle-orm";
-import { QueryBuilder } from "drizzle-orm/pg-core";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   chatEventSearchMessages,
@@ -28,6 +25,7 @@ import { chatSearchIndexText } from "../../lib/chat-search-bigram";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import { optionalEnv } from "../../lib/env";
+import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import {
   projectUserMessage,
@@ -93,6 +91,7 @@ interface CanonicalSearchMessageInsert {
 }
 
 const DEFAULT_THREAD_BATCH_SIZE = 500;
+const RECENT_EVENT_WINDOW_MS = 5 * 60_000;
 const THREAD_EVENT_LIMIT = 1000;
 
 function chatEventSearchThreadBatchSize(): number {
@@ -527,102 +526,59 @@ const cleanupOrphanedSearchProjection$ = command(
   },
 );
 
-function searchProjectionCandidateSource(batchSize: number): SQL {
-  const query = new QueryBuilder();
-  // Probe source IDs, not filtered candidates. The tail keeps this window
-  // from becoming a business cutoff when pending threads are sparse.
-  const sourceKeys = query
-    .select({ id: chatThreads.id })
-    .from(chatThreads)
-    .orderBy(asc(chatThreads.id))
-    .limit(4 * batchSize)
-    .as("source_keys");
-  const bounds = query
-    .select({ upperId: sourceKeys.id })
-    .from(sourceKeys)
-    .orderBy(desc(sourceKeys.id))
-    .limit(1);
-  const upperId = sql`(SELECT upper_id FROM bounds)`;
-  const lagging = gt(
-    chatEventSequences.lastSeqId,
-    sql`COALESCE(${chatEventSearchMessageWatermarks.indexedSeqId}, 0)`,
-  );
-  const selection = {
-    chatThreadId: chatThreads.id,
-    userId: chatThreads.userId,
-    orgId: chatThreads.orgId,
-  };
-  const head = query
-    .select(selection)
-    .from(chatThreads)
-    .leftJoin(
-      chatEventSequences,
-      eq(chatEventSequences.chatThreadId, chatThreads.id),
-    )
-    .leftJoin(
-      chatEventSearchMessageWatermarks,
-      eq(chatEventSearchMessageWatermarks.chatThreadId, chatThreads.id),
-    )
-    .where(and(lagging, lte(chatThreads.id, upperId)))
-    .orderBy(asc(chatThreads.id))
-    .limit(batchSize);
-  // Only narrow sequence/watermark metadata is scanned for tail membership;
-  // thread rows are fetched after pending IDs have been found.
-  const tailIds = query
-    .select({ chatThreadId: chatEventSequences.chatThreadId })
-    .from(chatEventSequences)
-    .leftJoin(
-      chatEventSearchMessageWatermarks,
-      eq(
-        chatEventSearchMessageWatermarks.chatThreadId,
-        chatEventSequences.chatThreadId,
-      ),
-    )
-    .where(and(gt(chatEventSequences.chatThreadId, upperId), lagging));
-  const tail = query
-    .select(selection)
-    .from(chatThreads)
-    .where(
-      and(
-        gt(chatThreads.id, upperId),
-        sql`${chatThreads.id} = ANY(ARRAY(${tailIds}))`,
-      ),
-    )
-    .orderBy(asc(chatThreads.id));
-  // MATERIALIZED head and a runtime LIMIT keep the expensive tail (including
-  // its ARRAY initplan) unexecuted when the head already fills the batch.
-  // Both halves share one statement snapshot and disjoint ID ranges.
-  return sql`(
-    WITH bounds(upper_id) AS MATERIALIZED (${bounds}),
-    head(thread_id, user_id, org_id) AS MATERIALIZED (${head}),
-    tail(thread_id, user_id, org_id) AS MATERIALIZED (
-      ${tail}
-      LIMIT GREATEST(${batchSize} - (SELECT ${count()} FROM head), 0)
-    )
-    SELECT * FROM head
-    UNION ALL
-    SELECT * FROM tail
-    ORDER BY thread_id ASC
-    LIMIT ${batchSize}
-  ) candidates`;
-}
-
 export const projectChatEventSearch$ = command(
   async (
     { set },
     signal: AbortSignal,
   ): Promise<ChatEventSearchProjectionStats> => {
     const db = set(writeDb$);
+    const startedAt = nowDate();
     const orphanedThreads = await set(cleanupOrphanedSearchProjection$);
     signal.throwIfAborted();
+    // Overlap minute ticks. At the top of each hour also recover threads
+    // that stopped receiving events during an outage or a partial batch.
+    const recentThreads = db
+      .selectDistinct({ chatThreadId: chatEvents.chatThreadId })
+      .from(chatEvents)
+      .where(
+        gte(
+          chatEvents.createdAt,
+          new Date(startedAt.getTime() - RECENT_EVENT_WINDOW_MS),
+        ),
+      );
+    const pending = db
+      .select({ chatThreadId: chatEventSequences.chatThreadId })
+      .from(chatEventSequences)
+      .leftJoin(
+        chatEventSearchMessageWatermarks,
+        eq(
+          chatEventSearchMessageWatermarks.chatThreadId,
+          chatEventSequences.chatThreadId,
+        ),
+      )
+      .where(
+        and(
+          startedAt.getUTCMinutes() === 0
+            ? undefined
+            : inArray(chatEventSequences.chatThreadId, recentThreads),
+          gt(
+            chatEventSequences.lastSeqId,
+            sql`COALESCE(${chatEventSearchMessageWatermarks.indexedSeqId}, 0)`,
+          ),
+        ),
+      )
+      .orderBy(asc(chatEventSequences.chatThreadId))
+      .limit(chatEventSearchThreadBatchSize())
+      .as("pending");
     const candidateThreads = await db
       .select({
-        chatThreadId: sql`candidates.thread_id`.mapWith(chatThreads.id),
-        userId: sql`candidates.user_id`.mapWith(chatThreads.userId),
-        orgId: sql`candidates.org_id`.mapWith(chatThreads.orgId),
+        chatThreadId: chatThreads.id,
+        userId: chatThreads.userId,
+        orgId: chatThreads.orgId,
       })
-      .from(searchProjectionCandidateSource(chatEventSearchThreadBatchSize()))
-      .orderBy(asc(sql`candidates.thread_id`));
+      .from(pending)
+      .innerJoin(chatThreads, eq(chatThreads.id, pending.chatThreadId))
+      .orderBy(asc(chatThreads.id));
     signal.throwIfAborted();
 
     let threads = 0;
