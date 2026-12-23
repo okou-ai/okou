@@ -1535,9 +1535,11 @@ internal fun connectorCategory(category: String, full: Boolean = false): String 
     return stringResource(if (full) long else short)
 }
 
+private fun oneName(name: Int) = name to name
+
 private val connectorCategoryNames: Map<String, Pair<Int, Int>> =
     mapOf(
-        "ai" to (R.string.connector_category_ai to R.string.connector_category_ai),
+        "ai" to oneName(R.string.connector_category_ai),
         "ai-agent-apps" to
             (R.string.connector_category_agents to R.string.connector_category_agents_full),
         "ai-general-models" to
@@ -1546,8 +1548,7 @@ private val connectorCategoryNames: Map<String, Pair<Int, Int>> =
             (R.string.connector_category_media to R.string.connector_category_media_full),
         "ai-memory-tracing-eval" to
             (R.string.connector_category_memory to R.string.connector_category_memory_full),
-        "ai-voice-audio" to
-            (R.string.connector_category_voice to R.string.connector_category_voice),
+        "ai-voice-audio" to oneName(R.string.connector_category_voice),
         "communication-collaboration" to
             (R.string.connector_category_collaboration to
                 R.string.connector_category_collaboration_full),
@@ -1555,17 +1556,16 @@ private val connectorCategoryNames: Map<String, Pair<Int, Int>> =
             (R.string.connector_category_data to R.string.connector_category_data_full),
         "docs-files-knowledge" to
             (R.string.connector_category_docs to R.string.connector_category_docs_full),
-        "email" to (R.string.connector_category_email to R.string.connector_category_email),
+        "email" to oneName(R.string.connector_category_email),
         "engineering-team-execution" to
             (R.string.connector_category_developer to R.string.connector_category_developer_full),
-        "finance" to (R.string.connector_category_finance to R.string.connector_category_finance),
+        "finance" to oneName(R.string.connector_category_finance),
         "marketing-content-growth" to
-            (R.string.connector_category_marketing to R.string.connector_category_marketing_full),
+            oneName(R.string.connector_category_marketing),
         "meetings-scheduling" to
             (R.string.connector_category_meetings to R.string.connector_category_meetings_full),
-        "other" to (R.string.connector_category_other to R.string.connector_category_other),
-        "productivity" to
-            (R.string.connector_category_productivity to R.string.connector_category_productivity),
+        "other" to oneName(R.string.connector_category_other),
+        "productivity" to oneName(R.string.connector_category_productivity),
         "sales-crm-business-operations" to
             (R.string.connector_category_sales to R.string.connector_category_sales_full),
     )

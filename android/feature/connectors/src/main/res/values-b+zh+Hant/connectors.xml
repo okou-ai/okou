@@ -240,7 +240,6 @@
     <string name="connector_category_meetings_full">會議與日程</string>
     <string name="connector_category_developer_full">工程與團隊執行</string>
     <string name="connector_category_data_full">資料、自動化與基礎設施</string>
-    <string name="connector_category_marketing_full">市場、內容與增長</string>
     <string name="connector_category_sales_full">銷售、CRM 與業務運營</string>
     <string name="connector_category_agents">智能體平臺</string>
     <string name="connector_category_agents_full">智能體平臺與 AI 應用</string>
