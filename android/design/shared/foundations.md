@@ -70,10 +70,11 @@ titles.
 In [composer text](../features/composer.md#at-sign-mention-suggestions) and
 [user messages](../features/conversation.md#structured-feedback-and-inline-references),
 keep the localized type and name on the surrounding baseline in Medium weight.
-Use the surrounding role throughout the sentence. The composer, sent user
-messages and notes on quotes use `bodyLarge` at `16/24sp` to preserve inline
-spacing. Preserve smaller roles in compact previews. Center a decorative
-outlined symbol at 1.125 times the actual scaled
+Use the same `bodyLarge` metrics (`16/24sp`) throughout the message editor,
+send transition and ordinary user bubble, including comments on quotes.
+Keep these metrics for plain text so inserting or removing a reference never
+resizes the line. Preserve smaller roles in compact previews.
+Center a decorative outlined symbol at 1.125 times the actual scaled
 local font size (`18dp` at default `16sp`) within the existing line. At default
 size leave about `3dp` on each side of the symbol and `6dp` on each side of
 the short `1dp` vertical rule between type and name. Center both in their
@@ -104,7 +105,7 @@ Announce type and name once. Keep copy, selection and Find free of decorative ma
 | [Workspace avatar monogram](../features/workspace.md#workspace-identity-and-switching)                                                                   | `SemiBold` (`600`), `0sp` tracking, sized at `44%` of diameter for wide glyphs and `50%` otherwise.                                                                                                                 |
 | [Custom connector](../features/custom-connectors.md#catalog-and-detail-presentation) & [credit member](../features/credits.md#member-balances) monograms | `Medium` (`500`), `0sp` tracking, sized at `45%` of circle diameter with a `10dp` floor and matching line height. The decorative initial stays centered at all font scales. The surrounding row announces the name. |
 | [Markdown `<sup>`, `<sub>` and footnote references](../features/conversation-content.md#markdown-formatting)                                             | `75%` of surrounding text size with raised or lowered baseline.                                                                                                                                                     |
-| [Inline references](#inline-references) | Keep the surrounding font size and line height. Use `0sp` tracking inside the reference so the spacing around the symbol and divider does not compound at large font sizes and leave punctuation stranded. |
+| [Inline references](#inline-references) | Use `bodyLarge` at `16/24sp` for the entire editable or sent user paragraph to fit the `21dp` band and leave clear space between lines. Keep the surrounding size and line height in references with `0sp` tracking. |
 
 ## Spacing, shape, and accessibility
 

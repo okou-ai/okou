@@ -4,6 +4,7 @@ import ai.okou.android.chat.ComposerTarget
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -61,6 +62,9 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         val fixture = start()
         waitExists(hasTestTag("message_input") and isEnabled())
         input().performClick().performTextInput("Use this!")
+        val plain = input().textLayoutResult().layoutInput.style
+        assertEquals(16.sp, plain.fontSize)
+        assertEquals(24.sp, plain.lineHeight)
         input().performTextInputSelection(TextRange(4, 8))
         templates()
         val search = tag("composer-template-search")
@@ -95,7 +99,10 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             "Use Weekly Review!",
             input().fetchSemanticsNode().config[SemanticsProperties.InputText].text,
         )
-        assertTrue(input().textLayoutResult().layoutInput.text.text.contains("Template"))
+        val edited = input().textLayoutResult().layoutInput
+        assertTrue(edited.text.text.contains("Template"))
+        assertEquals(plain.fontSize, edited.style.fontSize)
+        assertEquals(plain.lineHeight, edited.style.lineHeight)
         send(
             fixture,
             """
