@@ -56,6 +56,7 @@ const internalPageRequest$ = state<Promise<AuditPageData>>(
 const internalLaterPages$ = state<AuditLaterPages | null>(null);
 
 const resetFetchSignal$ = resetSignal();
+const resetAuditPagination$ = resetSignal();
 
 export const auditFilters$ = computed((get) => {
   return get(internalFilters$);
@@ -154,6 +155,8 @@ const requestAuditPage$ = command(
 const fetchAuditPage$ = command(
   ({ get, set }, parentSignal: AbortSignal): Promise<AuditPageData> => {
     const fetchSignal = set(resetFetchSignal$, parentSignal);
+    set(resetAuditPagination$);
+    set(internalLaterPages$, null);
     const session = get(authenticatedSessionKey$);
     if (session !== get(internalObservedSession$)) {
       set(internalObservedSession$, session);
@@ -183,6 +186,9 @@ const applyFilters$ = command(
 const cancelAuditPageWork$ = command(({ set }) => {
   set(internalShowPermissions$, false);
   set(resetFetchSignal$);
+  set(resetAuditPagination$);
+  set(internalLaterPages$, null);
+  set(internalPageRequest$, Promise.resolve({ events: [], nextCursor: null }));
 });
 
 /**
@@ -302,7 +308,7 @@ export const loadMoreAuditEvents$ = command(
       get(internalFilters$),
       cursor,
       get(internalAnchorMs$) || now(),
-      signal,
+      set(resetAuditPagination$, signal),
     );
     set(internalLaterPages$, { firstPage, loaded, request });
     // A failure stays in the request; the button turns into a retry and the
@@ -310,7 +316,10 @@ export const loadMoreAuditEvents$ = command(
     const page = await request;
     signal.throwIfAborted();
     // A new first page replaced this one while the request ran.
-    if (get(internalPageRequest$) !== firstPage) {
+    if (
+      get(internalPageRequest$) !== firstPage ||
+      get(internalLaterPages$)?.request !== request
+    ) {
       return;
     }
     set(internalLaterPages$, {

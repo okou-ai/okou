@@ -76,6 +76,7 @@ import {
   feishuCustomEnabled$,
   FEISHU_SETUP_STEPS,
   feishuPlatform$,
+  feishuAppConnectUrl,
   feishuPlatformName,
   feishuRevealedCredentials$,
   toggleFeishuCredentialVisibility$,
@@ -1441,9 +1442,7 @@ function FeishuBotRow({
               if (typeof connectUrl !== "string") {
                 return;
               }
-              const url = new URL(connectUrl);
-              url.searchParams.set("callbackTarget", "app");
-              window.open(url.toString(), "_blank");
+              window.open(feishuAppConnectUrl(connectUrl), "_blank");
             }}
           >
             {t(($) => {

@@ -33,6 +33,7 @@ import {
 } from "../../workflows-page/google-calendar-recovery.ts";
 import {
   closeBuiltinAccountConnectDialog$,
+  closeBuiltinAccountManager$,
   closeCustomAccountConnectDialog$,
   closeCustomAccountManager$,
   finishConnectorAccountConnection$,
@@ -356,6 +357,9 @@ function createConnectorContinuation<
       },
       parentSignal: AbortSignal,
     ) => {
+      if (args.origin.kind === "account" && args.surface !== "connect-modal") {
+        set(closeBuiltinAccountManager$);
+      }
       const plan = set(resolveConnectorConnectPlan$, args.origin, {
         target: { kind: "builtin", connectorSlug: args.connectorSlug },
         label: args.options.connectorLabel ?? args.connectorSlug,

@@ -17,6 +17,13 @@ export const reverificationPending$ = computed((get) => {
   return get(pending$) !== null;
 });
 
+type HostRef = (node: HTMLSpanElement | null) => void | (() => void);
+// Clerk keeps its callback stable for the lifetime of its presenter. Retain
+// only the committed ref, scoped to this store, until React detaches it.
+export const reverificationHostRefs$ = computed(() => {
+  return new WeakMap<object, HostRef>();
+});
+
 export const registerReverification$ = command(
   ({ set }, prompt: Prompt | null) => {
     set(presenter$, prompt ? { prompt } : null);

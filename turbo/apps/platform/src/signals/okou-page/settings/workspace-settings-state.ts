@@ -14,7 +14,8 @@ import {
 } from "../../billing-feedback-flow.ts";
 import { command, computed, state } from "ccstate";
 import { animationFrame } from "signal-timers";
-import { onRef } from "../../utils.ts";
+import { onRef, resetSignal } from "../../utils.ts";
+import { readImageDimensions } from "../../../lib/read-image-dimensions.ts";
 import {
   orgContract,
   orgDeleteContract,
@@ -110,11 +111,52 @@ export const pendingLogoPreview$ = computed((get) => {
   return get(internalPendingLogoPreview$);
 });
 
-export const setPendingLogo$ = command(
-  ({ set }, file: File, signal: AbortSignal) => {
+const MIN_LOGO_DIMENSION = 100;
+const MAX_LOGO_DIMENSION = 4096;
+function validateLogoDimensions(
+  dimensions: { width: number; height: number } | null,
+): string | null {
+  if (!dimensions) {
+    return i18n.t(($) => {
+      return $.settings.workspace.validation.imageUnreadable;
+    });
+  }
+  const { width, height } = dimensions;
+  if (width < MIN_LOGO_DIMENSION || height < MIN_LOGO_DIMENSION) {
+    return i18n.t(
+      ($) => {
+        return $.settings.workspace.validation.logoTooSmall;
+      },
+      { width, height, minimum: MIN_LOGO_DIMENSION },
+    );
+  }
+  if (width > MAX_LOGO_DIMENSION || height > MAX_LOGO_DIMENSION) {
+    return i18n.t(
+      ($) => {
+        return $.settings.workspace.validation.logoTooLarge;
+      },
+      { width, height, maximum: MAX_LOGO_DIMENSION },
+    );
+  }
+  return null;
+}
+
+// Leave the current valid preview visible while a replacement decodes.
+const resetLogoSelection$ = resetSignal();
+const resetLogoPreview$ = resetSignal();
+export const selectPendingOrgLogo$ = command(
+  async ({ set }, file: File, parent: AbortSignal) => {
+    const signal = set(resetLogoSelection$, parent);
+    const dimensions = await readImageDimensions(file, signal);
     signal.throwIfAborted();
+    const error = validateLogoDimensions(dimensions);
+    if (error) {
+      toast.error(error);
+      return;
+    }
     const preview = URL.createObjectURL(file);
-    signal.addEventListener(
+    const lifetime = set(resetLogoPreview$, parent);
+    lifetime.addEventListener(
       "abort",
       () => {
         URL.revokeObjectURL(preview);
@@ -126,9 +168,14 @@ export const setPendingLogo$ = command(
   },
 );
 
-export const clearPendingLogo$ = command(({ set }) => {
+const releaseLogoPreview$ = command(({ set }) => {
+  set(resetLogoPreview$);
   set(internalPendingLogoFile$, null);
   set(internalPendingLogoPreview$, null);
+});
+export const clearPendingLogo$ = command(({ set }) => {
+  set(resetLogoSelection$);
+  set(releaseLogoPreview$);
 });
 
 export const discardProfileChanges$ = command(({ set }, orgName: string) => {
@@ -552,7 +599,9 @@ export const saveOrgProfile$ = command(
     }
 
     signal.throwIfAborted();
-    set(clearPendingLogo$);
+    if (input.logoFile && get(internalPendingLogoFile$) === input.logoFile) {
+      set(releaseLogoPreview$);
+    }
     set(refreshOrg$);
     const clerk = await get(clerk$);
     signal.throwIfAborted();
