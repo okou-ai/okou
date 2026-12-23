@@ -48,7 +48,6 @@ final class ViewerSession {
   private(set) var error: String?
   var captureUnavailable = false
   @ObservationIgnored weak var surface: RemoteSurface?
-  @ObservationIgnored weak var preview: VideoSurface?
   @ObservationIgnored private var task: Task<Void, Never>?
   @ObservationIgnored private var decoder = ComputerVideoDecoder()
   @ObservationIgnored private(set) var last: ComputerVideoDecoder.Picture?
@@ -100,7 +99,6 @@ final class ViewerSession {
     guard !input.selecting else { return }
     last = image
     try surface?.show(image)
-    try preview?.show(image)
   }
 
   func stop() {
@@ -116,7 +114,6 @@ final class ViewerSession {
     last = nil
     decoder = ComputerVideoDecoder()
     surface?.clear()
-    preview?.clear()
   }
 }
 
@@ -243,17 +240,6 @@ class VideoSurface: NSView {
   }
 
   func clear() { video.sampleBufferRenderer.flush(removingDisplayedImage: true) }
-}
-
-struct VideoPreview: NSViewRepresentable {
-  let session: ViewerSession
-  func makeNSView(context: Context) -> VideoSurface {
-    let view = VideoSurface(frame: .zero)
-    session.preview = view
-    if let picture = session.last { try? view.show(picture) }
-    return view
-  }
-  func updateNSView(_ nsView: VideoSurface, context: Context) {}
 }
 
 private struct RemoteCanvas: NSViewRepresentable {
