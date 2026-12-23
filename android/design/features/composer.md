@@ -553,7 +553,9 @@ clipboard/drag grants survive slow uploads or cold start).
   `Send` while uploading or when only failed attachments exist; sending with
   other valid content plus failed attachments opens confirmation
   `Skip attachments that didn’t upload?` (listing filenames and numbered voice
-  messages; `Return to editing` vs. `Continue sending`).
+  messages; `Return to editing` vs. `Continue sending`). Returning to editing
+  keeps the draft and failed attachments. Only the current confirmation can
+  authorize sending without them.
 
 ## Send and queue
 

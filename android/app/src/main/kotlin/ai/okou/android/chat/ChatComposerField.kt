@@ -306,7 +306,7 @@ internal class ComposerTextController(
     }
 }
 
-private data class AttachmentSendConfirmation(
+private class AttachmentSendConfirmation(
     val skip: AttachmentSkip,
     val restoreKeyboard: Boolean,
 )
@@ -983,9 +983,10 @@ internal fun ChatComposerField(
             delay(AcceptSendLockMillis)
             sendLocked = false
         }
-    fun dismissAttachmentConfirmation() {
-        val request = attachmentConfirmation ?: return
+    fun finishAttachmentConfirmation(request: AttachmentSendConfirmation, confirmed: Boolean) {
+        if (attachmentConfirmation !== request) return
         attachmentConfirmation = null
+        if (confirmed && send(request.skip)) return
         if (request.restoreKeyboard) input.keyboardRequested = true else restoreSendFocus = true
     }
     val currentSkip =
@@ -1000,7 +1001,9 @@ internal fun ChatComposerField(
         } else null
     LaunchedEffect(attachmentConfirmation, currentSkip, sendEnabled) {
         val request = attachmentConfirmation ?: return@LaunchedEffect
-        if (!sendEnabled || request.skip != currentSkip) dismissAttachmentConfirmation()
+        if (!sendEnabled || request.skip != currentSkip) {
+            finishAttachmentConfirmation(request, confirmed = false)
+        }
     }
     LaunchedWhenInteractive(restoreSendFocus, activeEditorReady) {
         if (restoreSendFocus && (sendEnabled || activeEditorReady)) {
@@ -1960,11 +1963,8 @@ internal fun ChatComposerField(
             title = stringResource(R.string.composer_skip_attachments_title),
             confirm = stringResource(R.string.composer_skip_attachments_send),
             dismissLabel = stringResource(R.string.composer_skip_attachments_edit),
-            onDismiss = ::dismissAttachmentConfirmation,
-            onConfirm = {
-                if (send(request.skip)) attachmentConfirmation = null
-                else dismissAttachmentConfirmation()
-            },
+            onDismiss = { finishAttachmentConfirmation(request, confirmed = false) },
+            onConfirm = { finishAttachmentConfirmation(request, confirmed = true) },
             confirmEnabled = sendEnabled && request.skip == currentSkip,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

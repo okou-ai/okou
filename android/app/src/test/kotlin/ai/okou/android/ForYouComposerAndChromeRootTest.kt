@@ -57,9 +57,6 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
-    private fun SemanticsNodeInteraction.clickAction() =
-        checkNotNull(assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action)
-
     @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
     fun leavingForYouIgnoresTheOldPresetButAllowsANewTapOnReturn() {

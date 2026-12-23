@@ -222,6 +222,9 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
         awaitLabel(text).assertIsDisplayed()
     }
 
+    protected fun SemanticsNodeInteraction.clickAction() =
+        checkNotNull(assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+
     protected fun SemanticsNodeInteraction.fetchSemanticsNodeOrNull() =
         try {
             fetchSemanticsNode()
@@ -646,10 +649,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         val preview = withComposer { checkNotNull(it.draftPreviewVisit) }
         returnAndAssertDraft(selection)
 
-        val sendClick =
-            checkNotNull(
-                send.assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action,
-            )
+        val sendClick = send.clickAction()
         withComposer { composer ->
             composer.showDraftPreview(preview)
             assertTrue(sendClick())
@@ -1265,6 +1265,38 @@ internal class ForYouRootTest : ForYouRootFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun returningToEditRejectsALateSkipConfirmation() {
+        openFeed()
+        openDirectionEditor()
+        input.performTextInput(SUGGESTION_NOTE)
+        val attachment = addUnreadableDirectionAttachment().assertIsEnabled()
+        send.performClick()
+        val title = str(R.string.composer_skip_attachments_title)
+        awaitText(title)
+        val edit = text(str(R.string.composer_skip_attachments_edit)).clickAction()
+        val proceed = text(str(R.string.composer_skip_attachments_send)).clickAction()
+        compose.runOnIdle {
+            assertTrue(edit())
+            assertTrue(proceed())
+        }
+
+        text(title).assertDoesNotExist()
+        input.assertTextContains(SUGGESTION_NOTE)
+        attachment.assertIsDisplayed()
+        assertTrue(feed.composer.requests.none { it.path == "/api/chat/events" })
+
+        send.assertIsEnabled().performClick()
+        awaitText(title)
+        text(str(R.string.composer_skip_attachments_send)).performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
+        assertEquals(SUGGESTION_NOTE, accepted.string("prompt"))
+        assertTrue(accepted.parts().none { it.string("type") == "file" })
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun skippedDirectionAttachmentStaysRemovedAfterRejectionAndResend() {
         openFeed()
         dockWrite.performClick()
@@ -1404,10 +1436,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         openFeed()
         openDirectionEditor()
         input.performTextInput(SUGGESTION_NOTE)
-        val previousSend =
-            checkNotNull(
-                send.assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action,
-            )
+        val previousSend = send.clickAction()
 
         feed.firstDirectionThread = null
         feed.firstSuggestionTitle = "Plan a separate follow-up"
