@@ -97,7 +97,6 @@ function feishuStatusInstallationReadPlan(args: {
   readonly orgId: string;
   readonly userId: string;
   readonly platform?: FeishuPlatform;
-  readonly installationType?: "custom" | "official";
 }) {
   return {
     columns: {
@@ -105,7 +104,6 @@ function feishuStatusInstallationReadPlan(args: {
       orgId: feishuOrgInstallations.orgId,
       appId: feishuOrgInstallations.appId,
       platform: feishuOrgInstallations.platform,
-      installationType: feishuOrgInstallations.installationType,
       botName: feishuOrgInstallations.botName,
       botAvatarUrl: feishuOrgInstallations.botAvatarUrl,
       tenantKey: feishuOrgInstallations.feishuTenantKey,
@@ -136,10 +134,7 @@ function feishuStatusInstallationReadPlan(args: {
         ),
       ),
       eq(feishuOrgInstallations.platform, args.platform ?? "feishu"),
-      eq(
-        feishuOrgInstallations.installationType,
-        args.installationType ?? "custom",
-      ),
+      eq(feishuOrgInstallations.installationType, "custom"),
     ),
   };
 }
@@ -227,7 +222,6 @@ export const feishuConnectStatus = (args: {
   readonly platform?: FeishuPlatform;
   readonly isAdmin: boolean;
   readonly preferredInstallationId?: string;
-  readonly installationType?: "custom" | "official";
 }) => {
   return computed(async (get) => {
     const db = get(db$);

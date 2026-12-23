@@ -211,7 +211,7 @@
 			"buildConfigurationList" = "000000000000000000000041";
 			"compatibilityVersion" = "Xcode 16.0";
 			"developmentRegion" = "en";
-			"knownRegions" = ("en","Base",);
+			"knownRegions" = ("en","Base","zh-Hans","zh-Hant",);
 			"mainGroup" = "000000000000000000000007";
 			"productRefGroup" = "000000000000000000000006";
 			"projectDirPath" = "";

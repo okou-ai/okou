@@ -15,4 +15,13 @@
     <string name="options_action_write_failed">Couldn’t submit your selection. Try again.</string>
     <string name="gmail_attachment_title">Add a Gmail attachment</string>
     <string name="gmail_attachment_hint">Choose a saved file. Review it in chat before sending.</string>
+    <string name="gmail_run_attachment_approve">Allow once and continue</string>
+    <string name="gmail_run_attachment_closed">This request is closed.</string>
+    <string name="gmail_run_attachment_connect">Connect Gmail for %1$s. The account stays connected. Only the next run can access these files, for up to 24 hours.</string>
+    <string name="gmail_run_attachment_failed">Couldn’t confirm submission. Check this chat before trying again.</string>
+    <string name="gmail_run_attachment_review">Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours.</string>
+    <string name="gmail_run_attachment_submitted">Files submitted for one run.</string>
+    <string name="gmail_run_attachment_title">Read Gmail attachments?</string>
+    <string name="gmail_run_attachment_unavailable">Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total).</string>
+    <string name="gmail_run_attachment_from">From: %1$s</string>
 </resources>

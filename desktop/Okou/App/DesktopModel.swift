@@ -42,7 +42,7 @@ final class DesktopModel: ObservableObject {
   var connectionNotice: String? {
     guard let state = sessionCoordinator?.state, state.retryingConnection, state.error == error
     else { return nil }
-    return "Can’t reach Okou. Check your network connection. Retrying automatically…"
+    return String(localized: "Can’t reach Okou. Check your network connection. Retrying automatically…")
   }
   @Published var signedIn = false
   @Published var email = ""
@@ -50,6 +50,7 @@ final class DesktopModel: ObservableObject {
   @Published var organization: String?
   @Published var organizations: [(id: String, name: String)] = []
   @Published var showWorkspaces = false
+  @Published var signingIn = false
   @Published var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
   ])
@@ -140,8 +141,8 @@ final class DesktopModel: ObservableObject {
   }
   var statusLabel: String {
     [
-      "offline": "Offline", "online": "Online", "connecting": "Starting...",
-      "stopping": "Stopping...", "disabled": "Disabled",
+      "offline": "Offline", "online": String(localized: "Online"), "connecting": String(localized: "Connecting…"),
+      "stopping": String(localized: "Disconnecting…"), "disabled": "Disabled",
       "error": "Error",
     ][runtime.status] ?? runtime.status
   }
@@ -451,12 +452,18 @@ final class DesktopModel: ObservableObject {
   }
   func signIn() {
     perform {
+      self.signingIn = true
+      defer { self.signingIn = false }
       self.sessionCoordinator.setOnlineIntent(true)
       try await self.sessionCoordinator.transition {
         _ = try await Clerk.shared.auth.startHostedAuth()
       }
-      if self.organization == nil && self.signedIn { await self.selectWorkspace() }
-      if self.ready { Task { await self.startHostIfSupported() } }
+      if self.organizationID == nil && self.signedIn {
+        self.loadWorkspaces()
+        if self.organizations.count == 1, let only = self.organizations.first {
+          try await self.activateWorkspace(only.id)
+        } else { self.showWorkspaces = true }
+      }
     }
   }
   func signOut() {
@@ -478,27 +485,27 @@ final class DesktopModel: ObservableObject {
     perform {
       self.sessionCoordinator.setOnlineIntent(false)
       await self.host.stop()
-      await self.selectWorkspace()
+      self.loadWorkspaces()
+      self.showWorkspaces = true
     }
   }
-  private func selectWorkspace() async {
+  private func loadWorkspaces() {
     organizations = (Clerk.shared.user?.organizationMemberships ?? []).map {
       ($0.organization.id, $0.organization.name)
     }
-    showWorkspaces = true
   }
   func chooseWorkspace(_ id: String) {
-    perform {
-      guard let session = Clerk.shared.session?.id else {
-        throw DesktopFailure("unauthenticated", "Sign in before selecting a workspace")
-      }
-      self.sessionCoordinator.setOnlineIntent(true)
-      try await self.sessionCoordinator.transition {
-        try await Clerk.shared.auth.setActive(sessionId: session, organizationId: id)
-      }
-      self.showWorkspaces = false
-      if self.ready { Task { await self.startHostIfSupported() } }
+    perform { try await self.activateWorkspace(id) }
+  }
+  private func activateWorkspace(_ id: String) async throws {
+    guard let session = Clerk.shared.session?.id else {
+      throw DesktopFailure("unauthenticated", "Sign in before selecting a workspace")
     }
+    sessionCoordinator.setOnlineIntent(true)
+    try await sessionCoordinator.transition {
+      try await Clerk.shared.auth.setActive(sessionId: session, organizationId: id)
+    }
+    showWorkspaces = false
   }
   func goOnline() {
     perform {

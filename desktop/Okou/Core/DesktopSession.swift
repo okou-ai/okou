@@ -189,7 +189,7 @@ public final class DesktopSessionCoordinator {
       let me = try await authenticatedGet(ApiRoutes.authMe, identity: identity, generation: current)
       if await reject(me, identity: identity, generation: current) { return }
       guard me.status == 200 else {
-        throw DesktopFailure("network_error", "Unable to verify Desktop account")
+        throw DesktopFailure("network_error", String(localized: "We couldn’t verify your account. Try again."))
       }
       guard let user = try? me.decode(AuthenticatedUser.self), user.userId == identity.userId,
         user.sessionId == identity.sessionId, user.orgId == identity.organizationId
@@ -370,7 +370,7 @@ public final class DesktopSessionCoordinator {
       state.identity = identity
       state.email = source.snapshot.email ?? ""
       state.organizationName = source.snapshot.organizationName
-      state.error = "Computer Use permissions are unavailable for this workspace."
+      state.error = String(localized: "Computer access is unavailable here. Try another workspace.")
       publish()
       await stopHost()
       return true
@@ -414,7 +414,7 @@ public final class DesktopSessionCoordinator {
       group.addTask { try await self.source.refresh() }
       group.addTask {
         try await Task.sleep(for: .seconds(10))
-        throw DesktopFailure("network_error", "Desktop account refresh timed out")
+        throw DesktopFailure("network_error", String(localized: "Account verification timed out. Try again."))
       }
       defer { group.cancelAll() }
       try await group.next()

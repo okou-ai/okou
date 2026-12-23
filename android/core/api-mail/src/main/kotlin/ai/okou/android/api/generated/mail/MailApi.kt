@@ -16,6 +16,21 @@ import retrofit2.http.Path
 import retrofit2.http.Streaming
 
 interface MailApi {
+    @GET("/api/web/chats/{threadId}/gmail-attachments/{sourceEventId}")
+    suspend fun `gmailAttachmentAccess`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+        @Path("sourceEventId") `pathSourceEventId`: String,
+    ): Response<GmailAttachmentAccess>
+
+    @POST("/api/web/chats/{threadId}/gmail-attachments/{sourceEventId}")
+    suspend fun `continueWithGmailAttachments`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+        @Path("sourceEventId") `pathSourceEventId`: String,
+        @Body body: GmailAttachmentApproval,
+    ): Response<JsonObject>
+
     @GET("/api/mail/drafts/{mailDraftId}")
     suspend fun `mailDraft`(
         @Header("Authorization") token: String,

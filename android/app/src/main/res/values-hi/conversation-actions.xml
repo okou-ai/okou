@@ -15,4 +15,13 @@
     <string name="options_action_write_failed">आपका चयन सबमिट नहीं हो सका। कृपया पुनः प्रयास करें।</string>
     <string name="gmail_attachment_title">Gmail अटैचमेंट जोड़ें</string>
     <string name="gmail_attachment_hint">सेव की हुई फ़ाइल चुनें और भेजने से पहले चैट में जाँचें।</string>
+    <string name="gmail_run_attachment_approve">एक बार अनुमति दें और आगे बढ़ें</string>
+    <string name="gmail_run_attachment_closed">यह अनुरोध बंद हो गया है।</string>
+    <string name="gmail_run_attachment_connect">%1$s का Gmail कनेक्ट करें। खाता कनेक्ट रहेगा। सिर्फ़ अगला रन इन फ़ाइलों को अधिकतम 24 घंटे तक ऐक्सेस कर सकता है।</string>
+    <string name="gmail_run_attachment_failed">भेजने की पुष्टि नहीं हो सकी। फिर से कोशिश करने से पहले यह चैट देखें।</string>
+    <string name="gmail_run_attachment_review">Okou इन फ़ाइलों को Gmail से डाउनलोड करके इसी चैट में काम जारी रखेगा। निजी कॉपियाँ सिर्फ़ अगले रन के लिए, ज़्यादा से ज़्यादा 24 घंटे तक उपलब्ध होंगी।</string>
+    <string name="gmail_run_attachment_submitted">फ़ाइलें एक रन के लिए भेजी गईं।</string>
+    <string name="gmail_run_attachment_title">Gmail के अटैचमेंट पढ़ें?</string>
+    <string name="gmail_run_attachment_unavailable">फ़ाइलें नहीं मिल सकीं। Gmail खाता, भेजने वाला, फ़ाइलों के नाम और आकार (कुल 25 MB तक) जाँचें।</string>
+    <string name="gmail_run_attachment_from">प्रेषक: %1$s</string>
 </resources>

@@ -537,26 +537,12 @@ jobs:
       - *android-sdk
       - *node-jni
       - name: Verify the unsigned Play bundle
-        working-directory: android
         env:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
           GRADLE_OPTS: >-
             ${{ env.GRADLE_OPTS }}
             -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false
-        run: |
-          set -euo pipefail
-          ./gradlew :app:bundlePlay --no-daemon
-          test -s app/build/outputs/mapping/play/mapping.txt
-          bundle=app/build/outputs/bundle/play/app-play.aab
-          abis=(arm64-v8a armeabi-v7a x86_64)
-          files=(base/manifest/AndroidManifest.xml base/dex/classes.dex)
-          for abi in "${abis[@]}"; do
-            files+=("base/lib/$abi/libokou_node_android.so")
-          done
-          unzip -tq "$bundle" "${files[@]}"
-          # Dependencies can add native libraries for other ABIs.
-          unzip -Z1 "$bundle" 'base/lib/*/*.so' | cut -d/ -f3 | sort -u |
-            diff -u <(printf '%s\n' "${abis[@]}") -
+        run: bash .github/scripts/artifacts/build-okou-android-aab.sh
       - *report-r2-gradle-cache
 
   # Refresh only from a clean main runner that never installs the app. Cache

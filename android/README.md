@@ -1207,18 +1207,29 @@ or conflicting mappings block update discovery. The job then uploads
 publication only after the APK upload completes. Store processing is not part
 of this distribution path.
 
-For ad-hoc device testing of `main` without triggering a full release, run the
-manual `.github/workflows/android-release-apk.yml` workflow (`workflow_dispatch`
-on `main`). The native matrix runs alongside the cache credential resolver.
-APK assembly and signing run in a `production`-approved job with read-only
-repository permissions. This job reuses the release build, durable signing,
-Gradle dependency cache and Sentry ProGuard mapping upload steps (indexed by
-the build's unique mapping UUID). It uploads the verified signed APK and
-`.txt.gz` R8 mapping as separate unarchived 1-day Actions artifacts. It does
-not create tags or GitHub Releases, update R2, or post release notifications
-to Slack. Because `versionCode` counts commits along `main` and the updater
-compares `versionName`, a manual `main` APK upgrades cleanly over an older official
-install and seamlessly upgrades to the next official release.
+### Manual website APK or Play AAB
+
+Open [Android Release APK or Play AAB](../.github/workflows/android-release-apk.yml)
+in Actions, select **Run workflow** on `main` and choose one format.
+
+| Format | Build | Signed artifact |
+| --- | --- | --- |
+| `apk` (default) | Official website `:app:assembleRelease`, ARM64 with the APK updater | `okou-android-X.Y.Z.apk` |
+| `aab` | Google Play `:app:bundlePlay`, all three ABIs with Play updates | `okou-android-X.Y.Z.aab` |
+
+For a Play build from the CLI, run
+`gh workflow run android-release-apk.yml --ref main -f format=aab`.
+Both options use the dispatched commit, its Git-history version code and the
+existing `production` approval with read-only repository permissions. The job
+uploads the matching R8 map to Sentry under the package's ProGuard UUID. Its
+summary links to the signed package and separate gzip mapping for one day and
+shows the package SHA-256. It does not publish to Play, R2 or GitHub Releases.
+
+For the first Play Console upload, compare the logged upload certificate SHA-256
+with the registered upload key and select the signed `.aab`. Rebuilding a commit
+keeps its version code. Use a newer commit on `main` for a subsequent upload.
+Manual APKs retain the website signing identity and use the same version rules
+as automatic releases.
 
 ### Crash reporting
 
@@ -1266,12 +1277,13 @@ still trusted production code: step-scoped environment injection does not
 isolate earlier build processes from signing. Existing production environment
 reviewer/branch rules apply; there is no additional approval gate.
 
-The signing script decodes the key in a private temporary directory, supplies
+Each signing script decodes the key in a private temporary directory, supplies
 the password through environment-based tool options and deletes private files
 on exit or handled cancellation. Missing/malformed inputs, wrong password/alias,
 APK package/version mismatch and invalid signatures fail before upload, without
-temporary/debug fallback. It verifies the actual signer certificate against the
-selected keystore alias and preserves 16 KiB ZIP alignment. The logged SHA-256
+temporary/debug fallback. The APK path uses `apksigner` and preserves 16 KiB
+ZIP alignment. The Play path signs with `jarsigner` and uses strict verification
+against the selected keystore alias. The logged SHA-256
 is derived public certificate information; it cannot independently detect an
 unintentionally replaced, otherwise valid keystore. Public certificates and
 fingerprints can be inspected from the keystore or APK when needed.

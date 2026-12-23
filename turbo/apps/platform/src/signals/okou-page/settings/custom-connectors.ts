@@ -10,6 +10,7 @@ import {
   type AuthorizationWindowRequest,
 } from "./authorization-window.ts";
 import { command, computed, state } from "ccstate";
+import { openIsolatedWindow } from "@okouai/ui";
 import {
   normalizeConnectorIcon,
   type ConnectorIconError,
@@ -327,16 +328,13 @@ interface CustomConnectorAuthorizationArgs {
 const CUSTOM_CONNECTOR_AUTHORIZATION_WINDOW_FEATURES = "width=600,height=700";
 
 function openCustomConnectorAuthorizationWindow() {
-  const authWindow = window.open(
-    "about:blank",
-    "_blank",
+  const opened = openIsolatedWindow(
     CUSTOM_CONNECTOR_AUTHORIZATION_WINDOW_FEATURES,
   );
-  if (!authWindow) {
+  if (opened.kind === "blocked") {
     throw new Error("Failed to open authorization window");
   }
-  authWindow.opener = null;
-  return authWindow;
+  return opened.kind === "opened" ? opened.window : null;
 }
 
 async function waitForCustomConnectorAuthorizationWindow(

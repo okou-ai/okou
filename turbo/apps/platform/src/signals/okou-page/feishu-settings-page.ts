@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command } from "ccstate";
 import { createElement } from "react";
 import { FEISHU_PLATFORMS } from "@okouai/core/feishu-platform";
@@ -37,10 +36,7 @@ export const setupFeishuSettingsPage$ = command(
     if (!isAccountConnect) {
       const features = await get(featureSwitches$);
       signal.throwIfAborted();
-      if (
-        !features[FEISHU_PLATFORMS[platform].featureSwitch] &&
-        !(platform === "lark" && features[FeatureSwitchKey.LarkOfficialBot])
-      ) {
+      if (!features[FEISHU_PLATFORMS[platform].featureSwitch]) {
         set(detachedNavigateTo$, ROUTES.home, { replace: true });
         return;
       }

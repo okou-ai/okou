@@ -1,5 +1,4 @@
 import { feishuRunSource } from "../services/feishu-run-source.service";
-import { defaultFeishuInstallationFilter } from "../services/feishu-installation-selection";
 import { feishuRequestPlatform$ } from "../context/feishu-platform";
 import {
   FEISHU_PLATFORMS,
@@ -125,14 +124,10 @@ const resolveInstallation$ = command(
           eq(feishuOrgInstallations.orgId, args.orgId),
           eq(feishuOrgInstallations.platform, args.platform ?? "feishu"),
           isNotNull(feishuOrgInstallations.setupCompletedAt),
-          ...(args.installationId
-            ? [eq(feishuOrgInstallations.id, args.installationId)]
-            : [
-                defaultFeishuInstallationFilter(
-                  args.orgId,
-                  args.platform ?? "feishu",
-                ),
-              ]),
+          eq(feishuOrgInstallations.installationType, "custom"),
+          args.installationId
+            ? eq(feishuOrgInstallations.id, args.installationId)
+            : undefined,
         ),
       )
       .limit(2);
@@ -416,10 +411,7 @@ const initUpload$ = command(async ({ get, set }, signal: AbortSignal) => {
       signal,
     );
     signal.throwIfAborted();
-    if (
-      !isFeatureEnabled(FeatureSwitchKey.LarkIntegration, context) &&
-      !isFeatureEnabled(FeatureSwitchKey.LarkOfficialBot, context)
-    ) {
+    if (!isFeatureEnabled(FeatureSwitchKey.LarkIntegration, context)) {
       return apiError(403, "FORBIDDEN", "Lark integration is not enabled");
     }
   }
