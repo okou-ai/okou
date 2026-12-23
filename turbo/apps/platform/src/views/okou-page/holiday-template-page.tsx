@@ -13,6 +13,16 @@ import { TemplateSearchEmpty } from "./template-category-filter.tsx";
 import { matchesTemplateQuery } from "./template-search.ts";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 
+const gesturePermissions = "camera 'src'; fullscreen 'src'";
+const studioSites = [
+  { slug: "train" },
+  { slug: "booth", iframeAllow: "camera 'src'" },
+  { slug: "together", iframeAllow: "clipboard-write 'src'" },
+  { slug: "aurora" },
+  { slug: "tree", iframeAllow: gesturePermissions },
+  { slug: "fireworks", iframeAllow: gesturePermissions },
+] as const;
+
 export function useHolidayTemplates() {
   return (
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.HolidayTemplates] ===
@@ -70,12 +80,12 @@ export function HolidayTemplatePage({
   // Keep interactive sites usable before a generation package exists.
   // Catalog websites still carry their registered template selection.
   const websites = [
-    ...(["train", "booth"] as const).map((key) => {
+    ...studioSites.map((site) => {
       return {
-        ...copy[key],
-        slug: key,
-        previewImageUrl: holidayAsset(`${key}.webp`),
-        previewUrl: holidayAsset(`${key}/index.html`),
+        ...site,
+        ...copy[site.slug],
+        previewImageUrl: holidayAsset(`${site.slug}.webp`),
+        previewUrl: holidayAsset(`${site.slug}/index.html`),
         item: undefined,
       };
     }),

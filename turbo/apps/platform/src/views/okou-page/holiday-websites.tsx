@@ -30,6 +30,7 @@ interface Website {
   readonly sample: string;
   readonly previewUrl: string;
   readonly previewImageUrl: string;
+  readonly iframeAllow?: string;
   readonly item: BuiltinWebsiteTemplateItem | undefined;
 }
 interface WebsiteProps {
@@ -156,7 +157,7 @@ function WebsiteTile({ site, signals }: WebsiteProps) {
                 ? "allow-scripts allow-same-origin"
                 : "allow-scripts allow-same-origin allow-downloads"
             }
-            allow={site.slug === "booth" ? "camera 'src'" : undefined}
+            allow={site.iframeAllow}
             className="block size-full border-0"
           />
         </div>

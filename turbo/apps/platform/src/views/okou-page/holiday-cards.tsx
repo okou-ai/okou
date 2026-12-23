@@ -13,7 +13,7 @@ import { TEMPLATE_CARD } from "./template-card.tsx";
 
 export function holidayAsset(file: string) {
   return platformStaticAssetUrl(
-    `views/okou-page/assets/christmas-studio-b76b1b08b827/${file}`,
+    `views/okou-page/assets/christmas-studio-69181ce1c5cf/${file}`,
   );
 }
 

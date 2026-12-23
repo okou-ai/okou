@@ -32,7 +32,7 @@ test("Create still opens the regular Website shelf with holiday templates off", 
   await findAction("button", "Use template Blueprint Grid");
 });
 
-test("the studio opens a single card editor even without catalog websites and keeps the draft", async () => {
+test("the studio shows its featured sites and opens a single card editor without catalog websites", async () => {
   const catalog = buildBuiltinTemplatesResponse();
   context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
     return respond(200, { ...catalog, websites: [] });
@@ -43,6 +43,10 @@ test("the studio opens a single card editor even without catalog websites and ke
   click(await findAction("button", "Christmas Studio", card));
   const page = await screen.findByRole("region", { name: "Christmas Studio" });
   await findAction("button", "Christmas photo booth", page);
+  await findAction("button", "Snow together", page);
+  await findAction("button", "Aurora mirrors", page);
+  await findAction("button", "Starlit tree", page);
+  await findAction("button", "Wish fireworks", page);
   click(await findAction("button", "Make a card · Kitten Post", page));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByTitle("Kitten Post")).toHaveAttribute(
@@ -57,6 +61,30 @@ test("the studio opens a single card editor even without catalog websites and ke
   click(await findAction("button", "All capabilities", page));
   await screen.findByRole("region", { name: "Create" });
   expect(editor).toHaveTextContent("Include the office hours.");
+});
+
+test("a gesture-enabled site keeps its own preview and request after filtering", async () => {
+  const home = await start(true);
+  click(await findAction("button", "Christmas Studio", home));
+  const page = await screen.findByRole("region", { name: "Christmas Studio" });
+  await fill(
+    await within(page).findByLabelText("Search templates"),
+    "fireworks",
+  );
+  expect(queryAction("button", "Starlit tree", page)).toBeNull();
+  click(await findAction("button", "Wish fireworks", page));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByTitle("Wish fireworks")).toHaveAttribute(
+    "allow",
+    expect.stringContaining("camera 'src'"),
+  );
+  click(await findAction("button", "Use example", dialog));
+  click(await findAction("button", "Add to chat", dialog));
+  const editor = await screen.findByLabelText("Message");
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("fireworks/index.html");
+  });
+  expect(editor).toHaveTextContent("countdown");
 });
 
 function serveHolidayWebsite() {
