@@ -74,16 +74,22 @@ function ArtifactThumbnail({ signals }: { signals: ArtifactSignals }) {
 
 function MediaFrame({
   item,
+  selection,
   src,
   poster,
-  failed,
+  failed: unavailable,
 }: {
   item: ChatMedia;
+  selection: ChatMediaGallery["selection"];
   src?: string;
   poster?: string;
   failed?: boolean;
 }) {
   const { t } = useTranslation();
+  const measured = useSet(selection.measured$);
+  const display = useGet(selection.display$);
+  const failed =
+    unavailable || (display?.url === item.url && display.format === "error");
   const open = useSet(openMarkdownArtifact$);
   const signal = useGet(pageSignal$);
   const label = t(
@@ -131,13 +137,24 @@ function MediaFrame({
               alt={item.label}
               loading="lazy"
               draggable={false}
-              className="block h-auto max-h-[min(75svh,45rem)] w-full object-cover object-top"
+              onLoad={({ currentTarget }) => {
+                measured(
+                  item.url,
+                  currentTarget.naturalWidth,
+                  currentTarget.naturalHeight,
+                );
+              }}
+              onError={() => {
+                measured(item.url, 0, 0);
+              }}
+              className="block h-auto max-h-[180cqw] w-full object-cover object-top"
             />
           )}
           <span
             className={cn(
               "grid size-8 place-items-center rounded-full bg-black/50 text-white transition-colors group-hover/media:bg-black/70",
-              item.kind === "image" && "absolute top-2 right-2",
+              item.kind === "image" &&
+                "absolute top-2 right-2 opacity-0 group-hover/media:opacity-100 group-focus-visible/media:opacity-100",
             )}
           >
             <Expand size={16} />
@@ -147,7 +164,7 @@ function MediaFrame({
     </a>
   );
   return (
-    <ChatCard className="relative overflow-hidden">
+    <ChatCard className="@container relative overflow-hidden">
       {item.kind === "video" && src && !failed && (
         <video
           src={src}
@@ -156,7 +173,17 @@ function MediaFrame({
           controls
           playsInline
           preload="metadata"
-          className="block h-auto max-h-[min(75svh,45rem)] w-full bg-black"
+          onLoadedMetadata={({ currentTarget }) => {
+            measured(
+              item.url,
+              currentTarget.videoWidth,
+              currentTarget.videoHeight,
+            );
+          }}
+          onError={() => {
+            measured(item.url, 0, 0);
+          }}
+          className="block h-auto w-full bg-black"
         />
       )}
       {link}
@@ -166,9 +193,11 @@ function MediaFrame({
 
 function ArtifactFrame({
   item,
+  selection,
   signals,
 }: {
   item: ChatMedia;
+  selection: ChatMediaGallery["selection"];
   signals: ArtifactSignals;
 }) {
   const source = useLoadable(signals.thumbnailSource$);
@@ -182,6 +211,7 @@ function ArtifactFrame({
   return (
     <MediaFrame
       item={item}
+      selection={selection}
       src={src}
       poster={poster}
       failed={source.state === "hasError"}
@@ -197,6 +227,7 @@ export function ChatMediaGalleryView({
   const { items, selection } = gallery;
   const index = Math.min(useGet(selection.selected$), items.length - 1);
   const select = useSet(selection.select$);
+  const display = useGet(selection.display$);
   const start = useSet(selection.startSwipe$);
   const end = useSet(selection.endSwipe$);
   const item = items[index];
@@ -207,7 +238,12 @@ export function ChatMediaGalleryView({
     <div data-markdown-ui className="@container my-3">
       <div className="flex max-w-[34.5rem] flex-col gap-2 @[34rem]:flex-row @[34rem]:gap-3">
         <div
-          className="min-w-0 @[34rem]:max-w-[30rem] @[34rem]:flex-1"
+          className={cn(
+            "min-w-0 @[34rem]:flex-1",
+            display?.format === "portrait"
+              ? "@[34rem]:max-w-[clamp(20rem,44svh,30rem)]"
+              : "@[34rem]:max-w-[30rem]",
+          )}
           onTouchStart={(event) => {
             const point = event.touches[0];
             start(
@@ -239,12 +275,14 @@ export function ChatMediaGalleryView({
           {item.card ? (
             <ArtifactFrame
               key={item.url}
+              selection={selection}
               item={item}
               signals={item.card.signals}
             />
           ) : (
             <MediaFrame
               key={item.url}
+              selection={selection}
               item={item}
               src={item.url}
               poster={item.poster}

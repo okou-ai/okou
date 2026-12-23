@@ -62,6 +62,10 @@ test("gallery leaves archives, external links, code and linked images actionable
   );
   const long = await screen.findByRole("img", { name: "Long" });
   expect(long).toBeVisible();
+  expect(getAction("link", "Long")).toHaveAttribute(
+    "href",
+    prefix + "page.png",
+  );
   expect(getAction("link", "Download")).toHaveAttribute(
     "href",
     prefix + "set.zip",
@@ -81,4 +85,32 @@ test("turning the gallery off keeps inline links as links", async () => {
   const first = await findAction("link", "01");
   expect(first).toHaveAttribute("href", prefix + "one.png");
   expect(getAction("link", "02")).toHaveAttribute("href", prefix + "two.mp4");
+});
+
+test("a horizontal swipe switches the gallery while vertical scrolling leaves the page selected", async () => {
+  await reply(`[01](${prefix}one.png) · [02](${prefix}two.jpg)`);
+  const first = await screen.findByRole("img", { name: "01" });
+  fireEvent.touchStart(first, { touches: [{ clientX: 180, clientY: 120 }] });
+  fireEvent.touchEnd(first, {
+    changedTouches: [{ clientX: 130, clientY: 320 }],
+  });
+  expect(getAction("button", "1 / 2 · 01")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  fireEvent.touchStart(first, { touches: [{ clientX: 180, clientY: 120 }] });
+  fireEvent.touchEnd(first, {
+    changedTouches: [{ clientX: 60, clientY: 125 }],
+  });
+  expect(getAction("button", "2 / 2 · 02")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const second = await screen.findByRole("img", { name: "02" });
+  fireEvent.error(second);
+  expect(second).not.toBeInTheDocument();
+  expect(screen.getByText("02").closest("a")).toHaveAttribute(
+    "href",
+    prefix + "two.jpg",
+  );
 });

@@ -19,10 +19,7 @@ struct MessageMediaGallery: View {
           .id(selected.id)
           .simultaneousGesture(
             DragGesture(minimumDistance: OkouSpace.xxl).onEnded { gesture in
-              let delta = gesture.translation
-              guard abs(delta.width) > max(40, abs(delta.height) * 1.5) else { return }
-              let next = index + (delta.width < 0 ? 1 : -1)
-              if items.indices.contains(next) { selection = items[next].id }
+              finishSwipe(gesture.translation, from: index)
             })
         if items.count > 1 {
           strip(selected)
@@ -30,6 +27,12 @@ struct MessageMediaGallery: View {
       }
       .frame(maxWidth: OkouControl.readableWidth, alignment: .leading)
     }
+  }
+
+  private func finishSwipe(_ delta: CGSize, from index: Int) {
+    guard abs(delta.width) > max(40, abs(delta.height) * 1.5) else { return }
+    let next = index + (delta.width < 0 ? 1 : -1)
+    if items.indices.contains(next) { selection = items[next].id }
   }
 
   private func strip(_ selected: MessageArtifactBody.Media) -> some View {
@@ -62,8 +65,8 @@ struct MessageMediaGallery: View {
     }
   }
 
-  @ViewBuilder private func preview(_ item: MessageArtifactBody.Media, thumbnail: Bool) -> some View
-  {
+  @ViewBuilder
+  private func preview(_ item: MessageArtifactBody.Media, thumbnail: Bool) -> some View {
     if card.loadsContent {
       GalleryPreview(
         item: item, thumbnail: thumbnail, read: reads.card(item.resource, thumbnail: true),
@@ -73,7 +76,7 @@ struct MessageMediaGallery: View {
         if resolved.kind == .image, images.count > 1 {
           card.viewer.open(resolved, images: images, group: .imageStack, thumbnail: data)
         } else {
-          card.open(resolved, thumbnail: data) { _ in }
+          card.viewer.open(resolved, images: card.images, group: card.group, thumbnail: data)
         }
       }
     } else {
@@ -147,7 +150,7 @@ private struct GalleryPicture: View {
         OkouColor.stateHover.frame(width: OkouControl.largeHeight, height: OkouControl.largeHeight)
       } else if let image {
         // Extremely tall pages start at the top. The viewer retains the entire original.
-        let ratio = max(2.0 / 3, image.size.width / max(1, image.size.height))
+        let ratio = max(9.0 / 16, image.size.width / max(1, image.size.height))
         Color.clear.aspectRatio(ratio, contentMode: .fit)
       } else {
         OkouColor.stateHover.aspectRatio(16.0 / 9, contentMode: .fit)

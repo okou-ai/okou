@@ -16,8 +16,25 @@ export interface ChatMedia {
 
 function createSelection() {
   const index$ = state(0);
+  const display$ = state<
+    { url: string; format: "portrait" | "normal" | "error" } | undefined
+  >(undefined);
   const start$ = state<{ x: number; y: number } | null>(null);
   return {
+    display$: computed((get) => {
+      return get(display$);
+    }),
+    measured$: command(
+      ({ set }, url: string, width: number, height: number) => {
+        const format =
+          width === 0 || height === 0
+            ? "error"
+            : height > width * 1.3
+              ? "portrait"
+              : "normal";
+        set(display$, { url, format });
+      },
+    ),
     selected$: computed((get) => {
       return get(index$);
     }),
@@ -138,7 +155,43 @@ function separator(node: RootContent) {
 
 // Split only paragraphs with media. A table, code sample, or enclosing link
 // keeps its native semantics and never participates in a gallery.
+function downloadRow(children: ElementContent[]): Element[] {
+  const previews: Element[] = [];
+  let otherFile = false;
+  for (const child of children) {
+    if (separator(child)) {
+      continue;
+    }
+    if (child.type !== "element") {
+      return [];
+    }
+    const link =
+      child.tagName === "strong" && child.children.length === 1
+        ? child.children[0]
+        : child;
+    if (
+      link?.type !== "element" ||
+      link.tagName !== "a" ||
+      link.data?.card?.kind !== "artifact" ||
+      link.children.some(containsImage)
+    ) {
+      return [];
+    }
+    if (mediaItem(link)) {
+      previews.push(link);
+    } else {
+      otherFile = true;
+    }
+  }
+  return otherFile ? previews : [];
+}
+
 function splitParagraph(node: Element): Element[] {
+  // A mixed row of downloads keeps its filenames and original click targets.
+  const downloads = downloadRow(node.children);
+  if (downloads.length > 0) {
+    return [node, ...downloads];
+  }
   let start = 0;
   const parts: Element[] = [];
   function prose(end: number) {
@@ -148,6 +201,14 @@ function splitParagraph(node: Element): Element[] {
         return !separator(child);
       })
     ) {
+      const last = children.at(-1);
+      if (
+        end < node.children.length &&
+        last?.type === "text" &&
+        /^[\s·•|、]+$/u.test(last.value)
+      ) {
+        children.pop();
+      }
       parts.push({ ...node, children });
     }
   }

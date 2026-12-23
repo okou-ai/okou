@@ -267,7 +267,7 @@ internal fun ConversationInlineImage(
             if (gallery) {
                 val ratio =
                     if (bitmap == null) 16f / 9
-                    else (bitmap.width.toFloat() / bitmap.height).coerceAtLeast(2f / 3)
+                    else (bitmap.width.toFloat() / bitmap.height).coerceAtLeast(9f / 16)
                 Modifier.fillMaxWidth().aspectRatio(ratio)
             } else Modifier.fillMaxSize()
         Box(
