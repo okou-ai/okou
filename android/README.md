@@ -1399,27 +1399,55 @@ Draft GET does not delay the initial screen. Hydration and synchronization leave
 the editor layout in place. The local journal coalesces ordinary typing for
 250 ms. Structural changes, journal loads, Activity pause or stop and store
 shutdown expedite pending writes. A hard process exit can lose edits still
-awaiting persistence. Server synchronization verifies the saved draft before
-PATCH and keeps Web's 500 ms debounce and immediate explicit clears. Requests are serialized
-per target, and delayed hydration/save completions cannot replace newer local
-input. Independent clients retain Web's existing unconditional last-writer
-behavior; no server compare-and-swap or revision protocol is added.
+awaiting persistence. Requests are serialized per target, and delayed reads or
+saves cannot replace newer local input.
+
+When the server supplies a signed `sync` snapshot, Android sends it with the
+draft in a PUT, keeps the returned snapshot for the next edit and reads the
+draft again when the receipt requests a refresh. For You reads the destination
+through the same per-chat worker as a normal refresh. It reconciles outstanding
+saves and clears before inserting the preset, then persists the resulting draft
+and card choice together. Pending local edits keep
+their original snapshot while sync remains enabled. Home and Project share
+one signed draft during a first send. If creation fails, the restored message
+and follow-up edits use the latest acknowledged snapshot. The server accounts for
+different upload positions across clients and merges each quote's editable
+note independently. A successful read without a snapshot selects PATCH with a
+500 ms debounce for edits and immediate explicit clears. Before that first
+read, a send cannot clear a server draft that Android has never loaded.
 
 Format 3 stores canonical editable drafts, dirty intent and assistant recovery
 records. Existing formats 1/2 retain independent draft text and recovery identity.
 Compatible legacy text is adopted silently when its own editor and server draft
 are empty. Failed server reads leave the draft untouched.
 
-The ordinary composer syncs text, uploaded files, inline Project mentions and
-inline Chat mentions without an attached run. Before saving the complete draft
-to the server, Android checks that every attachment has an upload reference
-and that the local journal has persisted the current draft.
+The ordinary composer syncs text, uploaded files, voice clips and editable quotes.
+The message and quote notes support inline references to Projects, Chats without
+an attached run, Computers, artifacts, workspace files and directories, skills
+and templates. Before saving the complete draft to the server, Android checks
+that every attachment has an upload reference and that the local journal has
+persisted the current draft.
 See [Draft persistence](design/features/composer.md#draft-persistence).
 
-Android applies an editable server draft only if the local draft has no
-unsynced edits and has not changed since the read began. If the server draft
-contains forwarded runs, annotations or other parts the ordinary composer
-cannot edit, Android pauses sync for that draft to avoid a partial overwrite.
+Android preserves unsynced local edits during reads. Sending frees the editor
+without recording a deletion. Only acceptance queues a reset of the submitted
+draft. A signed reset precedes saving any follow-up against the returned
+snapshot. A pending or failed attachment delays only the follow-up save.
+Retrying the same input can still clear the original signed version after a
+refresh, but a local edit or a different remote version detaches it. Without
+a signed version, Android compares the message parts and uploaded files with
+the last successful read or PATCH in memory. A changed document cancels
+the old clear. A PATCH that saves a follow-up also replaces the previous
+message's draft. Its receipt completes that earlier clear, even if the
+follow-up is already being sent. Only a later acceptance can clear the
+replacement. If a transient failure leaves the PATCH outcome uncertain,
+Android reads the draft before retrying or clearing. A match with the
+attempted document confirms the save. A match with the previous document
+keeps the original work pending. Identical unversioned writes cannot be
+distinguished.
+If the server draft contains forwarded runs, annotations or other parts the
+ordinary composer cannot edit, Android pauses sync for that draft to avoid
+a partial overwrite.
 The full server draft remains available on Web,
 and local text stays on this device. Draft reads allow two retries for transient
 failures. The composer retries a draft PATCH up to twice after a network
@@ -1427,9 +1455,15 @@ failure or an HTTP 408, 429 or 5xx response. It retries only while the draft
 saved to disk is still current. A valid `Retry-After` overrides the default
 three-second delay before each retry. A new edit stops further retries of
 the old version without canceling a PATCH already in flight.
-Foreground/manual opening refreshes a clean editor; automatic live draft events
-remain later work. Sending and clearing a saved draft are separate operations;
-uncertain submissions retain their original identities in memory.
+Opening a draft or receiving a `draftChanged` event for the active editor
+triggers a refresh. Android processes queued refreshes before starting
+another write, including retries and post-send clears. It still records the
+receipt of any save already in flight.
+
+A change to a reference can move the caret to its boundary
+even when the visible label stays the same. Sending and clearing a saved draft
+are separate operations. Uncertain submissions retain their original identities
+in memory.
 
 Chat options shows the same connector account access policies as the connector
 directory. Each policy applies to the signed-in member across all chats and

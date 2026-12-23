@@ -17,6 +17,7 @@ import kotlinx.serialization.json.longOrNull
 data class EditableComposerDraft(
     val text: String = "",
     val dirty: Boolean = false,
+    // Local edits only. A server read or receipt changes sync, never this counter.
     val revision: Long = 0,
     val attachments: List<DraftChatAttachment> = emptyList(),
     val structuredParts: List<JsonObject>? = null,
@@ -27,39 +28,54 @@ data class EditableComposerDraft(
     val resetAfterSend: Boolean = false,
 )
 
-internal fun EditableComposerDraft.editedText(
-    text: String,
-    mentions: List<ComposerInlineMention> = emptyList(),
-) =
+// A user edit (including an explicit deletion) and an accepted send can both be outstanding.
+internal val EditableComposerDraft.needsSave: Boolean
+    get() = dirty || resetAfterSend
+
+internal val EditableComposerDraft.inlineContent: ComposerInlineContent
+    get() = ComposerInlineContent(text, mentions, structuredParts)
+
+// The blank editor is not a deletion. Preserve only a previously accepted reset.
+internal fun EditableComposerDraft.cleared() =
+    EditableComposerDraft(
+        revision = revision,
+        sync = sync,
+        resetAfterSend = resetAfterSend,
+    )
+
+internal fun EditableComposerDraft.editedText(content: ComposerInlineContent) =
     copy(
-        text = text,
+        text = content.text,
         dirty = true,
         revision = revision + 1,
-        structuredParts = structuredParts?.replaceDraftText(text),
-        mentions = mentions,
+        structuredParts =
+            content.structuredParts ?: structuredParts?.replaceDraftText(content.text),
+        mentions = content.mentions,
     )
 
 internal val EditableComposerDraft.hasContent: Boolean
     get() =
-        !text.isBlankWebDraft() ||
-            mentions.isNotEmpty() ||
-            attachments.isNotEmpty() ||
-            hasFeedback ||
-            hasStructuredContent
+        inlineContent.hasContent || attachments.isNotEmpty() || hasFeedback || hasStructuredContent
 
 internal fun EditableComposerDraft.messageParts(
     files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },
-) =
-    if (hasFeedback) {
-        feedbackDraftParts(
-            feedbackBlocks = feedbackBlocks,
-            textGaps = normalizedTextGaps(),
-            attachments = files,
-            trimForSend = false,
-        )
-    } else {
-        composerMessageParts(text, mentions, files, structuredParts)
+    trimForSend: Boolean = false,
+): List<JsonObject> {
+    if (!hasFeedback) return composerMessageParts(text, mentions, files, structuredParts)
+    val (clips, uploads) = files.partition { it.voice }
+    return buildList {
+        if (clips.isNotEmpty()) add(voicePart(clips))
+        for ((index, gap) in normalizedTextGaps().withIndex()) {
+            addAll(gap.inlineContent.parts(trimEdges = trimForSend))
+            feedbackBlocks.getOrNull(index)?.let { add(it.toDraftPart(trimForSend)) }
+        }
+        uploads.forEach { add(it.draftPart()) }
     }
+}
+
+internal fun EditableComposerDraft.sendMessageParts(
+    files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },
+) = messageParts(files, trimForSend = true)
 
 internal val EditableComposerDraft.hasStructuredContent: Boolean
     get() =
@@ -76,10 +92,12 @@ internal data class EditableDraftContent(
     val feedbackBlocks: List<ComposerFeedbackBlock> = emptyList(),
     val textGaps: List<ComposerTextGap> = emptyList(),
 ) {
+    val inlineContent: ComposerInlineContent
+        get() = ComposerInlineContent(text, mentions, structuredParts)
+
     val hasContent: Boolean
         get() =
-            !text.isBlankWebDraft() ||
-                mentions.isNotEmpty() ||
+            inlineContent.hasContent ||
                 attachments.isNotEmpty() ||
                 feedbackBlocks.isNotEmpty() ||
                 structuredParts != null
@@ -101,6 +119,12 @@ internal enum class ComposerPrefillResult {
     NetworkFailed,
 }
 
+/** The latest read determines whether sync is enabled. Local edits keep their original base. */
+internal fun ComposerDraft.syncForEdit(localBase: EditableComposerDraft?): JsonObject? {
+    val remote = this["sync"] as? JsonObject ?: return null
+    return localBase?.sync ?: remote
+}
+
 /** Leave unsupported structured parts untouched on the server. */
 internal fun ComposerDraft.editableContent(): EditableDraftContent? {
     val files = attachmentReferences() ?: return null
@@ -108,7 +132,25 @@ internal fun ComposerDraft.editableContent(): EditableDraftContent? {
     return hydrateEditableDraftParts(parts, files)
 }
 
-private fun hydrateEditableDraftParts(
+/** A quote note has exactly the same inline content as the text on either side of it. */
+internal fun StringBuilder.appendDraftInline(
+    part: JsonObject,
+    mentions: MutableList<ComposerInlineMention>,
+): Boolean {
+    if (part.stringField("type") == "text") {
+        if (part.size != 2) return false
+        append(part.stringField("text")?.takeIf { it.isNotEmpty() } ?: return false)
+        return true
+    }
+    val target = part.mentionTarget() ?: return false
+    if (target.retired) return true
+    val start = length
+    append(target.displayToken())
+    mentions.add(ComposerInlineMention(start, length, target))
+    return true
+}
+
+internal fun hydrateEditableDraftParts(
     parts: List<JsonObject>,
     files: List<ChatAttachmentReference>,
 ): EditableDraftContent? {
@@ -133,10 +175,6 @@ private fun hydrateEditableDraftParts(
 
     for (part in parts) {
         when (part["type"]) {
-            JsonPrimitive("text") -> {
-                if (part.keys != setOf("type", "text")) return null
-                currentText.append(part.stringField("text") ?: return null)
-            }
             JsonPrimitive("voice") -> {
                 val clips = part.voiceClipIds() ?: return null
                 if (voice.size + clips.size > MaxVoiceClips) return null
@@ -146,20 +184,12 @@ private fun hydrateEditableDraftParts(
                 val file = files.getOrNull(fileIndex++) ?: return null
                 if (part != file.draftPart()) return null
             }
-            JsonPrimitive("remote_device"),
-            JsonPrimitive("chat_thread"),
-            JsonPrimitive("project") -> {
-                val target = part.mentionTarget() ?: return null
-                val start = currentText.length
-                currentText.append(target.displayToken())
-                currentMentions.add(ComposerInlineMention(start, currentText.length, target))
-            }
             JsonPrimitive("feedback") -> {
                 val block = parseFeedbackPart(part) ?: return null
                 flushGap()
                 feedbackBlocks.add(block)
             }
-            else -> return null
+            else -> if (!currentText.appendDraftInline(part, currentMentions)) return null
         }
     }
     if (fileIndex != files.size) return null
@@ -186,11 +216,17 @@ internal fun ComposerDraft.attachmentReferences(): List<ChatAttachmentReference>
         val list = rawAttachments as? JsonArray ?: return null
         list.map {
             val fields = it as? JsonObject ?: return null
+            // A save replaces the entire attachment row. Only accept the fields we write.
+            if (fields.size != 5) return null
             val id = fields.stringField("id") ?: return null
             val filename = fields.stringField("filename") ?: return null
             val type = fields.stringField("contentType") ?: return null
+            // The corresponding file part requires all three fields to be nonempty.
+            if (id.isEmpty() || filename.isEmpty() || type.isEmpty()) return null
             val url = fields.stringField("url") ?: return null
-            val size = (fields["size"] as? JsonPrimitive)?.longOrNull ?: return null
+            val size =
+                (fields["size"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+                    ?: return null
             ChatAttachmentReference(id, filename, type, size, url)
         }
     }
@@ -202,7 +238,9 @@ internal fun ComposerDraft.messageParts(): List<JsonObject>? {
     val message = document as? JsonObject ?: return null
     if (message.keys != setOf("version", "parts") || message["version"] != JsonPrimitive(1))
         return null
-    return (message["parts"] as? JsonArray)?.map {
+    val parts = message["parts"] as? JsonArray ?: return null
+    if (parts.isEmpty()) return null
+    return parts.map {
         val part = it as? JsonObject ?: return null
         if (part.stringField("type") == "feedback" && part["note"] is JsonArray) {
             val note =
@@ -241,52 +279,6 @@ internal fun EditableDraftContent.restoreAttachments(
     }
 }
 
-internal fun handoffDraftContent(
-    parts: List<JsonObject>,
-    files: List<ChatAttachmentReference>,
-): EditableDraftContent? {
-    val ordinaryFiles = files.filterNot { it.voice }
-    hydrateEditableDraftParts(parts, ordinaryFiles)?.let {
-        return it
-    }
-    if (
-        parts.isEmpty() ||
-            ordinaryFiles.map { it.id }.toSet() !=
-                parts
-                    .mapNotNull {
-                        it.stringField("fileId").takeIf { _ -> it.stringField("type") == "file" }
-                    }
-                    .toSet()
-    )
-        return null
-    // A handoff can keep references that the plain editor cannot represent. Ensure they can
-    // still be sent through the canonical serializer before installing the draft.
-    wireMessage(parts)
-    val mentions = mutableListOf<ComposerInlineMention>()
-    var cursor = 0
-    val clips = mutableListOf<ChatAttachmentReference>()
-    val layout = parts.mapNotNull { part ->
-        if (part.stringField("type") == "voice") {
-            val ids = part.voiceClipIds() ?: return null
-            if (clips.size + ids.size > MaxVoiceClips) return null
-            clips.addAll(ids.map(::voiceReference))
-            return@mapNotNull null
-        }
-        val target = part.mentionTarget()
-        if (target == null) {
-            if (part.stringField("type") == "text")
-                cursor += checkNotNull(part.stringField("text")).length
-            part
-        } else {
-            val label = target.displayToken()
-            mentions.add(ComposerInlineMention(cursor, cursor + label.length, target))
-            cursor += label.length
-            textDraftPart(label)
-        }
-    }
-    return EditableDraftContent(layout.draftText(), ordinaryFiles + clips, layout, mentions)
-}
-
 internal fun wireMessage(parts: List<JsonObject>): SendRequestVariant1UserMessage =
     Json.decodeFromJsonElement(
         buildJsonObject {
@@ -300,58 +292,6 @@ internal fun textDraftPart(text: String) = buildJsonObject {
     put("text", JsonPrimitive(text))
 }
 
-internal fun List<JsonObject>.draftText(): String = buildString {
-    for (part in this@draftText) if (part.stringField("type") == "text")
-        append(checkNotNull(part.stringField("text")))
-}
-
-internal fun List<JsonObject>.replaceDraftText(text: String): List<JsonObject> {
-    val original = draftText()
-    if (original == text) return this
-    val edited = text.takeUnless(String::isBlankWebDraft).orEmpty()
-    val prefix = original.commonPrefixWith(edited).length
-    val suffix = original.drop(prefix).commonSuffixWith(edited.drop(prefix)).length
-    val end = original.length - suffix
-    val insertion = edited.substring(prefix, edited.length - suffix)
-    var inserted = false
-    var offset = 0
-    // Keep every unchanged text span next to its original references. Replace only the edit.
-    return buildList {
-        for (part in this@replaceDraftText) {
-            if (part.stringField("type") != "text") {
-                add(part)
-                continue
-            }
-            val previous = checkNotNull(part.stringField("text"))
-            val start = offset
-            offset += previous.length
-            val insertHere = !inserted && (prefix < offset || offset == original.length)
-            val before = previous.take((prefix - start).coerceIn(0, previous.length))
-            val after = previous.drop((end - start).coerceIn(0, previous.length))
-            val updated = if (insertHere) before + insertion + after else before + after
-            if (insertHere) inserted = true
-            if (updated.isNotEmpty()) add(if (updated == previous) part else textDraftPart(updated))
-        }
-        if (!inserted && insertion.isNotEmpty()) add(0, textDraftPart(insertion))
-    }
-}
-
-internal fun List<JsonObject>.withDraftFiles(
-    files: List<ChatAttachmentReference>,
-): List<JsonObject> {
-    val remaining = files.filterNot { it.voice }.associateBy { it.id }.toMutableMap()
-    return buildList {
-        for (part in this@withDraftFiles) {
-            if (
-                part.stringField("type") != "file" ||
-                    remaining.remove(part.stringField("fileId")) != null
-            )
-                add(part)
-        }
-        remaining.values.forEach { add(it.draftPart()) }
-    }
-}
-
 internal fun ComposerDraft.plainText() =
     editableContent()?.takeIf { it.attachments.isEmpty() && it.feedbackBlocks.isEmpty() }?.text
 
@@ -361,6 +301,7 @@ internal fun JsonObject.stringField(key: String) =
 internal fun JsonObject.isMessageSource(): Boolean =
     when (stringField("type")) {
         "source",
+        "chat_fork",
         "automation" -> true
         "chat_thread" -> stringField("runId") != null
         else -> false
@@ -391,7 +332,7 @@ internal fun threadDraftFlags(
             put(
                 key.removePrefix("thread:"),
                 ThreadDraftFlag(
-                    overridesConfirmed = draft.dirty || key == selectedSavedKey,
+                    overridesConfirmed = draft.needsSave || key == selectedSavedKey,
                     hasContent = draft.hasContent,
                 ),
             )
@@ -418,8 +359,17 @@ internal fun plainDraftDocument(
     attachments: List<ChatAttachmentReference> = emptyList(),
     structuredParts: List<JsonObject>? = null,
     mentions: List<ComposerInlineMention> = emptyList(),
+): JsonObject =
+    draftDocument(composerMessageParts(text, mentions, attachments, structuredParts), attachments)
+
+internal fun EditableComposerDraft.draftDocument(
+    files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },
+): JsonObject = draftDocument(messageParts(files), files)
+
+private fun draftDocument(
+    parts: List<JsonObject>,
+    attachments: List<ChatAttachmentReference>,
 ): JsonObject = buildJsonObject {
-    val parts = composerMessageParts(text, mentions, attachments, structuredParts)
     val files = attachments.filterNot { it.voice }
     put(
         "draftUserMessage",

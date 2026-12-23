@@ -5,7 +5,6 @@ import java.util.UUID
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -57,6 +56,12 @@ data class ComposerTextGap(
     val mentions: List<ComposerInlineMention> = emptyList(),
 )
 
+internal val ComposerTextGap.inlineContent: ComposerInlineContent
+    get() = ComposerInlineContent(text, mentions)
+
+internal val ComposerFeedbackBlock.note: ComposerInlineContent
+    get() = ComposerInlineContent(noteText, noteMentions)
+
 internal data class ComposerFeedbackSelection(
     val quote: String,
     val eventId: String? = null,
@@ -72,14 +77,15 @@ internal data class ComposerBlockFocusRequest(
 
 internal data class ComposerEditorBlock(
     val id: String,
-    val isFeedback: Boolean,
+    val content: ComposerInlineContent,
     val quote: String? = null,
     val source: ComposerFeedbackSource? = null,
-    val text: String = "",
-    val mentions: List<ComposerInlineMention> = emptyList(),
 ) {
-    val hasContent: Boolean
-        get() = text.isNotEmpty() || mentions.isNotEmpty()
+    val isFeedback: Boolean
+        get() = quote != null
+
+    fun isVisible(focusedId: String?) =
+        isFeedback || content.text.isNotEmpty() || content.mentions.isNotEmpty() || id == focusedId
 }
 
 internal fun newComposerBlockId(): String = UUID.randomUUID().toString()
@@ -149,21 +155,7 @@ internal fun parseFeedbackPart(part: JsonObject): ComposerFeedbackBlock? {
     val noteText = buildString {
         for (item in noteArray) {
             val obj = item as? JsonObject ?: return null
-            when (obj["type"]) {
-                JsonPrimitive("text") -> {
-                    if (obj.keys != setOf("type", "text")) return null
-                    append(obj.stringField("text") ?: return null)
-                }
-                JsonPrimitive("remote_device"),
-                JsonPrimitive("chat_thread"),
-                JsonPrimitive("project") -> {
-                    val target = obj.mentionTarget() ?: return null
-                    val start = length
-                    append(target.displayToken())
-                    mentions.add(ComposerInlineMention(start, length, target))
-                }
-                else -> return null
-            }
+            if (!appendDraftInline(obj, mentions)) return null
         }
     }
     val hasEventId = "eventId" in part
@@ -259,16 +251,7 @@ internal fun ComposerFeedbackSource.toJsonObject(): JsonObject = buildJsonObject
 internal fun ComposerFeedbackBlock.toDraftPart(trimForSend: Boolean): JsonObject = buildJsonObject {
     put("type", "feedback")
     put("quote", quote)
-    put(
-        "note",
-        JsonArray(
-            inlineTextAndMentionParts(
-                text = noteText,
-                mentions = noteMentions,
-                trimEdges = trimForSend,
-            ),
-        ),
-    )
+    put("note", JsonArray(note.parts(trimEdges = trimForSend)))
     if (!eventId.isNullOrEmpty() && range != null && range.start >= 0 && range.end > range.start) {
         put("eventId", eventId)
         put(
@@ -298,57 +281,21 @@ internal fun EditableComposerDraft.normalizedTextGaps(): List<ComposerTextGap> {
 
 internal fun EditableComposerDraft.editorBlocks(): List<ComposerEditorBlock> {
     if (feedbackBlocks.isEmpty()) return emptyList()
-    val gaps = normalizedTextGaps()
     return buildList(feedbackBlocks.size * 2 + 1) {
-        for (index in feedbackBlocks.indices) {
-            val gap = gaps[index]
-            add(
-                ComposerEditorBlock(
-                    id = gap.id,
-                    isFeedback = false,
-                    text = gap.text,
-                    mentions = gap.mentions,
-                ),
-            )
-            val block = feedbackBlocks[index]
-            add(
-                ComposerEditorBlock(
-                    id = block.id,
-                    isFeedback = true,
-                    quote = block.quote,
-                    source = block.source,
-                    text = block.noteText,
-                    mentions = block.noteMentions,
-                ),
-            )
+        for ((index, gap) in normalizedTextGaps().withIndex()) {
+            add(ComposerEditorBlock(gap.id, gap.inlineContent))
+            feedbackBlocks.getOrNull(index)?.let { block ->
+                add(ComposerEditorBlock(block.id, block.note, block.quote, block.source))
+            }
         }
-        val trailing = gaps[feedbackBlocks.size]
-        add(
-            ComposerEditorBlock(
-                id = trailing.id,
-                isFeedback = false,
-                text = trailing.text,
-                mentions = trailing.mentions,
-            ),
-        )
     }
 }
 
 internal fun EditableComposerDraft.blockContent(
     blockId: String,
-): Pair<String, List<ComposerInlineMention>>? {
-    feedbackBlocks
-        .firstOrNull { it.id == blockId }
-        ?.let {
-            return it.noteText to it.noteMentions
-        }
-    normalizedTextGaps()
-        .firstOrNull { it.id == blockId }
-        ?.let {
-            return it.text to it.mentions
-        }
-    return null
-}
+): ComposerInlineContent? =
+    feedbackBlocks.firstOrNull { it.id == blockId }?.note
+        ?: normalizedTextGaps().firstOrNull { it.id == blockId }?.inlineContent
 
 internal fun EditableComposerDraft.withAppendedFeedback(
     selection: ComposerFeedbackSelection,
@@ -395,17 +342,16 @@ internal fun EditableComposerDraft.withAppendedFeedback(
 
 internal fun EditableComposerDraft.withEditedBlock(
     blockId: String,
-    text: String,
-    mentions: List<ComposerInlineMention>,
+    edited: ComposerInlineContent,
 ): EditableComposerDraft? {
     if (feedbackBlocks.isEmpty()) return null
-    val normalized = normalizeMentions(text, mentions)
     val feedbackIndex = feedbackBlocks.indexOfFirst { it.id == blockId }
     if (feedbackIndex >= 0) {
         val current = feedbackBlocks[feedbackIndex]
-        if (current.noteText == text && current.noteMentions == normalized) return null
+        if (current.note == edited) return null
         val updatedBlocks = feedbackBlocks.toMutableList()
-        updatedBlocks[feedbackIndex] = current.copy(noteText = text, noteMentions = normalized)
+        updatedBlocks[feedbackIndex] =
+            current.copy(noteText = edited.text, noteMentions = edited.mentions)
         return copy(
             feedbackBlocks = updatedBlocks,
             textGaps = normalizedTextGaps(),
@@ -417,9 +363,9 @@ internal fun EditableComposerDraft.withEditedBlock(
     val gapIndex = gaps.indexOfFirst { it.id == blockId }
     if (gapIndex < 0) return null
     val current = gaps[gapIndex]
-    if (current.text == text && current.mentions == normalized) return null
+    if (current.inlineContent == edited) return null
     val updatedGaps = gaps.toMutableList()
-    updatedGaps[gapIndex] = current.copy(text = text, mentions = normalized)
+    updatedGaps[gapIndex] = current.copy(text = edited.text, mentions = edited.mentions)
     return copy(
         textGaps = updatedGaps,
         dirty = true,
@@ -436,7 +382,7 @@ internal fun EditableComposerDraft.withRemovedFeedback(
     val gaps = normalizedTextGaps()
     val before = gaps[index]
     val after = gaps[index + 1]
-    val merged = mergeTextGaps(before, after)
+    val merged = before.join(after, "\n")
     val remainingBlocks = feedbackBlocks.toMutableList().apply { removeAt(index) }
     if (remainingBlocks.isEmpty()) {
         val plain =
@@ -475,22 +421,9 @@ internal fun EditableComposerDraft.withRemovedFeedback(
     return updated to nextFocus
 }
 
-private fun mergeTextGaps(first: ComposerTextGap, second: ComposerTextGap): ComposerTextGap {
-    val firstHas = first.text.isNotEmpty() || first.mentions.isNotEmpty()
-    val secondHas = second.text.isNotEmpty() || second.mentions.isNotEmpty()
-    return when {
-        !firstHas -> second.copy(id = first.id)
-        !secondHas -> first
-        else -> {
-            val separator = "\n"
-            val offset = first.text.length + separator.length
-            ComposerTextGap(
-                id = first.id,
-                text = first.text + separator + second.text,
-                mentions = first.mentions + second.mentions.map { it.shiftedBy(offset) },
-            )
-        }
-    }
+private fun ComposerTextGap.join(other: ComposerTextGap, separator: String): ComposerTextGap {
+    val joined = inlineContent.append(other.inlineContent, separator)
+    return copy(text = joined.text, mentions = joined.mentions)
 }
 
 internal fun EditableComposerDraft.withAppendedShareText(
@@ -501,23 +434,17 @@ internal fun EditableComposerDraft.withAppendedShareText(
         val mergedText =
             when {
                 sharedText.isEmpty() -> text
-                text.isBlankWebDraft() -> sharedText
+                !inlineContent.hasContent -> sharedText
                 else -> "$text\n\n$sharedText"
             }
-        return copy(
-            text = mergedText,
-            dirty = true,
-            revision = revision + 1,
-            attachments = mergedAttachments,
-            structuredParts = structuredParts?.replaceDraftText(mergedText),
-        )
+        return editedText(ComposerInlineContent(mergedText, mentions))
+            .copy(attachments = mergedAttachments)
     }
     val gaps = normalizedTextGaps().toMutableList()
     if (sharedText.isNotEmpty()) {
         val last = gaps.last()
         val merged =
-            if (last.text.isBlankWebDraft() && last.mentions.isEmpty()) sharedText
-            else "${last.text}\n\n$sharedText"
+            if (!last.inlineContent.hasContent) sharedText else "${last.text}\n\n$sharedText"
         gaps[gaps.lastIndex] = last.copy(text = merged)
     }
     return copy(
@@ -528,156 +455,41 @@ internal fun EditableComposerDraft.withAppendedShareText(
     )
 }
 
-internal fun EditableComposerDraft.cleared(): EditableComposerDraft =
-    copy(
-        text = "",
-        attachments = emptyList(),
-        structuredParts = null,
-        mentions = emptyList(),
-        feedbackBlocks = emptyList(),
-        textGaps = emptyList(),
-        dirty = true,
-        revision = revision + 1,
-    )
-
-internal fun EditableComposerDraft.sameContentAs(remote: EditableDraftContent): Boolean {
-    if (
-        text != remote.text ||
-            mentions != remote.mentions ||
-            attachments.map { it.reference } != remote.attachments ||
-            structuredParts != remote.structuredParts
-    )
-        return false
-    if (feedbackBlocks.size != remote.feedbackBlocks.size) return false
-    for (index in feedbackBlocks.indices) {
-        val localBlock = feedbackBlocks[index]
-        val remoteBlock = remote.feedbackBlocks[index]
-        if (
-            localBlock.quote != remoteBlock.quote ||
-                localBlock.noteText != remoteBlock.noteText ||
-                localBlock.noteMentions != remoteBlock.noteMentions ||
-                localBlock.eventId != remoteBlock.eventId ||
-                localBlock.range != remoteBlock.range ||
-                localBlock.source != remoteBlock.source
-        )
-            return false
-    }
-    val localGaps = normalizedTextGaps()
-    val remoteGaps =
-        if (remote.feedbackBlocks.isEmpty()) emptyList()
-        else if (remote.textGaps.size == remote.feedbackBlocks.size + 1) remote.textGaps
-        else emptyList()
-    if (localGaps.size != remoteGaps.size) return false
-    for (index in localGaps.indices) {
-        if (
-            localGaps[index].text != remoteGaps[index].text ||
-                localGaps[index].mentions != remoteGaps[index].mentions
-        )
-            return false
-    }
-    return true
-}
-
-internal fun feedbackDraftParts(
-    feedbackBlocks: List<ComposerFeedbackBlock>,
-    textGaps: List<ComposerTextGap>,
-    attachments: List<ChatAttachmentReference>,
-    trimForSend: Boolean,
-): List<JsonObject> {
-    val (clips, files) = attachments.partition { it.voice }
-    val gaps =
-        if (textGaps.size == feedbackBlocks.size + 1) textGaps
-        else
-            List(feedbackBlocks.size + 1) { index ->
-                textGaps.getOrNull(index) ?: ComposerTextGap(newComposerBlockId())
+internal fun EditableComposerDraft.refreshed(
+    remote: EditableDraftContent,
+    sync: JsonObject?,
+): EditableComposerDraft {
+    // Block IDs belong to the native editors. A refresh can change bindings or the sync
+    // snapshot without changing the quotes that separate the editors.
+    val keepEditors =
+        hasFeedback &&
+            feedbackBlocks.size == remote.feedbackBlocks.size &&
+            textGaps.size == remote.textGaps.size &&
+            feedbackBlocks.indices.all { index ->
+                val local = feedbackBlocks[index]
+                val incoming = remote.feedbackBlocks[index]
+                local.quote == incoming.quote &&
+                    local.eventId == incoming.eventId &&
+                    local.range == incoming.range &&
+                    local.source == incoming.source
             }
-    val body = buildList {
-        for (index in feedbackBlocks.indices) {
-            val gap = gaps[index]
-            if (!trimForSend || !gap.text.isBlankWebDraft() || gap.mentions.isNotEmpty()) {
-                addAll(
-                    inlineTextAndMentionParts(
-                        text = gap.text,
-                        mentions = gap.mentions,
-                        trimEdges = trimForSend,
-                    ),
-                )
-            }
-            add(feedbackBlocks[index].toDraftPart(trimForSend = trimForSend))
-        }
-        val trailing = gaps[feedbackBlocks.size]
-        if (!trimForSend || !trailing.text.isBlankWebDraft() || trailing.mentions.isNotEmpty()) {
-            addAll(
-                inlineTextAndMentionParts(
-                    text = trailing.text,
-                    mentions = trailing.mentions,
-                    trimEdges = trimForSend,
-                ),
-            )
-        }
-    }
-    return buildList {
-        if (clips.isNotEmpty()) add(voicePart(clips))
-        addAll(body)
-        files.forEach { add(it.draftPart()) }
-    }
+    return copy(
+        sync = sync,
+        text = remote.text,
+        mentions = remote.mentions,
+        attachments = remote.restoreAttachments(attachments),
+        structuredParts = remote.structuredParts,
+        feedbackBlocks =
+            if (!keepEditors) remote.feedbackBlocks
+            else
+                remote.feedbackBlocks.mapIndexed { index, block ->
+                    block.copy(id = feedbackBlocks[index].id)
+                },
+        textGaps =
+            if (!keepEditors) remote.textGaps
+            else remote.textGaps.mapIndexed { index, gap -> gap.copy(id = textGaps[index].id) },
+    )
 }
-
-internal fun EditableComposerDraft.draftDocument(
-    files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },
-): JsonObject =
-    if (!hasFeedback) plainDraftDocument(text, files, structuredParts, mentions)
-    else {
-        val parts =
-            feedbackDraftParts(
-                feedbackBlocks = feedbackBlocks,
-                textGaps = normalizedTextGaps(),
-                attachments = files,
-                trimForSend = false,
-            )
-        val nonVoiceFiles = files.filterNot { it.voice }
-        buildJsonObject {
-            put(
-                "draftUserMessage",
-                if (parts.isEmpty()) JsonNull
-                else
-                    buildJsonObject {
-                        put("version", JsonPrimitive(1))
-                        put("parts", JsonArray(parts))
-                    },
-            )
-            put(
-                "draftAttachments",
-                if (nonVoiceFiles.isEmpty()) JsonNull
-                else
-                    JsonArray(
-                        nonVoiceFiles.map {
-                            buildJsonObject {
-                                put("id", JsonPrimitive(it.id))
-                                put("url", JsonPrimitive(checkNotNull(it.url)))
-                                put("filename", JsonPrimitive(it.filename))
-                                put("contentType", JsonPrimitive(it.contentType))
-                                put("size", JsonPrimitive(checkNotNull(it.size)))
-                            }
-                        },
-                    ),
-            )
-        }
-    }
-
-internal fun EditableComposerDraft.sendMessageParts(
-    files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },
-): List<JsonObject> =
-    if (hasFeedback) {
-        feedbackDraftParts(
-            feedbackBlocks = feedbackBlocks,
-            textGaps = normalizedTextGaps(),
-            attachments = files,
-            trimForSend = true,
-        )
-    } else {
-        composerMessageParts(text, mentions, files, structuredParts)
-    }
 
 internal fun EditableComposerDraft.sendPromptText(
     voicePrompt: String,
@@ -685,26 +497,21 @@ internal fun EditableComposerDraft.sendPromptText(
     hasVoice: Boolean,
 ): String {
     if (!hasFeedback) {
-        return if (!text.isBlankWebDraft() || mentions.isNotEmpty())
-            composerPromptText(text, mentions)
+        return if (inlineContent.hasContent) composerPromptText(text, mentions)
         else if (hasVoice) voicePrompt else attachmentOnlyPrompt
     }
     val gaps = normalizedTextGaps()
     val segments = buildList {
-        for (index in feedbackBlocks.indices) {
-            val gap = gaps[index]
-            if (!gap.text.isBlankWebDraft() || gap.mentions.isNotEmpty()) {
-                add(composerPromptText(gap.text, gap.mentions).trimWebWhitespace())
-            }
-            val block = feedbackBlocks[index]
-            add(block.quote)
-            if (!block.noteText.isBlankWebDraft() || block.noteMentions.isNotEmpty()) {
-                add(composerPromptText(block.noteText, block.noteMentions).trimWebWhitespace())
-            }
+        fun addInline(content: ComposerInlineContent) {
+            if (content.hasContent)
+                add(composerPromptText(content.text, content.mentions).trimWebWhitespace())
         }
-        val trailing = gaps[feedbackBlocks.size]
-        if (!trailing.text.isBlankWebDraft() || trailing.mentions.isNotEmpty()) {
-            add(composerPromptText(trailing.text, trailing.mentions).trimWebWhitespace())
+        for ((index, gap) in gaps.withIndex()) {
+            addInline(gap.inlineContent)
+            feedbackBlocks.getOrNull(index)?.let {
+                add(it.quote)
+                addInline(it.note)
+            }
         }
     }
     return segments
@@ -720,33 +527,12 @@ internal fun EditableComposerDraft.mergeRejectedWith(
 ): EditableComposerDraft {
     if (!currentDraft.hasContent) return this
     if (!hasFeedback && !currentDraft.hasFeedback) {
-        val separator = if (text.isNotEmpty() && currentDraft.text.isNotEmpty()) "\n\n" else ""
+        val joined = inlineContent.append(currentDraft.inlineContent, "\n\n")
         return copy(
-            text = text + separator + currentDraft.text,
+            text = joined.text,
             attachments = (attachments + currentDraft.attachments).distinctBy { it.key },
-            structuredParts =
-                if (structuredParts == null && currentDraft.structuredParts == null) null
-                else
-                    buildList {
-                        addAll(
-                            structuredParts
-                                ?: listOfNotNull(
-                                    text.takeIf { it.isNotEmpty() }?.let(::textDraftPart),
-                                ),
-                        )
-                        if (separator.isNotEmpty()) add(textDraftPart(separator))
-                        addAll(
-                            currentDraft.structuredParts
-                                ?: listOfNotNull(
-                                    currentDraft.text
-                                        .takeIf { it.isNotEmpty() }
-                                        ?.let(::textDraftPart),
-                                ),
-                        )
-                    },
-            mentions =
-                mentions +
-                    currentDraft.mentions.map { it.shiftedBy(text.length + separator.length) },
+            structuredParts = joined.structuredParts,
+            mentions = joined.mentions,
         )
     }
     val leftGaps =
@@ -756,24 +542,8 @@ internal fun EditableComposerDraft.mergeRejectedWith(
         if (currentDraft.hasFeedback) currentDraft.normalizedTextGaps()
         else listOf(ComposerTextGap(newComposerBlockId(), currentDraft.text, currentDraft.mentions))
     val joinedBoundary =
-        if (
-            (leftGaps.last().text.isNotEmpty() || leftGaps.last().mentions.isNotEmpty()) &&
-                (rightGaps.first().text.isNotEmpty() || rightGaps.first().mentions.isNotEmpty())
-        ) {
-            val separator = "\n\n"
-            val offset = leftGaps.last().text.length + separator.length
-            ComposerTextGap(
-                id = leftGaps.last().id,
-                text = leftGaps.last().text + separator + rightGaps.first().text,
-                mentions =
-                    leftGaps.last().mentions +
-                        rightGaps.first().mentions.map { it.shiftedBy(offset) },
-            )
-        } else if (leftGaps.last().text.isNotEmpty() || leftGaps.last().mentions.isNotEmpty()) {
-            leftGaps.last()
-        } else {
-            rightGaps.first()
-        }
+        if (leftGaps.last().text.isEmpty()) rightGaps.first()
+        else leftGaps.last().join(rightGaps.first(), "\n\n")
     return copy(
         text = "",
         mentions = emptyList(),
@@ -785,10 +555,12 @@ internal fun EditableComposerDraft.mergeRejectedWith(
 }
 
 internal fun List<JsonObject>.startsWithInlineBodyText(): Boolean {
-    val firstBody =
-        firstOrNull {
-            val type = it.stringField("type")
-            type == "text" || type == "feedback" || it.mentionTarget() != null
-        } ?: return false
-    return firstBody.stringField("type") == "text" || firstBody.mentionTarget() != null
+    for (part in this) {
+        when (part.stringField("type")) {
+            "text" -> return true
+            "feedback" -> return false
+            else -> if (part.mentionTarget()?.retired == false) return true
+        }
+    }
+    return false
 }
