@@ -5,16 +5,27 @@ set to a short-lived Android Publisher token. Python 3 standard library only.
 Failures exit nonzero. Check Play Console before rerunning an uncertain commit.
 """
 
-from contextlib import closing
 import hashlib
-import http.client
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
+import ssl
 import sys
+from urllib.error import HTTPError
 from urllib.parse import quote
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 EDITS = "/androidpublisher/v3/applications/ai.okou.android/edits"
+
+
+class NoRedirect(HTTPRedirectHandler):
+    # A redirect must never forward the bearer token or replay an edit.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+PLAY = build_opener(NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
 
 
 def request(method, path, body=None):
@@ -25,14 +36,13 @@ def request(method, path, body=None):
         headers["Content-Type"] = "application/json"
         body = json.dumps(body).encode()
 
-    # One request per operation. Never redirect a bearer token or replay a write.
-    with closing(http.client.HTTPSConnection("androidpublisher.googleapis.com", timeout=120)) as client:
-        client.request(method, path, body, headers)
-        response = client.getresponse()
-        if not 200 <= response.status < 300:
-            raise RuntimeError(f"Google Play {method} {path} returned HTTP {response.status}")
-        if method != "DELETE":
-            return json.load(response)
+    req = Request("https://androidpublisher.googleapis.com" + path, data=body, headers=headers, method=method)
+    try:
+        with PLAY.open(req, timeout=120) as response:
+            return None if method == "DELETE" else json.load(response)
+    except HTTPError as error:
+        error.close()
+        raise RuntimeError(f"Google Play {method} {path} returned HTTP {error.code}") from None
 
 
 def draft(code):
@@ -82,7 +92,7 @@ def upload(bundle, code):
     except Exception:
         try:
             request("DELETE", edit)
-        except (OSError, http.client.HTTPException, RuntimeError):
+        except (OSError, HTTPException, RuntimeError):
             print("Could not discard the uncommitted Play edit. It will expire.", file=sys.stderr)
         raise
 

@@ -1,5 +1,6 @@
 """Exercise the release command against Android Publisher HTTP responses."""
 
+from email.message import Message
 import hashlib
 import io
 import json
@@ -10,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.response import addinfourl
 
 SCRIPT = Path(__file__).parents[1] / "release/upload-android-play.py"
 EDITS = "/androidpublisher/v3/applications/ai.okou.android/edits"
@@ -19,9 +21,12 @@ LIVE = {"status": "completed", "versionCodes": ["40"]}
 DRAFT = {"name": "Release Please 42", "status": "draft", "versionCodes": ["42"]}
 
 
-def response(payload, status=200):
-    result = io.BytesIO(json.dumps(payload).encode())
-    result.status = status
+def response(payload, status=200, location=None):
+    headers = Message()
+    if location:
+        headers["Location"] = location
+    result = addinfourl(io.BytesIO(json.dumps(payload).encode()), headers, "https://androidpublisher.googleapis.com", status)
+    result.msg = "fixture"
     return result
 
 
@@ -40,17 +45,21 @@ class PlayUploadTest(unittest.TestCase):
         if tracks is None:
             tracks = [self.track, {"track": "production"}]
         self.calls.clear()
-        with (patch.dict(os.environ, GOOGLE_PLAY_ACCESS_TOKEN="fixture-token"),
+        replies = iter([response({"id": "123"}), response({"tracks": tracks}), *responses])
+
+        def send(req):
+            self.assertEqual(req.type, "https")
+            self.assertEqual(req.host, "androidpublisher.googleapis.com")
+            self.calls.append((req.get_method(), req.selector, req.data, dict(req.header_items())))
+            reply = next(replies)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+        with (patch.dict(os.environ, GOOGLE_PLAY_ACCESS_TOKEN="fixture-token", clear=True),
               patch.object(sys, "argv", [str(SCRIPT), str(self.bundle), "42"]),
-              patch("http.client.HTTPSConnection") as connect):
-            client = connect.return_value
-            client.request.side_effect = lambda *args: self.calls.append(args)
-            client.getresponse.side_effect = [
-                response({"id": "123"}), response({"tracks": tracks}), *responses,
-            ]
+              patch("urllib.request.HTTPSHandler.https_open", side_effect=send)):
             runpy.run_path(str(SCRIPT), run_name="__main__")
-            for call in connect.call_args_list:
-                self.assertEqual(call.args[0], "androidpublisher.googleapis.com")
 
     def test_commit_only_a_verified_draft(self):
         for track in ("internal", "qa"):
@@ -67,7 +76,7 @@ class PlayUploadTest(unittest.TestCase):
                     ("PUT", EDIT + "/tracks/" + track), ("POST", COMMIT),
                 ])
                 self.assertEqual(self.calls[2][2], self.bundle.read_bytes())
-                self.assertEqual(self.calls[2][3]["Content-Type"], "application/octet-stream")
+                self.assertEqual(self.calls[2][3]["Content-type"], "application/octet-stream")
                 self.assertEqual(json.loads(self.calls[3][2]), self.saved)
                 for _, _, _, headers in self.calls:
                     self.assertEqual(headers["Authorization"], "Bearer fixture-token")
@@ -92,6 +101,7 @@ class PlayUploadTest(unittest.TestCase):
             [response(self.uploaded | {"versionCode": 1})],
             [response(self.uploaded | {"sha256": "0" * 64})],
             [response({"error": "fixture-token"}, 403)],
+            [response(None, 302, "https://other.invalid/bundle")],
             [response(self.uploaded), response(self.saved | {"track": "production"})],
             [response(self.uploaded), response(self.saved | {"releases": [DRAFT | {"versionCodes": ["40"]}]})],
             [response(self.uploaded), response(self.track)],
