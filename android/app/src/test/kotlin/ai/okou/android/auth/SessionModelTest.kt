@@ -1883,11 +1883,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertNull(model.notificationSwitchFailureId.value)
         }
     }
-}
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-class SessionModelTest : SessionModelTestFixture() {
     @Test
     fun restoredBlockPreventsOpeningAnAlreadyAuthenticatedWorkspace() {
         val required = MutableStateFlow<Boolean?>(null)
@@ -1916,7 +1912,11 @@ class SessionModelTest : SessionModelTestFixture() {
             assertTrue(resources.single().closed)
         }
     }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+class SessionModelTest : SessionModelTestFixture() {
     private inner class SessionRun(
         val scope: TestScope,
         val auth: TestAuthentication,
