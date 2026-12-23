@@ -985,12 +985,12 @@ transparent retry, replay or body worker pool is provided.
 ## Antigravity authentication
 
 Only the API refreshes the Google grant. The Guest has placeholders and the
-Google token endpoint stays blocked, so AGY cannot repair a 401 itself. A 401
-on background Cloud Code requests, such as the `listExperiments` poll that AGY
-sends every minute, signs it out and ends the Run at the next inference. The
-addon therefore keeps a repairable 401 away from AGY. For every provider request
-with a host-injected credential, a provider HTTP 401 at response headers can
-trigger one recovery per active Run, API and auth identity. The addon
+Google token endpoint stays blocked, so AGY cannot repair a 401 itself. A 401 on
+a background Cloud Code request ends the Run too. On the `listExperiments` poll
+that AGY sends every minute, for example, it signs AGY out and the next inference
+fails. The addon therefore keeps a repairable 401 away from AGY. For every
+provider request with a host-injected credential, a provider HTTP 401 at response
+headers can trigger one recovery per active Run, API and auth identity. The addon
 invalidates the consumed entry if it is still current and requests a forced
 refresh on the next auth fetch. An expiry renewal already in flight satisfies
 that request if it returns a different credential.

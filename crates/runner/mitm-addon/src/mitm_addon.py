@@ -2020,10 +2020,10 @@ def responseheaders(flow: http.HTTPFlow) -> None:
     # stream downstream so an immediate client retry (or aborted error body)
     # observes the cleared cache and force-refresh marker.
     if flow_metadata.run_id(flow.metadata) and handle_response_auth_failure(flow, at_headers=True):
-        # AGY's own OAuth flow is blocked, so any 401 signs it out. A 503 makes it
-        # start a new inference attempt with its own deadline. It never retries
-        # other requests, and without listExperiments it ignores the tool policy.
-        # Redirect those to themselves so that its HTTP client resends them.
+        # AGY's own OAuth flow is blocked, so it cannot recover from a 401. A 503
+        # makes it start a new inference attempt with its own deadline. It does not
+        # retry other requests, and without listExperiments it ignores the tool
+        # policy. Redirect those to themselves so that its HTTP client resends them.
         if is_antigravity_inference(flow):
             response_streaming.replace_with_empty_response(flow, 503)
         else:
