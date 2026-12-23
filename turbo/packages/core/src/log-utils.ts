@@ -150,6 +150,16 @@ export function formatMessage(args: unknown[]): string {
   if (typeof args[0] === "string") {
     return isQueryMessage(args[0]) ? DATABASE_FAILURE : args[0];
   }
+  // Array.toString() would stringify each error, including nested driver messages.
+  if (safeIsArray(args[0])) {
+    return safeString(
+      serializeNestedErrors(
+        args[0],
+        { ancestors: new WeakSet<object>(), nodes: 0, forMessage: true },
+        0,
+      ),
+    );
+  }
   if (isObjectValue(args[0]) && databaseFailure(args[0])) {
     return DATABASE_FAILURE;
   }
@@ -426,6 +436,7 @@ function serializeErrorValue(
 
 interface NestedErrorScanState {
   readonly ancestors: WeakSet<object>;
+  readonly forMessage?: boolean;
   nodes: number;
 }
 
@@ -526,6 +537,9 @@ function serializeNestedErrors(
 ): unknown {
   if (isQueryMessage(value)) return DATABASE_FAILURE;
   if (safeIsError(value)) {
+    if (state.forMessage) {
+      return databaseFailure(value) ? DATABASE_FAILURE : safeString(value);
+    }
     return serializeError(value);
   }
   if (!isObjectValue(value)) return value;

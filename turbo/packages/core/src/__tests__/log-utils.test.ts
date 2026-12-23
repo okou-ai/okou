@@ -286,6 +286,14 @@ describe("database error logging", () => {
     expect(error.params[0]).toContain("private@example.invalid");
   });
 
+  it("redacts query and driver errors before an array becomes the log message", () => {
+    const error = queryFailure();
+    expect(formatMessage([[error]])).toBe("Database operation failed");
+    expect(
+      formatMessage([["batch", [error.cause], new Error("timeout")]]),
+    ).toBe("batch,Database operation failed,Error: timeout");
+  });
+
   it("protects driver detail and copied messages through causes and aggregate errors", () => {
     const error = queryFailure();
     const wrapper = new Error(`dispatch failed: ${error.message}`, {
