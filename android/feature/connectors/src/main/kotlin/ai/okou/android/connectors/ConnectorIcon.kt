@@ -2,22 +2,21 @@ package ai.okou.android.connectors
 
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.api.imageVersion
+import ai.okou.android.designsystem.components.identity.OkouLogoTile
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.ColorFilter
@@ -48,25 +47,19 @@ private val connectorIconInversion =
         },
     )
 
+/** A connector page's mark: iOS `OkouLogoTile` at 64dp with the 36dp partner logo. */
 @Composable
 internal fun ConnectorIcon(icon: ConnectorBrandIcon?) {
-    Box(
-        Modifier.size(48.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        ConnectorMark(icon, 24.dp)
+    OkouLogoTile(OkouControl.logoTileLarge) {
+        ConnectorMark(icon, OkouIconSize.partnerLogoLarge)
     }
 }
 
+/** [ConnectorIcon] for a built-in or custom connector. */
 @Composable
 internal fun ConnectorVisualIcon(visual: ConnectorVisual) {
-    Box(
-        Modifier.size(48.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        ConnectorVisualMark(visual, 24.dp)
+    OkouLogoTile(OkouControl.logoTileLarge) {
+        ConnectorVisualMark(visual, OkouIconSize.partnerLogoLarge)
     }
 }
 
@@ -98,8 +91,8 @@ fun ConnectorMark(
             key(icon.url) {
                 val context = LocalPlatformContext.current
                 val allowNetwork = rememberDestinationActivated()
-                // Both surfaces use one decode sized for the 24dp detail mark at the maximum scale.
-                val edge = with(LocalDensity.current) { 72.dp.roundToPx() }
+                // Every surface shares one decode, sized for the 36dp detail mark at 2.2x scale.
+                val edge = with(LocalDensity.current) { 80.dp.roundToPx() }
                 val request =
                     remember(context, icon.url, edge, allowNetwork) {
                         val cacheKey = imageVersion("connector", icon.url)

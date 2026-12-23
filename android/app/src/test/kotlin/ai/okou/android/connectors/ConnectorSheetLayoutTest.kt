@@ -69,6 +69,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -227,7 +228,7 @@ class ConnectorSheetLayoutTest {
             waitMain { model.uiState.value.browse.data != null }
             clock += 1.seconds
             selectConnectedOnlyFilter()
-            val meetings = compose.onNodeWithText("Meetings and scheduling").assertIsDisplayed()
+            val meetings = compose.onNodeWithText("Meetings").assertIsDisplayed()
             fixture.discoveryGate = category
             val skeletons = compose.onAllNodesWithTag(skeletonTag)
             compose.runWithManualClock {
@@ -255,6 +256,7 @@ class ConnectorSheetLayoutTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun directorySkeletonAndConnectedRowsUseNativeListGeometry() {
         val discovery = CountDownLatch(1)
         compose.withConnectorHub(
@@ -314,13 +316,13 @@ class ConnectorSheetLayoutTest {
                 recommendedBounds.top > connectedRowInitial.getUnclippedBoundsInRoot().bottom,
             )
             connectedRowInitial.assertHeightIsAtLeast(72.dp)
-            compose.onNodeWithTag("connector-gmail").assertHeightIsAtLeast(88.dp)
+            compose.onNodeWithTag("connector-gmail").assertHeightIsAtLeast(72.dp)
             val filter = selectConnectedOnlyFilter()
-            compose.onNodeWithText("Meetings and scheduling").performClick()
+            compose.onNodeWithText("Meetings").performClick()
             filter.assert(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.StateDescription,
-                    "Connected only · Meetings and scheduling",
+                    "Connected only · Meetings",
                 ),
             )
             compose
@@ -339,13 +341,20 @@ class ConnectorSheetLayoutTest {
                 compose
                     .onNodeWithTag("connector-account-$CONNECTOR_CALENDAR_PRIMARY")
                     .getUnclippedBoundsInRoot()
-            assertEquals(accountRow.left, action.left)
-            assertTrue(action.right < accountRow.right)
-            assertEquals(
-                accountRow.bottom + 8.dp,
-                with(compose.density) { touchBounds.top.toDp() },
+            val permissions = compose.onNodeWithText("Permissions")
+            val permissionsBounds = permissions.getUnclippedBoundsInRoot()
+            // The hero card's actions share one row inside its 20dp padding, at equal widths 8dp
+            // apart, above the accounts card, which spans the same width as the hero card.
+            assertEquals(accountRow.left + 20.dp, action.left)
+            assertEquals(accountRow.right - 20.dp, permissionsBounds.right)
+            assertEquals(action.top, permissionsBounds.top)
+            assertEquals(action.width.value, permissionsBounds.width.value, 1f)
+            assertEquals((action.right + 8.dp).value, permissionsBounds.left.value, 1f)
+            assertTrue(with(compose.density) { touchBounds.bottom.toDp() } < accountRow.top)
+            assertTrue(
+                permissions.fetchSemanticsNode().touchBoundsInRoot.height >=
+                    with(compose.density) { 48.dp.toPx() },
             )
-            compose.onNodeWithText("Permissions").assertHeightIsAtLeast(56.dp)
         }
     }
 
@@ -639,15 +648,15 @@ class ConnectorSheetLayoutTest {
             compose.onNodeWithText("Accounts").assertIsDisplayed()
             val permissions = compose.onNodeWithText("Permissions").assertIsEnabled()
             compose.onNodeWithText("Couldn’t load accounts.").assertDoesNotExist()
-            compose.onNodeWithText("Connect account").assertDoesNotExist()
+            compose.onNodeWithText("Connect").assertDoesNotExist()
 
             fixture.failAccountReads = false
             compose.runOnIdle {
                 model.pause()
                 model.resume()
             }
-            waitText("Connect account")
-            compose.onNodeWithText("Connect account").assertIsEnabled()
+            waitText("Connect")
+            compose.onNodeWithText("Connect").assertIsEnabled()
             compose.onNodeWithText(failure).assertDoesNotExist()
             permissions.assertIsEnabled()
         }
@@ -832,7 +841,7 @@ class ConnectorSheetLayoutTest {
             compose.onNode(refreshFeedback).assertIsDisplayed()
 
             compose.onNode(disconnect).performClick()
-            compose.onNodeWithText("Disconnect this account?").assertIsDisplayed()
+            compose.onNodeWithText("Disconnect account?").assertIsDisplayed()
             compose.onNode(refreshFeedback).assertDoesNotExist()
             compose.onNodeWithText("Cancel").performClick()
             compose.onNode(disconnect).assertIsDisplayed()
@@ -895,7 +904,7 @@ class ConnectorSheetLayoutTest {
     private fun openServiceConnect(query: String, service: String) {
         compose.onNodeWithTag("chat_search_query").performTextReplacement(query)
         waitAndClick(service)
-        waitAndClick("Connect account")
+        waitAndClick("Connect")
     }
 
     private fun openExternalCodeForm() {

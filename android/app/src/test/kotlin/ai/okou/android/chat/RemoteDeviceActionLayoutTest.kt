@@ -6,7 +6,6 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
@@ -14,12 +13,10 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.resolvePalette
-import ai.okou.android.runWithManualClock
-import ai.okou.android.tag
 import ai.okou.android.text
-import ai.okou.android.waitAny
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,8 +25,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -37,13 +35,16 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -55,6 +56,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -75,8 +77,11 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         )
 
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+
     private val deviceId = "11111111-1111-4111-8111-111111111111"
+
     private val actionId = "22222222-2222-4222-8222-222222222222"
+
     private val approval =
         "/chats/$threadId?remoteConnectionApproval=$deviceId&actionId=$actionId&reason=Check+the+desktop"
 
@@ -102,12 +107,13 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             history = history,
             dark = true,
         )
-        text("Allow for 1 hour").assertIsDisplayed()
-        compose.emitUnitChange(changes) { granted = true }
-        text("Continue").assertIsDisplayed()
+        openCard()
+        compose.onApprovalText("Allow for 1 hour").assertIsDisplayed()
+        emitChange(changes) { granted = true }
+        compose.onApprovalText("Continue").assertIsDisplayed()
         compose.runOnIdle { history.value = historyWithInput(threadId, actionId) }
-        text("Follow-up sent").assertIsDisplayed()
-        text("Continue").assertDoesNotExist()
+        compose.onApprovalText("Follow-up sent").assertIsDisplayed()
+        compose.onApprovalText("Continue").assertDoesNotExist()
     }
 
     @Test
@@ -169,32 +175,33 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         for (failed in listOf(false, true)) {
             if (failed) compose.runOnIdle { active = makeCase(failed = true) }
             val case = active
-            text("Access allowed").assertIsDisplayed()
-            text("Allow for 1 hour").assertDoesNotExist()
-            text("Continue").performClick()
+            openCard()
+            compose.onApprovalText("Access allowed").assertIsDisplayed()
+            compose.onApprovalText("Allow for 1 hour").assertDoesNotExist()
+            compose.onApprovalText("Continue").performClick()
             val initial =
                 if (failed) "Access allowed. Couldn’t send the follow-up." else "Follow-up sent"
-            text(initial).assertIsDisplayed()
+            compose.onApprovalText(initial).assertIsDisplayed()
             if (failed) {
-                text("Continue").assertIsDisplayed()
+                compose.onApprovalText("Continue").assertIsDisplayed()
             } else {
-                text("Continue").assertDoesNotExist()
+                compose.onApprovalText("Continue").assertDoesNotExist()
             }
             compose.runOnIdle {
                 case.history.value = historyWithInput(threadId, deviceId, FollowupDelivery.Revoked)
             }
-            text(initial).assertIsDisplayed()
+            compose.onApprovalText(initial).assertIsDisplayed()
             compose.runOnIdle {
                 case.history.value = historyWithInput(threadId, actionId, FollowupDelivery.Sent)
             }
-            text("Follow-up sent").assertIsDisplayed()
-            text("Continue").assertDoesNotExist()
+            compose.onApprovalText("Follow-up sent").assertIsDisplayed()
+            compose.onApprovalText("Continue").assertDoesNotExist()
             compose.runOnIdle {
                 case.history.value = historyWithInput(threadId, actionId, FollowupDelivery.Rejected)
             }
-            text("Follow-up rejected").assertIsDisplayed()
-            text("Follow-up sent").assertDoesNotExist()
-            text("Continue").assertDoesNotExist()
+            compose.onApprovalText("Follow-up rejected").assertIsDisplayed()
+            compose.onApprovalText("Follow-up sent").assertDoesNotExist()
+            compose.onApprovalText("Continue").assertDoesNotExist()
             assertEquals(actionId, case.sent.single().clientEventId)
         }
     }
@@ -224,30 +231,22 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             width = 272.dp,
             scrollable = true,
         )
-        text("Before.", substring = true).assertIsDisplayed()
-        text(deviceName).performScrollTo().assertIsDisplayed()
-        text("Check the desktop").performScrollTo().assertIsDisplayed()
-        val allow = text("Allow for 1 hour").performScrollTo().assertIsDisplayed()
-        val cancel = text("Cancel").performScrollTo().assertIsDisplayed()
-        val allowBounds = allow.getUnclippedBoundsInRoot()
-        val cancelBounds = cancel.getUnclippedBoundsInRoot()
-        text("After.", substring = true).performScrollTo().assertIsDisplayed()
-        assertTrue(allowBounds.bottom - allowBounds.top >= 48.dp)
-        assertTrue(cancelBounds.bottom - cancelBounds.top >= 48.dp)
-        assertTrue(allowBounds.right <= 272.dp && cancelBounds.right <= 272.dp)
-        assertTrue(
-            "Expected wrapped controls to leave an 8dp vertical gap: $allowBounds to $cancelBounds",
-            cancelBounds.top - allowBounds.bottom in 7.dp..9.dp,
-        )
-        allow.performScrollTo().performClick()
-        text("Access allowed").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Before.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("After.", substring = true).performScrollTo().assertIsDisplayed()
+        openCard()
+        compose.onApprovalText(deviceName).performScrollTo().assertIsDisplayed()
+        compose.onApprovalText("Check the desktop").performScrollTo().assertIsDisplayed()
+        val allow = compose.onApprovalText("Allow for 1 hour").assertIsDisplayed()
+        val cancel = compose.onApprovalText("Cancel request").assertIsDisplayed()
+        assertStackedActions(allow, cancel)
+        allow.performClick()
+        compose.onApprovalText("Access allowed").assertIsDisplayed()
         cancel.assertDoesNotExist()
         assertEquals(listOf(threadId to deviceId), granted)
     }
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun firstReadShowsAnAccessibleSkeletonWithAndWithoutMotion() {
+    fun firstReadKeepsTheCardClosedUntilTheDeviceIsKnown() {
         val reading = CompletableDeferred<RemoteDeviceDirectorySnapshot>()
         val service =
             remoteDeviceService(
@@ -255,20 +254,14 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                 approveConnection = { _, _ -> error("The grant must stay disabled while reading") },
                 approveService = { _, _, _ -> error("The grant must stay disabled while reading") },
             )
-        val skeleton = tag("remote_device_name_skeleton")
-
         try {
-            compose.runWithManualClock {
-                setApprovalCard(service)
-                advance(224)
-                skeleton.assertDoesNotExist()
-                advance(64)
-                skeleton.assertContentDescriptionEquals("Checking request…")
+            setApprovalCard(service)
+            onCard("Loading request…").assertIsDisplayed()
+            compose.onAllNodes(hasClickAction()).assertCountEquals(0)
 
-                compose.runOnIdle { animationScale.floatValue = 0f }
-                advance(800)
-                skeleton.assertIsDisplayed()
-            }
+            compose.runOnIdle { reading.complete(RemoteDeviceDirectorySnapshot(listOf(device()))) }
+            onCard("Waiting for your confirmation").assertIsDisplayed()
+            onCard("Desktop").assertIsDisplayed().assertIsEnabled()
         } finally {
             reading.cancel()
         }
@@ -287,14 +280,17 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                 approveService = { _, _, _ -> error("Unexpected service grant") },
             )
         setApprovalCard(service, changes = changes)
-        val allow = text("Allow for 1 hour")
+        openCard()
+        val allow = compose.onApprovalText("Allow for 1 hour")
         allow.performClick()
-        text("Couldn’t allow access.", useUnmergedTree = true)
-            .assertIsDisplayed()
-            .assertTextColor(resolvePalette(OkouColorPalette.DEFAULT, dark = false).error)
+        compose.onApprovalText("Couldn’t allow access.").assertIsDisplayed()
+        compose.assertStatusColor(
+            "Couldn’t allow access.",
+            resolvePalette(OkouColorPalette.DEFAULT, dark = false).error,
+        )
 
-        compose.emitUnitChange(changes) { devices = emptyList() }
-        text("Action unavailable").assertIsDisplayed()
+        emitChange(changes) { devices = emptyList() }
+        compose.onNodeWithText("Action unavailable").assertIsDisplayed()
         allow.assertDoesNotExist()
     }
 
@@ -313,16 +309,21 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                 approveService = { _, _, _ -> error("The grant must stay disabled") },
             )
         setApprovalCard(service, request = request(followup = "Continue"), changes = changes)
-        val failure = text("Couldn’t check this request.", useUnmergedTree = true)
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        failure.assertIsDisplayed().assertTextColor(colors.onSurfaceVariant)
-        text("Try again").assertDoesNotExist()
+        onCard("Couldn’t check this request.").assertIsDisplayed()
+        openCard()
+        val failure = compose.onApprovalText("Couldn’t check this request.")
+        failure.assertIsDisplayed()
+        compose.assertStatusColor(
+            "Couldn’t check this request.",
+            resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurfaceVariant,
+        )
+        compose.onNodeWithText("Try again").assertDoesNotExist()
 
-        compose.emitUnitChange(changes) {
+        emitChange(changes) {
             failDirectory = false
             devices = emptyList()
         }
-        text("Action unavailable").assertIsDisplayed()
+        compose.onNodeWithText("Action unavailable").assertIsDisplayed()
         failure.assertDoesNotExist()
     }
 
@@ -395,7 +396,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun serviceScopedApprovalShowsServiceLabelDuringLoadAndApprovesService() {
+    fun serviceScopedApprovalWaitsForTheDeviceAndApprovesService() {
         val durations = mutableListOf<RemoteDeviceDuration>()
         val reading = CompletableDeferred<RemoteDeviceDirectorySnapshot>()
         val serviceGrants = mutableListOf<Triple<String, RemoteDeviceAccessTarget, String>>()
@@ -442,25 +443,25 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             width = 272.dp,
             scrollable = true,
         )
-        // Service scope is visible immediately while the directory is still loading.
-        text("Run commands").assertIsDisplayed()
-        text("Run the build").assertIsDisplayed()
+        onCard("Loading request…").assertIsDisplayed()
 
         compose.runOnIdle { reading.complete(directory(RemoteDevicePolicyAction.ASK)) }
-        text("Build Mac in the North Room").assertIsDisplayed()
-        text("Run commands").assertIsDisplayed()
-        text("Access duration").performScrollTo().assertIsDisplayed()
-        text("1 hour").performScrollTo().assertIsDisplayed().performClick()
-        text("24 hours").performClick()
-        text("24 hours").performScrollTo().assertIsDisplayed()
-        val allow = text("Allow").performScrollTo().assertIsDisplayed()
-        val cancel = text("Cancel").performScrollTo().assertIsDisplayed()
-        assertTrue(allow.getUnclippedBoundsInRoot().right <= 272.dp)
-        assertTrue(cancel.getUnclippedBoundsInRoot().right <= 272.dp)
+        onCard("Build Mac in the North Room").assertIsDisplayed()
+        openCard()
+        compose.onApprovalText("Build Mac in the North Room").performScrollTo().assertIsDisplayed()
+        compose.onApprovalText("Run commands").performScrollTo().assertIsDisplayed()
+        compose.onApprovalText("Run the build").performScrollTo().assertIsDisplayed()
+        compose.onApprovalText("Access duration").performScrollTo().assertIsDisplayed()
+        compose.onApprovalText("1 hour").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("24 hours").performClick()
+        compose.onApprovalText("24 hours").performScrollTo().assertIsDisplayed()
+        val allow = compose.onApprovalText("Allow").assertIsDisplayed()
+        val cancel = compose.onApprovalText("Cancel request").assertIsDisplayed()
+        assertStackedActions(allow, cancel)
 
         allow.performClick()
-        text("Access allowed").performScrollTo().assertIsDisplayed()
-        text("Run commands").performScrollTo().assertIsDisplayed()
+        compose.onApprovalText("Access allowed").performScrollTo().assertIsDisplayed()
+        compose.onApprovalText("Run commands").performScrollTo().assertIsDisplayed()
         cancel.assertDoesNotExist()
         assertEquals(listOf(RemoteDeviceDuration.HOURS_24), durations)
         assertEquals(
@@ -482,13 +483,14 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                 },
             )
         setApprovalCard(service, request(service = RemoteDeviceService.DESKTOP), changes = changes)
-        text("1 hour").performClick()
-        text("24 hours").performClick()
-        compose.emitUnitChange(changes) { limits = listOf("1h") }
-        text("Allow").assertIsNotEnabled()
-        text("Access duration").performClick()
-        text("1 hour").performClick()
-        text("Allow for 1 hour").assertIsEnabled()
+        openCard()
+        compose.onApprovalText("1 hour").performClick()
+        compose.onNodeWithText("24 hours").performClick()
+        emitChange(changes) { limits = listOf("1h") }
+        compose.onApprovalText("Allow").assertIsNotEnabled()
+        compose.onApprovalText("Access duration").performClick()
+        compose.onNodeWithText("1 hour").performClick()
+        compose.onApprovalText("Allow for 1 hour").assertIsEnabled()
     }
 
     @Test
@@ -519,13 +521,14 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             request = request(reason = "Inspect UI", service = RemoteDeviceService.DESKTOP),
             changes = changes,
         )
-        text("Action unavailable").assertIsDisplayed()
-        text("Allow").assertDoesNotExist()
+        compose.onNodeWithText("Action unavailable").assertIsDisplayed()
+        compose.onAllNodes(hasClickAction()).assertCountEquals(0)
 
-        compose.emitUnitChange(changes) { action = RemoteDevicePolicyAction.ASK }
-        text("Build Mac").assertIsDisplayed()
-        text("Remote desktop").assertIsDisplayed()
-        text("Allow").assertIsDisplayed()
+        emitChange(changes) { action = RemoteDevicePolicyAction.ASK }
+        openCard()
+        compose.onApprovalText("Build Mac").assertIsDisplayed()
+        compose.onApprovalText("Remote desktop").assertIsDisplayed()
+        compose.onApprovalText("Allow").assertIsDisplayed()
     }
 
     @Test
@@ -556,11 +559,12 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         val resourcesUrl =
             "/chats/$threadId?remoteConnectionApproval=$deviceId&remoteService=resources&actionId=$actionId&reason=Read+CPU+and+memory"
         setApprovalMarkdown(service, source = resourcesUrl, messageId = "remote-resources")
-        text("Build Mac").assertIsDisplayed()
-        text("Resources").assertIsDisplayed()
-        text("Read CPU and memory").assertIsDisplayed()
-        text("Allow").performClick()
-        text("Access allowed").assertIsDisplayed()
+        openCard()
+        compose.onApprovalText("Build Mac").assertIsDisplayed()
+        compose.onApprovalText("Resources").assertIsDisplayed()
+        compose.onApprovalText("Read CPU and memory").assertIsDisplayed()
+        compose.onApprovalText("Allow").performClick()
+        compose.onApprovalText("Access allowed").assertIsDisplayed()
         assertEquals(
             listOf(Triple(deviceId, RemoteDeviceAccessTarget.RESOURCES, threadId)),
             serviceGrants,
@@ -609,21 +613,23 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             width = 272.dp,
             scrollable = true,
         )
-        text("Build Mac").assertIsDisplayed()
+        openCard()
+        compose.onApprovalText("Build Mac").performScrollTo().assertIsDisplayed()
         val scope =
-            text(
+            compose
+                .onApprovalText(
                     "Across all your chats, the agent can run commands, access files and the network, control this Mac and view resource usage.",
                 )
-                .assertIsDisplayed()
-        val reason = text("Check the desktop").assertIsDisplayed()
+                .performScrollTo()
+        val reason =
+            compose.onApprovalText("Check the desktop").performScrollTo().assertIsDisplayed()
         assertTrue(scope.getUnclippedBoundsInRoot().bottom <= reason.getUnclippedBoundsInRoot().top)
-        val allow = text("Allow").performScrollTo().assertIsDisplayed()
-        val cancel = text("Cancel").performScrollTo().assertIsDisplayed()
-        assertTrue(allow.getUnclippedBoundsInRoot().right <= 272.dp)
-        assertTrue(cancel.getUnclippedBoundsInRoot().right <= 272.dp)
+        val allow = compose.onApprovalText("Allow").assertIsDisplayed()
+        val cancel = compose.onApprovalText("Cancel request").assertIsDisplayed()
+        assertStackedActions(allow, cancel)
 
-        allow.performScrollTo().performClick()
-        text("Access allowed").performScrollTo().assertIsDisplayed()
+        allow.performClick()
+        compose.onApprovalText("Access allowed").performScrollTo().assertIsDisplayed()
         cancel.assertDoesNotExist()
         assertEquals(
             listOf(Triple(deviceId, RemoteDeviceAccessTarget.MAC, threadId)),
@@ -656,19 +662,20 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             compose.activity.getString(UiR.string.conversation_action_access_followup_failed)
         val continueLabel = compose.activity.getString(UiR.string.conversation_action_continue)
 
-        text(continueLabel).assertIsEnabled().performClick()
-        text(followupFailed).assertIsDisplayed()
-        text(continueLabel).assertIsEnabled()
+        openCard()
+        compose.onApprovalText(continueLabel).assertIsEnabled().performClick()
+        compose.onApprovalText(followupFailed).assertIsDisplayed()
+        compose.onApprovalText(continueLabel).assertIsEnabled()
 
-        compose.emitUnitChange(changes) { failDirectory = true }
-        text(checkFailed).assertIsDisplayed()
-        text(followupFailed).assertIsDisplayed()
-        text(continueLabel).assertIsNotEnabled()
+        emitChange(changes) { failDirectory = true }
+        compose.onApprovalText(checkFailed).assertIsDisplayed()
+        compose.onApprovalText(followupFailed).assertIsDisplayed()
+        compose.onApprovalText(continueLabel).assertIsNotEnabled()
 
-        compose.emitUnitChange(changes) { failDirectory = false }
-        text(followupFailed).assertIsDisplayed()
-        text(checkFailed).assertDoesNotExist()
-        text(continueLabel).assertIsEnabled()
+        emitChange(changes) { failDirectory = false }
+        compose.onApprovalText(followupFailed).assertIsDisplayed()
+        compose.onApprovalText(checkFailed).assertDoesNotExist()
+        compose.onApprovalText(continueLabel).assertIsEnabled()
     }
 
     @Test
@@ -697,27 +704,26 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         val allowed = compose.activity.getString(RemoteDevicesR.string.chat_remote_allowed)
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
 
-        text("Allow for 1 hour").performClick()
-        text(approvalFailed).assertIsDisplayed()
+        openCard()
+        compose.onApprovalText("Allow for 1 hour").performClick()
+        compose.onApprovalText(approvalFailed).assertIsDisplayed()
 
-        compose.emitUnitChange(changes) { failDirectory = true }
-        text(approvalFailed, useUnmergedTree = true)
-            .assertIsDisplayed()
-            .assertTextColor(colors.error)
-        text(checkFailed, useUnmergedTree = true)
-            .assertIsDisplayed()
-            .assertTextColor(colors.onSurfaceVariant)
+        emitChange(changes) { failDirectory = true }
+        compose.onApprovalText(approvalFailed).assertIsDisplayed()
+        compose.assertStatusColor(approvalFailed, colors.error)
+        compose.onApprovalText(checkFailed).assertIsDisplayed()
+        compose.assertStatusColor(checkFailed, colors.onSurfaceVariant)
 
-        compose.emitUnitChange(changes) {
+        emitChange(changes) {
             failDirectory = false
             failApproval = false
         }
-        text("Allow for 1 hour").performClick()
-        text(allowed).assertIsDisplayed()
+        compose.onApprovalText("Allow for 1 hour").performClick()
+        compose.onApprovalText(allowed).assertIsDisplayed()
 
-        compose.emitUnitChange(changes) { failDirectory = true }
-        text(allowed).assertIsDisplayed()
-        text(checkFailed).assertIsDisplayed()
+        emitChange(changes) { failDirectory = true }
+        compose.onApprovalText(allowed).assertIsDisplayed()
+        compose.onApprovalText(checkFailed).assertIsDisplayed()
     }
 
     @Test
@@ -753,31 +759,63 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                     request = request(followup = "Continue"),
                     composer = composer,
                 )
-                text("Allow for 1 hour").focusAndClick()
-                text("Allowing access…").assertIsNotEnabled().assertIsFocused()
+                openCard()
+                val allow = compose.onApprovalText("Allow for 1 hour")
+                allow.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                allow.assertIsFocused().performClick()
+                compose.onApprovalText("Allowing access…").assertIsNotEnabled().assertIsFocused()
 
                 releaseApprove.complete(Unit)
-                waitAny(hasText("Sending…"), 5_000)
-                text("Sending…").assertIsNotEnabled().assertIsFocused()
-                text("Access allowed").assertIsDisplayed()
+                compose.waitUntil(5_000) {
+                    compose
+                        .onAllNodes(hasText("Sending…") and inApprovalSheet)
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+                }
+                compose.onApprovalText("Sending…").assertIsNotEnabled().assertIsFocused()
+                compose.onApprovalText("Access allowed").assertIsDisplayed()
 
                 releaseFirstSend.complete(Unit)
-                val continueButton = text("Continue")
-                waitAny(hasText("Continue"), 5_000)
+                val continueButton = compose.onApprovalText("Continue")
+                compose.waitUntil(5_000) {
+                    compose
+                        .onAllNodes(hasText("Continue") and inApprovalSheet)
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+                }
                 continueButton.assertIsEnabled().assertIsFocused().performClick()
-                text("Sending…").assertIsNotEnabled().assertIsFocused()
-                text("Access allowed").assertIsDisplayed()
+                compose.onApprovalText("Sending…").assertIsNotEnabled().assertIsFocused()
+                compose.onApprovalText("Access allowed").assertIsDisplayed()
 
                 releaseRetrySend.complete(Unit)
                 val followupSent =
                     compose.activity.getString(UiR.string.conversation_action_followup_sent)
-                text(followupSent).assertIsDisplayed()
+                compose.onApprovalText(followupSent).assertIsDisplayed()
             } finally {
                 releaseApprove.complete(Unit)
                 releaseFirstSend.complete(Unit)
                 releaseRetrySend.complete(Unit)
             }
         }
+    }
+
+    private fun openCard() = compose.openApproval("remote_device_approval_card")
+
+    private fun onCard(text: String) =
+        compose.onNode(
+            hasTestTag("remote_device_approval_card") and hasText(text, substring = true),
+        )
+
+    /** Large text gives each button its own row, both a full touch target. */
+    private fun assertStackedActions(
+        first: SemanticsNodeInteraction,
+        second: SemanticsNodeInteraction,
+    ) {
+        val bounds = listOf(first, second).map { it.getUnclippedBoundsInRoot() }.sortedBy { it.top }
+        assertTrue(bounds.all { it.bottom - it.top >= 48.dp })
+        assertTrue("$bounds", bounds[1].top - bounds[0].bottom in 7.dp..9.dp)
+        assertEquals(bounds[0].left, bounds[1].left)
+        assertEquals(bounds[0].right, bounds[1].right)
     }
 
     private fun request(
@@ -883,5 +921,12 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             links = links,
             actionContext = ConversationActionContext(threadId),
         )
+    }
+
+    private fun emitChange(changes: MutableSharedFlow<Unit>, update: () -> Unit) {
+        compose.runOnIdle {
+            update()
+            check(changes.tryEmit(Unit))
+        }
     }
 }

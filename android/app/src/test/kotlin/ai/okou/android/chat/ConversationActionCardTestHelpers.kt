@@ -25,14 +25,17 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.waitUntilAtLeastOneExists
+import androidx.compose.ui.test.waitUntilDoesNotExist
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,8 +69,27 @@ internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
 }
 
 internal fun ComposeTestRule.assertStatusColor(text: String, expected: Color) {
-    onNodeWithText(text, useUnmergedTree = true).assertTextColor(expected)
+    onNode(hasText(text) and inApprovalSheet, useUnmergedTree = true).assertTextColor(expected)
 }
+
+internal val inApprovalSheet = hasAnyAncestor(hasTestTag(ConversationApprovalSheetTag))
+
+/** Taps the summary card tagged [testTag] once it can open, and waits for its sheet. */
+internal fun ComposeTestRule.openApproval(testTag: String, timeoutMillis: Long = 10_000) {
+    val card = hasTestTag(testTag) and hasClickAction()
+    waitUntilAtLeastOneExists(card, timeoutMillis)
+    onNode(card).performClick()
+    waitUntilAtLeastOneExists(hasTestTag(ConversationApprovalSheetTag), timeoutMillis)
+}
+
+internal fun ComposeTestRule.closeApproval() {
+    onNode(hasContentDescription("Close") and inApprovalSheet).performClick()
+    waitUntilDoesNotExist(hasTestTag(ConversationApprovalSheetTag), 5_000)
+}
+
+/** What the open sheet says; its card repeats the status in its one line. */
+internal fun ComposeTestRule.onApprovalText(text: String) =
+    onNode(hasText(text) and inApprovalSheet)
 
 internal fun ComposeTestRule.waitForCardText(value: String) {
     waitUntilAtLeastOneExists(hasText(value), 10_000)

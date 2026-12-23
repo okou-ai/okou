@@ -4,7 +4,6 @@
     <string name="banking_scope">Somente leitura · Automações desativadas</string>
     <string name="banking_connect">Conectar banco</string>
     <string name="banking_review">Selecionar contas</string>
-    <string name="banking_manage">Gerenciar</string>
     <string name="banking_write_failed">Não foi possível atualizar o acesso. Sua seleção foi mantida.</string>
     <string name="banking_connect_start_failed">Não foi possível iniciar a conexão bancária. Tente novamente.</string>
     <string name="banking_revoke_failed">Não foi possível revogar o acesso bancário. Tente novamente.</string>
@@ -22,7 +21,7 @@
     <string name="banking_no_accounts">Nenhuma conta disponível. Conecte ou repare um banco para continuar.</string>
     <string name="banking_last_four">Final %1$s</string>
     <string name="banking_change">Alterar</string>
-    <string name="banking_revoke">Revogar</string>
+    <string name="banking_revoke">Revogar acesso</string>
     <string name="banking_revoke_title">Revogar o acesso bancário?</string>
     <string name="banking_revoke_body">O Okou perderá o acesso às contas selecionadas neste espaço de trabalho. A conexão bancária será mantida.</string>
 </resources>

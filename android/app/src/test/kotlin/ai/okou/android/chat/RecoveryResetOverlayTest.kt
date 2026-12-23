@@ -24,6 +24,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -516,7 +517,7 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
             compose.tapCardAction("Reset usage", fromDialog = true)
             compose.waitForCardText("The original reset is still unconfirmed.")
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-            compose.assertStatusColor(
+            assertStatusColor(
                 "The original reset is still unconfirmed.",
                 colors.onSurfaceVariant,
             )
@@ -564,7 +565,7 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
                 val reset = node(hasText("Reset usage") and hasClickAction())
                 reset.assertIsEnabled()
                 val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-                compose.assertStatusColor("Weekly quota", colors.onSurface)
+                assertStatusColor("Weekly quota", colors.onSurface)
                 val weeklyLabelBounds =
                     text("Weekly quota", useUnmergedTree = true).getUnclippedBoundsInRoot()
                 val weeklyValueBounds =
@@ -865,4 +866,7 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
             """{"id":"$resetAccountId","type":"$type","framework":"$framework","accountEmail":$emailJson,"createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":$weeklyRemaining,"usedPercent":${100 - weeklyRemaining},"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}""",
         )
     }
+
+    private fun assertStatusColor(label: String, expected: Color) =
+        text(label, useUnmergedTree = true).assertTextColor(expected)
 }

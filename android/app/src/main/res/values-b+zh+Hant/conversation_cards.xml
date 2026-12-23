@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="approval_permissions_requested">請求的權限</string>
+    <string name="approval_connector_permissions">%1$s 權限</string>
+    <string name="approval_permission_request">權限請求</string>
+    <string name="approval_service">服務</string>
+    <string name="approval_permission">權限</string>
+    <string name="approval_endpoint">端點</string>
+    <string name="approval_member">成員</string>
+</resources>

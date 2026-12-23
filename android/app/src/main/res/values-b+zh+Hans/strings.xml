@@ -78,7 +78,6 @@
     <string name="elicitation_answer">回答</string>
     <string name="elicitation_decline">拒绝</string>
     <string name="elicitation_decline_answer">拒绝回答</string>
-    <string name="elicitation_cancel_request">取消请求</string>
     <string name="elicitation_submit">提交</string>
     <string name="elicitation_skip_all">全部跳过</string>
     <string name="elicitation_write_in">或直接输入其他答案</string>

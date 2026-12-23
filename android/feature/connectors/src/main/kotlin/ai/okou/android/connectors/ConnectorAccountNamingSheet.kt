@@ -6,6 +6,7 @@ import ai.okou.android.OkouFormLayout
 import ai.okou.android.RenameFieldError
 import ai.okou.android.RenameForm
 import ai.okou.android.RenameTextField
+import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.core.ui.R as UiR
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -139,11 +139,7 @@ internal fun rememberConnectorAccountNamingSheetSpec(
         },
     ) {
         ConnectorAuthorizationAccount(displayedIdentity)
-        Text(
-            stringResource(R.string.connector_name_prompt_description),
-            style = connectorFeedbackType(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        SettingsSheetDescription(stringResource(R.string.connector_name_prompt_description))
         val message = errorMessage ?: feedback
         RenameTextField(
             draft.input,

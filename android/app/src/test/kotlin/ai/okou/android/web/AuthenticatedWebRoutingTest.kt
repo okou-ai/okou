@@ -13,8 +13,10 @@ import ai.okou.android.jsonResponse
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -39,8 +41,11 @@ import org.robolectric.annotation.Config
 
 class AuthenticatedWebRoutingApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
+
     internal val settings = SettingsApiFixture(transport)
+
     internal val fixtureReady = CountDownLatch(1)
+
     internal var inAppAuthWebSupported = true
 
     override val authenticatedWebSupported: Boolean
@@ -152,7 +157,9 @@ class AuthenticatedWebRoutingTest {
             "[Workspace console]($firstPartyUrl)\n\n[External guide]($externalUrl)\n\n$planUrl"
         awaitChatList()
         compose.onNodeWithText("Personal chat").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Compare plans"), 10_000)
+        val planCard =
+            hasTestTag("conversation_handoff") and hasText("Compare plans on Web", substring = true)
+        compose.waitUntilExactlyOneExists(planCard, 10_000)
 
         compose.onNodeWithText("Workspace console").performFirstLinkClick()
         assertAuthenticatedWebLaunched(firstPartyUrl.toHttpUrl(), "")
@@ -160,8 +167,11 @@ class AuthenticatedWebRoutingTest {
         compose.onNodeWithText("External guide").performFirstLinkClick()
         assertCustomTabLaunched(externalUrl)
 
-        compose.onNodeWithText("Compare plans").performClick()
-        assertAuthenticatedWebLaunched(planUrl.toHttpUrl(), "Upgrade workspace plan")
+        compose.onNode(planCard).performScrollTo().performClick()
+        val comparePlans = hasText("Compare plans on Web") and hasAnyAncestor(isDialog())
+        compose.waitUntilExactlyOneExists(comparePlans, 10_000)
+        compose.onNode(comparePlans).performClick()
+        assertAuthenticatedWebLaunched(planUrl.toHttpUrl(), "Upgrade workspace")
     }
 
     @Test

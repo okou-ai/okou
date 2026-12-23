@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="approval_permissions_requested">माँगी गई अनुमतियाँ</string>
+    <string name="approval_connector_permissions">%1$s अनुमतियाँ</string>
+    <string name="approval_permission_request">अनुमति अनुरोध</string>
+    <string name="approval_service">सेवा</string>
+    <string name="approval_permission">अनुमति</string>
+    <string name="approval_endpoint">एंडपॉइंट</string>
+    <string name="approval_member">सदस्य</string>
+</resources>

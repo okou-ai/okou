@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
@@ -13,8 +12,6 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
@@ -251,19 +248,36 @@ internal fun ConnectorConversationCard(
     }
 }
 
-@Composable
-internal fun ConnectorCardFooter(
-    id: String,
+/** What a connector card says and what its one action may do now. */
+internal class ConnectorCardStatus(
+    val note: ActionStatusNote?,
+    val loading: Boolean,
+    /** The action the request waits for, or null when there is nothing to press. */
+    @get:StringRes val action: Int?,
+    val enabled: Boolean,
+    val pending: Boolean,
+) {
+    /** The card's status line: the note, or what opening the card is for. */
+    @Composable
+    fun label(): String =
+        stringResource(
+            when {
+                loading -> UiR.string.conversation_approval_loading
+                note != null -> note.labelRes
+                pending -> UiR.string.composer_sending
+                else -> action ?: UiR.string.conversation_approval_waiting
+            },
+        )
+}
+
+internal fun connectorCardStatus(
     phase: Phase,
     followup: FollowupState,
     hasDetails: Boolean,
     @StringRes applied: Int,
     @StringRes button: Int?,
     enabled: Boolean = true,
-    focusRequester: FocusRequester? = null,
-    appliesInline: Boolean = false,
-    onClick: () -> Unit,
-) {
+): ConnectorCardStatus {
     val retryFollowup = phase == Phase.Applied && followup == FollowupState.Failed
     val sendingFollowup = followup == FollowupState.Sending
     val actionLabel =
@@ -277,67 +291,37 @@ internal fun ConnectorCardFooter(
                         phase == Phase.Applying ||
                         phase == Phase.ApplyFailed ||
                         (phase == Phase.Reading || phase == Phase.ReadFailed) && hasDetails))
-    val applyingInline = phase == Phase.Applying && appliesInline
-    val applyingWithButton = applyingInline && showButton
-    val status =
+    val note =
         followupStatusCopy(
             followup,
             failedRes = UiR.string.chat_connector_followup_failed,
         )
             ?: when (phase) {
-                Phase.Reading ->
-                    if (hasDetails) ActionStatusNote(UiR.string.conversation_action_checking)
-                    else null
+                Phase.Reading -> ActionStatusNote(UiR.string.conversation_action_checking)
                 Phase.ReadFailed -> ActionStatusNote(UiR.string.conversation_action_check_failed)
                 Phase.ApplyFailed ->
                     ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
-                Phase.Applied -> ActionStatusNote(applied)
-                Phase.Applying ->
-                    if (applyingWithButton) null
-                    else ActionStatusNote(R.string.chat_connector_saving)
+                Phase.Applied ->
+                    ActionStatusNote(applied, tone = ConversationNoteTone.Success).takeUnless {
+                        sendingFollowup
+                    }
+                Phase.Applying -> ActionStatusNote(R.string.chat_connector_saving)
                 else -> null
             }
-    status?.let { ConversationActionNote(it) }
-    if (
-        followup == FollowupState.Idle &&
-            (phase == Phase.Initial || phase == Phase.Reading && !hasDetails)
-    ) {
-        ConversationActionSkeleton(id, "connector-conversation-skeleton")
-    }
-
-    if (showButton) {
-        val idleLabel = stringResource(actionLabel)
-        val savingLabel = stringResource(R.string.chat_connector_saving)
-        val continueLabel = stringResource(UiR.string.conversation_action_continue)
-        val sendingLabel = stringResource(UiR.string.composer_sending)
-        val displayedLabel =
-            when {
-                sendingFollowup -> sendingLabel
-                applyingInline -> savingLabel
-                else -> idleLabel
-            }
-        val layoutLabels =
-            when {
-                actionLabel == UiR.string.conversation_action_continue ->
-                    listOf(continueLabel, sendingLabel)
-                appliesInline -> listOf(idleLabel, savingLabel, continueLabel, sendingLabel)
-                else -> emptyList()
-            }
-        ConversationActionButtons {
-            OkouActionButton(
-                label = displayedLabel,
-                onClick = onClick,
-                modifier = focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
-                enabled =
-                    retryFollowup ||
-                        (phase != Phase.Reading &&
-                            phase != Phase.ReadFailed &&
-                            phase != Phase.Applying &&
-                            !sendingFollowup &&
-                            enabled),
-                layoutLabels = layoutLabels,
-                pending = applyingInline || sendingFollowup,
-            )
-        }
-    }
+    return ConnectorCardStatus(
+        note = note,
+        loading =
+            followup == FollowupState.Idle &&
+                (phase == Phase.Initial || phase == Phase.Reading && !hasDetails),
+        action = actionLabel.takeIf { showButton },
+        enabled =
+            showButton &&
+                (retryFollowup ||
+                    (phase != Phase.Reading &&
+                        phase != Phase.ReadFailed &&
+                        phase != Phase.Applying &&
+                        !sendingFollowup &&
+                        enabled)),
+        pending = sendingFollowup,
+    )
 }

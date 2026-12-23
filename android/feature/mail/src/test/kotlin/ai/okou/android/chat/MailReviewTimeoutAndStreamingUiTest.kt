@@ -254,7 +254,7 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
             openDraft()
             waitNode(hasText(REVIEW_BODY) and inPanel)
             panelText("Send").assertIsDisplayed().assertIsEnabled()
-            panelText("Delete").assertIsDisplayed().assertIsEnabled()
+            panelText("Discard").assertIsDisplayed().assertIsEnabled()
 
             // Refresh hitting Gmail timeout keeps cached body visible, shows Try again, and hides
             // Send/Delete.
@@ -267,14 +267,14 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
             panelText(REVIEW_BODY).assertIsDisplayed()
             panelText("Gmail took too long to respond.").assertIsDisplayed()
             panelText("Send").assertDoesNotExist()
-            panelText("Delete").assertDoesNotExist()
+            panelText("Discard").assertDoesNotExist()
 
             // Retrying with 200 clears Try again and restores the pinned Send/Delete footer.
             onIdle { fixture.readFailure = null }
             node(panelRetry).performClick()
             waitNode(hasText("Send") and inPanel)
             node(panelRetry).assertDoesNotExist()
-            panelText("Delete").assertIsDisplayed().assertIsEnabled()
+            panelText("Discard").assertIsDisplayed().assertIsEnabled()
         }
 
     private fun gmailTimeout(): ApiFailure.Http =

@@ -79,7 +79,6 @@
     <string name="elicitation_answer">उत्तर दें</string>
     <string name="elicitation_decline">अस्वीकार करें</string>
     <string name="elicitation_decline_answer">जवाब देने से मना करें</string>
-    <string name="elicitation_cancel_request">अनुरोध रद्द करें</string>
     <string name="elicitation_submit">सबमिट करें</string>
     <string name="elicitation_skip_all">सभी छोड़ें</string>
     <string name="elicitation_write_in">या अपना जवाब लिखें</string>

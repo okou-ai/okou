@@ -1750,16 +1750,22 @@ internal class ChatListDraftRootTest : ChatListRootTestFixture() {
         openPersonalChat()
         val label = str(R.string.handoff_wallet_open_link)
         waitText(label)
-        val button = text(label).assertIsDisplayed()
         val card = tag("conversation_handoff")
         val cardHeight = card.bounds().height
+        card.performClick()
+        val button = hasText(label) and hasClickAction() and hasAnyAncestor(isDialog())
+        waitOne(button)
         val feedback = hasText(str(UiR.string.browser_unavailable)) and inConversationFeedback()
 
-        withCheckedActivities(app) {
-            button.performClick()
+        val android = shadowOf(app)
+        android.checkActivities(true)
+        try {
+            node(button).performClick()
             waitOne(feedback)
             node(feedback).assertIsDisplayed()
             assertEquals(cardHeight, card.bounds().height)
+        } finally {
+            android.checkActivities(false)
         }
     }
 

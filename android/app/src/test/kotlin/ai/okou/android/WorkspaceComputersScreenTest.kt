@@ -47,6 +47,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -58,7 +60,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import java.io.IOException
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -97,6 +98,7 @@ internal class StubDirectoryService(
     private val updateHandler: (suspend (String, String) -> Unit)? = null,
 ) : RemoteDeviceDirectoryService {
     var reverifyCalls = 0
+
     val sharingCalls = mutableListOf<Pair<String, RemoteDeviceSharingAudience>>()
 
     override suspend fun listDevices(): List<RemoteDeviceItem> = listHandler?.invoke() ?: devices
@@ -176,22 +178,97 @@ internal fun ownedDevice() =
             ),
     )
 
+class RemoteDeviceDurationTest {
+    @Test
+    fun formatRemoteDeviceDurationFormatsDaysHoursAndMinutes() {
+        assertEquals("1 minute", formatRemainingDuration(Locale.US, 10.seconds))
+        assertEquals("45 minutes", formatRemainingDuration(Locale.US, 45.minutes))
+        assertEquals(
+            "2 hours, 30 minutes",
+            formatRemainingDuration(Locale.US, 2.hours + 30.minutes),
+        )
+        assertEquals("1 day, 2 hours", formatRemainingDuration(Locale.US, 26.hours))
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WorkspaceComputersScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun buildModel(
-        service: RemoteDeviceDirectoryService,
-        realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
-    ) =
-        RemoteDeviceDirectoryModel(
-            service = service,
-            authorized = { true },
-            realtimeInvalidations = realtimeInvalidations,
-            onSessionFailure = {},
-        )
+    private class StubDirectoryService(
+        private val devices: List<RemoteDeviceItem> = emptyList(),
+        private val listHandler: (suspend () -> List<RemoteDeviceItem>)? = null,
+        private val hostPresenceHandler: (suspend (String) -> RemoteDeviceHostPresence)? = null,
+        private val usage: CloudComputersUsage =
+            CloudComputersUsage(
+                limit = 2,
+                active = 2,
+                available = 0,
+                memberUsage =
+                    listOf(
+                        CloudComputersMemberUsage("user-1", "You", 2),
+                    ),
+            ),
+        private val usageHandler: (suspend () -> CloudComputersUsage)? = null,
+        private val releases: RemoteDeviceReleasesInfo =
+            RemoteDeviceReleasesInfo(desktop = "2.0.0"),
+        private val members: List<WorkspaceMemberSummary> =
+            listOf(
+                WorkspaceMemberSummary("user-2", "bob@okou.ai", "Bob", "Lee", "", false),
+            ),
+        private val updateHandler: (suspend (String, String) -> Unit)? = null,
+    ) : RemoteDeviceDirectoryService {
+        var reverifyCalls = 0
+        val accessCalls = mutableListOf<RemoteDevicePolicyChoice>()
+        val sharingCalls = mutableListOf<Pair<String, RemoteDeviceSharingAudience>>()
+
+        override suspend fun listDevices(): List<RemoteDeviceItem> =
+            listHandler?.invoke() ?: devices
+
+        override suspend fun releases(): RemoteDeviceReleasesInfo = releases
+
+        override suspend fun hostPresence(hostId: String): RemoteDeviceHostPresence =
+            hostPresenceHandler?.invoke(hostId)
+                ?: RemoteDeviceHostPresence(
+                    RemoteDeviceHostLiveState.Online,
+                    "2026-12-18T12:00:00Z",
+                )
+
+        override suspend fun orgMembers(): List<WorkspaceMemberSummary> = members
+
+        override suspend fun cloudComputersUsage(): CloudComputersUsage =
+            usageHandler?.invoke() ?: usage
+
+        override suspend fun reverify() {
+            reverifyCalls++
+        }
+
+        override suspend fun setServiceAccess(
+            deviceId: String,
+            target: RemoteDeviceAccessTarget,
+            choice: RemoteDevicePolicyChoice,
+        ) {
+            accessCalls += choice
+        }
+
+        override suspend fun setSharing(
+            deviceId: String,
+            audience: RemoteDeviceSharingAudience,
+        ) {
+            sharingCalls += deviceId to audience
+        }
+
+        override suspend fun renameDevice(deviceId: String, displayName: String): String =
+            displayName
+
+        override suspend fun deleteDevice(deviceId: String) = Unit
+
+        override suspend fun updateDevice(deviceId: String, currentVersion: String) {
+            updateHandler?.invoke(deviceId, currentVersion)
+        }
+    }
 
     private fun sharedDevice() =
         ownedDevice()
@@ -203,19 +280,7 @@ class WorkspaceComputersScreenTest {
 
     @Test
     fun catalogShowsCloudComputersBusyCalloutActiveChatsQuotaAndDevices() {
-        val model =
-            buildModel(
-                StubDirectoryService(
-                    devices = listOf(ownedDevice(), sharedDevice()),
-                    usage =
-                        CloudComputersUsage(
-                            limit = 2,
-                            active = 2,
-                            available = 0,
-                            memberUsage = listOf(CloudComputersMemberUsage("user-1", "You", 2)),
-                        ),
-                ),
-            )
+        val model = buildModel(StubDirectoryService(listOf(ownedDevice(), sharedDevice())))
         val activeChat =
             ConfirmedChat(
                 id = "chat-active",
@@ -267,35 +332,30 @@ class WorkspaceComputersScreenTest {
         }
         compose.waitForIdle()
 
-        val titleBounds =
-            compose
-                .onNodeWithText("Okou Cloud Computers")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        val manageBounds =
-            compose
-                .onNodeWithTag("cloud-manage-limit")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        val titleCenterY = (titleBounds.top.value + titleBounds.bottom.value) / 2f
-        val manageCenterY = (manageBounds.top.value + manageBounds.bottom.value) / 2f
-        assertTrue(
-            "Expected cloud title ($titleCenterY) and Manage limit ($manageCenterY) to align vertically",
-            abs(titleCenterY - manageCenterY) <= 2f,
-        )
+        // iOS order: the person's computers, those shared with them, then the cloud card.
+        compose.onNodeWithText("1 / 5").assertIsDisplayed()
+        compose
+            .onNodeWithTag("computers-directory")
+            .performScrollToNode(hasTestTag("cloud-active-chat-chat-active"))
+        val shared = compose.onNodeWithTag(computerRowKey("dev-shared")).getUnclippedBoundsInRoot()
+        val cloud = compose.onNodeWithTag("cloud-computers-section").getUnclippedBoundsInRoot()
+        assertTrue(cloud.top > shared.bottom)
+        compose.onNodeWithText("Okou Cloud Computers").assertIsDisplayed()
+        compose.onNodeWithTag("cloud-manage-limit").assertIsDisplayed()
         compose.onNodeWithTag("cloud-busy-callout").assertIsDisplayed()
         compose
             .onNodeWithTag("cloud-active-chat-chat-active")
             .assertIsDisplayed()
             .assertTextContains("Deploy build")
         compose.onNodeWithTag("cloud-active-chat-chat-archived-active").assertDoesNotExist()
-        compose.onNodeWithTag("cloud-scope-hint").assertIsDisplayed()
+        compose
+            .onNodeWithTag("computers-directory")
+            .performScrollToNode(hasTestTag("cloud-scope-hint"))
 
         compose
             .onNodeWithTag("computers-directory")
             .performScrollToNode(hasTestTag(computerRowKey("dev-owned")))
-        compose.onNodeWithText("1 / 5").assertIsDisplayed()
-        compose.onNodeWithText("Connect").assertIsEnabled()
+        compose.onNodeWithText("Connect").assertIsDisplayed()
         compose
             .onNodeWithTag(computerRowKey("dev-owned"))
             .assertIsDisplayed()
@@ -308,7 +368,27 @@ class WorkspaceComputersScreenTest {
             .onNodeWithTag(computerRowKey("dev-shared"))
             .assertIsDisplayed()
             .assertTextContains("Shared Build Mac")
-            .assertTextContains("Shared with you", substring = true)
+            .assertTextContains("Shared with me", substring = true)
+    }
+
+    @Test
+    fun theListStartsAtTheComputersWhenTheyArriveAfterTheCloudCard() {
+        val directory = CompletableDeferred<List<RemoteDeviceItem>>()
+        val model = buildModel(StubDirectoryService(listHandler = { directory.await() }))
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    currentUserId = "user-1",
+                )
+            }
+        }
+        compose.waitForIdle()
+        directory.complete(List(6) { ownedDevice().copy(id = "dev-$it", displayName = "Mac $it") })
+        compose.waitForIdle()
+        compose.onNodeWithText("My computers").assertIsDisplayed()
+        compose.onNodeWithTag(computerRowKey("dev-0")).assertIsDisplayed()
     }
 
     @Test
@@ -368,6 +448,7 @@ class WorkspaceComputersScreenTest {
 
         compose.onNodeWithTag("cloud-computers-section").assertDoesNotExist()
         compose.onNodeWithText("No shared computers").assertIsDisplayed()
+        compose.onNodeWithText("Connect your first computer").assertDoesNotExist()
         compose.onNodeWithText("Connect a computer").assertDoesNotExist()
         compose.onNodeWithText("Connect").assertDoesNotExist()
         compose.onNodeWithText("Show all computers").performClick()
@@ -376,7 +457,7 @@ class WorkspaceComputersScreenTest {
     }
 
     @Test
-    fun ownedComputerDetailExposesUpdatesAccessSharingRenameAndDelete() {
+    fun ownedComputerDetailExposesUpdatesSharingAndManagement() {
         val model = buildModel(StubDirectoryService(listOf(ownedDevice())))
         compose.setContent {
             OkouTheme(false) {
@@ -393,27 +474,102 @@ class WorkspaceComputersScreenTest {
         compose.onNodeWithTag("computer-detail").assertIsDisplayed()
         compose.onNodeWithText("Mac permissions").assertDoesNotExist()
         compose.onNodeWithTag("computer-update-button").assertIsDisplayed()
-        compose.onNodeWithTag("computer-agent-access-row").assertIsDisplayed().performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Allow for 1 hour").assertIsDisplayed()
-        compose.onNodeWithText("Block access").assertIsDisplayed()
-        compose.onNodeWithText("Stop network access").assertIsDisplayed()
-        compose.onNodeWithText("Allow for 1 hour").performClick()
-        compose.waitForIdle()
-
+        compose.onNodeWithTag("computer-agent-access-row").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("computer-stop-network").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("computer-sharing-row").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("computer-rename-row").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("computer-delete-row").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Rename computer").assertDoesNotExist()
+        compose.onNodeWithTag("computer-manage").performClick()
+        compose.onNodeWithText("Rename computer").assertIsDisplayed()
+        compose.onNodeWithText("Delete computer").assertIsDisplayed()
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h700dp")
-    fun sessionButtonsWrapOnNarrowDetailAndRequirePresenceForTheirOwnHost() {
+    fun agentAccessIsGrantedOnlyAfterItsScopeIsConfirmed() {
+        val service = StubDirectoryService(listOf(ownedDevice()))
+        val model = buildModel(service)
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    initialComputerId = "dev-owned",
+                    currentUserId = "user-1",
+                )
+            }
+        }
+        compose.onNodeWithTag("computer-agent-access-row").performScrollTo().performClick()
+        compose.onNodeWithText("Allow for 1 hour").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Allow agent access?").assertIsDisplayed()
+        compose.onNodeWithText("Block access").assertDoesNotExist()
+        assertTrue(service.accessCalls.isEmpty())
+
+        // Another duration returns to the choices with nothing granted.
+        compose.onNodeWithText("Choose a different duration").performClick()
+        compose.onNodeWithText("Allow for 24 hours").performClick()
+        assertTrue(service.accessCalls.isEmpty())
+        compose.onNodeWithTag("computer-access-confirm").performClick()
+        compose.waitForIdle()
+        assertEquals(1, service.accessCalls.size)
+        assertTrue(service.accessCalls.single() is RemoteDevicePolicyChoice.Allow)
+        compose.onNodeWithTag("computer-access-sheet").assertDoesNotExist()
+
+        // Taking access away asks nothing more.
+        compose.onNodeWithTag("computer-agent-access-row").performScrollTo().performClick()
+        compose.onNodeWithText("Block access").performClick()
+        compose.waitForIdle()
+        assertEquals(RemoteDevicePolicyChoice.Deny, service.accessCalls.last())
+        compose.onNodeWithTag("computer-access-sheet").assertDoesNotExist()
+    }
+
+    @Test
+    fun aComputersCardStartsItsSessionsInPlace() {
         val device =
             ownedDevice()
                 .copy(
                     supportsTunnelV3 = true,
-                    supportsResources = true,
+                    serviceSessions = true,
+                    connections =
+                        listOf(
+                            RemoteDeviceConnectionInfo(
+                                "host-1",
+                                "Studio",
+                                null,
+                                supportsTerminal = true,
+                                supportsRemoteDesktop = true,
+                            ),
+                        ),
+                )
+        val model = buildModel(StubDirectoryService(listOf(device)))
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    currentUserId = "user-1",
+                )
+            }
+        }
+        compose.waitForIdle()
+        val desktop = compose.onNodeWithText("Desktop").assertIsDisplayed().assertIsEnabled()
+        val terminal = compose.onNodeWithText("Terminal").assertIsDisplayed().assertIsEnabled()
+        assertEquals(
+            desktop.getUnclippedBoundsInRoot().top.value,
+            terminal.getUnclippedBoundsInRoot().top.value,
+            1f,
+        )
+        terminal.performClick()
+        compose.onNodeWithText("Reconnect").assertIsDisplayed()
+        compose.onNodeWithTag("computer-detail").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h700dp")
+    fun sessionButtonsStackAtLargeTextAndRequirePresenceForTheirOwnHost() {
+        val device =
+            ownedDevice()
+                .copy(
+                    supportsTunnelV3 = true,
                     serviceSessions = true,
                     accessAllowed = false,
                     connections =
@@ -432,15 +588,16 @@ class WorkspaceComputersScreenTest {
                             ),
                         ),
                 )
-        var currentDevice = device
+        val screenPresence = CompletableDeferred<RemoteDeviceHostPresence>()
         val service =
             StubDirectoryService(
-                listHandler = { listOf(currentDevice) },
+                devices = listOf(device),
                 hostPresenceHandler = { host ->
-                    RemoteDeviceHostPresence(
-                        if (host == "shell") RemoteDeviceHostLiveState.Online
-                        else RemoteDeviceHostLiveState.Offline,
-                    )
+                    if (host == "shell") {
+                        RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online)
+                    } else {
+                        screenPresence.await()
+                    }
                 },
             )
         val model = buildModel(service)
@@ -459,20 +616,19 @@ class WorkspaceComputersScreenTest {
             }
         }
         compose.onNodeWithTag("computer-detail").assertIsDisplayed()
-        val desktop =
-            compose.onNodeWithText("Remote desktop").assertIsDisplayed().assertIsNotEnabled()
-        val terminal =
-            compose.onNodeWithText("Remote terminal").assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithText("System usage").assertIsEnabled()
+        val desktop = compose.onNodeWithText("Desktop").assertIsDisplayed().assertIsNotEnabled()
+        val terminal = compose.onNodeWithText("Terminal").assertIsDisplayed().assertIsEnabled()
         assertTrue(
             terminal.getUnclippedBoundsInRoot().top >= desktop.getUnclippedBoundsInRoot().bottom,
         )
+        // Once its host is known to be away, the session is not offered at all.
+        screenPresence.complete(RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Offline))
+        compose.waitForIdle()
+        desktop.assertDoesNotExist()
         terminal.performClick()
         // A directory without a session backend keeps failed connection recovery in the viewer.
         compose.onNodeWithText("Reconnect").assertIsDisplayed()
-        compose
-            .onNode(hasAnyAncestor(isDialog()) and hasText("Remote terminal"))
-            .assertIsDisplayed()
+        compose.onNode(hasAnyAncestor(isDialog()) and hasText("Terminal")).assertIsDisplayed()
         fun dispatchIme(visible: Boolean) {
             compose.runOnIdle {
                 val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
@@ -492,17 +648,6 @@ class WorkspaceComputersScreenTest {
         back.performClick()
         compose.onNodeWithText("Reconnect").assertDoesNotExist()
         terminal.assertIsDisplayed()
-        terminal.performClick()
-        compose.onNodeWithText("Reconnect").assertIsDisplayed()
-        compose.runOnIdle {
-            currentDevice =
-                device.copy(connections = device.connections.filterNot { it.supportsTerminal })
-            model.onExternalChange()
-        }
-        compose.onNodeWithText("Reconnect").assertDoesNotExist()
-        compose.onNodeWithText("Remote terminal").assertDoesNotExist()
-        desktop.assertIsNotEnabled()
-        compose.onNodeWithText("System usage").assertIsNotEnabled()
         compose.onNodeWithTag("computer-detail").assertIsDisplayed()
     }
 
@@ -522,15 +667,14 @@ class WorkspaceComputersScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithTag("computer-detail").assertIsDisplayed()
-        compose.onNodeWithText("Shared with you").assertIsDisplayed()
+        compose.onAllNodesWithText("Shared with me").onFirst().assertIsDisplayed()
         compose.onNodeWithText("Mac permissions").assertDoesNotExist()
         compose.onNodeWithTag("computer-agent-access-row").assertIsDisplayed()
-        compose.onNodeWithText("Connections").assertIsDisplayed()
+        compose.onNodeWithText("Connection details").performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithTag("computer-update-button").assertDoesNotExist()
         compose.onNodeWithTag("computer-sharing-row").assertDoesNotExist()
-        compose.onNodeWithTag("computer-rename-row").assertDoesNotExist()
-        compose.onNodeWithTag("computer-delete-row").assertDoesNotExist()
+        compose.onNodeWithTag("computer-manage").assertDoesNotExist()
     }
 
     @Test
@@ -717,35 +861,7 @@ class WorkspaceComputersScreenTest {
     }
 
     @Test
-    fun formatRemoteDeviceDurationFormatsDaysHoursAndMinutes() {
-        assertEquals("1 minute", formatRemainingDuration(Locale.US, 10.seconds))
-        assertEquals("45 minutes", formatRemainingDuration(Locale.US, 45.minutes))
-        assertEquals(
-            "2 hours, 30 minutes",
-            formatRemainingDuration(Locale.US, 2.hours + 30.minutes),
-        )
-        assertEquals("1 day, 2 hours", formatRemainingDuration(Locale.US, 26.hours))
-    }
-
-    @Test
-    fun cloudPartialFailureKeepsActiveChatsVisibleAndConnectionsKeepSegmentedGap() {
-        val multiConnDevice =
-            ownedDevice()
-                .copy(
-                    connections =
-                        listOf(
-                            RemoteDeviceConnectionInfo(
-                                "host-1",
-                                "Studio Primary",
-                                "2026-12-18T11:30:00Z",
-                            ),
-                            RemoteDeviceConnectionInfo(
-                                "host-2",
-                                "Studio Backup",
-                                "2026-12-18T11:00:00Z",
-                            ),
-                        ),
-                )
+    fun cloudPartialFailureKeepsActiveChatsVisible() {
         val activeChat =
             ConfirmedChat(
                 id = "chat-partial",
@@ -771,7 +887,7 @@ class WorkspaceComputersScreenTest {
         val model =
             buildModel(
                 StubDirectoryService(
-                    devices = listOf(multiConnDevice),
+                    devices = listOf(ownedDevice()),
                     usageHandler = { throw ApiFailure.Http(403, "FORBIDDEN", "denied", null) },
                 ),
             )
@@ -801,16 +917,6 @@ class WorkspaceComputersScreenTest {
         compose.onNodeWithTag(computerRowKey("dev-owned")).assertIsDisplayed().performClick()
         compose.waitForIdle()
         compose.onNodeWithText("\uFFFD", substring = true).assertDoesNotExist()
-
-        compose.onNodeWithTag("computer-connection-host-1").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("computer-connection-host-2").performScrollTo().assertIsDisplayed()
-        val firstBounds =
-            compose.onNodeWithTag("computer-connection-host-1").getUnclippedBoundsInRoot()
-        val secondBounds =
-            compose.onNodeWithTag("computer-connection-host-2").getUnclippedBoundsInRoot()
-        // Segmented rows keep ListItemDefaults.SegmentedGap (2dp) between adjacent connection
-        // cards.
-        assertTrue(secondBounds.top.value - firstBounds.bottom.value >= 1.5f)
     }
 
     @Test
@@ -839,7 +945,7 @@ class WorkspaceComputersScreenTest {
         compose
             .onNodeWithText("Shared Build Mac")
             .assertIsDisplayed()
-            .assertTextContains("Shared with you · Ask every time", substring = true)
+            .assertTextContains("Shared with me · Ask every time", substring = true)
     }
 
     @Test
@@ -1053,4 +1159,15 @@ class WorkspaceComputersScreenTest {
             .assertIsDisplayed()
         compose.onNodeWithText("Computer is offline or already updated.").assertDoesNotExist()
     }
+
+    private fun buildModel(
+        service: RemoteDeviceDirectoryService,
+        realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
+    ) =
+        RemoteDeviceDirectoryModel(
+            service = service,
+            authorized = { true },
+            realtimeInvalidations = realtimeInvalidations,
+            onSessionFailure = {},
+        )
 }

@@ -79,7 +79,6 @@
     <string name="elicitation_answer">Antworten</string>
     <string name="elicitation_decline">Ablehnen</string>
     <string name="elicitation_decline_answer">Antwort verweigern</string>
-    <string name="elicitation_cancel_request">Anfrage abbrechen</string>
     <string name="elicitation_submit">Absenden</string>
     <string name="elicitation_skip_all">Alle überspringen</string>
     <string name="elicitation_write_in">Oder eigene Antwort eingeben</string>

@@ -237,7 +237,9 @@ abstract class MailReviewPanelFixture {
     protected fun scrollDisplayedText(label: String) =
         text(label).performScrollTo().assertIsDisplayed()
 
-    protected fun panelText(label: String) = node(hasText(label) and inPanel)
+    /** The notice or control that says [label], not the Status row that repeats a draft's state. */
+    protected fun panelText(label: String) =
+        node(hasText(label) and hasText("Status").not() and inPanel)
 
     protected fun batchRowText(label: String) = node(batchRow and hasText(label))
 
@@ -266,9 +268,9 @@ abstract class MailReviewPanelFixture {
 
     protected fun confirmDeleteDraft() =
         node(
-                hasText("Delete") and
+                hasText("Discard") and
                     hasClickAction() and
-                    hasAnyAncestor(hasAnyDescendant(hasText("Delete email draft?"))),
+                    hasAnyAncestor(hasAnyDescendant(hasText("Discard this draft?"))),
             )
             .performClick()
 

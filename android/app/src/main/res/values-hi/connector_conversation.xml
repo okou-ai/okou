@@ -2,7 +2,6 @@
 <resources>
     <string name="chat_connector_member_approval">कनेक्टर खाते को मंज़ूरी दें</string>
     <string name="chat_connector_member_scope">यह मंज़ूरी इस कार्यस्थान में इस खाते का उपयोग करने वाली सभी चैट पर लागू होती है।</string>
-    <string name="chat_connector_review_permissions">कनेक्टर अनुमतियों की समीक्षा करें</string>
     <string name="chat_connector_permission_count">माँगी गई अनुमतियाँ: %1$d</string>
     <string name="chat_connector_review">समीक्षा करें</string>
     <string name="chat_connector_currently_allowed">फ़िलहाल अनुमत</string>

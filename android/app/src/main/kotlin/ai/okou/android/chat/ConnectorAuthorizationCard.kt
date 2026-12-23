@@ -7,25 +7,16 @@ import ai.okou.android.chat.ConnectorConversationAction.CustomAuthorization
 import ai.okou.android.chat.ConnectorConversationAction.CustomConnect
 import ai.okou.android.chat.ConnectorConversationAction.CustomReconnect
 import ai.okou.android.connectors.ConnectorAuthorizationSheet
-import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.CustomConnectorAuthorizationHost
-import ai.okou.android.connectors.CustomConnectorMark
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -62,16 +53,16 @@ internal fun ConnectorAuthorizationCard(
         when (action) {
             is Authorize ->
                 if (action.connectionId != null || account?.connected == false)
-                    ConnectorsR.string.connector_reauthorize
+                    UiR.string.okou_action_reconnect
                 else ConnectorsR.string.connector_connect
             is CustomConnect ->
                 if (
                     entry?.customConnector?.integrationManaged != true &&
                         entry?.customAccount?.connected == false
                 )
-                    ConnectorsR.string.connector_reauthorize
+                    UiR.string.okou_action_reconnect
                 else ConnectorsR.string.connector_connect
-            is CustomReconnect -> ConnectorsR.string.connector_reauthorize
+            is CustomReconnect -> UiR.string.okou_action_reconnect
         }
     val phase = entry?.phase ?: Phase.Initial
     val followup = entry?.followup ?: FollowupState.Idle
@@ -92,90 +83,63 @@ internal fun ConnectorAuthorizationCard(
                     !reuseAccount,
         )
     }
-    ConversationActionCard(title, modifier, testTag = "connector-conversation-card") {
+    val connector = entry?.customConnector
+    val name =
         when (action) {
-            is Authorize -> {
-                Row(
-                    Modifier.padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ConnectorMark(builtin?.icon, 24.dp)
-                    Text(
-                        builtin?.label ?: action.slug,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                account?.label?.let { ConversationActionText(it) }
-                account?.identity?.let { ConversationActionText(it) }
-                if (!followup.isReceipt && phase != Phase.Applied && account?.connected == false) {
-                    ConversationActionNote(
-                        stringResource(ConnectorsR.string.connector_needs_auth),
-                        error = true,
-                        announced = true,
-                    )
-                }
-            }
-            is CustomAuthorization -> {
-                val connector = entry?.customConnector
-                val displayName = connector?.displayName ?: (action as? CustomConnect)?.slug
-                if (displayName != null) {
-                    val iconId =
-                        connector?.id
-                            ?: when (action) {
-                                is CustomConnect -> action.slug
-                                is CustomReconnect -> action.customConnectorId
-                            }
-                    Row(
-                        Modifier.padding(top = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CustomConnectorMark(
-                            id = iconId,
-                            displayName = displayName,
-                            iconDataUrl = connector?.iconDataUrl,
-                            size = 24.dp,
-                        )
-                        Text(displayName, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                entry?.customAccount?.label?.let { ConversationActionText(it) }
-                entry?.customAccount?.identity?.let { ConversationActionText(it) }
-                if (
-                    !followup.isReceipt &&
-                        phase != Phase.Applied &&
-                        connector?.integrationManaged != true &&
+            is Authorize -> builtin?.label ?: action.slug
+            is CustomConnect -> connector?.displayName ?: action.slug
+            is CustomReconnect -> connector?.displayName ?: stringResource(title)
+        }
+    val accountLabel =
+        when (action) {
+            is Authorize -> account?.label ?: account?.identity
+            is CustomAuthorization -> entry?.customAccount?.label ?: entry?.customAccount?.identity
+        }
+    val needsAuthorization =
+        !followup.isReceipt &&
+            phase != Phase.Applied &&
+            when (action) {
+                is Authorize -> account?.connected == false
+                is CustomAuthorization ->
+                    connector?.integrationManaged != true &&
                         entry?.customAccount?.connected == false
-                ) {
-                    ConversationActionNote(
-                        stringResource(ConnectorsR.string.connector_needs_auth),
-                        error = true,
-                        announced = true,
-                    )
-                }
             }
-        }
-        if (reuseAccount && followup == FollowupState.Idle && phase == Phase.Ready) {
-            ConversationActionNote(
-                stringResource(ConnectorsR.string.connector_connected),
-                announced = true,
-            )
-        }
-        val button =
-            if (reuseAccount)
-                UiR.string.conversation_action_continue.takeIf { request.prompt != null }
-            else title
-        ConnectorCardFooter(
-            id,
+    val button =
+        if (reuseAccount) UiR.string.conversation_action_continue.takeIf { request.prompt != null }
+        else title
+    val status =
+        connectorCardStatus(
             phase,
             followup,
             hasDetails = entry?.review != null,
             applied = ConnectorsR.string.connector_connected,
             button = button,
             enabled = reuseAccount || card.canOpenAuthorization,
-            focusRequester = authFocus?.requester,
-        ) {
+        )
+    val connected = reuseAccount && followup == FollowupState.Idle && phase == Phase.Ready
+    val statusLabel =
+        listOfNotNull(
+                stringResource(ConnectorsR.string.connector_connected).takeIf { connected },
+                stringResource(ConnectorsR.string.connector_needs_auth).takeIf {
+                    needsAuthorization
+                },
+                // "Reconnect required" already says what a tap does.
+                status.label().takeUnless {
+                    connected && button == null || needsAuthorization && status.note == null
+                },
+            )
+            .joinToString(" · ")
+    // The connection has a flow of its own, so the card opens it rather than a detail sheet.
+    ConversationApprovalCard(
+        title = name,
+        icon = UiR.drawable.okou_ic_link,
+        subtitle = accountLabel,
+        status = statusLabel,
+        testTag = "connector-conversation-card",
+        modifier = modifier,
+        focusRequester = authFocus?.requester,
+        enabled = status.enabled,
+        onOpen = {
             if (phase == Phase.Applied && followup == FollowupState.Failed) {
                 model.retryFollowup(id)
             } else {
@@ -196,8 +160,8 @@ internal fun ConnectorAuthorizationCard(
                     open().let {}
                 }
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable

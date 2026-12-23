@@ -80,7 +80,6 @@
     <string name="elicitation_answer">Responder</string>
     <string name="elicitation_decline">Rechazar</string>
     <string name="elicitation_decline_answer">Rechazar responder</string>
-    <string name="elicitation_cancel_request">Cancelar solicitud</string>
     <string name="elicitation_submit">Enviar</string>
     <string name="elicitation_skip_all">Omitir todo</string>
     <string name="elicitation_write_in">O escribe tu respuesta</string>

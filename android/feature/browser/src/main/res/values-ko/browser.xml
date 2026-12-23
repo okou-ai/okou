@@ -8,13 +8,11 @@
     <string name="conversation_browser_allow_failed">클라우드 브라우저 접근을 허용할 수 없습니다.</string>
     <string name="conversation_browser_allowed">클라우드 브라우저 접근이 허용되었습니다</string>
     <string name="conversation_browser_session_title">클라우드 브라우저</string>
-    <string name="conversation_browser_session_live">실행 중</string>
     <string name="conversation_browser_session_stopped">중지됨</string>
     <string name="conversation_browser_session_authorization">승인 필요</string>
     <string name="conversation_browser_session_read_failed">브라우저 세부정보를 불러올 수 없습니다.</string>
     <string name="conversation_browser_session_loading">브라우저 세부정보를 불러오는 중…</string>
     <string name="browser_input_title">브라우저 입력 요청</string>
-    <string name="browser_input_enter">입력하기</string>
     <string name="browser_input_apply">입력 적용</string>
     <string name="browser_input_expired">이 브라우저 입력 요청이 만료되었습니다.</string>
     <string name="browser_input_write_failed">요청을 업데이트하지 못했습니다. 다시 시도하세요.</string>
@@ -45,4 +43,8 @@
     <string name="browser_input_choose_date">날짜 선택</string>
     <string name="browser_input_choose_time">시간 선택</string>
     <string name="browser_input_picker_confirm">선택</string>
+    <string name="browser_input_website">웹사이트</string>
+    <string name="browser_input_private_note">입력한 값은 브라우저 양식에 바로 입력되며 채팅으로 전송되지 않습니다.</string>
+    <string name="browser_input_requested">요청된 입력</string>
+    <string name="conversation_browser_session_open">실시간 · 뷰어 열기</string>
 </resources>

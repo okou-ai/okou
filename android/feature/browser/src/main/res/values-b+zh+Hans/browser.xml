@@ -8,13 +8,11 @@
     <string name="conversation_browser_allow_failed">无法允许云浏览器访问。</string>
     <string name="conversation_browser_allowed">已允许使用云浏览器</string>
     <string name="conversation_browser_session_title">云端浏览器</string>
-    <string name="conversation_browser_session_live">运行中</string>
     <string name="conversation_browser_session_stopped">已停止</string>
     <string name="conversation_browser_session_authorization">需要授权</string>
     <string name="conversation_browser_session_read_failed">无法加载浏览器详情。</string>
     <string name="conversation_browser_session_loading">正在加载浏览器详情…</string>
     <string name="browser_input_title">浏览器输入请求</string>
-    <string name="browser_input_enter">填写信息</string>
     <string name="browser_input_apply">应用输入</string>
     <string name="browser_input_expired">此浏览器输入请求已过期。</string>
     <string name="browser_input_write_failed">无法更新请求。请重试。</string>
@@ -45,4 +43,8 @@
     <string name="browser_input_choose_date">选择日期</string>
     <string name="browser_input_choose_time">选择时间</string>
     <string name="browser_input_picker_confirm">确定</string>
+    <string name="browser_input_website">网站</string>
+    <string name="browser_input_private_note">内容会直接填入浏览器表单，不会发送到聊天。</string>
+    <string name="browser_input_requested">需要填写的内容</string>
+    <string name="conversation_browser_session_open">运行中 · 打开查看器</string>
 </resources>

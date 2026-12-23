@@ -5,7 +5,6 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.artifacts.ArtifactImageFiles
-import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
 import android.util.Base64
@@ -19,17 +18,12 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertWidthIsEqualTo
@@ -198,25 +192,21 @@ class BrowserSessionCardTest {
                 compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
                 release.countDown()
                 compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-                compose.waitUntilAtLeastOneExists(hasText("Current browser"), 5_000)
-                val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
-                assertStatusColor("Live", colors.primary)
-                compose
-                    .onNodeWithTag("browser-session-header", useUnmergedTree = true)
-                    .assertHeightIsEqualTo(64.dp)
-                val trailingIcon =
-                    compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
-                trailingIcon.assertWidthIsEqualTo(20.dp).assertHeightIsEqualTo(20.dp)
-                assertTrue(
-                    "Browser trailing icon should render in the trailing value colour",
-                    OkouLightColors.trailingValue.toArgb() in
-                        trailingIcon.captureToImage().toPixelMap().buffer,
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Current browser", substring = true),
+                    5_000,
                 )
+                val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
+                assertStatusColor("Live · Open viewer · Current browser", colors.onSurfaceVariant)
+                // Without a screenshot the card is its heading alone, at the media card's width.
                 compose
                     .onNodeWithTag("browser-session-card")
                     .assertWidthIsEqualTo(480.dp)
-                    .assertHeightIsEqualTo(364.dp)
-                compose.onNodeWithText("Old browser").assertDoesNotExist()
+                    .assertHeightIsAtLeast(48.dp)
+                compose
+                    .onAllNodesWithTag("browser-session-screenshot", useUnmergedTree = true)
+                    .assertCountEquals(0)
+                compose.onNodeWithText("Old browser", substring = true).assertDoesNotExist()
             }
         }
     }
@@ -303,7 +293,10 @@ class BrowserSessionCardTest {
                             ChatChanges(browserSessionThreads = setOf(BROWSER_TEST_THREAD)),
                         ),
                     )
-                    compose.waitUntilAtLeastOneExists(hasText(name), 5_000)
+                    compose.waitUntilAtLeastOneExists(
+                        hasText(name, substring = true),
+                        5_000,
+                    )
                 }
                 SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                     ArtifactImageFiles(::testImageContext, transfers).use { images ->
@@ -313,7 +306,10 @@ class BrowserSessionCardTest {
                             images = images,
                             release = secondResumeRelease,
                         ) {
-                            compose.waitUntilAtLeastOneExists(hasText("Unsafe shot"), 5_000)
+                            compose.waitUntilAtLeastOneExists(
+                                hasText("Unsafe shot", substring = true),
+                                5_000,
+                            )
                             screenshotNodes().assertCountEquals(0)
                             assertEquals(0, recordedImages.size)
 
@@ -329,7 +325,10 @@ class BrowserSessionCardTest {
                             currentShot.set(rotatedFirst)
                             compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
                             compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-                            compose.waitUntilAtLeastOneExists(hasText("Rotated shot"), 5_000)
+                            compose.waitUntilAtLeastOneExists(
+                                hasText("Rotated shot", substring = true),
+                                5_000,
+                            )
                             screenshotNode().assertIsDisplayed()
                             assertEquals(1, recordedImages.size)
 
@@ -412,9 +411,6 @@ class BrowserSessionCardTest {
             ) {
                 assertStatusColor("Couldn’t load browser details.", colors.onSurfaceVariant)
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
-                compose
-                    .onAllNodesWithTag("browser-session-skeleton", useUnmergedTree = true)
-                    .assertCountEquals(0)
                 compose.onNodeWithTag("browser-session-card").performClick()
                 assertOpenedBrowser()
 
@@ -439,7 +435,7 @@ class BrowserSessionCardTest {
                     ),
                 )
                 compose.waitUntilAtLeastOneExists(hasText("Authorization required"), 5_000)
-                assertStatusColor("Authorization required", colors.error)
+                assertStatusColor("Authorization required", colors.onSurfaceVariant)
                 compose.onNodeWithTag("browser-session-card").performClick()
                 assertOpenedBrowser()
 
@@ -456,7 +452,7 @@ class BrowserSessionCardTest {
     @Test
     @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun headerHeightStaysStableAtDoubleFontScaleBetweenSkeletonAndLoadedStatus() {
+    fun cardHeightStaysStableAtDoubleFontScaleBetweenLoadingAndLoadedStatus() {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         BrowserHttpFixture().use { api ->
@@ -482,34 +478,13 @@ class BrowserSessionCardTest {
                 },
             ) {
                 compose.waitUntil(5_000) { entered.count == 0L }
-                compose.waitUntil(5_000) {
-                    compose
-                        .onAllNodesWithTag("browser-session-skeleton", useUnmergedTree = true)
-                        .fetchSemanticsNodes()
-                        .isNotEmpty()
-                }
-                compose
-                    .onNodeWithTag("browser-session-skeleton", useUnmergedTree = true)
-                    .assert(
-                        SemanticsMatcher.expectValue(
-                            SemanticsProperties.ContentDescription,
-                            listOf("Loading browser details…"),
-                        ),
-                    )
-                val skeletonHeight =
-                    compose
-                        .onNodeWithTag("browser-session-header", useUnmergedTree = true)
-                        .getUnclippedBoundsInRoot()
-                        .height
+                compose.waitUntilAtLeastOneExists(hasText("Loading browser details…"), 5_000)
+                val card = compose.onNodeWithTag("browser-session-card")
+                val loadingHeight = card.getUnclippedBoundsInRoot().height
 
                 release.countDown()
-                compose.waitUntilAtLeastOneExists(hasText("Live"), 5_000)
-                val loadedHeight =
-                    compose
-                        .onNodeWithTag("browser-session-header", useUnmergedTree = true)
-                        .getUnclippedBoundsInRoot()
-                        .height
-                assertEquals(skeletonHeight, loadedHeight)
+                compose.waitUntilAtLeastOneExists(hasText("Live", substring = true), 5_000)
+                assertEquals(loadingHeight, card.getUnclippedBoundsInRoot().height)
             }
         }
     }
@@ -575,7 +550,10 @@ class BrowserSessionCardTest {
                                 }
                             },
                         ) {
-                            compose.waitUntilAtLeastOneExists(hasText("Live"), 5_000)
+                            compose.waitUntilAtLeastOneExists(
+                                hasText("Live", substring = true),
+                                5_000,
+                            )
                             compose.waitUntil(
                                 "Expected screenshot download; recorded=${recordedImages.size}",
                                 5_000,

@@ -1,10 +1,12 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.ContentEmpty
+import ai.okou.android.ContentEmptyIcon
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedback
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.GeistFontFamily
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
@@ -14,7 +16,6 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouNavDisplay
-import ai.okou.android.OkouStatusBadge
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.SegmentedRowPosition
@@ -24,17 +25,29 @@ import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceFormPaneLayout
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchGroupHeading
-import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.actions.OkouButtonDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouDirectoryCard
+import ai.okou.android.designsystem.components.listsandrows.OkouInsetDivider
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.okouSurfaceCardSlice
+import ai.okou.android.designsystem.components.statusandfeedback.OkouAttentionLabel
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.designsystem.foundations.okouTitle3
 import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.workflows.R
+import ai.okou.android.pageBottomInset
+import ai.okou.android.pageGround
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
@@ -61,17 +74,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -108,7 +119,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -119,7 +129,6 @@ private const val RULE_EDITOR_FOCUS_PREFIX = "rule:"
 private const val WORKFLOW_CATALOG_HEADER = "workflow_catalog_header"
 private const val WORKFLOW_CREATE_ERROR = "workflow_create_error"
 private const val WORKFLOW_GROUP_SHARED = "workflow_group_shared"
-private val workflowDirectoryListPadding = PaddingValues(bottom = workspaceHubListBottomPadding)
 
 @Composable
 fun WorkflowScopeFilterButton(
@@ -342,7 +351,7 @@ fun WorkflowDetailHost(
             } else {
                 null
             }
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
             if (!wide || editor != null) {
                 WorkspaceDetailTopBar(
                     title =
@@ -474,7 +483,10 @@ private fun WorkflowCatalogHeaderRow(
             onCreateFocusRestored,
         )
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp),
+        Modifier.fillMaxWidth()
+            .heightIn(min = 48.dp)
+            // The text button's own 12dp completes the page's 16dp edge.
+            .padding(start = OkouSpace.lg, end = OkouSpace.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -496,7 +508,7 @@ private fun WorkflowCatalogHeaderRow(
                 Icon(
                     painterResource(UiR.drawable.okou_ic_add),
                     null,
-                    Modifier.size(ButtonDefaults.IconSize),
+                    Modifier.size(OkouButtonDefaults.IconSize),
                 )
             },
         )
@@ -726,7 +738,10 @@ fun WorkflowCatalogBody(
                             )
                         }
                         WorkflowReadFailureContent(
-                            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
+                            Modifier.weight(1f)
+                                .fillMaxWidth()
+                                .pageBottomInset()
+                                .padding(horizontal = 16.dp),
                         )
                     }
                 catalog == null && startupRecovery != null ->
@@ -752,15 +767,16 @@ fun WorkflowCatalogBody(
                             WorkflowDirectorySkeleton()
                         }
                     }
-                else ->
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val listPadding =
-                            if (hideCatalogHeader) {
-                                PaddingValues(bottom = workspaceSearchEmptyBottomPadding)
-                            } else workflowDirectoryListPadding
+                else -> {
+                    val bottomInset = rememberPageBottomInset()
+                    BoxWithConstraints(Modifier.fillMaxSize().then(bottomInset.modifier)) {
+                        val bottomPadding =
+                            if (hideCatalogHeader) workspaceSearchEmptyBottomPadding
+                            else workspaceHubListBottomPadding
                         val viewport =
                             (maxHeight -
-                                    listPadding.calculateBottomPadding() -
+                                    bottomPadding -
+                                    bottomInset.height -
                                     if (hideCatalogHeader) 0.dp else 48.dp)
                                 .coerceAtLeast(0.dp)
                         @Composable
@@ -777,7 +793,7 @@ fun WorkflowCatalogBody(
                         LazyColumn(
                             Modifier.fillMaxSize(),
                             state = position,
-                            contentPadding = listPadding,
+                            contentPadding = bottomInset.contentPadding(bottom = bottomPadding),
                             userScrollEnabled = inputEnabled,
                         ) {
                             if (!hideCatalogHeader) {
@@ -839,7 +855,6 @@ fun WorkflowCatalogBody(
                                                 row.id == selectedId,
                                                 canNavigate,
                                                 SegmentedRowPosition(index, privateRows.size),
-                                                topOffset = 0.dp,
                                                 modifier = rowModifier(row.id),
                                                 onSelect = { onSelect(row.id) },
                                             )
@@ -865,7 +880,6 @@ fun WorkflowCatalogBody(
                                                 row.id == selectedId,
                                                 canNavigate,
                                                 SegmentedRowPosition(index, sharedRows.size),
-                                                topOffset = 0.dp,
                                                 modifier = rowModifier(row.id),
                                                 onSelect = { onSelect(row.id) },
                                             )
@@ -880,7 +894,6 @@ fun WorkflowCatalogBody(
                                             row.id == selectedId,
                                             canNavigate,
                                             SegmentedRowPosition(index, rows.size),
-                                            topOffset = 0.dp,
                                             modifier = rowModifier(row.id),
                                             onSelect = { onSelect(row.id) },
                                         )
@@ -889,12 +902,13 @@ fun WorkflowCatalogBody(
                             }
                         }
                     }
+                }
             }
             key(scope, keyword) {
                 WorkflowReadFeedbackHost(
                     readNotices,
                     announced,
-                    Modifier.align(Alignment.BottomCenter),
+                    Modifier.align(Alignment.BottomCenter).pageBottomInset(),
                 )
             }
         }
@@ -952,7 +966,7 @@ private fun WorkflowEmpty(
                         ),
                     onClick = { if (hasQuery) reset() else onScope(WorkflowScope.All) },
                     enabled = enabled,
-                    treatment = OkouActionTreatment.Text,
+                    treatment = OkouActionTreatment.Outline,
                 )
             }
         }
@@ -965,6 +979,7 @@ private fun WorkflowEmpty(
             else {
                 { WorkflowNotice(accessFeedback, PaddingValues(bottom = 12.dp)) }
             },
+        icon = if (hasQuery || scoped) ContentEmptyIcon else UiR.drawable.okou_ic_account_tree,
         action = recovery,
     )
 }
@@ -976,12 +991,11 @@ private fun WorkflowRow(
     connections: Set<String>?,
     selected: Boolean,
     enabled: Boolean,
-    segmented: SegmentedRowPosition,
-    topOffset: Dp,
+    position: SegmentedRowPosition,
     modifier: Modifier,
     onSelect: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val okouColors = LocalOkouColors.current
     val sources = remember(rules) { rules.orEmpty().map { it.source }.distinct() }
     val glyph = sources.singleOrNull()?.icon ?: UiR.drawable.okou_ic_account_tree
     val scope =
@@ -995,40 +1009,41 @@ private fun WorkflowRow(
             sources.isEmpty() -> stringResource(R.string.workflow_manual)
             else -> sources.map { stringResource(it.label) }.joinToString(" · ")
         }
-    WorkspaceToolDirectoryRow(
+    OkouDirectoryCard(
         title = workflowDisplayTitle(item.name, item.displayName),
         selected = selected,
         onClick = onSelect,
         modifier = modifier.testTag("workflow_row_${item.id}"),
         enabled = enabled,
-        segmented = segmented,
-        topOffset = topOffset,
-        leading = { Icon(painterResource(glyph), null, Modifier.size(20.dp)) },
+        position = position,
+        mark = { Icon(painterResource(glyph), null, Modifier.size(OkouIconSize.standard)) },
     ) {
-        Column {
-            item.description
-                ?.takeIf { it.isNotBlank() }
-                ?.let {
-                    Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            val enabledCount = rules.orEmpty().count { it.enabled }
-            val status =
-                when {
-                    rules.orEmpty().any { it.needsConnection(connections) } ->
-                        stringResource(R.string.workflow_needs_connection) to colors.error
-                    enabledCount > 0 ->
+        item.description
+            ?.takeIf { it.isNotBlank() }
+            ?.let {
+                Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        val enabledCount = rules.orEmpty().count { it.enabled }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
+            Text(listOfNotNull(scope, trigger).joinToString(" · "))
+            when {
+                rules.orEmpty().any { it.needsConnection(connections) } ->
+                    OkouAttentionLabel(stringResource(R.string.workflow_needs_connection))
+                // Amber is kept for a primary commit; a live state is status green.
+                enabledCount > 0 ->
+                    WorkflowStatus(
                         pluralStringResource(
                             R.plurals.workflow_enabled_count,
                             enabledCount,
                             enabledCount,
-                        ) to colors.primary
-                    !rules.isNullOrEmpty() ->
-                        stringResource(R.string.workflow_paused) to colors.onSurfaceVariant
-                    else -> null
-                }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(listOfNotNull(scope, trigger).joinToString(" · "))
-                status?.let { OkouStatusBadge(it.first, it.second, LocalContentColor.current) }
+                        ),
+                        okouColors.success,
+                    )
+                !rules.isNullOrEmpty() ->
+                    WorkflowStatus(
+                        stringResource(R.string.workflow_paused),
+                        okouColors.quietMark,
+                    )
             }
         }
     }
@@ -1127,7 +1142,7 @@ private fun WorkflowDetailPane(
                 (topClearance > 0 && visible.offset < topClearance) ||
                 visible.offset + visible.size > layout.viewportEndOffset
         ) {
-            // The workflow header, tabs and Trigger rules heading precede the rule rows.
+            // The workflow header, the tabs and the section heading precede the automations.
             val rulesStart = if (connectionFeedback == null) 3 else 4
             position.scrollToItem(rulesStart + targetRuleIndex, scrollOffset = -topClearance)
         }
@@ -1234,24 +1249,32 @@ private fun WorkflowDetailPane(
                                     )
                                 }
                             }
-                        items(detail.automations, key = { it.id }) { rule ->
-                            Column(bodyFade) {
-                                WorkflowRuleRow(
-                                    rule = rule,
-                                    namedSource = namedSources[rule.id],
-                                    state = state,
-                                    actionsEnabled = actionsEnabled && !handoffPending,
-                                    timezone = timezone,
-                                    onEdit = onEdit,
-                                    restoreEditorFocus = ruleRevealed && targetRuleId == rule.id,
-                                    onEditorFocusRestored = onEditorFocusRestored,
-                                    onToggle = onToggle,
-                                    onViewConnection = onViewConnection,
-                                    restoreConnectionFocus = connectionReturn?.ruleId == rule.id,
-                                    onConnectionFocusRestored = onConnectionFocusRestored,
-                                )
-                                if (detail.automations.lastOrNull()?.id != rule.id)
-                                    HorizontalDivider()
+                        itemsIndexed(detail.automations, key = { _, rule -> rule.id }) { index, rule
+                            ->
+                            // One card for all of them, each still its own list item.
+                            Column(
+                                bodyFade.okouSurfaceCardSlice(index, detail.automations.size),
+                            ) {
+                                if (index > 0)
+                                    OkouInsetDivider(startInset = OkouListDefaults.DividerInset)
+                                Box(Modifier.padding(horizontal = OkouListDefaults.RowEdge)) {
+                                    WorkflowRuleRow(
+                                        rule = rule,
+                                        namedSource = namedSources[rule.id],
+                                        state = state,
+                                        actionsEnabled = actionsEnabled && !handoffPending,
+                                        timezone = timezone,
+                                        onEdit = onEdit,
+                                        restoreEditorFocus =
+                                            ruleRevealed && targetRuleId == rule.id,
+                                        onEditorFocusRestored = onEditorFocusRestored,
+                                        onToggle = onToggle,
+                                        onViewConnection = onViewConnection,
+                                        restoreConnectionFocus =
+                                            connectionReturn?.ruleId == rule.id,
+                                        onConnectionFocusRestored = onConnectionFocusRestored,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1322,12 +1345,13 @@ private fun WorkflowUseBar(
     onFocusRestored: () -> Unit = {},
     onUse: (Boolean) -> Unit,
 ) {
-    HorizontalDivider()
     Column(
         Modifier.fillMaxWidth()
-            .padding(horizontal = workspaceDetailHorizontalInset(wide))
-            .padding(top = 8.dp, bottom = 10.dp),
-        horizontalAlignment = if (wide) Alignment.End else Alignment.CenterHorizontally,
+            .padding(
+                horizontal = workspaceDetailHorizontalInset(wide),
+                vertical = OkouSpace.sm,
+            ),
+        horizontalAlignment = Alignment.End,
     ) {
         if (notice != null) WorkflowNotice(notice, PaddingValues(bottom = 8.dp))
         val actionFocus = rememberWorkflowReturnFocus(restoreFocus, enabled, onFocusRestored)
@@ -1336,10 +1360,7 @@ private fun WorkflowUseBar(
             { onUse(actionFocus.keyboardFocused) },
             enabled = enabled && !pending,
             pending = enabled && pending,
-            modifier =
-                actionFocus.modifier
-                    .then(if (wide) Modifier else Modifier.fillMaxWidth())
-                    .testTag("workflow_use"),
+            modifier = actionFocus.modifier.testTag("workflow_use"),
         )
     }
 }
@@ -1347,28 +1368,34 @@ private fun WorkflowUseBar(
 @Composable
 private fun WorkflowDetailHeader(detail: WorkflowDetail) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.padding(bottom = 20.dp)) {
+    Column(Modifier.padding(bottom = OkouSpace.xl)) {
+        // The page's subject, as iOS titles a detail (Title 3, semibold).
         Text(
             workflowDisplayTitle(detail.name, detail.displayName),
             Modifier.semantics { heading() }.testTag("workflow_detail_title"),
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+            style = workflowDetailTitleStyle(),
         )
         detail.description
             ?.takeIf { it.isNotBlank() }
-            ?.let { Text(it, Modifier.padding(top = 8.dp), style = workflowBodyStyle()) }
+            ?.let {
+                Text(
+                    it,
+                    Modifier.padding(top = OkouSpace.sm),
+                    color = colors.onSurfaceVariant,
+                    style = workflowBodyStyle(),
+                )
+            }
         FlowRow(
-            Modifier.padding(top = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.padding(top = OkouSpace.md),
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+            verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
+            // A neutral fill on white, never a tonal tint.
             Text(
                 "/${detail.name}",
-                Modifier.background(
-                        colors.surfaceContainerHigh,
-                        RoundedCornerShape(8.dp),
-                    )
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                Modifier.background(colors.surfaceContainerHigh, MaterialTheme.shapes.small)
+                    .padding(horizontal = OkouSpace.sm, vertical = OkouSpace.xs),
                 color = colors.onSurface,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -1390,16 +1417,17 @@ private fun WorkflowDetailHeader(detail: WorkflowDetail) {
 @Composable
 private fun WorkflowSectionHeader(label: Int, action: (@Composable () -> Unit)? = null) {
     FlowRow(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().padding(bottom = OkouSpace.sm),
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
+        // iOS `okouSectionHeader()`: subheadline medium in the text colour.
         Text(
             stringResource(label),
             Modifier.weight(1f).semantics { heading() },
-            style = workflowBodyStyle(),
-            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleSmall,
         )
         action?.invoke()
     }
@@ -1527,4 +1555,27 @@ internal fun WorkflowNotice(label: Int, padding: PaddingValues = PaddingValues(v
     ContentReadFeedback(label, Modifier.padding(padding))
 }
 
+@Composable
+internal fun WorkflowStatus(
+    label: String,
+    color: Color,
+    textColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    // iOS `ComputerStatus`: a 6 dp status dot beside a footnote that names the state.
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.six),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(OkouSpace.six).background(color, CircleShape))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = textColor,
+        )
+    }
+}
+
 @Composable internal fun workflowBodyStyle() = MaterialTheme.typography.bodyLarge
+
+/** iOS Title 3: the subject of a detail or an editor page. */
+internal fun workflowDetailTitleStyle() = okouTitle3(GeistFontFamily)

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="approval_permissions_requested">Izin yang diminta</string>
+    <string name="approval_connector_permissions">Izin %1$s</string>
+    <string name="approval_permission_request">Permintaan izin</string>
+    <string name="approval_service">Layanan</string>
+    <string name="approval_permission">Izin</string>
+    <string name="approval_endpoint">Endpoint</string>
+    <string name="approval_member">Anggota</string>
+</resources>

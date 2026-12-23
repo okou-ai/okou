@@ -123,9 +123,6 @@
       "okou_ic_keyboard": "keyboard",
       "okou_ic_terminal": "terminal"
     },
-    "feature/connectors": {
-      "ic_shield_check": "shield-check"
-    },
     "feature/settings": {
       "okou_ic_add_photo_alternate": "image-plus",
       "okou_ic_brightness_6": "sun-moon",

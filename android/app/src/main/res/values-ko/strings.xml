@@ -78,7 +78,6 @@
     <string name="elicitation_answer">응답</string>
     <string name="elicitation_decline">거절</string>
     <string name="elicitation_decline_answer">응답 거부</string>
-    <string name="elicitation_cancel_request">요청 취소</string>
     <string name="elicitation_submit">제출</string>
     <string name="elicitation_skip_all">모두 건너뛰기</string>
     <string name="elicitation_write_in">또는 직접 답변 입력</string>

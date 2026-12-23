@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="approval_permissions_requested">Permissões solicitadas</string>
+    <string name="approval_connector_permissions">Permissões de %1$s</string>
+    <string name="approval_permission_request">Solicitação de permissão</string>
+    <string name="approval_service">Serviço</string>
+    <string name="approval_permission">Permissão</string>
+    <string name="approval_endpoint">Endpoint</string>
+    <string name="approval_member">Membro</string>
+</resources>

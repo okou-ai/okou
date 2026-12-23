@@ -11,7 +11,6 @@
     <string name="chat_remote_service_forward">Forward any reachable TCP port</string>
     <string name="chat_remote_service_desktop">Remote desktop</string>
     <string name="chat_remote_service_resources">Resources</string>
-    <string name="chat_remote_review">Review</string>
     <string name="chat_remote_fortnight">14 days</string>
     <plurals name="chat_remote_devices">
         <item quantity="one">%1$d device</item>
@@ -22,11 +21,10 @@
         <item quantity="other">%1$d permissions</item>
     </plurals>
     <string name="computers_quota_value" translatable="false">%1$d / %2$d</string>
-    <string name="computers_software_version" translatable="false">%1$s v%2$s</string>
+    <string name="computers_software_version" translatable="false">%1$s %2$s</string>
     <string name="computers_version_upgrade" translatable="false">v%1$s → v%2$s</string>
-    <string name="computers_title">Computers</string>
     <string name="computers_filter">Filter computers</string>
-    <string name="computers_scope_mine">My devices</string>
+    <string name="computers_scope_mine">My computers</string>
     <string name="computers_setup_mac" translatable="false">Mac</string>
     <string name="computers_setup_linux" translatable="false">Linux</string>
     <string name="computers_connect">Connect</string>
@@ -41,12 +39,12 @@
     <string name="computers_setup_login_linux">Run the login command and open the link it prints. Use the same account and workspace as on your phone.</string>
     <string name="computers_setup_service">Install and start the systemd user service.</string>
     <string name="computers_setup_foreground">Without a systemd user service, run this instead and keep the terminal open.</string>
-    <string name="computers_setup_headless">Computers without a graphical desktop offer Remote terminal only.</string>
+    <string name="computers_setup_headless">Computers without a graphical desktop only offer Terminal.</string>
     <string name="computers_setup_copy_command">Copy command %1$s</string>
     <string name="computers_setup_copied">Copied</string>
     <string name="computers_setup_copy_failed">Couldn’t copy. Try again.</string>
     <string name="computers_setup_check">Check connection</string>
-    <string name="computers_setup_no_result">No new computer found. Check your workspace and try again.</string>
+    <string name="computers_setup_no_result">No new computer found. Check the workspace and try again.</string>
     <string name="computers_setup_check_failed">Couldn’t check the connection. Try again.</string>
     <string name="computers_setup_found">Newly linked computers</string>
     <string name="computers_scope_shared">Shared with me</string>
@@ -55,7 +53,7 @@
     <string name="computers_load_failed">Couldn’t load computers</string>
     <string name="computers_load_failed_notice">Couldn’t load computers.</string>
     <string name="computers_unavailable">This computer is unavailable.</string>
-    <string name="computers_empty_mine">No computers linked yet</string>
+    <string name="computers_empty_mine">Connect your first computer</string>
     <string name="computers_empty_shared">No shared computers</string>
     <string name="computers_show_all">Show all computers</string>
     <string name="computers_empty_search">No matching computers</string>
@@ -76,11 +74,10 @@
     <string name="computers_cloud_loading">Loading cloud computer status</string>
     <string name="computers_status_online">Online</string>
     <string name="computers_status_offline">Offline</string>
-    <string name="computers_status_shared">Shared with you</string>
+    <string name="computers_status_shared">Shared with me</string>
     <string name="computers_last_seen">Last seen %1$s</string>
     <string name="computers_update_available">Update available</string>
     <string name="computers_updating">Updating…</string>
-    <string name="computers_software_section">Software</string>
     <string name="computers_product_desktop">Okou Desktop</string>
     <string name="computers_product_node">Okou Node</string>
     <string name="computers_update_action">Update</string>
@@ -91,28 +88,26 @@
     <string name="computers_update_manual_desktop">Update Okou Desktop directly from the app on this computer.</string>
     <string name="computers_update_manual_node">Update Okou Node directly on this computer.</string>
     <string name="computers_agent_access">Agent access</string>
-    <string name="computers_policy_stop_and_ask">Stop access and ask each time</string>
+    <string name="computers_policy_stop_and_ask">Stop access and ask every time</string>
     <string name="computers_policy_allow_14d">Allow for 14 days</string>
     <string name="computers_policy_allow_30d">Allow for 30 days</string>
-    <string name="computers_policy_active">Access active</string>
+    <string name="computers_policy_active">Partial access</string>
     <string name="computers_policy_blocked">Blocked</string>
     <string name="computers_policy_block">Block access</string>
     <string name="computers_policy_stop_network">Stop network access</string>
     <string name="computers_sharing">Sharing</string>
-    <string name="computers_sharing_organization">Whole organization</string>
-    <string name="computers_sharing_specific_members">Specific members</string>
+    <string name="computers_sharing_organization">Workspace</string>
+    <string name="computers_sharing_specific_members">Selected members</string>
     <string name="computers_sharing_choose_members">Choose members</string>
     <string name="computers_sharing_no_members">No other workspace members yet.</string>
     <string name="computers_sharing_members_failed">Couldn’t load members</string>
     <string name="computers_sharing_loading_members">Loading members</string>
-    <string name="computers_connections_section">Connections</string>
-    <string name="computers_connections_empty">No connections</string>
-    <string name="computers_rename">Rename</string>
+    <string name="computers_rename">Rename computer</string>
     <string name="computers_rename_label">Computer name</string>
     <string name="computers_rename_too_long">Name is too long.</string>
     <string name="computers_delete">Delete computer</string>
-    <string name="computers_delete_title">Delete computer?</string>
-    <string name="computers_delete_body">Deleting “%1$s” revokes agent access from this workspace.</string>
+    <string name="computers_delete_title">Delete %1$s?</string>
+    <string name="computers_delete_body">This permanently deletes the computer and all its connections.</string>
     <string name="computers_feedback_access_limit">Choose a shorter access duration.</string>
     <string name="computers_feedback_revocation_pending">Still closing previous access. Try again shortly.</string>
     <string name="computers_feedback_policy_failed">Couldn’t save the access policy change.</string>
@@ -124,12 +119,12 @@
         <item quantity="one">%d member</item>
         <item quantity="other">%d members</item>
     </plurals>
-    <string name="computer_viewer_terminal">Remote terminal</string>
+    <string name="computer_viewer_terminal">Terminal</string>
     <string name="computer_viewer_connecting">Connecting…</string>
     <string name="computer_viewer_disconnected">Disconnected</string>
     <string name="computer_viewer_reconnect">Reconnect</string>
     <string name="computer_viewer_denied">You don’t have access to this session.</string>
-    <string name="computer_viewer_unsupported">This device can’t open this type of session.</string>
+    <string name="computer_viewer_unsupported">This computer can’t open this type of session.</string>
     <string name="computer_viewer_offline">This computer is offline.</string>
     <string name="computer_viewer_watching">View only</string>
     <string name="computer_viewer_control">In control</string>
@@ -148,9 +143,35 @@
     <string name="computer_viewer_display_waiting">Waiting for a display…</string>
     <string name="computer_viewer_fullscreen">Fullscreen</string>
     <string name="computer_viewer_exit_fullscreen">Exit fullscreen</string>
-    <string name="computer_viewer_fit">Fit to screen</string>
+    <string name="computer_viewer_fit">Fit</string>
     <string name="computer_viewer_keyboard">Keyboard</string>
-    <string name="computer_viewer_touchpad">Touchpad</string>
-    <string name="computer_viewer_touchpad_help">Tap to click, hold to right-click, or scroll with two fingers.</string>
+    <string name="computer_viewer_touchpad">Trackpad</string>
+    <string name="computer_viewer_touchpad_help">Slide to move, tap to click, hold for right-click.</string>
     <string name="computer_viewer_mac_touchpad_help">Hold to drag. Tap with two fingers to right-click. Swipe with three to switch desktops.</string>
+    <string name="computers_empty_detail">View your desktop, use a terminal or let your agent work on your computer.</string>
+    <string name="computers_no_connection">No connection</string>
+    <string name="computers_status_unavailable">Status unavailable</string>
+    <string name="computers_policy_always_allowed">Always allowed</string>
+    <string name="computers_policy_until">Until %1$s</string>
+    <string name="computers_network_access">Network access</string>
+    <string name="computers_computer_access">Computer access</string>
+    <string name="computers_access_note">This setting applies to the agent across your chats. You can still use the computer yourself.</string>
+    <string name="computers_access_title">Allow agent access?</string>
+    <string name="computers_access_scope">Across your chats, the agent can use this computer’s available controls, including commands, files, desktop and resource usage. Network access won’t change.</string>
+    <string name="computers_access_confirm">Confirm access</string>
+    <string name="computers_access_other_duration">Choose a different duration</string>
+    <string name="computers_details">Computer details</string>
+    <string name="computers_connection_details">Connection details</string>
+    <string name="computers_system">System</string>
+    <string name="computers_client">Client</string>
+    <string name="computers_last_seen_label">Last seen</string>
+    <string name="computers_manage">Manage computer</string>
+    <string name="computers_help_update">Update Okou on this computer to connect.</string>
+    <string name="computers_help_offline">Keep the computer awake, connected to the internet and running Okou. Then check again.</string>
+    <string name="computers_help_no_sessions">Desktop and Terminal are unavailable on this computer.</string>
+    <string name="computer_viewer_desktop">Desktop</string>
+    <string name="computer_viewer_zoom">Zoom</string>
+    <string name="chat_remote_device">Device</string>
+    <string name="chat_remote_scope">Access scope</string>
+    <string name="chat_remote_all_chats">Allow across your chats.</string>
 </resources>

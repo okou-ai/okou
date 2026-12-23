@@ -6,19 +6,29 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.OkouSkeletonBlock
-import ai.okou.android.SegmentedRowPosition
+import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
+import ai.okou.android.designsystem.components.selectionandinput.OkouSegment
+import ai.okou.android.designsystem.components.selectionandinput.OkouSegmentControl
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,15 +36,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -50,7 +56,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import kotlin.time.Instant
@@ -134,27 +139,29 @@ internal fun ComputerSetupSheet(
             full -> SetupText(stringResource(R.string.computers_setup_limit))
             else -> {
                 if (linked.isNotEmpty()) {
-                    Text(
+                    OkouSectionHeader(
                         stringResource(R.string.computers_setup_found),
-                        Modifier.padding(vertical = 8.dp).semantics {
-                            heading()
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                        style = MaterialTheme.typography.titleSmall,
+                        Modifier.padding(
+                                top = OkouSpace.sm,
+                                bottom = OkouListDefaults.HeaderSpacing,
+                            )
+                            .semantics { liveRegion = LiveRegionMode.Polite },
                     )
-                    linked.forEachIndexed { index, device ->
-                        ComputerDirectoryRow(
-                            device = device,
-                            presence = state.presenceFor(device),
-                            hasUpdate = state.hasAvailableUpdate(device),
-                            updating = state.isUpdating(device),
-                            now = now,
-                            dates = dates,
-                            selected = false,
-                            segmented = SegmentedRowPosition(index, linked.size),
-                            modifier = Modifier.testTag("computer-setup-result-${device.id}"),
-                            onClick = { onSelect(device) },
-                        )
+                    SettingsGroup {
+                        linked.forEachIndexed { index, device ->
+                            if (index > 0)
+                                SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                            ComputerDirectoryRow(
+                                device = device,
+                                presence = state.presenceFor(device),
+                                hasUpdate = state.hasAvailableUpdate(device),
+                                updating = state.isUpdating(device),
+                                now = now,
+                                dates = dates,
+                                modifier = Modifier.testTag("computer-setup-result-${device.id}"),
+                                onClick = { onSelect(device) },
+                            )
+                        }
                     }
                 }
                 ComputerSetupInstructions(setup.linux, model::selectSetupSystem, onCopy)
@@ -192,6 +199,7 @@ private fun SetupActions(
                 Text(
                     stringResource(status),
                     Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    // As iOS: the result of a check is a quiet note, never red.
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -214,29 +222,27 @@ private fun SetupActions(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ComputerSetupInstructions(
     linux: Boolean,
     onSelectLinux: (Boolean) -> Unit,
     onCopy: (String) -> Unit,
 ) {
-    PrimaryTabRow(selectedTabIndex = if (linux) 1 else 0) {
-        Tab(
-            selected = !linux,
-            onClick = { onSelectLinux(false) },
-            text = { Text(stringResource(R.string.computers_setup_mac)) },
-        )
-        Tab(
-            selected = linux,
-            onClick = { onSelectLinux(true) },
-            text = { Text(stringResource(R.string.computers_setup_linux)) },
-        )
-    }
+    // iOS chooses the system with a segmented picker.
+    OkouSegmentControl(
+        options =
+            listOf(
+                OkouSegment(false, stringResource(R.string.computers_setup_mac)),
+                OkouSegment(true, stringResource(R.string.computers_setup_linux)),
+            ),
+        selection = linux,
+        onSelect = onSelectLinux,
+    )
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = OkouSpace.lg),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
     ) {
+        ComputerSetupPicture(linux, Modifier.align(Alignment.CenterHorizontally))
         if (linux) {
             SetupText(stringResource(R.string.computers_setup_install_linux))
             SetupCommand("curl -fsSL https://node.okou.ai | sh", onCopy)
@@ -261,7 +267,7 @@ private fun ComputerSetupInstructions(
                     Icon(
                         painterResource(UiR.drawable.okou_ic_content_copy),
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(OkouIconSize.inline),
                     )
                 },
                 onClick = {
@@ -295,22 +301,24 @@ private fun SetupText(text: String) {
     )
 }
 
+/** A command as the iOS code block draws it: the neutral fill, a hairline and the small corner. */
 @Composable
 private fun SetupCommand(command: String, onCopy: (String) -> Unit) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(12.dp),
+        color = LocalOkouColors.current.fillHover,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(OkouSpace.hairline, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp),
+            Modifier.fillMaxWidth().padding(start = OkouSpace.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 command,
-                Modifier.weight(1f).padding(vertical = 8.dp),
+                Modifier.weight(1f).padding(vertical = OkouSpace.sm),
                 style =
                     MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = OkouMonoFontFamily,
                         textDirection = TextDirection.Ltr,
                     ),
             )
@@ -319,6 +327,8 @@ private fun SetupCommand(command: String, onCopy: (String) -> Unit) {
                     painterResource(UiR.drawable.okou_ic_content_copy),
                     contentDescription =
                         stringResource(R.string.computers_setup_copy_command, command),
+                    modifier = Modifier.size(OkouIconSize.inline),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

@@ -851,8 +851,8 @@ class CustomConnectorManagementUiTest {
             compose.waitTag(rowTag)
             compose.onNodeWithTag(rowTag).performClick()
             compose.waitTag("connector-detail")
-            compose.waitText("Connect account")
-            compose.onNodeWithText("Connect account").performClick()
+            compose.waitText("Connect")
+            compose.onNodeWithText("Connect").performClick()
             compose.waitTag("connector-sheet")
 
             val continueButton =

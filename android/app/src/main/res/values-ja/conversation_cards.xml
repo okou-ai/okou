@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="approval_permissions_requested">リクエストされた権限</string>
+    <string name="approval_connector_permissions">%1$s の権限</string>
+    <string name="approval_permission_request">権限のリクエスト</string>
+    <string name="approval_service">サービス</string>
+    <string name="approval_permission">権限</string>
+    <string name="approval_endpoint">エンドポイント</string>
+    <string name="approval_member">メンバー</string>
+</resources>

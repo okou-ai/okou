@@ -12,9 +12,10 @@ import ai.okou.android.chat.ConnectorOptionRow
 import ai.okou.android.chat.MessageArtifactCard
 import ai.okou.android.chat.ReplyArtifact
 import ai.okou.android.connectors.ConnectorAccountPolicyRow
-import ai.okou.android.connectors.ConnectorChevron
 import ai.okou.android.connectors.ConnectorMemberPolicy
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.designsystem.foundations.okouColors
@@ -395,7 +396,7 @@ internal class AdaptivePanelAndIconBaselineTest : ComposeRuleFixture {
         val artifactTitle = mutableStateOf(wrappingArtifactTitle)
         compose.setOkouContent {
             Column(Modifier.width(360.dp)) {
-                Box(Modifier.testTag("connector-chevron")) { ConnectorChevron() }
+                Box(Modifier.testTag("row-chevron")) { OkouRowChevron() }
                 SettingsRow(
                     "Appearance",
                     leading = { SettingsIcon(UiR.drawable.okou_ic_palette) },
@@ -444,7 +445,9 @@ internal class AdaptivePanelAndIconBaselineTest : ComposeRuleFixture {
             }
         }
 
-        tag("connector-chevron").assertWidthIsEqualTo(20.dp).assertHeightIsEqualTo(20.dp)
+        tag("row-chevron")
+            .assertWidthIsEqualTo(OkouIconSize.inline)
+            .assertHeightIsEqualTo(OkouIconSize.inline)
         for ((rowTag, content, endInset) in
             listOf(
                 Triple("settings-row", unmergedText("System"), 36f),
@@ -458,7 +461,7 @@ internal class AdaptivePanelAndIconBaselineTest : ComposeRuleFixture {
 
         val policyRow =
             tag("connector-policy-row").assert(hasText(policyTitle)).assert(hasText("Allow always"))
-        assertRowGeometry(policyRow.bounds(), unmergedText(policyTitle).bounds(), null, 16f, 48f)
+        assertRowGeometry(policyRow.bounds(), unmergedText(policyTitle).bounds(), null, 16f, 44f)
 
         compose.runOnIdle { artifactTitle.value = "Release notes" }
         tag("artifact-card-host").assertWidthIsEqualTo(360.dp).assertHeightIsEqualTo(64.dp)

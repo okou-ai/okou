@@ -4,7 +4,6 @@
     <string name="banking_scope">Hanya baca · Otomatisasi nonaktif</string>
     <string name="banking_connect">Hubungkan bank</string>
     <string name="banking_review">Pilih rekening</string>
-    <string name="banking_manage">Kelola</string>
     <string name="banking_write_failed">Akses tidak dapat diperbarui. Pilihan Anda tetap tersimpan.</string>
     <string name="banking_connect_start_failed">Tidak dapat memulai koneksi bank. Coba lagi.</string>
     <string name="banking_revoke_failed">Tidak dapat mencabut akses perbankan. Coba lagi.</string>
@@ -22,7 +21,7 @@
     <string name="banking_no_accounts">Tidak ada rekening yang tersedia. Hubungkan atau perbaiki bank untuk melanjutkan.</string>
     <string name="banking_last_four">Berakhiran %1$s</string>
     <string name="banking_change">Ubah</string>
-    <string name="banking_revoke">Cabut</string>
+    <string name="banking_revoke">Cabut akses</string>
     <string name="banking_revoke_title">Cabut akses bank?</string>
     <string name="banking_revoke_body">Okou akan kehilangan akses ke rekening yang dipilih di ruang kerja ini. Koneksi bank tetap ada.</string>
 </resources>

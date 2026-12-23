@@ -320,19 +320,12 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         openCachedChat()
         val waiting = hasTestTag("conversation-action-model-skeleton")
         val browser = tag("browser-session-card")
-        val browserTrailing =
-            node(
-                hasTestTag("resource-card-trailing-icon") and
-                    hasAnyAncestor(hasTestTag("browser-session-card")),
-                useUnmergedTree = true,
-            )
         val browserFailure = str(BrowserR.string.conversation_browser_session_read_failed)
         waitExists(waiting, 5_000)
         node(waiting).assertExists()
-        tag("browser-session-skeleton", useUnmergedTree = true).assertExists()
+        browser.assertExists()
         compose.waitUntilNodeCount(hasTestTag("mail-review-skeleton"), 2, 5_000)
         browser.assertHasNoClickAction()
-        browserTrailing.assertDoesNotExist()
         tag("conversation_unavailable_action_card").assertDoesNotExist()
         text(browserFailure).assertDoesNotExist()
         text(StartupMailUrl).assertDoesNotExist()
@@ -342,9 +335,8 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
 
         waitExists(hasText("Restored draft"), 5_000)
         waitExists(hasText("Restored batch"), 5_000)
-        waitExists(hasText("Restored browser"), 5_000)
+        waitExists(hasText("Restored browser", substring = true), 5_000)
         browser.assertHasClickAction()
-        browserTrailing.assertExists()
         node(waiting).assertDoesNotExist()
         tag("conversation_unavailable_action_card").assertDoesNotExist()
         text(browserFailure).assertDoesNotExist()

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="approval_permissions_requested">요청된 권한</string>
+    <string name="approval_connector_permissions">%1$s 권한</string>
+    <string name="approval_permission_request">권한 요청</string>
+    <string name="approval_service">서비스</string>
+    <string name="approval_permission">권한</string>
+    <string name="approval_endpoint">엔드포인트</string>
+    <string name="approval_member">멤버</string>
+</resources>

@@ -78,7 +78,6 @@
     <string name="elicitation_answer">Jawab</string>
     <string name="elicitation_decline">Tolak</string>
     <string name="elicitation_decline_answer">Tolak menjawab</string>
-    <string name="elicitation_cancel_request">Batalkan permintaan</string>
     <string name="elicitation_submit">Kirim</string>
     <string name="elicitation_skip_all">Lewati semua</string>
     <string name="elicitation_write_in">Atau ketik jawaban sendiri</string>

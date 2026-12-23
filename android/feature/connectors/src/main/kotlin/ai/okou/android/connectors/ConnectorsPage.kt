@@ -11,23 +11,33 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.OkouSkeletonBlock
-import ai.okou.android.OkouStatusBadge
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.WorkspaceSearchGroupHeading
-import ai.okou.android.WorkspaceToolDirectoryRow
-import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
-import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.actions.OkouButtonDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouDirectoryCard
+import ai.okou.android.designsystem.components.listsandrows.OkouDirectoryCardSkeleton
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouListItem
+import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
+import ai.okou.android.designsystem.components.listsandrows.okouRowClickable
+import ai.okou.android.designsystem.components.statusandfeedback.OkouAttentionLabel
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.connectors.R
+import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
@@ -36,7 +46,6 @@ import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.rememberConnectorPermissionsOpen
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
-import ai.okou.android.workspaceToolListItemShapes
 import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -45,27 +54,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,7 +83,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -91,10 +92,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -223,11 +224,7 @@ fun DirectConnectorDetailScreen(
         actionsEnabled = actionsEnabled,
         startupRecovery = startupRecovery,
         onBack = ::closeDetail,
-        modifier =
-            Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .safeDrawingPadding()
-                .imePadding(),
+        modifier = Modifier.fillMaxSize(),
     )
 }
 
@@ -528,16 +525,12 @@ private fun ConnectorCatalogHeaderRow(
 ) {
     val newDescription = stringResource(R.string.connector_custom_create_title)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp),
+        // The text button's own padding leaves the label 12dp inside it, on the page's 16dp edge.
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WorkspaceSearchGroupHeading(
-            stringResource(heading),
-            Modifier.weight(1f),
-            topPadding = 0.dp,
-            bottomPadding = 0.dp,
-        )
+        OkouSectionHeader(stringResource(heading), Modifier.weight(1f), inset = 0.dp)
         OkouActionButton(
             label = stringResource(R.string.connector_custom_new),
             onClick = onCreate,
@@ -551,7 +544,7 @@ private fun ConnectorCatalogHeaderRow(
                 Icon(
                     painterResource(UiR.drawable.okou_ic_add),
                     null,
-                    Modifier.size(ButtonDefaults.IconSize),
+                    Modifier.size(OkouButtonDefaults.IconSize),
                 )
             },
         )
@@ -843,12 +836,17 @@ fun ConnectorCatalogBody(
             ConnectorReadFailureContent(
                 failure,
                 R.string.connector_load_failed,
-                viewport.fillMaxWidth().padding(horizontal = 16.dp).testTag("connector-directory"),
+                viewport
+                    .fillMaxWidth()
+                    .pageBottomInset()
+                    .padding(horizontal = 16.dp)
+                    .testTag("connector-directory"),
                 failureTitle = R.string.connector_load_failed_title,
             )
             return@directoryContent
         }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        val bottomInset = rememberPageBottomInset()
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(bottomInset.modifier)) {
             val bottomPadding =
                 if (!showCatalogHeader && sections?.isEmpty == true) {
                     workspaceSearchEmptyBottomPadding
@@ -856,9 +854,11 @@ fun ConnectorCatalogBody(
                     workspaceHubListBottomPadding
                 }
             val bodyHeight =
-                (maxHeight - bottomPadding - if (showCatalogHeader) 48.dp else 0.dp).coerceAtLeast(
-                    0.dp,
-                )
+                (maxHeight -
+                        bottomPadding -
+                        bottomInset.height -
+                        if (showCatalogHeader) 48.dp else 0.dp)
+                    .coerceAtLeast(0.dp)
             @Composable
             fun rowModifier(target: ConnectorTarget): Modifier {
                 val rowKey = target.rowKey
@@ -876,7 +876,7 @@ fun ConnectorCatalogBody(
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("connector-directory"),
                 state = position,
-                contentPadding = PaddingValues(bottom = bottomPadding),
+                contentPadding = bottomInset.contentPadding(bottom = bottomPadding),
             ) {
                 if (headerRow != null) {
                     item(key = CONNECTOR_CATALOG_HEADER) { headerRow() }
@@ -938,10 +938,9 @@ fun ConnectorCatalogBody(
                     if (sections.connected.isNotEmpty()) {
                         if (!showCatalogHeader) {
                             item(key = "section-connected") {
-                                WorkspaceSearchGroupHeading(
+                                ConnectorCatalogSectionHeader(
                                     stringResource(R.string.connector_connected),
-                                    Modifier.padding(horizontal = 16.dp),
-                                    topPadding = 8.dp,
+                                    topPadding = OkouSpace.sm,
                                 )
                             }
                         }
@@ -965,10 +964,11 @@ fun ConnectorCatalogBody(
                     if (sections.custom.isNotEmpty()) {
                         if (!showCatalogHeader || sections.connected.isNotEmpty()) {
                             item(key = "section-custom") {
-                                WorkspaceSearchGroupHeading(
+                                ConnectorCatalogSectionHeader(
                                     stringResource(R.string.connector_custom),
-                                    Modifier.padding(horizontal = 16.dp),
-                                    topPadding = if (sections.connected.isEmpty()) 8.dp else 12.dp,
+                                    topPadding =
+                                        if (sections.connected.isEmpty()) OkouSpace.sm
+                                        else OkouSpace.xl,
                                 )
                             }
                         }
@@ -997,16 +997,15 @@ fun ConnectorCatalogBody(
                                     sections.custom.isNotEmpty())
                         if (showDiscoverHeading) {
                             item(key = "section-discover") {
-                                WorkspaceSearchGroupHeading(
+                                ConnectorCatalogSectionHeader(
                                     stringResource(checkNotNull(sections.discoverHeading)),
-                                    Modifier.padding(horizontal = 16.dp),
                                     topPadding =
                                         if (
                                             sections.connected.isEmpty() &&
                                                 sections.custom.isEmpty()
                                         )
-                                            8.dp
-                                        else 12.dp,
+                                            OkouSpace.sm
+                                        else OkouSpace.xl,
                                 )
                             }
                         }
@@ -1036,7 +1035,7 @@ fun ConnectorCatalogBody(
                 ConnectorReadFeedbackHost(
                     notices,
                     announcements,
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                    Modifier.align(Alignment.BottomCenter).pageBottomInset().padding(bottom = 8.dp),
                 )
             }
         }
@@ -1261,6 +1260,11 @@ fun ConnectorFilterButton(
     }
 }
 
+/**
+ * A connector in the catalog, as iOS `ComposerConnectorDirectory` draws its card: what it does, or
+ * its accounts' state once connected. The trailing "+" marks a connector with no account yet, and
+ * the chevron one that has them; the whole card opens the connector.
+ */
 @Composable
 fun ConnectorDirectoryRow(
     entry: ConnectorEntry,
@@ -1280,25 +1284,30 @@ fun ConnectorDirectoryRow(
                 entry.description
             else -> null
         }
-    WorkspaceToolDirectoryRow(
+    OkouDirectoryCard(
         title = entry.name,
         selected = selected,
         onClick = open,
         modifier = modifier,
         enabled = enabled,
-        segmented = segmented,
+        position = segmented,
         topOffset = topOffset,
-        leading = { ConnectorVisualMark(entry.visual, 20.dp) },
-        supportingContent =
-            if (supportingText != null || accounts.isNotEmpty()) {
-                {
-                    Column {
-                        if (supportingText != null)
-                            Text(supportingText, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (accounts.isNotEmpty()) ConnectorDirectoryStatus(accounts, accounts.size)
-                    }
-                }
-            } else null,
+        isAdded = accounts.isNotEmpty(),
+        mark = { ConnectorVisualMark(entry.visual, OkouIconSize.partnerLogo) },
+    ) {
+        if (supportingText != null)
+            Text(supportingText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (accounts.isNotEmpty()) ConnectorDirectoryStatus(accounts, accounts.size)
+    }
+}
+
+/** A catalog group's title on the page edge: iOS `okouSectionHeader()`, 8dp above its cards. */
+@Composable
+private fun ConnectorCatalogSectionHeader(text: String, topPadding: Dp) {
+    OkouSectionHeader(
+        text,
+        Modifier.padding(top = topPadding, bottom = OkouSpace.sm),
+        inset = OkouControl.pageInset,
     )
 }
 
@@ -1351,19 +1360,7 @@ fun ConnectorDirectoryStatus(accounts: List<ConnectorSavedAccount>, accountCount
                     accountCount,
                 )
         }
-    val colors = MaterialTheme.colorScheme
-    val dotColor =
-        when {
-            attention -> colors.error
-            available > 0 -> colors.primary
-            else -> null
-        }
-    OkouStatusBadge(message, dotColor)
-}
-
-@Composable
-fun ConnectorChevron() {
-    Icon(painterResource(UiR.drawable.okou_ic_chevron_right), null)
+    if (attention) OkouAttentionLabel(message) else Text(message)
 }
 
 @Composable
@@ -1373,7 +1370,7 @@ fun ConnectorNavigationRow(
     enabled: Boolean = true,
     leadingContent: @Composable (() -> Unit)? = null,
     supportingContent: @Composable (() -> Unit)? = null,
-    trailingContent: @Composable () -> Unit = { ConnectorChevron() },
+    trailingContent: @Composable (() -> Unit)? = { OkouRowChevron() },
     segmented: SegmentedRowPosition? = null,
     content: @Composable () -> Unit,
 ) {
@@ -1392,21 +1389,15 @@ fun ConnectorNavigationRow(
         )
         return
     }
-    val shapes = workspaceToolListItemShapes()
-    val colors =
-        ListItemDefaults.colors(
-            containerColor = Color.Transparent,
-            disabledContainerColor = Color.Transparent,
-        )
-    ListItem(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth().semantics { role = Role.Button },
-        enabled = enabled,
+    val disabled = OkouListDefaults.disabledContentColor()
+    val colors = MaterialTheme.colorScheme
+    OkouListItem(
+        modifier = modifier.fillMaxWidth().okouRowClickable(enabled, onClick = onClick),
         leadingContent = leadingContent,
         supportingContent = supportingContent,
         trailingContent = trailingContent,
-        shapes = shapes,
-        colors = colors,
+        contentColor = if (enabled) colors.onSurface else disabled,
+        supportingColor = if (enabled) colors.onSurfaceVariant else disabled,
         content = content,
     )
 }
@@ -1417,31 +1408,21 @@ fun ConnectorDirectorySkeleton(
     hasCatalogHeader: Boolean = false,
 ) {
     val label = stringResource(R.string.connector_loading)
-    val type = MaterialTheme.typography
     val count = 3
     val showHeading = recommended && !hasCatalogHeader
-    val rowTopOffset = if (recommended || hasCatalogHeader) 0.dp else 8.dp
+    val rowTopOffset = if (recommended || hasCatalogHeader) 0.dp else OkouSpace.sm
     Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
         if (showHeading)
-            WorkspaceSearchGroupHeading(
+            ConnectorCatalogSectionHeader(
                 stringResource(R.string.connector_recommended),
-                Modifier.padding(horizontal = 16.dp),
-                topPadding = 8.dp,
+                topPadding = OkouSpace.sm,
             )
         repeat(count) { index ->
-            WorkspaceToolDirectoryRowSkeleton(
-                modifier = Modifier.testTag("connector-directory-skeleton-row"),
-                segmented = SegmentedRowPosition(index, count),
-                topOffset = rowTopOffset,
-                supportingContent = {
-                    WorkspaceToolDirectorySkeletonLine(
-                        type.bodyMedium.lineHeight,
-                        Modifier.width(144.dp),
-                    )
-                },
-            ) {
-                WorkspaceToolDirectorySkeletonLine(type.bodyLarge.lineHeight, Modifier.width(96.dp))
-            }
+            OkouDirectoryCardSkeleton(
+                Modifier.testTag("connector-directory-skeleton-row"),
+                SegmentedRowPosition(index, count),
+                rowTopOffset,
+            )
         }
     }
 }
@@ -1451,18 +1432,16 @@ fun ConnectorSkeleton(label: String, rows: Int, visible: Boolean) {
     if (!visible) return
     Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
         repeat(rows) {
-            Row(
+            // Accounts and permissions are rows of text alone, so nothing stands before the lines.
+            Column(
                 Modifier.fillMaxWidth()
                     .heightIn(min = 72.dp)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement =
+                    Arrangement.spacedBy(OkouSpace.sm, Alignment.CenterVertically),
             ) {
-                OkouSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OkouSkeletonBlock(Modifier.widthIn(max = 144.dp).fillMaxWidth().height(14.dp))
-                    OkouSkeletonBlock(Modifier.widthIn(max = 220.dp).fillMaxWidth().height(14.dp))
-                }
+                OkouSkeletonBlock(Modifier.widthIn(max = 144.dp).fillMaxWidth().height(14.dp))
+                OkouSkeletonBlock(Modifier.widthIn(max = 220.dp).fillMaxWidth().height(14.dp))
             }
         }
     }
@@ -1482,7 +1461,7 @@ private fun ConnectorDirectoryEmpty(
                 OkouActionButton(
                     stringResource(action),
                     onAction,
-                    treatment = OkouActionTreatment.Text,
+                    treatment = OkouActionTreatment.Outline,
                 )
             }
         }
@@ -1494,14 +1473,23 @@ private fun ConnectorDirectoryEmpty(
     )
 }
 
+/**
+ * An in-flow status line, iOS `OkouBanner`: a hairline card at the chat corner around one sentence.
+ * A status is supporting text; [error] is only for a change the reader started that failed, never
+ * for a failed read.
+ */
 @Composable
 internal fun ConnectorStatusBanner(message: Int, error: Boolean = false) {
     Text(
         stringResource(message),
         Modifier.fillMaxWidth()
-            .padding(bottom = 8.dp, top = 4.dp)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(bottom = OkouSpace.sm, top = OkouSpace.xs)
+            .border(
+                OkouSpace.hairline,
+                MaterialTheme.colorScheme.outlineVariant,
+                RoundedCornerShape(OkouRadius.chat),
+            )
+            .padding(horizontal = OkouSpace.md, vertical = OkouSpace.sm)
             .semantics { liveRegion = LiveRegionMode.Polite },
         color =
             if (error) MaterialTheme.colorScheme.error
@@ -1534,24 +1522,50 @@ val ConnectorAccountStatus.needsAttention: Boolean
             this == ConnectorAccountStatus.SetupIncomplete ||
             this == ConnectorAccountStatus.SetupUnavailable
 
+/**
+ * The web's category names, as iOS `ConnectorCategoryName`: the short ones where categories are
+ * listed to filter by, the [full] ones on a connector's page. The catalog sends stable English ids;
+ * one the app does not know yet falls back to a readable title.
+ */
 @Composable
-private fun connectorCategory(category: String): String {
-    val name =
-        when (category) {
-            "communication-collaboration" -> R.string.connector_category_collaboration
-            "docs-files-knowledge" -> R.string.connector_category_docs
-            "meetings-scheduling" -> R.string.connector_category_meetings
-            "email" -> R.string.connector_category_email
-            "productivity" -> R.string.connector_category_productivity
-            "engineering-team-execution" -> R.string.connector_category_developer
-            "data-automation-infrastructure" -> R.string.connector_category_data
-            "marketing-content-growth" -> R.string.connector_category_marketing
-            "sales-crm-business-operations" -> R.string.connector_category_sales
-            "finance" -> R.string.connector_category_finance
-            "ai" -> R.string.connector_category_ai
-            "other" -> R.string.connector_category_other
-            else -> null
-        }
-    return name?.let { stringResource(it) }
-        ?: category.replace('-', ' ').replaceFirstChar { it.titlecase() }
+internal fun connectorCategory(category: String, full: Boolean = false): String {
+    val (short, long) =
+        connectorCategoryNames[category]
+            ?: return category.replace('-', ' ').replaceFirstChar { it.titlecase() }
+    return stringResource(if (full) long else short)
 }
+
+private val connectorCategoryNames: Map<String, Pair<Int, Int>> =
+    mapOf(
+        "ai" to (R.string.connector_category_ai to R.string.connector_category_ai),
+        "ai-agent-apps" to
+            (R.string.connector_category_agents to R.string.connector_category_agents_full),
+        "ai-general-models" to
+            (R.string.connector_category_models to R.string.connector_category_models_full),
+        "ai-image-video" to
+            (R.string.connector_category_media to R.string.connector_category_media_full),
+        "ai-memory-tracing-eval" to
+            (R.string.connector_category_memory to R.string.connector_category_memory_full),
+        "ai-voice-audio" to
+            (R.string.connector_category_voice to R.string.connector_category_voice),
+        "communication-collaboration" to
+            (R.string.connector_category_collaboration to
+                R.string.connector_category_collaboration_full),
+        "data-automation-infrastructure" to
+            (R.string.connector_category_data to R.string.connector_category_data_full),
+        "docs-files-knowledge" to
+            (R.string.connector_category_docs to R.string.connector_category_docs_full),
+        "email" to (R.string.connector_category_email to R.string.connector_category_email),
+        "engineering-team-execution" to
+            (R.string.connector_category_developer to R.string.connector_category_developer_full),
+        "finance" to (R.string.connector_category_finance to R.string.connector_category_finance),
+        "marketing-content-growth" to
+            (R.string.connector_category_marketing to R.string.connector_category_marketing_full),
+        "meetings-scheduling" to
+            (R.string.connector_category_meetings to R.string.connector_category_meetings_full),
+        "other" to (R.string.connector_category_other to R.string.connector_category_other),
+        "productivity" to
+            (R.string.connector_category_productivity to R.string.connector_category_productivity),
+        "sales-crm-business-operations" to
+            (R.string.connector_category_sales to R.string.connector_category_sales_full),
+    )

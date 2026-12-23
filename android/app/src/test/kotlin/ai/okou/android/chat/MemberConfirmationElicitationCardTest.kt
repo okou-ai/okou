@@ -76,7 +76,9 @@ internal abstract class ConversationActionCardTestFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val store = ViewModelStore()
+
     protected val composer = RecordingChatComposerService()
+
     protected val backend = FakeMemberConfirmationBackend()
 
     @After
@@ -140,7 +142,11 @@ internal abstract class ConversationActionCardTestFixture {
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 internal class MemberConfirmationElicitationCardTest : ConversationActionCardTestFixture() {
     private val request = memberConfirmationFixtureRequest()
+
     private val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
+
+    private val openableCard = hasTestTag("elicitation-action-card") and hasClickAction()
+
     private val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
 
     @Test
@@ -318,8 +324,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
                 .getUnclippedBoundsInRoot()
         val deny = compose.onNodeWithText("Don't allow")
         assertTrue(
-            "Short actions share one row, as on iOS",
-            once.right <= always.left && always.right <= deny.getUnclippedBoundsInRoot().left,
+            once.bottom <= always.top && always.bottom <= deny.getUnclippedBoundsInRoot().top,
         )
         deny.assertIsEnabled().performClick()
         await("Response submitted")
@@ -404,11 +409,13 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         composer.send = { throw ApiFailure.Network(IOException("chat offline")) }
         render { ElicitationActionCard(request) }
-        await("Answer")
-        compose.onNodeWithText("Answer").performClick()
+        compose.waitUntilAtLeastOneExists(openableCard, 5_000)
+        compose.onNode(openableCard).performClick()
         compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
         compose
-            .onNode(hasText("google-drive · share · user@example.com") and inSheet)
+            .onNode(
+                hasText("google-drive · share · user@example.com", substring = true) and inSheet,
+            )
             .assertIsDisplayed()
 
         compose.onNode(hasSetTextAction()).performTextInput("Audit")
@@ -586,11 +593,11 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             }
             composer.send = { throw ApiFailure.Network(IOException("chat offline")) }
             render { ElicitationActionCard(request) }
-            await("Answer")
+            compose.waitUntilAtLeastOneExists(openableCard, 5_000)
 
-            val answer = compose.onNodeWithText("Answer")
-            answer.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            answer.performKeyInput { pressKey(Key.Enter) }
+            val card = compose.onNode(openableCard)
+            card.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            card.performKeyInput { pressKey(Key.Enter) }
             compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
 
             compose.onNode(hasSetTextAction()).performTextInput("Audit")
