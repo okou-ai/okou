@@ -571,6 +571,12 @@ internal class OkouAppTest : ActivityComposeFixture() {
         }
         clickBack()
         settings.assertIsDisplayed().assertIsNotFocused()
+        settings.assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                str(UiR.string.updates_needed),
+            ),
+        )
         compose.runOnIdle { mode = InputMode.Keyboard }
         settings.assertIsNotFocused()
     }

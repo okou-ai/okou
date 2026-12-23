@@ -39,6 +39,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -93,12 +94,13 @@ fun UpdateSettingsRow(
     open: () -> Unit,
 ) {
     val focus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by remember { mutableStateOf(false) }
     LaunchedWhenInteractive(detailsOpen, restoreFocus) {
         if (!detailsOpen && restoreFocus) {
             restoreFocus = false
-            focus.requestFocus()
+            focus.restoreFocusIfKeyboard(inputMode)
         }
     }
     SettingsRow(
@@ -242,13 +244,14 @@ fun UpdateControl(
             PaddingValues(requiredUpdateActionHorizontalPadding, updateActionVerticalPadding)
         else updateActionPadding
     val focus = remember { UpdateControlFocus() }
+    val inputMode = LocalInputModeManager.current
 
     val progress = label.takeIf { onClick == null }
     val showingProgress = progress != null
     // Capture focus before the button and the progress target replace each other.
     val retainFocus = remember(showingProgress) { focus.isFocused }
     LaunchedWhenInteractive(showingProgress) {
-        if (retainFocus) focus.requestFocus()
+        if (retainFocus) focus.requester.restoreFocusIfKeyboard(inputMode)
     }
     val controlModifier = modifier.heightIn(min = updateActionMinHeight).then(focus.modifier)
     if (progress != null) {
@@ -315,15 +318,11 @@ fun UpdateControl(
 }
 
 private class UpdateControlFocus {
-    private val requester = FocusRequester()
+    val requester = FocusRequester()
     var isFocused = false
         private set
 
     val modifier = Modifier.focusRequester(requester).onFocusChanged { isFocused = it.isFocused }
-
-    fun requestFocus() {
-        requester.requestFocus()
-    }
 }
 
 @Composable

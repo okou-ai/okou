@@ -15,7 +15,9 @@
   In one grouped card show Installed, plus Available and Size when known.
   Keep space for the status below the card. Use the shared form actions,
   reserving the longest label so the buttons stay put. Support keyboard
-  reading in short windows. Restore focus to the row after dismissal.
+  reading in short windows. Restore focus to the row after dismissal and retain it
+  when progress replaces a focused action or vice versa, following the
+  [current input mode](../shared/components.md#press-hover-focus-and-selection).
 - Offer only confirmed information. For the website APK include target
   version and package size when available. Google Play determines availability
   for the current account and device. Do not infer a version name or size

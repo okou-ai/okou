@@ -19,6 +19,7 @@ import ai.okou.android.designsystem.foundations.okouColors
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -29,8 +30,10 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -39,7 +42,9 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -51,6 +56,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -101,6 +107,42 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         createAndroidComposeRule<ComponentActivity>(
             ComposeUiTestConfig(inputMode = InputMode.Keyboard),
         )
+
+    @Test
+    fun switchingToTouchSkipsFocusOnTheNewUpdateActionAndTheReturningRow() {
+        var mode by mutableStateOf(InputMode.Keyboard)
+        var open by mutableStateOf(false)
+        var checking by mutableStateOf(true)
+        val input = testInputModeManager({ mode })
+        val retry = { checking = true }
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalInputModeManager provides input) {
+                Column {
+                    UpdateSettingsRow("1.0.0", null, false, open) { open = true }
+                    if (open) {
+                        UpdateControl(
+                            Modifier,
+                            if (checking) "Checking…" else "Retry check",
+                            onClick = if (checking) null else retry,
+                        )
+                    }
+                }
+            }
+        }
+
+        val row = text("App updates")
+        row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+        text("Checking…").focus(assertSuccess = false).assertIsFocused()
+        compose.runOnIdle {
+            mode = InputMode.Touch
+            checking = false
+        }
+        text("Retry check").assertIsDisplayed().assertIsNotFocused()
+        compose.runOnIdle { open = false }
+        row.assertIsNotFocused()
+        compose.runOnIdle { mode = InputMode.Keyboard }
+        row.assertIsNotFocused()
+    }
 
     @Test
     fun updateControlUsesTheCommitColorAndItsPairedFocusOutline() {
