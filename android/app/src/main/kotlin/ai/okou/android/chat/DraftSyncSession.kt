@@ -63,7 +63,6 @@ internal class DraftSyncSession {
         document: ComposerDraft,
         pendingEventId: String?,
         suggestion: ComposerDraft? = null,
-        selectionOnly: Boolean = false,
     ): EditableComposerDraft? {
         val snapshot = document["sync"] as? JsonObject
         // A read can confirm a PATCH whose response was lost, even after a second send.
@@ -95,9 +94,9 @@ internal class DraftSyncSession {
         val useRemote = !submitted && (!local.dirty || separateEdits)
         val destination =
             if (useRemote) local.copy(resetAfterSend = false).refreshed(remote, snapshot)
-            // Keep an edit made while opening the picker without replacing unseen text,
-            // references or uploads. A submitted draft still belongs to its pending send.
-            else if (selectionOnly && !submitted && pendingEventId == null)
+            // The first successful read can happen after an offline edit and journal reload.
+            // Take the unseen body and files only if the user edited just the selection.
+            else if (local.onlyVisualizationChanged && !submitted && pendingEventId == null)
                 local.refreshed(remote.copy(visualization = local.visualization), snapshot)
             else
                 local.copy(

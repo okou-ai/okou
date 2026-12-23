@@ -213,6 +213,35 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun offlineSelectionMergesWithTheUnseenWebDraftOnlyUntilTheBodyIsEdited() {
+        for (editBody in listOf(false, true)) {
+            check { service, _, create ->
+                val file = attachmentRef()
+                val body = listOf(textDraftPart("Web"), file.draftPart())
+                val read = service.draftRead
+                service.draftRead = { throw networkError() }
+                val model = openIdle(create)
+                model.editVisualization(existing) { report }
+                if (editBody) model.edit(existing, "Android")
+                model.editVisualization(existing) { charts }
+                advanceUntilIdle()
+
+                service.drafts[remote] =
+                    if (editBody) plainDraftDocument("Web")
+                    else draftDocument(listOf(context(webReport)) + body, listOf(file))
+                service.draftRead = read
+                val reopened = openIdle(create, replace = true)
+                val saved = checkNotNull(service.drafts[remote])
+                val expected = if (editBody) listOf(textDraftPart("Android")) else body
+                assertEquals(listOf(charts.part()) + expected, saved.messageParts())
+                if (!editBody) assertEquals(listOf(file), saved.attachmentReferences())
+                assertEquals(if (editBody) "Android" else "Web", reopened.entry().text)
+                assertEquals(charts, reopened.uiState.value.draft(existing)?.visualization)
+            }
+        }
+    }
+
+    @Test
     fun retryUsesTheFrozenMessageAndLeavesTheNextSelectionAlone() =
         checkOpened { service, _, model ->
             val response = service.gate()

@@ -139,8 +139,9 @@ Back, and returns.
   (pending/queued sends do not count as drafts). Persist locally and sync
   text, inline references, editable quotes, uploaded files, voice clips, and
   visualization choices silently with bounded retry. When only the choices
-  change while opening a draft, retain the incoming message, references and
-  attachments. Pause sync and leave the server draft untouched
+  change before a read succeeds, keep the incoming message, references and
+  attachments, including after an offline restart. Pause sync and leave the
+  server draft untouched
   if Android cannot edit any part of it, including unknown attachment details
   or malformed references in the body or quote notes. An empty list of parts
   in a saved message is invalid. Each uploaded file needs an ID, filename and
