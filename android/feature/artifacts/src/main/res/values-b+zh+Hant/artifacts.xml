@@ -79,7 +79,6 @@
     <string name="artifact_workspace_link_hint">「%1$s」的成員和受邀人員可以開啟這個連結。</string>
     <string name="artifact_workspace_unnamed_hint">原工作區成員和受邀人員可以開啟這個連結。</string>
     <string name="artifact_workspace_role_hint">請選擇角色，取代先前保留的工作區角色。</string>
-    <string name="artifact_workspace_legacy_hint">先前保留的工作區角色可能允許編輯。</string>
     <string name="artifact_private_from_public_viewer_hint">僅你和受邀人員可以開啟這個連結。受邀的編輯者將恢復編輯權限。</string>
     <string name="artifact_public_first_hint">連結起初僅供檢視，受邀的編輯者也只能檢視。儲存後可選擇「編輯者」。</string>
     <string name="artifact_workspace_role">工作區成員角色</string>

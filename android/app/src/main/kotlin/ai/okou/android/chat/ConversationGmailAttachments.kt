@@ -66,7 +66,6 @@ internal suspend fun ConversationConnectorAuthorization.authorizeGmail(
         val method = detail.methods.singleOrNull() ?: return null
         if (
             detail.entry.target != ConnectorTarget.Builtin("gmail") ||
-                detail.googleSecurityWarning ||
                 method.manualFields.isNotEmpty() ||
                 method.startOptions.isNotEmpty() ||
                 method.id != "oauth" ||

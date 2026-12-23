@@ -58,23 +58,19 @@ composer draft and reading anchor on exit.
 ### Snapshot preview, creation, and access management
 
 Preview shows `Who can view` first (`Only me` default, `Workspace members`,
-`Anyone with the link`), followed by a concise snapshot summary (selected
-messages, attachments, and linked artifacts—never future messages) and the
-selected messages in conversation order.
+`Anyone with the link`), followed by the snapshot scope and the selected
+messages in conversation order. The summary states that the snapshot includes
+all choices, attachments, and linked artifacts in the selection and excludes
+future messages.
 
 - **Public projection parity:** Keep workspace file paths and skill names
   literal without uploading workspace files; keep private internal context,
   run provenance, and source identifiers hidden; show full wrapping trigger
-  subjects (and workflow brief/name above attachment-only workflow triggers);
-  warn with `The link may include content you
-  can’t preview.` in the status slot above `Create link` whenever selected
-  content contains unsupported placeholders or titles that may rewrite into
-  managed file links.
+  subjects (and workflow brief/name above attachment-only workflow triggers).
 - **Inline Options:** With ChatForms enabled, show the visible choice as
   read-only text. Keep link labels and image descriptions without adding
-  hidden destinations. Show the same incomplete-preview warning when a
-  selected reply contains a valid inline card. The link uses the original
-  message and can include other choices and internal card fields.
+  hidden destinations. The selection affects the local preview only. Sharing
+  includes the original message with all choices and internal card fields.
 - **Creation & transitions:** `Create link` reconciles uncertain outcomes using
   the original share ID, selection, and audience under
   [shared write rules](../shared/state-and-feedback.md#write-results-and-reconciliation)
@@ -131,7 +127,7 @@ selected messages in conversation order.
 ## Verification
 
 - Verify Conversation Share selection crossfade, draft/anchor retention,
-  read-only selection rows, `Only me` default, incomplete-preview warning,
+  read-only selection rows, `Only me` default, snapshot scope,
   in-place `Link created` height transition, and child `Manage access` Back.
 - Verify Artifact link prefetching, audience + role transitions (`Invited
   people` ↔ `Workspace` ↔ `Anyone with the link`), uncertain-save

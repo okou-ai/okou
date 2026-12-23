@@ -7,9 +7,28 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 
 const ruleTester = new RuleTester();
+const taskOwner = {
+  filename: "/api/src/signals/services/api-continuation.service.ts",
+  options: [{ rpcHandlers: ["consume$"] }],
+} as const;
 
 ruleTester.run("no-create-store", rule, {
   valid: [
+    {
+      ...taskOwner,
+      code: `
+        import { rpcSignalHandler } from "../context/route";
+        const execute = rpcSignalHandler(consume$);
+      `,
+    },
+    {
+      filename: "/api/src/app-factory-core.ts",
+      code: `
+        import { honoSignalHandler } from "./signals/context/route";
+        import type { rpcSignalHandler } from "./signals/context/route";
+        const route = honoSignalHandler(handler$);
+      `,
+    },
     {
       code: `
         import { command, state, type Store } from "ccstate";
@@ -135,6 +154,50 @@ ruleTester.run("no-create-store", rule, {
     },
   ],
   invalid: [
+    {
+      name: "a task owner cannot create another graph to persist its follow-ups",
+      ...taskOwner,
+      code: `
+        import { rpcSignalHandler as bind } from "../context/route";
+        const execute = bind(consume$);
+        const persist = bind(persist$);
+      `,
+      errors: [{ messageId: "noCreateStore", line: 4 }],
+    },
+    {
+      name: "a binding belongs at module scope",
+      ...taskOwner,
+      code: `
+        import { rpcSignalHandler } from "../context/route";
+        function run() { const execute = rpcSignalHandler(consume$); }
+      `,
+      errors: [{ messageId: "noCreateStore" }],
+    },
+    {
+      name: "a command name does not authorize another module",
+      filename: "/api/src/signals/routes/example.ts",
+      code: `
+        import { rpcSignalHandler } from "../context/route.ts";
+        const execute = rpcSignalHandler(consume$);
+      `,
+      errors: [{ messageId: "noCreateStore" }],
+    },
+    {
+      name: "an approved module cannot forward a factory or create a Store directly",
+      ...taskOwner,
+      code: `
+        import * as route from "../context/route";
+        import { createStore } from "ccstate";
+        const bind = route.rpcSignalHandler;
+        const store = createStore();
+      `,
+      errors: [{ messageId: "noCreateStore" }, { messageId: "noCreateStore" }],
+    },
+    {
+      ...taskOwner,
+      code: `export { rpcSignalHandler as bind } from "../context/route";`,
+      errors: [{ messageId: "noCreateStore" }],
+    },
     {
       name: "reports a module-level store",
       code: `

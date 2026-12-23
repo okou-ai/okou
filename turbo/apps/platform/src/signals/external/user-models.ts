@@ -24,7 +24,8 @@ import {
 } from "@okouai/core/image-model-catalog";
 import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
-import { accept, acceptRootRead } from "../../lib/accept.ts";
+import { accept } from "../../lib/accept.ts";
+import { createAccountRead } from "./account-reads.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedIdentity$, authenticatedSessionKey$ } from "../auth.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
@@ -48,6 +49,21 @@ const confirmedImageModel$ = state<{
   readonly updatedAt: string;
 } | null>(null);
 
+const loadUserModels$ = command(async ({ get }, signal: AbortSignal) => {
+  const client = get(apiClient$)(modelsV2Contract, { apiBase: "api" });
+  const result = await accept(
+    client.list({ fetchOptions: { signal } }),
+    [200],
+    signal,
+  );
+  signal.throwIfAborted();
+  return result.body;
+});
+
+const { prepare$: prepareUserModels$, data$: requestedUserModels$ } =
+  createAccountRead(loadUserModels$);
+export { prepareUserModels$ };
+
 /**
  * Unified user models, narrowed capabilities, and saved preferences from
  * `GET /api/v2/models`.
@@ -64,9 +80,7 @@ export const userModels$ = computed(async (get): Promise<V2ModelsResponse> => {
     return refreshed.data;
   }
   await get(authenticatedIdentity$);
-  const client = get(apiClient$)(modelsV2Contract, { apiBase: "api" });
-  const result = await acceptRootRead(client.list, [200]);
-  return result.body;
+  return get(requestedUserModels$);
 });
 
 const refreshUserModelsOnPush$ = command(
@@ -75,12 +89,7 @@ const refreshUserModelsOnPush$ = command(
     const revision = get(internalReloadUserModels$);
     await get(authenticatedIdentity$);
     signal.throwIfAborted();
-    const client = get(apiClient$)(modelsV2Contract, { apiBase: "api" });
-    const result = await accept(
-      client.list({ fetchOptions: { signal } }),
-      [200],
-      signal,
-    );
+    const data = await set(loadUserModels$, signal);
     signal.throwIfAborted();
     if (
       get(authenticatedSessionKey$) === sessionKey &&
@@ -89,7 +98,7 @@ const refreshUserModelsOnPush$ = command(
       set(refreshedUserModels$, {
         sessionKey,
         revision,
-        data: result.body,
+        data,
       });
     }
     return false;
@@ -97,6 +106,7 @@ const refreshUserModelsOnPush$ = command(
 );
 
 export const invalidateUserModels$ = command(({ set }) => {
+  set(prepareUserModels$);
   set(internalReloadUserModels$, (value) => {
     return value + 1;
   });

@@ -280,7 +280,7 @@ class ConversationModelChangesTest {
         val noteArtifact = projected.note.last()
         assertEquals(HistoryBlockKind.Reference, noteArtifact.kind)
         assertEquals("https://example.test/looks-like-a-link", noteArtifact.title)
-        assertEquals(HistoryInlineReference.Title, noteArtifact.inlineReference)
+        assertTrue(noteArtifact.isInlineReference)
         assertEquals(Json.parseToJsonElement(artifact).toString(), noteArtifact.text)
         assertEquals(event.archiveJson(), HistoryEvent.decode(event.archiveJson()).archiveJson())
     }

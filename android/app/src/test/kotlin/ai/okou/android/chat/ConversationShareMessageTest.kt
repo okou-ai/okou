@@ -314,7 +314,7 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
                 "user-inline",
                 HistoryRole.User,
                 textBlock("Review "),
-                referenceBlock("spec.md", HistoryInlineReference.Title),
+                referenceBlock("spec.md", inline = true),
                 textBlock(" before release"),
                 referenceBlock(),
                 attachmentBlock("brief.pdf"),
@@ -381,7 +381,7 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
                     "Ship on Tuesday.",
                     artifact,
                     textBlock("Check "),
-                    referenceBlock("checklist.md", HistoryInlineReference.Title),
+                    referenceBlock("checklist.md", inline = true),
                     textBlock(" first."),
                 ),
                 feedbackBlock(
@@ -780,8 +780,8 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
     private fun attachmentBlock(title: String) =
         HistoryBlock(HistoryBlockKind.Attachment, "", title = title)
 
-    private fun referenceBlock(title: String? = null, inline: HistoryInlineReference? = null) =
-        HistoryBlock(HistoryBlockKind.Reference, "", title = title, inlineReference = inline)
+    private fun referenceBlock(title: String? = null, inline: Boolean = false) =
+        HistoryBlock(HistoryBlockKind.Reference, "", title = title, isInlineReference = inline)
 
     private fun feedbackBlock(
         quote: String,

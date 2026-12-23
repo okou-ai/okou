@@ -652,7 +652,6 @@ class McpElicitationCodecTest {
         assertEquals(2, block.questionAnswer?.items?.size)
         assertEquals(plain, message.blocks.userSummaryText())
         assertTrue(message.eligibleForConversationShare(transcript))
-        assertFalse(message.hasIncompleteSharePreview())
 
         suspend fun find(keyword: String) =
             conversationFindResults(
