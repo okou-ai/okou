@@ -42,7 +42,7 @@ export const noWaitUntil = createRule<[Options], "newCall" | "stale">({
     ],
     messages: {
       newCall:
-        "New waitUntil usage is prohibited. Await the work or use a durable API task and Workflow. See docs/api/api-ccstate.md#waituntil-lint.",
+        "New waitUntil usage is prohibited. Await request-owned work before returning. See docs/api/api-ccstate.md#waituntil-lint.",
       stale:
         "Remove the obsolete entry '{{key}}' from turbo/wait-until-baseline.json.",
     },
