@@ -505,15 +505,13 @@ with tempfile.TemporaryDirectory() as work:
         result = subprocess.run(command, cwd=work, capture_output=True)
         assert result.returncode != 0 and version_file.read_text() == invalid
 
-for unfixed_label, unfixed_target in (
-    ('android:env', android_workflow['env']),
-    *((name, spec) for name, spec in android.items() if name not in r8_builds),
-    ('android-capture', capture_workflow),
-    ('release-please:publish-android', job),
-    ('android-release-apk', manual_workflow),
-):
-    assert 'OKOU_ANDROID_CI_VERSION_CODE' not in str(unfixed_target), unfixed_label
-    assert ci_version['name'] not in str(unfixed_target), unfixed_label
+for config in (android_workflow, capture_workflow, workflow, manual_workflow):
+    assert 'OKOU_ANDROID_CI_VERSION_CODE' not in config.get('env', {})
+    for job_name, spec in config['jobs'].items():
+        if config is android_workflow and job_name in r8_builds:
+            continue
+        assert 'OKOU_ANDROID_CI_VERSION_CODE' not in str(spec), job_name
+        assert all(step.get('run') != ci_version['run'] for step in spec.get('steps', [])), job_name
 
 expected_gradle_steps = {
     'build': (
