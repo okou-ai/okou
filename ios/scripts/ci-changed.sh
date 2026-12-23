@@ -6,7 +6,7 @@ cd "$repo_root"
 
 case "${EVENT_NAME:?EVENT_NAME is required}" in
   workflow_dispatch)
-    printf 'needed=true\nscripts-needed=true\n'
+    printf 'needed=true\nscripts-needed=true\nrelease=false\n'
     exit 0
     ;;
   pull_request)
@@ -56,4 +56,17 @@ done < "$changed_files"
 if [[ "$EVENT_NAME" == pull_request && "${HEAD_REF:-}" == release-please--branches--* ]]; then
   needed=false
 fi
-printf 'needed=%s\nscripts-needed=%s\n' "$needed" "$scripts_needed"
+# Every squash entry has its own required merge-group run. Test the whole
+# group, but only build for the release target that bumps iOS in this entry.
+release=false
+if [[ "$EVENT_NAME" == merge_group ]]; then
+  subject=$(git log -1 --format=%s)
+  if [[ "$subject" == 'chore: release'* ]]; then
+    changed_version=$(git diff --name-only --no-renames HEAD^ HEAD -- ios/version.txt)
+    if [[ -n "$changed_version" ]]; then
+      release=true
+      needed=true
+    fi
+  fi
+fi
+printf 'needed=%s\nscripts-needed=%s\nrelease=%s\n' "$needed" "$scripts_needed" "$release"
