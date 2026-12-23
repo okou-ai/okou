@@ -272,7 +272,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             // Trigger a save failure, then dismiss Model directly to the composer.
             compose.onNode(modelRow).performClick()
             waitExists(hasTestTag("model-picker"))
-            val saveFailure = hasText("Couldn’t confirm the model change for this chat.")
+            val saveFailure = hasText("Couldn’t save the model change for this chat.")
             val inModelPicker = hasAnyAncestor(hasTestTag("model-picker"))
             text("GPT 5.6 Sol").performClick()
             waitExists(saveFailure and inModelPicker)

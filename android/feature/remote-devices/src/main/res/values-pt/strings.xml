@@ -67,7 +67,6 @@
     <string name="computers_cloud_busy_notice">Todos os computadores na nuvem estão ocupados. Novas mensagens aguardarão uma vaga abrir.</string>
     <string name="computers_cloud_active_chats">Minhas conversas ativas</string>
     <string name="computers_cloud_no_active_chats">Nenhuma conversa ativa no momento.</string>
-    <string name="computers_cloud_scope_hint">Algumas execuções ativas podem pertencer a tarefas em segundo plano ou conversas arquivadas.</string>
     <string name="computers_cloud_load_failed">Não foi possível carregar o status dos computadores na nuvem</string>
     <string name="computers_cloud_refresh_failed">Não foi possível atualizar o status dos computadores na nuvem. Mostrando o último status carregado.</string>
     <string name="computers_cloud_loading">Carregando status dos computadores na nuvem</string>

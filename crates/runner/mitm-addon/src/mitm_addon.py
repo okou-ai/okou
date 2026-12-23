@@ -101,6 +101,7 @@ from auth import (
     FirewallHeaderPhaseAuthResult,
     handle_firewall_request,
     handle_response_auth_failure,
+    is_antigravity_inference,
     is_billable_firewall,
     mark_auth_base_forwarding_saturated,
     mark_auth_base_request_length_required,
@@ -148,6 +149,7 @@ _STALE_FIREWALL_AUTHORIZATION_METADATA_KEYS = (
     metadata_keys.FIREWALL_BILLABLE,
     metadata_keys.FIREWALL_ACTION,
     metadata_keys.FIREWALL_ERROR,
+    metadata_keys.FIREWALL_ORIGINAL_STATUS,
     metadata_keys.CONNECTOR_ROUTE_REASON,
     metadata_keys.CONNECTOR_ROUTE_CANDIDATES,
     metadata_keys.AUTH_RESOLVED_SECRETS,
@@ -2017,8 +2019,16 @@ def responseheaders(flow: http.HTTPFlow) -> None:
     # Invalidate cached firewall credentials on 401/403 before response headers
     # stream downstream so an immediate client retry (or aborted error body)
     # observes the cleared cache and force-refresh marker.
-    if flow_metadata.run_id(flow.metadata):
-        handle_response_auth_failure(flow)
+    if flow_metadata.run_id(flow.metadata) and handle_response_auth_failure(flow, at_headers=True):
+        # AGY's own OAuth flow is blocked, so it cannot recover from a 401. A 503
+        # makes it start a new inference attempt with its own deadline. It does not
+        # retry other requests, and without listExperiments it ignores the tool
+        # policy. Redirect those to themselves so that its HTTP client resends them.
+        if is_antigravity_inference(flow):
+            response_streaming.replace_with_empty_response(flow, 503)
+        else:
+            response_streaming.replace_with_empty_response(flow, 307, location=flow.request.path)
+        return
     codex_model_catalog_cache.observe_authenticated_models_etag(flow)
     catalog = codex_model_catalog_cache.handle_response_headers(flow)
     if catalog == "stop":
@@ -2247,7 +2257,8 @@ def _finish_response_handling(
     firewall_action: str,
 ) -> Awaitable[None] | None:
     request_size = http_network_log.request_size(flow)
-    status_code = flow.response.status_code if flow.response else 0
+    client_status = flow.response.status_code if flow.response else 0
+    status_code = flow.metadata.get(metadata_keys.FIREWALL_ORIGINAL_STATUS, client_status)
 
     # [NETWORK_LOG_FIELDS] The Runner combines HTTP rows with its DNS and kmsg rows.
     network_log_path = flow_metadata.network_log_path(flow.metadata)
@@ -2278,17 +2289,18 @@ def _finish_response_handling(
     response_streaming.finalize_connector_response_state(flow)
     usage.report_connector_usage(flow, run_id)
 
-    handle_response_auth_failure(flow)
+    handle_response_auth_failure(flow, at_headers=False)
 
     # Log HTTP error responses to the per-job proxy JSONL log.
-    if flow.response and flow.response.status_code >= _HTTP_STATUS_ERROR_MIN:
+    if status_code >= _HTTP_STATUS_ERROR_MIN:
         url_projection = project_url_for_proxy_log(original_url)
         log_proxy_entry(
             proxy_log_path,
             "warn",
-            f"Response {flow.response.status_code}: {url_projection.value}",
+            f"Response {status_code}: {url_projection.value}",
             type="http_error",
-            status=flow.response.status_code,
+            status=status_code,
+            **({"client_status": client_status} if client_status != status_code else {}),
             **url_projection.truncation_fields(),
         )
 
@@ -2342,6 +2354,7 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
     firewall_action = flow_metadata.firewall_action(flow.metadata)
     request_size = http_network_log.request_size(flow)
     error_msg = project_connection_error_for_log(flow.error.msg if flow.error else "unknown error")
+    original_status = flow.metadata.get(metadata_keys.FIREWALL_ORIGINAL_STATUS)
 
     if network_log_path:
         # [NETWORK_LOG_FIELDS] — HTTP error fields.
@@ -2349,7 +2362,7 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
             flow,
             log_path=network_log_path,
             action=firewall_action,
-            status_code=0,
+            status_code=original_status or 0,
             latency_ms=latency_ms,
             request_size=request_size,
             response_size=0,
@@ -2378,6 +2391,11 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
         f"Error: {error_msg}: {url_projection.value}",
         type="connection_error",
         error=error_msg,
+        **(
+            {"status": original_status, "client_status": flow.response.status_code}
+            if original_status is not None and flow.response is not None
+            else {}
+        ),
         **url_projection.truncation_fields(),
     )
 

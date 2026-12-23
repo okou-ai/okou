@@ -219,6 +219,32 @@ the existing compile job. Its transfer step and compiler-cache startup step
 receive R2 credentials; credentials are not exported through `GITHUB_ENV` or
 added to the build step.
 
+### Guest binary reuse
+
+On a full Runner miss, the target's compile job looks up each entry in
+`crates/runner/guest-binaries.json` directly under
+`runner-binaries/<target>/guests/<binary>/<input-digest>.zst`. Full hits skip
+the compile job. `RUNNER_BINARY_CACHE_FORCE_MISS=true` bypasses Guest reads
+and writes as well. Release builds do not consume this cache.
+
+The digest binds the package, binary, target, toolchain, build scripts,
+workspace manifest, Cargo configuration and flags to the committed inputs of
+the package's transitive dependencies. The lock graph conservatively includes
+optional, development and other-platform dependencies. Local packages live in
+`crates/<package>/`. Account for inputs outside those directories explicitly,
+such as the versions read from `runner/scripts/build-template.sh` by
+`guest-agent/build.rs`. A CLI bundle change alone does not invalidate Guests.
+
+The trusted CI bucket stores the uncompressed SHA-256 and size in each object's
+metadata. Only verified downloads enter the job's restore directory. Missing
+or invalid entries are built independently to preserve Cargo feature isolation.
+Runner embeds all Guests and records their hashes in the same manifest as a
+cold build. Conditional uploads leave existing keys intact until the normal
+seven-day prefix expiration. A failed Guest transfer costs reuse and does
+not relax the required Runner transport checks.
+
+### Compiler cache
+
 The compile job uses sccache's S3 backend against the existing R2 bucket, under
 `runner-sccache/arm64/` or `runner-sccache/x86_64/` (and `runner-sccache/macos-arm64/`
 for macOS Desktop `okou-node` builds). Within each prefix, sccache

@@ -49,7 +49,8 @@
         <item quantity="other">%d messages correspondants</item>
     </plurals>
     <string name="conversation_link_unavailable">Ce lien de conversation est indisponible</string>
-    <string name="chat_model_save_failed">Impossible de confirmer le changement de modèle pour cette discussion.</string>
+    <string name="chat_model_save_failed">Impossible d’enregistrer le changement de modèle pour cette discussion.</string>
+    <string name="chat_model_save_unconfirmed">Impossible de confirmer le changement de modèle pour cette discussion.</string>
     <string name="conversation_feedback_suggestion">Suggestion</string>
     <string name="conversation_feedback_email_draft">un brouillon d’e-mail</string>
     <string name="conversation_feedback_sent_email">un e-mail envoyé</string>

@@ -12,7 +12,8 @@
     <string name="settings_tool_image_generation">이미지 생성</string>
     <string name="settings_tool_image_model">이미지 생성 모델</string>
     <string name="settings_tools_unavailable">일시적으로 도구를 사용할 수 없습니다.</string>
-    <string name="settings_tool_save_failed">변경을 확인할 수 없습니다.</string>
+    <string name="settings_tool_save_failed">변경 사항을 저장하지 못했습니다.</string>
+    <string name="settings_tool_save_unconfirmed">변경을 확인할 수 없습니다.</string>
     <string name="settings_tool_image_save_failed">이미지 생성 모델 변경을 확인하지 못했습니다.</string>
     <string name="settings_preferences_save_failed">설정 변경을 확인하지 못했습니다.</string>
     <string name="settings_appearance_sync_failed">디자인 설정을 동기화하지 못해 이 기기에 적용했어요.</string>

@@ -333,7 +333,6 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
             index: Int,
             activeChats: List<ActiveCloudChat> = chats,
             showEmpty: Boolean = false,
-            showScopeHint: Boolean = true,
         ) =
             assertEquals(
                 RowPosition(key, index),
@@ -343,18 +342,15 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
                     key = key,
                     activeChats = activeChats,
                     showEmptyActiveChats = showEmpty,
-                    showActiveChatsScopeHint = showScopeHint,
                 ),
             )
 
-        // Cloud card (0), My active chats heading (1), chat-1 (2), chat-2 (3), scope hint (4),
-        // My devices heading (5), dev-1 (6), Shared with me heading (7), dev-2 (8).
+        // Cloud card, active chats heading, two chats, then each device section and its row.
         assertPos(activeCloudChatRowKey("chat-2"), 3)
-        assertPos(computerRowKey("dev-1"), 6)
-        assertPos(computerRowKey("dev-2"), 8)
-        // With empty active chats + no scope hint: cloud card (0), heading (1), empty (2),
-        // My devices heading (3), dev-1 (4).
-        assertPos(computerRowKey("dev-1"), 4, emptyList(), showEmpty = true, showScopeHint = false)
+        assertPos(computerRowKey("dev-1"), 5)
+        assertPos(computerRowKey("dev-2"), 7)
+        assertPos(computerRowKey("dev-1"), 4, emptyList(), showEmpty = true)
+        assertPos(computerRowKey("dev-1"), 3, emptyList())
     }
 
     @Test

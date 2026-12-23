@@ -517,9 +517,9 @@ for config in (android_workflow, capture_workflow, workflow, manual_workflow):
 expected_gradle_steps = {
     'build': (
         'Verify dependency discovery with shallow history',
-        'Run source checks and module tests',
+        'Run Spotless and module tests',
     ),
-    'lint': ('Run Debug lint',),
+    'lint': ('Run source checks and Debug lint',),
     'build-test': ('Run Debug JVM test shard',),
     'instrumentation': ('Run Debug device test shard',),
     'release-smoke': ('Smoke-test the optimized Release APK',),
@@ -1080,6 +1080,7 @@ assert all(ndk_version_text not in line for line in app_build_lines), 'app/build
 assert ndk_version_text not in json.dumps(node_steps), 'native builds must read android/ndk-version.txt'
 assert node['env'] == {'ABI': '${{ matrix.abi }}'}
 by_id = {s['id']: s for s in node_steps if 'id' in s}
+node_inputs = by_id['node-inputs']
 node_key = by_id['node-key']
 node_cache = by_id['node-cache']
 trusted_sccache = by_id['trusted-sccache']
@@ -1092,6 +1093,7 @@ node_upload, = (s for s in node_steps if s.get('uses', '').startswith('actions/u
 assert (
     node_steps.index(validate_source)
     < node_steps.index(node_checkout)
+    < node_steps.index(node_inputs)
     < node_steps.index(node_key)
     < node_steps.index(node_cache)
     < node_steps.index(trusted_sccache)
@@ -1102,7 +1104,15 @@ assert (
     < node_steps.index(node_publish)
     < node_steps.index(node_upload)
 )
-inputs = node_key['env']['INPUTS']
+assert node_inputs['if'] == node_key['if']
+assert node_key['env']['INPUTS'] == '${{ steps.node-inputs.outputs.digest }}'
+inputs = node_inputs['env']['SOURCES']
+assert "'crates/Cargo.lock'" not in inputs
+assert "'rust-toolchain.toml'" in inputs and "'crates/Cargo.toml'" in inputs
+assert "'crates/okou-node-android/**'" in inputs
+for crate in ('okou-node', 'ably-subscriber'):
+    for path in ('src/**', 'build.rs', 'Cargo.toml'):
+        assert f"'crates/{crate}/{path}'" in inputs
 assert "'android/ndk-version.txt'" in inputs and "'android/scripts/build-node.py'" in inputs
 assert "'.cargo/**'" in inputs and "'crates/.cargo/**'" in inputs
 assert 'android/app/build.gradle.kts' not in inputs and ndk_version_text not in inputs
@@ -1132,6 +1142,65 @@ assert node_upload['with']['name'] == 'node-jni-${{ matrix.abi }}'
 assert node_upload['with']['path'] == '${{ runner.temp }}/node-jni/'
 assert node_upload['with']['if-no-files-found'] == 'error'
 assert not node.get('continue-on-error') and not build_node.get('continue-on-error')
+
+with tempfile.TemporaryDirectory() as temp:
+    checkout = Path(temp)
+    (checkout / 'crates').mkdir()
+    (checkout / 'tomllib.py').write_text('raise AssertionError("imported target checkout")')
+    lockfile = checkout / 'crates/Cargo.lock'
+    output = checkout / 'output'
+
+    def native_digest(lock, sources='a' * 64):
+        lockfile.write_text(lock)
+        output.write_text('')
+        subprocess.run(['bash', '-c', node_inputs['run']], cwd=checkout, check=True,
+                       env=dict(os.environ, SOURCES=sources, GITHUB_OUTPUT=str(output)))
+        assert lockfile.read_text() == lock
+        name, digest = output.read_text().strip().split('=')
+        assert name == 'digest' and len(bytes.fromhex(digest)) == 32
+        return digest
+
+    lock = '''version = 4
+[[package]]
+name = "okou-node-android"
+version = "0.2.0"
+dependencies = ["okou-node"]
+[[package]]
+name = "okou-node"
+version = "1.40.0"
+dependencies = ["serde"]
+[[package]]
+name = "serde"
+version = "1.0.0"
+source = "registry+https://example.org/index"
+checksum = "abc"
+[[package]]
+name = "runner"
+version = "0.283.2"
+'''
+    digest = native_digest(lock)
+    bumped = lock.replace('0.283.2', '0.283.3')
+    assert native_digest(bumped) == digest
+    assert native_digest(lock, 'b' * 64) != digest
+    for before, after in [
+        ('0.2.0', '0.2.1'), ('1.40.0', '1.41.0'), ('1.0.0', '1.0.1'),
+        ('example.org', 'example.com'), ('abc', 'def'), ('["okou-node"]', '["okou-node", "serde"]'),
+    ]:
+        assert native_digest(lock.replace(before, after)) != digest, before
+    linked = lock.replace('["serde"]', '["serde", "runner"]')
+    linked_digest = native_digest(linked)
+    assert linked_digest != digest
+    assert native_digest(linked.replace('0.283.2', '0.283.3')) != linked_digest
+
+    # A qualified edge to a registry package conservatively protects the same local name.
+    registry_runner = '''[[package]]
+name = "runner"
+version = "1.2.3"
+source = "registry+https://example.org/index"
+'''
+    for reference in ('runner 1.2.3', 'runner 1.2.3 (registry+https://example.org/index)'):
+        qualified = lock.replace('["serde"]', f'["serde", "{reference}"]') + registry_runner
+        assert native_digest(qualified.replace('0.283.2', '0.283.3')) != native_digest(qualified)
 
 # Exercise Validate immutable source, node-key secret grants, trusted-sccache refresh,
 # and both R2 node-jni transfer scripts.
@@ -1524,11 +1593,25 @@ jvm_step, = (step for step in jvm_steps if step.get('name') == 'Run Debug JVM te
 assert all(step.get('name') != shallow['name'] for step in jvm_steps)
 assert 'continue-on-error' not in jvm_step
 assert set(validation_jobs) <= set(android['ci-gate-android']['needs'])
-build_step, = (step for step in build_steps if step.get('name') == 'Run source checks and module tests')
+build_step, = (step for step in build_steps if step.get('name') == 'Run Spotless and module tests')
 lint_steps = android['lint']['steps']
-lint_step, = (step for step in lint_steps if step.get('name') == 'Run Debug lint')
+lint_step, = (step for step in lint_steps if step.get('name') == 'Run source checks and Debug lint')
 assert lint_steps.index(history) < lint_steps.index(lint_step)
-for step in (build_step, lint_step):
+java, = (s for s in lint_steps if s.get('uses', '').startswith('actions/setup-java@'))
+sdk, = (s for s in lint_steps if s.get('name') == 'Install Android SDK')
+node_setup, = (s for s in build_steps + lint_steps if s.get('uses', '').startswith('actions/setup-node@'))
+pnpm, = (s for s in build_steps + lint_steps if s.get('uses', '').startswith('pnpm/action-setup@'))
+palette, = (s for s in build_steps + lint_steps if s.get('name') == 'Verify generated Android palette')
+assert java['with']['java-version'] == '21'
+assert node_setup['with']['node-version-file'] == '.node-version'
+assert pnpm['with']['package_json_file'] == 'android/scripts/theme/package.json'
+assert lint_steps.index(java) < lint_steps.index(sdk) < lint_steps.index(node_setup)
+assert lint_steps.index(node_setup) < lint_steps.index(pnpm) < lint_steps.index(palette) < lint_steps.index(lint_step)
+assert palette['run'].splitlines() == [
+    'pnpm --dir scripts/theme install --frozen-lockfile --ignore-scripts',
+    'node scripts/theme/generate.mjs --check',
+]
+for step in (build_step, palette, lint_step):
     assert step['working-directory'] == 'android'
     assert 'if' not in step and 'continue-on-error' not in step
 core_count_step, = (step for step in build_steps if step.get('name') == 'Check core and feature JVM test class size')
@@ -1975,8 +2058,8 @@ fi
     ]
     ci_env = env | android_env | dict(GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/main', GRADLE_EXIT='7')
     for step, expected in [
-        (build_step, [*script_checks, *build_tasks]),
-        (lint_step, [':app:lintDebug', *module_lint]),
+        (build_step, build_tasks),
+        (lint_step, [*script_checks, ':app:lintDebug', *module_lint]),
     ]:
         result = subprocess.run(['bash', '-c', step['run']], cwd=work, env=ci_env, text=True, capture_output=True)
         assert result.returncode == 7, result.stderr
@@ -2053,7 +2136,7 @@ fi
     python.chmod(0o755)
 
     parallel_env = ci_env | {'TMPDIR': str(check_tmp), 'CHECK_TEST_MODE': 'parallel'}
-    parallel_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-build', '--no-daemon'],
+    parallel_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-lint', '--no-daemon'],
                                   cwd=work, env=parallel_env, text=True, capture_output=True)
     assert parallel_res.returncode == 0, parallel_res.stderr
     assert parallel_res.stdout.splitlines()[:2] == ['first-out', 'last-out'], parallel_res.stdout
@@ -2087,7 +2170,7 @@ fi
 
     gradle_marker.unlink()
     failure_env = ci_env | {'TMPDIR': str(check_tmp), 'CHECK_TEST_MODE': 'failure'}
-    failure_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-build', '--no-daemon'],
+    failure_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-lint', '--no-daemon'],
                                  cwd=work, env=failure_env, text=True, capture_output=True)
     assert failure_res.returncode == 13, (failure_res.returncode, failure_res.stderr)
     assert not gradle_marker.exists(), 'gradlew must not run when a Python check fails'
@@ -2103,10 +2186,10 @@ fi
 
     for p in invoked_dir.iterdir():
         p.unlink()
-    lint_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-lint', '--no-daemon'],
-                              cwd=work, env=parallel_env, text=True, capture_output=True)
-    assert lint_res.returncode == 0, lint_res.stderr
-    assert list(invoked_dir.iterdir()) == [], 'ci-lint must not run Python checks'
+    build_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-build', '--no-daemon'],
+                               cwd=work, env=parallel_env, text=True, capture_output=True)
+    assert build_res.returncode == 0, build_res.stderr
+    assert list(invoked_dir.iterdir()) == [], 'ci-build must not repeat the Python checks'
     assert list(check_tmp.iterdir()) == [], list(check_tmp.iterdir())
 
 with tempfile.TemporaryDirectory() as temp:

@@ -673,8 +673,8 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
 
 ### Module layering policy
 
-`scripts/check-module-layers.py` (run by `check.sh` and CI's `build` job without requiring an
-Android SDK) enforces Android Gradle module dependency direction and full declared-graph
+`scripts/check-module-layers.py` runs locally through `check.sh` and in CI's `lint` job.
+The script needs no SDK. It enforces Android Gradle module dependency direction and full declared-graph
 acyclicity across all configurations (including `testImplementation`, `androidTestImplementation`,
 and `ksp`):
 
@@ -777,15 +777,17 @@ size of any retained ZIP for that package. It retries the install once with a
 clean temporary SDK while APK assembly continues. Other setup errors or a
 failed retry stop the shard.
 
-The `build` job runs format, policy and palette checks, `:checks:test`, `:core:api-artifacts:test`,
+The `build` job runs Spotless, `:checks:test`, `:core:api-artifacts:test`,
 `:core:api-banking:test`, `:core:api-browser:test`, `:core:api-common:test`, `:core:api-connectors:test`, `:core:api-mail:test`, `:core:api-push:test`,
 `:core:api-remote-devices:test`, `:core:api-settings:test`, `:core:api-workflows:test`, `:core:api:test`, `:core:auth:testDebugUnitTest`,
 `:core:chat:test`, `:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`, `:core:network:test`,
 `:core:push:testDebugUnitTest`, `:core:realtime:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, `:feature:artifacts:testDebugUnitTest`,
 `:feature:banking:testDebugUnitTest`, `:feature:browser:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`, `:feature:mail:testDebugUnitTest`, `:feature:play-updates:testDebugUnitTest`, `:feature:remote-devices:testDebugUnitTest`,
 `:feature:settings:testDebugUnitTest`, `:feature:updates:testDebugUnitTest` and `:feature:workflows:testDebugUnitTest`. The parallel `lint`
-job runs Debug lint for the app and all Android libraries. Both jobs must pass when Android checks
-are selected.
+job verifies the generated palette with pinned Node and pnpm, runs the parallel source checks
+with JDK 21 and the Android SDK, then runs Debug lint for the app and all Android libraries.
+Dependency discovery and the core and feature test-count checks stay in `build`.
+Both jobs must pass when Android checks are selected.
 CI also runs six `build-test` shards on separate runners with two test JVMs each.
 All six run the same command with different shard indices.
 Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
@@ -932,7 +934,11 @@ configuration. Only `arm64-v8a` libraries go into the Release APK.
 The four workflows cache each compressed library in the private R2 development
 bucket at `android-gradle-dependencies/node-jni-v1/<abi>-<inputs>.so.zst` under
 the 14-day lifecycle rule, keyed by ABI and build inputs (including
-Cargo configuration files). Writable callers publish with `If-None-Match: *`
+Cargo configuration files). The key includes the full parsed Cargo lockfile except for
+the versions of unreferenced local packages such as `runner`. It always retains the
+`okou-node-android` version. A dependency with a version or source qualifier protects
+every package of that name. This normalization runs in memory only. Native builds
+use the original lockfile with `--locked`. Writable callers publish with `If-None-Match: *`
 for first-writer-wins immutability so PRs, merge groups, main pushes, captures
 and releases share built libraries across refs. A missing or expired object,
 failed download or invalid archive triggers a clean build with the pinned NDK.

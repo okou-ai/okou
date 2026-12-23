@@ -10,6 +10,7 @@ import {
   CLIENT_TYPE_IOS,
   CLIENT_TYPE_ANDROID,
   CLIENT_VERSION_HEADER,
+  SESSION_TOKEN_EXPIRED_HEADER,
 } from "@okouai/api-contracts/contracts/client-headers";
 import { command } from "ccstate";
 // oxlint-disable-next-line no-restricted-imports -- app factory owns the Hono instance
@@ -352,6 +353,10 @@ function axiomRequestLogEvent(
     _time: new Date(startedAt).toISOString(),
     method: context.req.method,
     status: response.status,
+    ...(response.status === 401 &&
+      response.headers.get(SESSION_TOKEN_EXPIRED_HEADER) === "1" && {
+        session_rejection: "token-expired",
+      }),
     host: requestHost(context),
     ...requestRoute(context),
     request_time_ms: Math.max(0, now() - startedAt),

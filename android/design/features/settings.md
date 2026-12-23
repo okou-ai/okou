@@ -130,6 +130,9 @@ and partners `handshake`, Social media `share`, Product research
 `shopping_bag`, Financial data `bar_chart`, Places and weather `location_on`,
 Other data tools `build`), and **Image generation** (`add_photo_alternate`).
 
+For built-in tool switches, use `Couldn’t save this change.` for a known
+failure and `Couldn’t confirm this change.` for an unknown outcome.
+
 In Image generation, place the `Image generation` switch above the
 `Image generation model` row (disabling the row when off while retaining the
 saved choice). Older GPT Image and Nano Banana choices resolve to the current
