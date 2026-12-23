@@ -1227,7 +1227,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
-internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
+internal class ChatComposerSuggestionDraftTest : ChatComposerModelTestFixture() {
     @Test
     fun malformedQuoteLeavesTheDraftAndSuggestionReceiptUntouched() = check { service, _, create ->
         val original =
@@ -1356,7 +1356,11 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             assertEquals("Next", service.draftText())
             assertEquals(1, service.requests.size)
         }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
     @Test
     fun replacingTheSavingConnectionDoesNotRestoreAnAcceptedMessage() =
         check { service, _, create ->
