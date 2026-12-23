@@ -64,13 +64,22 @@ export const syncGitDetail$ = command(({ get, set }, parent: AbortSignal) => {
   });
 });
 
-export const selectGitFile$ = command(({ get, set }, choice: FileChoice) => {
-  const params = new URLSearchParams(get(panelSearchParams$));
-  params.set("pnl_gitFile", choice.file);
-  params.set("pnl_gitKind", choice.kind);
-  params.set("pnl_gitView", choice.raw ? "file" : "diff");
-  set(replacePanelParams$, params);
-});
+export const selectGitFile$ = command(
+  ({ get, set }, choice: FileChoice | null) => {
+    const params = new URLSearchParams(get(panelSearchParams$));
+    if (!choice) {
+      params.delete("pnl_gitFile");
+      params.delete("pnl_gitKind");
+      params.delete("pnl_gitView");
+      set(replacePanelParams$, params);
+      return;
+    }
+    params.set("pnl_gitFile", choice.file);
+    params.set("pnl_gitKind", choice.kind);
+    params.set("pnl_gitView", choice.raw ? "file" : "diff");
+    set(replacePanelParams$, params);
+  },
+);
 export const gitDetail$ = computed(async (get) => {
   const reader = get(gitPanelReader$);
   const choice = get(gitSelection$);

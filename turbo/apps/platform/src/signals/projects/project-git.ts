@@ -43,8 +43,8 @@ const statusSchema = headSchema
     return { branch, oid, count: files.length, staged, unstaged, untracked };
   });
 export type GitStatus = Infer<typeof statusSchema>;
-type Snapshot<T> =
-  T | "offline" | "failed" | "unsupported" | "notRepository" | "tooLarge";
+export type GitStatusError =
+  "offline" | "failed" | "unsupported" | "notRepository" | "tooLarge";
 export interface Folder {
   readonly connectionId: string;
   readonly path: string;
@@ -101,7 +101,7 @@ const openFolder$ = command(({ set }, folder: Folder, signal: AbortSignal) => {
     return response?.status === 200 ? response.body : null;
   }
   const query = new URLSearchParams({ path: folder.path });
-  async function read(): Promise<Snapshot<GitStatus>> {
+  async function read(): Promise<GitStatus | GitStatusError> {
     const response = await request(
       "/v1/fs/git/status?" + query.toString(),
       signal,
@@ -127,7 +127,7 @@ const openFolder$ = command(({ set }, folder: Folder, signal: AbortSignal) => {
       }
     }
   }
-  const status$ = computed(async (get): Promise<Snapshot<GitStatus>> => {
+  const status$ = computed(async (get): Promise<GitStatus | GitStatusError> => {
     get(revision$);
     return get(disconnected$) ? "offline" : await read();
   });
