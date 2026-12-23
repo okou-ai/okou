@@ -1,5 +1,5 @@
 import type { BrowserClerk, UserResource } from "@clerk/shared/types";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import {
   derivePlatformServiceOrigin,
   isOkouProductionHostname,
@@ -34,6 +34,50 @@ const internalAuthenticatedSessionKey$ = state<string | null>(null);
 export const authenticatedSessionKey$ = computed((get) => {
   return get(internalAuthenticatedSessionKey$);
 });
+
+interface SessionObserver {
+  readonly reset$: Command<void, [AbortSignal]>;
+  readonly signal: AbortSignal;
+}
+
+const sessionObservers$ = state<readonly SessionObserver[]>([]);
+
+/** Notify live resource owners even when Clerk replaces just the session
+ * and keeps the document. Token and profile refreshes leave resources intact. */
+export const onAuthenticatedSessionChange$ = command(
+  ({ set }, reset$: SessionObserver["reset$"], signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const owner = { reset$, signal };
+    set(sessionObservers$, (active) => {
+      return [...active, owner];
+    });
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(sessionObservers$, (active) => {
+          return active.filter((entry) => {
+            return entry !== owner;
+          });
+        });
+      },
+      { once: true },
+    );
+  },
+);
+
+const replaceAuthenticatedSession$ = command(
+  ({ get, set }, key: string | null) => {
+    if (get(internalAuthenticatedSessionKey$) === key) {
+      return;
+    }
+    set(internalAuthenticatedSessionKey$, key);
+    for (const owner of get(sessionObservers$)) {
+      if (!owner.signal.aborted) {
+        set(owner.reset$, owner.signal);
+      }
+    }
+  },
+);
 
 function authenticatedSessionKey(
   clerk: Pick<BrowserClerk, "user" | "organization" | "session">,
@@ -457,7 +501,7 @@ export const setupClerk$ = command(
     const clerk = await get(clerk$);
     signal.throwIfAborted();
 
-    set(internalAuthenticatedSessionKey$, authenticatedSessionKey(clerk));
+    set(replaceAuthenticatedSession$, authenticatedSessionKey(clerk));
 
     // Set initial Sentry user context
     if (clerk.user) {
@@ -485,7 +529,7 @@ export const setupClerk$ = command(
           clerk.organization !== undefined &&
           clerk.session !== undefined)
       ) {
-        set(internalAuthenticatedSessionKey$, authenticatedSessionKey(clerk));
+        set(replaceAuthenticatedSession$, authenticatedSessionKey(clerk));
       }
       if (clerk.user === undefined) {
         // Clerk's transitive state while `setActive()` navigates: the identity

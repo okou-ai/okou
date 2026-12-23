@@ -1,3 +1,4 @@
+import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { ArtifactCatalogCategory } from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
@@ -1542,10 +1543,12 @@ export function ArtifactLibraryPage({
   readonly scrollTargetId?: string | null;
 }) {
   const open = useGet(artifactCatalogSidebar.open$);
+  const session = useGet(authenticatedSessionKey$);
   const view = useLastResolved(artifactLibraryView$) ?? "grid";
   const closePreview = useSet(closeArtifactCatalogPreview$);
   return (
     <PageLayout
+      key={session}
       // The preview takes its width in one step: animating the width would
       // reflow the whole grid on every frame of the transition.
       rightSidebar={{

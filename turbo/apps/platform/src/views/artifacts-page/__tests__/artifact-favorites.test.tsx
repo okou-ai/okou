@@ -912,3 +912,66 @@ test("Switching collections shows the loading skeleton until the new collection 
     getButtonByName("Created Sort ascending", getCatalogMain()),
   ).toBeEnabled();
 });
+
+test("Replacing a session retires the old Library prefetch and its visible entries", async () => {
+  const user = { id: "library-owner", fullName: "Library owner" };
+  let replaced = false;
+  const prefetch = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  const replacementRead = context.mocks.deferred<void>();
+  const showReplacement = context.mocks.deferred<void>();
+  context.mocks.api(artifactCatalogContract.list, async ({ respond }) => {
+    if (replaced) {
+      replacementRead.resolve();
+      await showReplacement.promise;
+    }
+    return respond(200, {
+      artifacts: [
+        artifact({
+          id: replaced ? SHARED_ID : OWN_ID,
+          title: replaced ? "New workspace.txt" : "Old workspace.txt",
+        }),
+      ],
+      nextCursor: null,
+    });
+  });
+  context.mocks.api(
+    artifactFavoritesContract.list,
+    async ({ request, respond }) => {
+      if (!replaced) {
+        prefetch.resolve(request.signal);
+        await release.promise;
+      }
+      return respond(200, { favorites: [], nextCursor: null });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/artifacts",
+    auth: { user, session: { id: "library-session", token: "original" } },
+  });
+  await findArtifactAction("Old workspace.txt");
+  const signal = await prefetch.promise;
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(user, { id: "library-session", token: "renewed" });
+    clerk.stateChanged();
+  });
+  expect(signal.aborted).toBeFalsy();
+  replaced = true;
+  act(() => {
+    clerk.user(user, { id: "library-session-replaced", token: "new" });
+    clerk.stateChanged();
+  });
+  release.resolve();
+  await replacementRead.promise;
+  expect(signal.aborted).toBeTruthy();
+  expect(
+    screen.queryByRole("article", { name: "Old workspace.txt" }),
+  ).toBeNull();
+  showReplacement.resolve();
+  await findArtifactAction("New workspace.txt");
+  expect(
+    screen.queryByRole("article", { name: "Old workspace.txt" }),
+  ).toBeNull();
+});

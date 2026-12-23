@@ -28,7 +28,7 @@ import type {
   InitClientReturn,
 } from "@okouai/api-contracts/client/types";
 import { apiClient$ } from "./api-client.ts";
-import { authenticatedSessionKey$ } from "./auth.ts";
+import { onAuthenticatedSessionChange$ } from "./auth.ts";
 import { rootVersion$ } from "./root-signal.ts";
 
 import { createControlPool } from "@okouai/core/node-tunnel/control-pool";
@@ -54,11 +54,19 @@ export type NodeTunnelOutcome<T> =
     }
   | { readonly kind: "transport-error" };
 
-/** Closes every cached session when the app lifetime that owns them ends. */
+// close() drops every entry and cancels in-flight dials. The pool can then
+// accept a new lease without retaining a session from the previous identity.
+const controlPool$ = computed((get) => {
+  get(rootVersion$);
+  return createControlPool(now);
+});
+const releaseSessionTunnels$ = command(({ get }) => {
+  get(controlPool$).close();
+});
+
 export const closeNodeTunnelsOnExit$ = command(
-  ({ get }, signal: AbortSignal) => {
-    // Agent grant changes must not close an authenticated user's desktop.
-    // On root shutdown close only the sessions owned by this app lifetime.
+  ({ get, set }, signal: AbortSignal) => {
+    set(onAuthenticatedSessionChange$, releaseSessionTunnels$, signal);
     const pool = get(controlPool$);
     signal.addEventListener(
       "abort",
@@ -69,11 +77,6 @@ export const closeNodeTunnelsOnExit$ = command(
     );
   },
 );
-const controlPool$ = computed((get) => {
-  get(authenticatedSessionKey$);
-  get(rootVersion$);
-  return createControlPool(now);
-});
 
 const defaultPureBrowserIrohDialer = createIrohWasmDialer();
 const pureBrowserIrohDialerState$ = state<{

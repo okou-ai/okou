@@ -6,6 +6,10 @@ import { ArtifactLibraryPage } from "../../views/artifacts-page/artifact-library
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
+import {
+  authenticatedSessionKey$,
+  onAuthenticatedSessionChange$,
+} from "../auth.ts";
 import { artifactFavoritesEnabled$ } from "../artifact-favorites.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
@@ -30,6 +34,20 @@ const onArtifactsChanged$ = command(async ({ set }, signal: AbortSignal) => {
   return false;
 });
 
+const replaceLibrarySession$ = command(({ get, set }, signal: AbortSignal) => {
+  set(artifactCatalogSidebar.close$);
+  set(cancelArtifactCatalogQuery$);
+  set(closeLightboxImmediately$);
+  if (get(authenticatedSessionKey$)) {
+    set(
+      initializeArtifactCatalogQueryFromRoute$,
+      new URLSearchParams(get(searchParams$)),
+      get(artifactFavoritesEnabled$),
+      signal,
+    );
+  }
+});
+
 export const setupArtifactsPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     set(artifactCatalogSidebar.close$);
@@ -43,6 +61,7 @@ export const setupArtifactsPage$ = command(
     );
     const favoritesEnabled = await get(artifactFavoritesEnabled$);
     signal.throwIfAborted();
+    set(onAuthenticatedSessionChange$, replaceLibrarySession$, signal);
     const routeSearchParams = new URLSearchParams(get(searchParams$));
     const artifactId = artifactIdFromCatalogSearchParams(routeSearchParams);
     // Each visit installs its route-owned query and starts fresh paging.
