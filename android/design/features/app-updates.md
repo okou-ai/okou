@@ -66,16 +66,18 @@ Keep the required decision for the installed version across restarts.
 
 - Distinguish waiting for Play from a failed download. Recheck availability
   before a new attempt. When Play withdraws an update, clear its progress
-  and restart action. Install only when Play confirms a downloaded update
-  is still in progress. While Play is processing an installation request,
-  keep the installation progress visible across foreground returns,
-  configuration changes and a switch to the required screen. When Android
-  recreates the window, preserve the pending request without offering a
-  second restart. Keep listening for Play results during recreation so a
-  failed download or installation still offers recovery, while cancellation
-  returns quietly.
-  Returning to the foreground with the same offer does
-  not clear an installation failure. Keep `Retry check` available until the
+  and restart action. Show them again only when Play confirms an active
+  update, including one started in another window. Keep progress moving
+  forward when notifications arrive out of order.
+- Install only when Play confirms the download is still ready. While Play
+  processes a restart, keep installation progress visible across foreground
+  returns, window recreation and a switch to the required screen. Late
+  download notifications must never offer a second restart or hide an
+  installation failure. Keep listening during recreation so a failed
+  download or installation still offers recovery and cancellation returns
+  quietly.
+- Returning to the foreground with the same offer does not clear an
+  installation failure. Keep `Retry check` available until the
   user checks again or Play reports a new operation, a different version
   or no available update. A failed automatic check preserves the confirmed
   update indicator, transfer progress and any unresolved installation

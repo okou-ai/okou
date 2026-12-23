@@ -35,20 +35,21 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+internal object PlayTestLauncher : ActivityResultLauncher<IntentSenderRequest>() {
+    override val contract = StartIntentSenderForResult()
+
+    override fun launch(input: IntentSenderRequest, options: ActivityOptionsCompat?) =
+        error("Fake Play owns consent")
+
+    override fun unregister() = Unit
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PlayUpdateFlowTest {
     private val play = FakeAppUpdateManager(ApplicationProvider.getApplicationContext())
     private var flow = PlayUpdateFlow(play)
-    private val launcher =
-        object : ActivityResultLauncher<IntentSenderRequest>() {
-            override val contract = StartIntentSenderForResult()
-
-            override fun launch(input: IntentSenderRequest, options: ActivityOptionsCompat?) =
-                error("Fake Play owns consent")
-
-            override fun unregister() = Unit
-        }
+    private val launcher = PlayTestLauncher
 
     @Before
     fun observe() {
