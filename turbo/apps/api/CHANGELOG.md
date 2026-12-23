@@ -11,6 +11,31 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.112.2](https://github.com/okou-ai/okou/compare/api-v3.112.1...api-v3.112.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **android:** count draft reference names and paths in unicode code points ([#59058](https://github.com/okou-ai/okou/issues/59058)) ([032b8b0](https://github.com/okou-ai/okou/commit/032b8b0144176d9fe04be79b6261b14e399d72d4))
+* **chat:** refresh git and cached events when a run finishes ([#59073](https://github.com/okou-ai/okou/issues/59073)) ([126f7ef](https://github.com/okou-ai/okou/commit/126f7ef6ecf6f1bf611615112dfb6177bf2994a6))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#59090](https://github.com/okou-ai/okou/issues/59090)) ([732a7f1](https://github.com/okou-ai/okou/commit/732a7f1ef26804d8007be679d50ead27814c14ff))
+* retire the vm6.ai preview domain ([#59067](https://github.com/okou-ai/okou/issues/59067)) ([525723d](https://github.com/okou-ai/okou/commit/525723d518938fcd6b2bdefaa4a9bf374f9f8358))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.106.0
+    * @okouai/connectors bumped to 3.38.2
+    * @okouai/core bumped to 8.1030.0
+    * @okouai/db bumped to 3.52.11
+    * @okouai/pi-agent-runtime bumped to 1.59.46
+
 ## [3.112.1](https://github.com/okou-ai/okou/compare/api-v3.112.0...api-v3.112.1) (2026-12-23)
 
 

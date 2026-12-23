@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.1...guest-contracts-v0.52.2) (2026-12-23)
+
+
+### Refactoring
+
+* **runner:** decouple runtime behavior from network logs ([#59066](https://github.com/okou-ai/okou/issues/59066)) ([c44461b](https://github.com/okou-ai/okou/commit/c44461b513a4e651de7d48ba8d188915f5162da5))
+
 ## [0.52.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.0...guest-contracts-v0.52.1) (2026-12-23)
 
 ## [0.52.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.51.2...guest-contracts-v0.52.0) (2026-12-23)

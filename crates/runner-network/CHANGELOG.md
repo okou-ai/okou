@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.16](https://github.com/okou-ai/okou/compare/runner-network-v0.15.15...runner-network-v0.15.16) (2026-12-23)
+
+
+### Refactoring
+
+* **runner:** decouple runtime behavior from network logs ([#59066](https://github.com/okou-ai/okou/issues/59066)) ([c44461b](https://github.com/okou-ai/okou/commit/c44461b513a4e651de7d48ba8d188915f5162da5))
+
 ## [0.15.15](https://github.com/okou-ai/okou/compare/runner-network-v0.15.14...runner-network-v0.15.15) (2026-12-23)
 
 

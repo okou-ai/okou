@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.284.8](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.7...runner-rs-v0.284.8) (2026-12-23)
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#59090](https://github.com/okou-ai/okou/issues/59090)) ([732a7f1](https://github.com/okou-ai/okou/commit/732a7f1ef26804d8007be679d50ead27814c14ff))
+* retire the vm6.ai preview domain ([#59067](https://github.com/okou-ai/okou/issues/59067)) ([525723d](https://github.com/okou-ai/okou/commit/525723d518938fcd6b2bdefaa4a9bf374f9f8358))
+* **runner:** decouple runtime behavior from network logs ([#59066](https://github.com/okou-ai/okou/issues/59066)) ([c44461b](https://github.com/okou-ai/okou/commit/c44461b513a4e651de7d48ba8d188915f5162da5))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.284.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.6...runner-rs-v0.284.7) (2026-12-23)
 
 

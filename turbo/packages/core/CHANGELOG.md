@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1030.0](https://github.com/okou-ai/okou/compare/core-v8.1029.1...core-v8.1030.0) (2026-12-23)
+
+
+### Features
+
+* **app:** promote reply model avatars to beta and label active runs ([#59069](https://github.com/okou-ai/okou/issues/59069)) ([5557696](https://github.com/okou-ai/okou/commit/555769660cc2d1d4154391752c2ad15c94aaf576))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.106.0
+
 ## [8.1029.1](https://github.com/okou-ai/okou/compare/core-v8.1029.0...core-v8.1029.1) (2026-12-23)
 
 

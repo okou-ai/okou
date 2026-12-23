@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.129.3](https://github.com/okou-ai/okou/compare/ios-v0.129.2...ios-v0.129.3) (2026-12-23)
+
+
+### Refactoring
+
+* retire the vm6.ai preview domain ([#59067](https://github.com/okou-ai/okou/issues/59067)) ([525723d](https://github.com/okou-ai/okou/commit/525723d518938fcd6b2bdefaa4a9bf374f9f8358))
+
 ## [0.129.2](https://github.com/okou-ai/okou/compare/ios-v0.129.1...ios-v0.129.2) (2026-12-23)
 
 
