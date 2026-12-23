@@ -105,10 +105,7 @@ test("chat-capability-automations-001 the active release schedule identifies bot
     queryAllByRoleFast("link", sidebar).find((link) => {
       return link.textContent?.trim() === "View";
     }),
-  ).toHaveAttribute(
-    "href",
-    `/workflows/${record.workflow.id}/automations?pnl_type=automations&pnl_threadId=${RUN_THREAD_ID}`,
-  );
+  ).toHaveAttribute("href", `/workflows/${record.workflow.id}/automations`);
 });
 
 async function openAutomations() {

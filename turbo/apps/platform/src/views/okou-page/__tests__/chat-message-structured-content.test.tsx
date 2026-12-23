@@ -330,15 +330,10 @@ test("chat-message-structured-content-008 keeps the original file and source in 
     .getByText("Reconcile these receipts")
     .closest<HTMLElement>('[data-role="user"]')!;
   expect(within(retained).getByText(file)).toBeInTheDocument();
-  const destination = new URL(
-    getNamedLink("Receipts intake", retained).getAttribute("href")!,
-    location.href,
+  expect(getNamedLink("Receipts intake", retained)).toHaveAttribute(
+    "href",
+    href,
   );
-  expect(destination.pathname + destination.hash).toBe(href);
-  expect(Object.fromEntries(destination.searchParams)).toStrictEqual({
-    pnl_type: "chat",
-    pnl_threadId: SECOND_ATTACHMENT_THREAD_ID,
-  });
   const companion = document.querySelector<HTMLElement>(
     `[data-chat-thread-container-id="${SECOND_ATTACHMENT_THREAD_ID}"]`,
   )!;

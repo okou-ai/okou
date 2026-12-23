@@ -5,6 +5,7 @@
  */
 export enum FeatureSwitchKey {
   SessionRestore = "sessionRestore",
+  KeepPanelOnNavigation = "keepPanelOnNavigation",
   RealtimeDrafts = "realtimeDrafts",
   ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",

@@ -1,4 +1,5 @@
 import { command, computed, state } from "ccstate";
+import { keepPanelOnNavigation$ } from "../external/feature-switch.ts";
 import { activeRoute$ } from "../active-route.ts";
 import { pageLayout$ } from "../react-router.ts";
 import {
@@ -133,6 +134,15 @@ export const chatRailNavigation$ = computed((get) => {
   const destination: ChatRailDestination = active
     ? { pathname: ROUTES.home, options: { panel: new URLSearchParams() } }
     : get(internalLastVisitedChatPage$);
+  if (!active && !get(keepPanelOnNavigation$)) {
+    return {
+      active,
+      destination: {
+        ...destination,
+        options: { ...destination.options, panel: new URLSearchParams() },
+      },
+    };
+  }
   return { active, destination };
 });
 

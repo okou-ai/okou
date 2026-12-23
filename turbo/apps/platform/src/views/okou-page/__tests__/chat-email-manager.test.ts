@@ -94,7 +94,12 @@ function mailbox() {
   });
   return { drafts, removed, detail };
 }
-async function mount(split = false, mobile = false, review = false) {
+async function mount({
+  split = false,
+  mobile = false,
+  review = false,
+  keepPanel = false,
+} = {}) {
   if (mobile) {
     context.mocks.browser.matchMedia(false);
   }
@@ -147,7 +152,10 @@ async function mount(split = false, mobile = false, review = false) {
     context,
     path:
       "/chats/" + left + (split ? "?pnl_type=chat&pnl_threadId=" + right : ""),
-    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: review },
+    featureSwitches: {
+      [FeatureSwitchKey.GoogleOAuthRemediation]: review,
+      [FeatureSwitchKey.KeepPanelOnNavigation]: keepPanel,
+    },
   });
   return mail;
 }
@@ -194,7 +202,7 @@ function params() {
   return new URLSearchParams(location.search);
 }
 test("thread-mail-009 The left chat opens its own unfiltered email manager after navigating the right chat's filtered list", async () => {
-  await mount(true);
+  await mount({ split: true });
   await manage("right");
   await fill(query(), "Proposal 12");
   await press("Sent", list());
@@ -291,7 +299,7 @@ test("thread-mail-004 Opening a sent proposal keeps the list scroll and search, 
   ).resolves.toBeVisible();
 });
 test("a dismissed Gmail review in Manage emails can be reopened without another send", async () => {
-  await mount(false, false, true);
+  await mount({ review: true });
   const requests: unknown[] = [];
   context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
     requests.push(body);
@@ -353,7 +361,7 @@ test("a dismissed Gmail review in Manage emails can be reopened without another 
 });
 
 test("an unfinished mail list read belongs to the panel across page navigation and ends on close", async () => {
-  await mount();
+  await mount({ keepPanel: true });
   const started = context.mocks.deferred<AbortSignal>();
   const release = context.mocks.deferred<void>();
   let reads = 0;
@@ -739,7 +747,7 @@ test("Opening Manage emails with a batch card lists thread mails without fetchin
 });
 
 test("thread-mail-010 Two browser Back operations restore right email detail then list after opening an unavailable left artifact", async () => {
-  await mount(true);
+  await mount({ split: true });
   await manage("right");
   await openMail(12);
   await press("Artifacts and chats");
@@ -759,7 +767,7 @@ test("thread-mail-010 Two browser Back operations restore right email detail the
 });
 
 test("thread-mail-007 Back through narrow detail and list restores the visible message at the second paint on both trips", async () => {
-  await mount(false, true);
+  await mount({ mobile: true });
   await findFastControl("link", /email proposal/i);
   const anchor = document.querySelector<HTMLElement>(
     "[data-chat-scroll-anchor-event-id]",

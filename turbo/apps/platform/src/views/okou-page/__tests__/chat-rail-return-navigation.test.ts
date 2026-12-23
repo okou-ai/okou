@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -36,6 +37,7 @@ function railLink(label: string): HTMLElement {
 async function openChatWorkspace(
   threads: ReturnType<typeof chatListThread>[],
   path: string,
+  keepPanel = false,
 ) {
   context.mocks.browser.matchMedia((query) => {
     return query.includes("min-width");
@@ -45,7 +47,14 @@ async function openChatWorkspace(
     threads,
   });
   mockSidebarThreadStory(context, threads);
-  await setupPage({ context, ...pageOptions, path });
+  await setupPage({
+    context,
+    ...pageOptions,
+    path,
+    featureSwitches: keepPanel
+      ? { [FeatureSwitchKey.KeepPanelOnNavigation]: true }
+      : undefined,
+  });
   await waitFor(() => {
     expect(sidebarThreadTitles()).toContain(threads[0]!.title);
   });
@@ -70,22 +79,52 @@ function menuChoice(label: string) {
   });
 }
 
-test("changing the main conversation keeps the same side chat mounted", async () => {
+test.each([
+  { result: "closes the side chat by default", keepPanel: false },
+  { result: "keeps the side chat when the beta is enabled", keepPanel: true },
+])("switching the main chat $result", async ({ keepPanel }) => {
   const next = chatListThread(34, "Planning");
   const query = "?pnl_type=chat&pnl_threadId=" + incident.id;
   await openChatWorkspace(
     [release, incident, next],
     "/chats/" + release.id + query,
+    keepPanel,
   );
   const side = await screen.findByText("Incident notes", {
     selector: '[data-testid="chat-thread-header-title"]',
   });
-  click(await findFastControl("link", "Planning"));
+  const link = await findFastControl("link", "Planning");
+  const target = "/chats/" + next.id + (keepPanel ? query : "");
+  expect(link).toHaveAttribute("href", target);
+  click(link);
   await screen.findByText("Planning", {
     selector: '[data-testid="chat-thread-header-title"]',
   });
-  expect(location.pathname + location.search).toBe("/chats/" + next.id + query);
-  expect(side).toBeInTheDocument();
+  expect(location.pathname + location.search).toBe(target);
+  expect(
+    screen.queryByText("Incident notes", {
+      selector: '[data-testid="chat-thread-header-title"]',
+    }),
+  ).toBe(keepPanel ? side : null);
+});
+
+test("leaving chat and returning from Workflows clears the panel by default", async () => {
+  const path = "/chats/" + release.id;
+  await openChatWorkspace(
+    [release, incident],
+    path + "?pnl_type=chat&pnl_threadId=" + incident.id,
+  );
+  await screen.findByText("Incident notes", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  await goToWorkflows();
+  expect(location.search).toBe("");
+  expect(railLink("Okou")).toHaveAttribute("href", path);
+  click(railLink("Okou"));
+  await screen.findByText("Release plan", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  expect(location.pathname + location.search).toBe(path);
 });
 
 test.each([true, false])(
@@ -93,7 +132,7 @@ test.each([true, false])(
   async (open) => {
     const path = "/chats/" + release.id;
     const split = path + "?pnl_type=chat&pnl_threadId=" + incident.id;
-    await openChatWorkspace([release, incident], open ? split : path);
+    await openChatWorkspace([release, incident], open ? split : path, true);
     const primary = await screen.findByText("Release plan", {
       selector: '[data-testid="chat-thread-header-title"]',
     });
@@ -116,6 +155,7 @@ test("Okou rail returns to the last visited chat thread with its sidebar pane, a
   await openChatWorkspace(
     [release, incident],
     `${expectedReturn}#event-00000000-0000-4000-8000-000000000001`,
+    true,
   );
 
   const okouInChat = railLink("Okou");
@@ -154,7 +194,7 @@ test("Okou rail returns to the last visited chat thread with its sidebar pane, a
 test("Cmd+Shift+O restores the split chat and filter from Workflows, then returns to the inbox", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   const splitChat = `/chats/${release.id}?pnl_type=chat&pnl_threadId=${incident.id}`;
-  await openChatWorkspace([release, incident, archived], splitChat);
+  await openChatWorkspace([release, incident, archived], splitChat, true);
   click(await findFastControl("button", "Open chat list menu"));
   click(await menuChoice("All"));
   await waitFor(() => {
@@ -199,7 +239,7 @@ test("Okou rail returns to the last visited project page from a non-chat tab", a
     });
   });
 
-  await openChatWorkspace([release], preview);
+  await openChatWorkspace([release], preview, true);
   expect(railLink("Okou")).toHaveAttribute("aria-current", "page");
   expect(railLink("Okou")).toHaveAttribute("href", "/");
 

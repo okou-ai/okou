@@ -127,7 +127,7 @@ import { setupGlobalKeyboardShortcuts$ } from "./okou-page/global-keyboard-short
 import { setupProjectActionShortcuts$ } from "./projects/project-action-shortcuts.ts";
 import { setupProjectFoldShortcuts$ } from "./projects/project-fold-shortcuts.ts";
 import { setupProjectOrderShortcuts$ } from "./projects/project-order-shortcuts.ts";
-import { featureSwitches$ } from "./external/feature-switch.ts";
+import { loadFeatureSwitches$ } from "./external/feature-switch.ts";
 import { bootstrapOnboardingGuard$ } from "./okou-page/onboard-guard.ts";
 import { checkUnifiedSettingsParam$ } from "./okou-page/settings/settings-dialog.ts";
 import { captureInvitationRedirect$ } from "./invitation-redirect.ts";
@@ -672,7 +672,7 @@ export type BootstrapView = "app" | "error";
 
 const completeBootstrap$ = command(
   async (
-    { get, set },
+    { set },
     render: (view: BootstrapView) => void,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -682,7 +682,9 @@ const completeBootstrap$ = command(
     set(initTheme$, signal);
     set(setupPwaNavigation$, signal);
 
-    const [features] = await Promise.allSettled([get(featureSwitches$)]);
+    const [features] = await Promise.allSettled([
+      set(loadFeatureSwitches$, signal),
+    ]);
     signal.throwIfAborted();
     if (features.status === "rejected") {
       render("error");
