@@ -7,12 +7,12 @@ import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryContinuousForegroundRead
-import ai.okou.android.artifacts.ArtifactCatalogCache
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatComposerModel
+import ai.okou.android.chat.ChatHistoryWarming
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatUpdatesModel
@@ -154,6 +154,7 @@ internal constructor(
     val settings: WorkspaceSettingsModel,
     val instructions: PersonalInstructionsModel,
     internal val realtime: WorkspaceRealtime,
+    internal val warming: ChatHistoryWarming,
 ) {
     internal val workflowDirectoryReadAnnouncements = workflows?.let { PaneReadAnnouncements() }
     internal val workflowDetailReadAnnouncements = workflows?.let { PaneReadAnnouncements() }
@@ -689,25 +690,23 @@ class SessionModel(
             tracker.clearWorkspace(this)
             return
         }
-        val authorized =
-            state.ready?.let { it.identity to it.chats }
-                ?: (state.opening as? OpeningWorkspace.Authorized)?.let { it.identity to it.chats }
-        val cached = (state.opening as? OpeningWorkspace.Cached)?.identity
-        val identity = authorized?.first ?: cached
+        val opened = state.opening as? OpeningWorkspace.Authorized
+        val identity =
+            state.ready?.identity
+                ?: opened?.identity
+                ?: (state.opening as? OpeningWorkspace.Cached)?.identity
         if (identity == null) {
             tracker.clearWorkspace(this)
             return
         }
-        val suppressInForeground =
-            state.stage == SessionStage.Ready ||
-                (state.stage == SessionStage.LoadingWorkspace &&
-                    (authorized != null || cached != null))
+        val warming = state.ready?.entries?.warming ?: opened?.entries?.warming
         tracker.setActiveWorkspace(
             owner = this,
             userId = identity.userId,
             workspaceId = identity.workspaceId,
-            suppressInForeground = suppressInForeground,
-            warmThread = authorized?.second?.warming?.let { it::warmThread },
+            suppressInForeground =
+                state.stage == SessionStage.Ready || state.stage == SessionStage.LoadingWorkspace,
+            warmThread = warming?.let { it::warmThread },
         )
     }
 
@@ -1328,11 +1327,9 @@ class SessionModel(
         ChatListModel(
             service = owner,
             historyService = owner,
-            warmingService = owner,
             cache = cache,
             projectCache = cache,
             historyCache = cache,
-            warmingCache = cache,
             identity = identity,
             authorized = { current(ticket, snapshot) },
             onFailure = { error -> workspaceFailure(ticket, snapshot, error) },
@@ -1690,12 +1687,25 @@ class SessionModel(
         identity: WorkspaceIdentity,
         role: String,
         chats: ChatListModel,
-        cache: ArtifactCatalogCache,
+        cache: ChatCacheStore.Lease,
         forYou: ai.okou.android.foryou.ForYouModel?,
         ticket: Long,
         snapshot: AuthenticationState,
     ): WorkspaceEntryModels {
         val realtime = realtime()
+        val history = chats.history
+        val warming = workspaceModel {
+            ChatHistoryWarming(
+                service = owner,
+                cache = cache,
+                authorized = { current(ticket, snapshot) },
+                candidates = chats::historyWarmingCandidates,
+                selected = { history.uiState.value.thread?.id },
+                onFailure = { workspaceFailure(ticket, snapshot, it) },
+                dispatcher = dispatcher,
+                onUnavailable = history::forgetWarmedHistory,
+            )
+        }
         lateinit var evictCatalogs: () -> Unit
         val onCatalogDenied = { evictCatalogs() }
         val search = workspaceModel {
@@ -1890,6 +1900,7 @@ class SessionModel(
             settings,
             instructions,
             realtime,
+            warming,
         )
     }
 
@@ -1975,6 +1986,7 @@ class SessionModel(
             realtime.attach(
                 owner,
                 opened.chats,
+                opened.entries.warming,
                 authorized = { current(ticket, snapshot) },
                 onFailure = { workspaceFailure(ticket, snapshot, it) },
                 onDraftChanged = opened.composer::draftChanged,

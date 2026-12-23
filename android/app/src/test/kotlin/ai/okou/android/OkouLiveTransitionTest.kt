@@ -510,11 +510,9 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                     ChatListModel(
                         chatService,
                         historyService = chatService,
-                        warmingService = chatService,
                         cache = lease,
                         projectCache = lease,
                         historyCache = lease,
-                        warmingCache = lease,
                         testIdentity,
                         { true },
                         {},
