@@ -38,19 +38,21 @@ internal class DraftSyncSession {
         Signed,
     }
 
-    fun submit(draft: EditableComposerDraft, eventId: String): Boolean {
+    fun submit(draft: EditableComposerDraft, eventId: String): EditableComposerDraft {
         submission =
             if (protocol(draft) == Protocol.Unread) null else Submission(eventId, draft.revision)
-        return submission != null
+        return draft.cleared()
     }
 
-    fun retry(draft: EditableComposerDraft, eventId: String): Boolean {
-        val original = submission ?: return false
-        if (original.eventId != eventId) return false
-        if (original.localRevision == draft.revision) return true
+    fun retry(draft: EditableComposerDraft, eventId: String): EditableComposerDraft {
+        val original = submission ?: return draft
+        if (original.eventId != eventId) return draft
+        if (original.localRevision == draft.revision) return draft.cleared()
         submission = null
-        return false
+        return draft
     }
+
+    fun isSubmitting(eventId: String) = submission?.eventId == eventId
 
     // PATCH has no version. Include bindings and uploads, normalizing computer mentions
     // projected as text by the read API.
@@ -82,8 +84,7 @@ internal class DraftSyncSession {
         if (remote == null) return null
         val submitted =
             sameBase &&
-                (local.resetAfterSend ||
-                    pendingEventId != null && submission?.eventId == pendingEventId)
+                (local.resetAfterSend || pendingEventId != null && isSubmitting(pendingEventId))
         // The plain editor may have independent edits while a forwarded draft is paused.
         // Only an explicit handoff can combine the two, and only for an unseen document.
         val separateEdits =

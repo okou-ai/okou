@@ -328,11 +328,11 @@ internal data class ThreadDraftFlags(
 )
 
 internal fun ComposerState.listDraftFlags(): ThreadDraftFlags =
-    threadDraftFlags(journal?.drafts.orEmpty(), journal?.entries.orEmpty(), savedDraftMarkers)
+    threadDraftFlags(journal?.drafts.orEmpty(), submittedDraftKeys, savedDraftMarkers)
 
 internal fun threadDraftFlags(
     localDrafts: Map<String, EditableComposerDraft>,
-    entries: Map<String, ComposerEntry> = emptyMap(),
+    submittedDraftKeys: Set<String> = emptySet(),
     savedMarkers: Map<String, SavedDraftMarker> = emptyMap(),
 ): ThreadDraftFlags {
     val cached = mutableSetOf<String>()
@@ -340,8 +340,7 @@ internal fun threadDraftFlags(
     for ((key, draft) in localDrafts) {
         if (!key.startsWith("thread:")) continue
         val id = key.removePrefix("thread:")
-        if (draft.needsSave || entries[key]?.pending?.submitsDraft == true)
-            overrides[id] = draft.hasContent
+        if (draft.needsSave || key in submittedDraftKeys) overrides[id] = draft.hasContent
         else if (draft.hasContent) cached.add(id)
     }
     return ThreadDraftFlags(cached, overrides, savedMarkers)

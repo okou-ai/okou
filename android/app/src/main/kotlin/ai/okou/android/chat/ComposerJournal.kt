@@ -32,7 +32,6 @@ data class PendingText(
     @Transient val started: TimeMark? = null,
     @Transient val attachmentReferences: List<ChatAttachmentReference> = emptyList(),
     @Transient val attachmentFiles: Map<String, File> = emptyMap(),
-    @Transient val submitsDraft: Boolean = false,
     val firstInput: PendingFirstInput? = null,
     val directionDispatchAtMillis: Long? = null,
 ) {
@@ -337,6 +336,7 @@ internal constructor(
     val recoveryResetNewerMessage: Map<String, RecoverySelection> = emptyMap(),
     val synchronization: Map<String, ComposerSync> = emptyMap(),
     internal val savedDraftMarkers: Map<String, SavedDraftMarker> = emptyMap(),
+    internal val submittedDraftKeys: Set<String> = emptySet(),
     internal val receiptMessages: Map<String, ComposerMessagePreview> = emptyMap(),
     internal val attachmentProgress: Map<String, Int> = emptyMap(),
     internal val readingAttachmentKeys: Map<AttachmentRead, String> = emptyMap(),

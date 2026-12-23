@@ -71,6 +71,14 @@ internal class ServerDraftSynchronizer(
             resumed ?: DraftSyncSession()
         }
 
+    // A send can outlive the draft it submitted. Snapshot ownership with the editor state.
+    fun submittedDraftKeys(journal: ComposerJournal): Set<String> = buildSet {
+        for ((key, entry) in journal.entries) {
+            val eventId = entry.pending?.eventId ?: continue
+            if (sessions[key]?.isSubmitting(eventId) == true) add(key)
+        }
+    }
+
     private fun DraftWork.current() = connection.current() && draftWork[target.key] === this
 
     private fun ComposerJournal.pendingFor(target: ServerDraftTarget) =

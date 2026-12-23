@@ -167,10 +167,7 @@ internal class ChatComposerOwner(
             store,
             identity,
             uiState,
-            publish = { journal, markers ->
-                if (journal == null) mutable.value = mutable.value.copy(savedDraftMarkers = markers)
-                else replace(journal, savedDraftMarkers = markers)
-            },
+            publish = ::publishDrafts,
             syncStatus = ::syncStatus,
             restoreCompatibleDraft = ::restoreCompatibleDraft,
             discardAttachment = attachmentUploads::discard,
@@ -302,6 +299,21 @@ internal class ChatComposerOwner(
         if (!current(op)) throw CancellationException("Composer connection retired")
     }
 
+    private fun publishDrafts(journal: ComposerJournal?, markers: Map<String, SavedDraftMarker>) {
+        if (journal != null) {
+            replace(journal, savedDraftMarkers = markers)
+            return
+        }
+        // A remote clear can release a submission without changing the already empty editor.
+        val state = mutable.value
+        mutable.value =
+            state.copy(
+                savedDraftMarkers = markers,
+                submittedDraftKeys =
+                    draftSynchronizer.submittedDraftKeys(checkNotNull(state.journal)),
+            )
+    }
+
     private fun replace(
         journal: ComposerJournal,
         receiptMessages: Map<String, ComposerMessagePreview> = mutable.value.receiptMessages,
@@ -314,10 +326,20 @@ internal class ChatComposerOwner(
                 journal.copy(format = 2)
             else journal
         val pending = store.persist(identity, value.withoutProcessPending(), debounce)
+        val state = mutable.value
+        // Typing changes only drafts. Pending events and server refreshes can change ownership.
+        val submitted =
+            if (
+                value.entries === state.journal?.entries &&
+                    savedDraftMarkers === state.savedDraftMarkers
+            )
+                state.submittedDraftKeys
+            else draftSynchronizer.submittedDraftKeys(value)
         mutable.value =
-            mutable.value.copy(
+            state.copy(
                 journal = value,
                 savedDraftMarkers = savedDraftMarkers,
+                submittedDraftKeys = submitted,
                 persistence = ComposerPersistence.Pending,
                 receiptMessages = receiptMessages,
                 readingAttachmentKeys = readingKeys(),
@@ -1726,8 +1748,9 @@ internal class ChatComposerOwner(
                         )
                     }
                 }
-        val submitsDraft =
-            target.fork == null && draftSynchronizer.session(draftKey).submit(draft, eventId)
+        val cleared =
+            if (target.fork != null) draft.cleared()
+            else draftSynchronizer.session(draftKey).submit(draft, eventId)
         val next =
             if (visualization == null) journal
             else journal.withVisualization(draftKey, DraftVisualization(visualization, eventId))
@@ -1739,11 +1762,11 @@ internal class ChatComposerOwner(
                         (op.key to
                             entry.copy(
                                 text = "",
-                                pending = pending.copy(submitsDraft = submitsDraft),
+                                pending = pending,
                                 receipt = null,
                                 forkRejected = false,
                             )),
-                drafts = journal.drafts + (draftKey to draft.cleared()),
+                drafts = journal.drafts + (draftKey to cleared),
             ),
         )
         skip?.attachments?.forEach { attachmentUploads.discard(it.key) }
@@ -1756,24 +1779,21 @@ internal class ChatComposerOwner(
         val pending = checkNotNull(state.receiptMessages[eventId]?.rejectedSend)
         val target = ComposerTarget(threadId)
         val op = begin(connection, target.key) ?: return
-        val journal = checkNotNull(state.journal)
+        val journal =
+            checkNotNull(state.journal)
+                .withEntry(
+                    target.key,
+                    state.entry(target).copy(pending = pending, receipt = null),
+                )
         // A recovery continuation can be retried without ever opening a draft.
-        val resubmitted =
-            journal.drafts[target.key]?.takeIf {
+        val next =
+            journal.drafts[target.key]?.let {
                 draftSynchronizer.session(target.key).retry(it, eventId)
             }
-        val next =
-            state
-                .entry(target)
-                .copy(
-                    pending = pending.copy(submitsDraft = resubmitted != null),
-                    receipt = null,
-                )
         userInitiatedEventIds.add(pending.eventId)
-        val retry = journal.withEntry(target.key, next)
         replace(
-            if (resubmitted == null) retry
-            else retry.copy(drafts = retry.drafts + (target.key to resubmitted.cleared())),
+            if (next == null) journal
+            else journal.copy(drafts = journal.drafts + (target.key to next)),
         )
         dispatch(op)
     }

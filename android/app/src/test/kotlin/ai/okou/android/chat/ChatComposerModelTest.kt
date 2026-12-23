@@ -1480,6 +1480,47 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun newerListUpdatesApplyOnceARemoteDraftReplacesThePendingSubmission() =
+        check { service, _, create ->
+            service.drafts[existingRemote] = plainDraftDocument("Original")
+            val model = openModel(create)
+            val delivery = service.gate()
+            val accept = service.write
+            service.write = {
+                delivery.await()
+                accept(it)
+            }
+            runStep { model.send(existing) }
+            val other = setOf(CHAT_IN_PROJECT)
+
+            // Rereading the submitted draft must still hide it, even for a fresh list.
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals(other, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+
+            // A remote clear leaves the editor unchanged, but releases the original submission.
+            service.drafts[existingRemote] = plainDraftDocument("")
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals(other, model.markers())
+            service.drafts[existingRemote] = plainDraftDocument("From Web")
+            assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+
+            // The next deletion can reach the list before it reaches the editor.
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals("From Web", model.entry().text)
+            assertEquals(marked, model.markers(other))
+            service.drafts[existingRemote] = plainDraftDocument("")
+            val deletion = SavedDraftMarker.currentOrder()
+            assertNotNull(model.entry().pending)
+            assertEquals(other, model.markers(other, deletion))
+
+            delivery.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
+            assertEquals(other, model.markers(other, deletion))
+            assertTrue(service.saves.isEmpty())
+        }
+
+    @Test
     fun followUpHasItsOwnMarkerDuringAndAfterSend() = check { service, _, create ->
         service.drafts[existingRemote] = plainDraftDocument("Original")
         val model = openModel(create)
