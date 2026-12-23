@@ -7,7 +7,6 @@ import android.content.Context
 import android.os.Build
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
@@ -375,7 +374,25 @@ class AndroidNodeHostController(
                 val hostId =
                     prevHost?.hostId
                         ?: lastKnownHostId
-                        ?: withContext(dispatcher) { identityStore.read()?.hostId }
+                        ?: try {
+                            withContext(dispatcher) { identityStore.read()?.hostId }
+                        } catch (_: CorruptAndroidHostIdentityException) {
+                            // Corrupt local identity has no recoverable hostId; let explicit
+                            // unlink clear the broken file so the user can re-link.
+                            null
+                        } catch (error: IOException) {
+                            publishStateIfCurrent(
+                                retired,
+                                AndroidNodeHostState(
+                                    status = AndroidNodeHostStatus.Error,
+                                    hostId = null,
+                                    activeSessions = 0,
+                                    error = mapError(error),
+                                ),
+                            )
+                            finalized = true
+                            return
+                        }
                 if (hostId != null) {
                     try {
                         api.deleteHost(hostId)
@@ -408,8 +425,22 @@ class AndroidNodeHostController(
                     }
                 }
                 withContext(NonCancellable + dispatcher) {
-                    identityStore.clear()
                     lastKnownHostId = null
+                    try {
+                        identityStore.clear()
+                    } catch (error: IOException) {
+                        publishStateIfCurrent(
+                            retired,
+                            AndroidNodeHostState(
+                                status = AndroidNodeHostStatus.Error,
+                                hostId = null,
+                                activeSessions = 0,
+                                error = mapError(error),
+                            ),
+                        )
+                        finalized = true
+                        return@withContext
+                    }
                     publishStateIfCurrent(
                         retired,
                         AndroidNodeHostState(status = AndroidNodeHostStatus.Idle),
@@ -656,16 +687,19 @@ class AndroidNodeHostController(
         initialRegistration: AndroidHostTransportRegistration,
     ) {
         coroutineScope {
-            val syncDirty = AtomicBoolean(true)
+            val desiredSync = AtomicLong(1L)
+            val syncedVersion = AtomicLong(0L)
             val syncTrigger = Channel<Unit>(Channel.CONFLATED)
             val syncWorker = launch {
                 var pendingInitial: AndroidHostTransportRegistration? = initialRegistration
                 while (currentCoroutineContext().isActive && isSessionRunning(currentGeneration)) {
                     var attempt = 0
                     while (
-                        currentCoroutineContext().isActive && isSessionRunning(currentGeneration)
+                        currentCoroutineContext().isActive &&
+                            isSessionRunning(currentGeneration) &&
+                            syncedVersion.get() < desiredSync.get()
                     ) {
-                        syncDirty.set(false)
+                        val targetVersion = desiredSync.get()
                         val initial = pendingInitial
                         pendingInitial = null
                         val synced =
@@ -674,23 +708,33 @@ class AndroidNodeHostController(
                                 host = host,
                                 initialRegistration = initial,
                             )
-                        if (synced) break
-                        syncDirty.set(true)
+                        if (synced) {
+                            syncedVersion.set(targetVersion)
+                            attempt = 0
+                            continue
+                        }
                         if (!isSessionRunning(currentGeneration)) return@launch
+                        if (desiredSync.get() != targetVersion) {
+                            attempt = 0
+                            continue
+                        }
                         if (attempt >= SYNC_RETRY_DELAYS_MS.size) break
                         val delayMs = SYNC_RETRY_DELAYS_MS[attempt++]
                         val wake = withTimeoutOrNull(delayMs) { syncTrigger.receiveCatching() }
                         if (wake != null && wake.isClosed) return@launch
+                        if (desiredSync.get() != targetVersion) {
+                            attempt = 0
+                        }
                     }
                     if (!isSessionRunning(currentGeneration)) break
                     if (syncTrigger.receiveCatching().isClosed) break
                 }
             }
             try {
-                while (currentCoroutineContext().isActive && isCurrent(currentGeneration)) {
+                while (currentCoroutineContext().isActive && isSessionRunning(currentGeneration)) {
                     val event = engine.nextEvent(host.hostHandle)
                     if (event == null) {
-                        if (isCurrent(currentGeneration)) {
+                        if (isSessionRunning(currentGeneration)) {
                             requestSessionTermination(
                                 currentGeneration,
                                 AndroidNodeHostError.Network,
@@ -698,13 +742,13 @@ class AndroidNodeHostController(
                         }
                         break
                     }
-                    if (!isCurrent(currentGeneration)) break
+                    if (!isSessionRunning(currentGeneration)) break
                     when (event) {
                         EmbeddedHostEvent.Ready -> {
                             updateStateIfCurrent(currentGeneration) {
                                 it.copy(status = AndroidNodeHostStatus.Online, error = null)
                             }
-                            if (syncDirty.get()) {
+                            if (syncedVersion.get() < desiredSync.get()) {
                                 syncTrigger.trySend(Unit)
                             }
                         }
@@ -724,7 +768,7 @@ class AndroidNodeHostController(
                         }
                         EmbeddedHostEvent.AddressChanged,
                         EmbeddedHostEvent.RefreshCredentials -> {
-                            syncDirty.set(true)
+                            desiredSync.incrementAndGet()
                             syncTrigger.trySend(Unit)
                         }
                         is EmbeddedHostEvent.RealtimeToken -> {

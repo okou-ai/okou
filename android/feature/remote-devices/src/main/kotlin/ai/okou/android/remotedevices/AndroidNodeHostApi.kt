@@ -293,6 +293,9 @@ internal fun encodeTicketKeysForRust(keys: List<AndroidHostTicketKey>): ByteArra
 @Serializable
 data class StoredAndroidHostIdentity(val installationId: String, val hostId: String? = null)
 
+internal class CorruptAndroidHostIdentityException(message: String, cause: Throwable? = null) :
+    IOException(message, cause)
+
 interface AndroidHostIdentityStore {
     fun read(): StoredAndroidHostIdentity?
 
@@ -341,12 +344,18 @@ class FileAndroidHostIdentityStore(
             try {
                 OkouJson.decodeFromString<StoredAndroidHostIdentity>(raw)
             } catch (error: SerializationException) {
-                throw IOException("Corrupt Android host identity store", error)
+                throw CorruptAndroidHostIdentityException(
+                    "Corrupt Android host identity store",
+                    error,
+                )
             } catch (error: IllegalArgumentException) {
-                throw IOException("Corrupt Android host identity store", error)
+                throw CorruptAndroidHostIdentityException(
+                    "Corrupt Android host identity store",
+                    error,
+                )
             }
         if (!isValidUuid(parsed.installationId)) {
-            throw IOException("Corrupt Android host identity store")
+            throw CorruptAndroidHostIdentityException("Corrupt Android host identity store")
         }
         return parsed
     }
@@ -375,8 +384,8 @@ class FileAndroidHostIdentityStore(
     @Synchronized
     override fun clear() {
         val file = targetFile()
-        if (file.exists()) {
-            file.delete()
+        if (file.exists() && !file.delete()) {
+            throw IOException("Could not clear Android host identity")
         }
     }
 

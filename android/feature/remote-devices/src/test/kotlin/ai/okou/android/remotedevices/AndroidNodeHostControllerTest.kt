@@ -935,6 +935,33 @@ class AndroidNodeHostControllerTest {
 
         assertEquals(14, api.syncStateCalls.size)
         assertEquals("okr1.after-outage", engine.relayConfigs.last().second)
+
+        // Ready arriving WHILE the final (6th) retry attempt is in flight must not lose its wakeup
+        // if that 6th attempt then fails transiently: a 7th sync must immediately run and recover.
+        val finalAttemptStarted = CompletableDeferred<Unit>()
+        val finalAttemptGate = CompletableDeferred<Unit>()
+        nextRelayToken = "okr1.ready-in-flight"
+        failRemaining = 6
+        val baseHandler = api.syncStateHandler
+        api.syncStateHandler = { hostId, gen, transport ->
+            if (failRemaining == 1) {
+                finalAttemptStarted.complete(Unit)
+                finalAttemptGate.await()
+            }
+            baseHandler(hostId, gen, transport)
+        }
+        engine.sendEvent(EmbeddedHostEvent.RefreshCredentials)
+        advanceUntilIdle()
+        // 5 failures completed; 6th attempt is currently suspended in flight.
+        assertTrue(finalAttemptStarted.isCompleted)
+        assertEquals(20, api.syncStateCalls.size)
+        engine.sendEvent(EmbeddedHostEvent.Ready)
+        runCurrent()
+        finalAttemptGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(21, api.syncStateCalls.size)
+        assertEquals("okr1.ready-in-flight", engine.relayConfigs.last().second)
         controller.close()
     }
 
@@ -946,7 +973,7 @@ class AndroidNodeHostControllerTest {
         val store = FileAndroidHostIdentityStore(directoryProvider = { dir }, storageKey)
         val file = File(dir, "$storageKey.json")
 
-        // 1. Corrupt JSON throws IOException and never fabricates/overwrites a new UUID.
+        // 1. Corrupt JSON throws IOException and never fabricates/overwrites a new UUID on start().
         val corruptJson = "{not-valid-json"
         file.writeText(corruptJson, Charsets.UTF_8)
         assertTrue(runCatching { store.read() }.exceptionOrNull() is IOException)
@@ -963,6 +990,20 @@ class AndroidNodeHostControllerTest {
         assertTrue(api.registerCalls.isEmpty())
         assertTrue(engine.createdIdentities.isEmpty())
         assertEquals(corruptJson, file.readText(Charsets.UTF_8))
+
+        // Explicit unlink() clears a corrupt identity file cleanly so the user can recover.
+        controller.unlink()
+        advanceUntilIdle()
+        assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+        assertNull(controller.state.value.hostId)
+        assertFalse(file.exists())
+        assertTrue(api.deleteCalls.isEmpty())
+
+        controller.start()
+        advanceUntilIdle()
+        assertEquals(AndroidNodeHostStatus.Connecting, controller.state.value.status)
+        assertEquals(1, api.registerCalls.size)
+        UUID.fromString(api.registerCalls.single())
         controller.close()
 
         // 2. Non-UUID installationId is also treated as corrupt and never silently replaced.
@@ -971,12 +1012,48 @@ class AndroidNodeHostControllerTest {
         assertTrue(runCatching { store.read() }.exceptionOrNull() is IOException)
         assertEquals(invalidUuidJson, file.readText(Charsets.UTF_8))
 
-        // 3. Non-file path (directory colliding with target path) fails loudly.
+        // 3. Non-file path (non-empty directory colliding with target path) fails loudly on read()
+        // and clear(), and unlink() reports Error instead of throwing or falsely settling to Idle.
         assertTrue(file.delete())
         assertTrue(file.mkdir())
+        File(file, "nested").writeText("keep", Charsets.UTF_8)
         assertTrue(runCatching { store.read() }.exceptionOrNull() is IOException)
+        assertTrue(runCatching { store.clear() }.exceptionOrNull() is IOException)
+        val (blockedUnlinkController, _, _) = newController(identityStore = store)
+        blockedUnlinkController.unlink()
+        advanceUntilIdle()
+        assertEquals(AndroidNodeHostStatus.Error, blockedUnlinkController.state.value.status)
+        assertEquals(AndroidNodeHostError.Network, blockedUnlinkController.state.value.error)
+        blockedUnlinkController.close()
 
-        // 4. Invalid workspace storage keys are rejected up front.
+        // 4. clear() IOException after server delete still surfaces Error (not Idle).
+        val failingClearStore =
+            object : AndroidHostIdentityStore {
+                override fun read(): StoredAndroidHostIdentity =
+                    StoredAndroidHostIdentity(
+                        installationId = "11111111-1111-4111-8111-111111111111",
+                        hostId = "host-clear-fail",
+                    )
+
+                override fun getOrCreateInstallationId(): StoredAndroidHostIdentity = read()
+
+                override fun updateHostId(installationId: String, hostId: String) = Unit
+
+                override fun clear() {
+                    throw IOException("read-only storage")
+                }
+            }
+        val (clearFailController, clearFailApi, _) =
+            newController(identityStore = failingClearStore)
+        clearFailController.unlink()
+        advanceUntilIdle()
+        assertEquals(listOf("host-clear-fail"), clearFailApi.deleteCalls)
+        assertEquals(AndroidNodeHostStatus.Error, clearFailController.state.value.status)
+        assertEquals(AndroidNodeHostError.Network, clearFailController.state.value.error)
+        assertNull(clearFailController.state.value.hostId)
+        clearFailController.close()
+
+        // 5. Invalid workspace storage keys are rejected up front.
         for (badKey in listOf("", "  ", "a/b", "a\\b", "..")) {
             assertTrue(
                 runCatching { FileAndroidHostIdentityStore({ dir }, badKey) }.exceptionOrNull()
