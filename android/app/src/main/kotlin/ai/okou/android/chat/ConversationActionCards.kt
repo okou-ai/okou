@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.connectors.ConnectorModel
@@ -503,6 +504,7 @@ private constructor(
     }
 
     internal fun dismissOverlays() {
+        gmailAttachments?.model?.clear()
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
         when (val review = overlays.state.value.activeMailReview?.review) {
@@ -531,6 +533,7 @@ private constructor(
         bankingActions?.closeEditor()
         browserUserActions?.clear()
         elicitationActions?.clear()
+        gmailAttachments?.model?.clear()
         optionsActions?.clear()
     }
 
@@ -611,7 +614,19 @@ private constructor(
                                 history = history,
                             )
                         },
-                    gmailAttachments = ConversationGmailAttachments(featureSwitches.snapshot),
+                    gmailAttachments =
+                        owner.gmailAttachments?.let { service ->
+                            ConversationGmailAttachments(
+                                service,
+                                featureSwitches.snapshot,
+                                overlayAuthorization,
+                                scope,
+                                chats::refreshAfterSend,
+                                { error ->
+                                    if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+                                },
+                            )
+                        },
                     mailDrafts =
                         owner.mailDrafts?.let { service ->
                             MailDraftModel(

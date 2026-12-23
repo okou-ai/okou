@@ -15,5 +15,13 @@
     <string name="options_action_write_failed">Ihre Auswahl konnte nicht gesendet werden. Bitte versuchen Sie es erneut.</string>
     <string name="gmail_attachment_title">Gmail-Anhang hinzufügen</string>
     <string name="gmail_attachment_hint">Gespeicherte Datei auswählen und vor dem Senden im Chat prüfen.</string>
+    <string name="gmail_run_attachment_approve">Einmal erlauben und fortfahren</string>
+    <string name="gmail_run_attachment_closed">Diese Anfrage ist abgeschlossen.</string>
+    <string name="gmail_run_attachment_connect">Verbinde Gmail für %1$s. Das Konto bleibt verbunden. Nur der nächste Lauf kann auf diese Dateien zugreifen, für bis zu 24 Stunden.</string>
+    <string name="gmail_run_attachment_failed">Versand unbestätigt. Prüfe vor einem erneuten Versuch diesen Chat.</string>
+    <string name="gmail_run_attachment_review">Okou lädt diese Dateien aus Gmail herunter und fährt in diesem Chat fort. Nur der nächste Durchlauf kann auf die privaten Kopien zugreifen, höchstens 24 Stunden lang.</string>
+    <string name="gmail_run_attachment_submitted">Dateien für einen Durchlauf übermittelt.</string>
+    <string name="gmail_run_attachment_title">Gmail-Anhänge lesen?</string>
+    <string name="gmail_run_attachment_unavailable">Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB).</string>
     <string name="gmail_run_attachment_from">Von: %1$s</string>
 </resources>

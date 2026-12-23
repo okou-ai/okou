@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.update
 internal enum class ConversationAuthorizationOwner : ConversationCardOverlay {
     ConnectorCard,
     MailDraft,
+    GmailAttachment,
 }
 
 /**

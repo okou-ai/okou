@@ -15,5 +15,13 @@
     <string name="options_action_write_failed">選択を送信できませんでした。もう一度お試しください。</string>
     <string name="gmail_attachment_title">Gmail の添付ファイルを追加</string>
     <string name="gmail_attachment_hint">保存したファイルを選び、チャットで確認してから送信します。</string>
+    <string name="gmail_run_attachment_approve">今回のみ許可して続行</string>
+    <string name="gmail_run_attachment_closed">このリクエストは終了しました。</string>
+    <string name="gmail_run_attachment_connect">%1$s の Gmail に接続してください。アカウントの接続は維持されます。添付ファイルは次の実行時のみ、最長 24 時間利用できます。</string>
+    <string name="gmail_run_attachment_failed">送信を確認できませんでした。再試行する前にチャットを確認してください。</string>
+    <string name="gmail_run_attachment_review">Okou が Gmail からファイルをダウンロードし、このチャットで処理を続けます。非公開のコピーにアクセスできるのは次の実行のみで、最長 24 時間です。</string>
+    <string name="gmail_run_attachment_submitted">今回の実行用にファイルを送信しました。</string>
+    <string name="gmail_run_attachment_title">Gmail の添付ファイルを読み取りますか？</string>
+    <string name="gmail_run_attachment_unavailable">取得できませんでした。Gmail アカウント、送信者、ファイル名、サイズ（合計 25 MB 以内）をご確認ください。</string>
     <string name="gmail_run_attachment_from">差出人: %1$s</string>
 </resources>

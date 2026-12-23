@@ -206,17 +206,12 @@ private struct MessageRenderUnitView: View {
       .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
       .modifier(ChatCardSurface())
     case .gmailAttachment(let request):
-      ChatCardHeader(title: String(localized: "Gmail"), icon: "paperclip") {
-        Text("From: \(request.sender)", tableName: "GmailAttachments")
-        ForEach(request.filenames, id: \.self) { name in
-          Text(verbatim: name).foregroundStyle(OkouColor.foreground)
-        }
-        Text("Open Gmail to check or download attachments.", tableName: "MailBatch")
+      if let approvals = message.approvals, let connectors = message.connectorActions,
+        let store = approvals.gmailAttachment(request, connectors: connectors)
+      {
+        GmailAttachmentCard(store: store, loadsState: message.loadsActions)
+          .id(ObjectIdentifier(store))
       }
-      .padding(.horizontal, OkouSpace.lg)
-      .padding(.vertical, OkouSpace.md)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .modifier(ChatCardSurface())
     case .mailDraft(let id):
       if let approvals = message.approvals {
         MailDraftCard(

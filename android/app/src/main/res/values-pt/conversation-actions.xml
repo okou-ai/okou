@@ -15,5 +15,13 @@
     <string name="options_action_write_failed">Não foi possível enviar sua seleção. Tente novamente.</string>
     <string name="gmail_attachment_title">Adicionar anexo do Gmail</string>
     <string name="gmail_attachment_hint">Escolha um arquivo salvo e confira no chat antes de enviar.</string>
+    <string name="gmail_run_attachment_approve">Permitir uma vez e continuar</string>
+    <string name="gmail_run_attachment_closed">Esta solicitação foi encerrada.</string>
+    <string name="gmail_run_attachment_connect">Conecte o Gmail de %1$s. A conta continuará conectada. Só a próxima execução poderá acessar estes arquivos, por até 24 horas.</string>
+    <string name="gmail_run_attachment_failed">Não foi possível confirmar o envio. Confira o chat antes de tentar novamente.</string>
+    <string name="gmail_run_attachment_review">O Okou vai baixar estes arquivos do Gmail e continuar nesta conversa. Apenas a próxima execução terá acesso às cópias privadas, por até 24 horas.</string>
+    <string name="gmail_run_attachment_submitted">Arquivos enviados para uma única execução.</string>
+    <string name="gmail_run_attachment_title">Ler anexos do Gmail?</string>
+    <string name="gmail_run_attachment_unavailable">Não foi possível baixar os arquivos. Confira a conta do Gmail, o remetente, os nomes e o tamanho (25 MB no total).</string>
     <string name="gmail_run_attachment_from">De: %1$s</string>
 </resources>
