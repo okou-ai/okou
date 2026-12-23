@@ -38,11 +38,30 @@ class GmailAttachmentModel(
     private val authorize: suspend (GmailAccess.Connect) -> String?,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
+    private val recorded: (GmailAttachmentRequest) -> FollowupDelivery? = { null },
 ) {
     private val mutable =
         MutableStateFlow<Map<GmailAttachmentRequest, GmailAttachmentState>>(emptyMap())
     val states = mutable.asStateFlow()
     private val jobs = mutableMapOf<GmailAttachmentRequest, Job>()
+
+    fun onHistoryChanged() {
+        for (card in states.value.keys) {
+            if (reconcile(card)) jobs.remove(card)?.cancel()
+        }
+    }
+
+    private fun reconcile(card: GmailAttachmentRequest): Boolean {
+        val state =
+            when (recorded(card)) {
+                FollowupDelivery.Sent -> GmailAttachmentState.Submitted
+                FollowupDelivery.Rejected,
+                FollowupDelivery.Revoked -> GmailAttachmentState.Closed
+                null -> return false
+            }
+        if (states.value[card] != state) mutable.update { it + (card to state) }
+        return true
+    }
 
     fun check(card: GmailAttachmentRequest, refresh: Boolean = false) {
         val state = states.value[card]
@@ -67,15 +86,15 @@ class GmailAttachmentModel(
         val reviewed = states.value[card] as? GmailAttachmentState.Review ?: return
         run(card, GmailAttachmentState.Working) {
             var access = service.check(card)
-            checkOwner()
+            checkOwner(card)
             if (access != reviewed.access) return@run review(access)
             if (access == GmailAccess.Ready) {
                 access = submit(card) ?: return@run GmailAttachmentState.Unconfirmed
-                checkOwner()
+                checkOwner(card)
             }
             if (access is GmailAccess.Connect) {
                 val confirmed = authorize(access) ?: return@run reviewed
-                checkOwner()
+                checkOwner(card)
                 if (
                     !isStrictUuid(confirmed) ||
                         (access.reconnectId != null && !confirmed.equals(access.reconnectId, true))
@@ -84,7 +103,7 @@ class GmailAttachmentModel(
                 // The server compares the receipt to the Google subject of the original MCP
                 // account.
                 access = submit(card, confirmed) ?: return@run GmailAttachmentState.Unconfirmed
-                checkOwner()
+                checkOwner(card)
             }
             if (access == GmailAccess.Submitted) onAccepted(card.threadId)
             review(access)
@@ -99,7 +118,7 @@ class GmailAttachmentModel(
         try {
             service.approve(card, connectionId)
         } catch (error: ApiFailure) {
-            checkOwner()
+            checkOwner(card)
             if (error is ApiFailure.Http && error.status in 400..499) throw error
             onSessionFailure(error)
             null
@@ -116,9 +135,11 @@ class GmailAttachmentModel(
         if (access == GmailAccess.Submitted) GmailAttachmentState.Submitted
         else GmailAttachmentState.Review(access)
 
-    private suspend fun checkOwner() {
+    private suspend fun checkOwner(card: GmailAttachmentRequest) {
         currentCoroutineContext().ensureActive()
-        if (!enabled()) throw CancellationException("Attachment approval is no longer active")
+        // A receipt may already be in history before its collector or an OAuth return runs.
+        if (!enabled() || reconcile(card))
+            throw CancellationException("Attachment approval is no longer active")
     }
 
     private fun run(
@@ -126,21 +147,21 @@ class GmailAttachmentModel(
         pending: GmailAttachmentState,
         operation: suspend () -> GmailAttachmentState,
     ) {
-        if (!enabled() || card in jobs) return
+        if (!enabled() || card in jobs || reconcile(card)) return
         mutable.update { it + (card to pending) }
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    checkOwner()
+                    checkOwner(card)
                     val next =
                         try {
                             operation()
                         } catch (error: ApiFailure) {
-                            checkOwner()
+                            checkOwner(card)
                             onSessionFailure(error)
                             GmailAttachmentState.Unavailable
                         }
-                    checkOwner()
+                    checkOwner(card)
                     mutable.update { it + (card to next) }
                 } finally {
                     jobs.remove(card, currentCoroutineContext()[Job])

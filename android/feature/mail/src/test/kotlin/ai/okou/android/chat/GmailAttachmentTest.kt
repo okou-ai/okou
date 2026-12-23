@@ -223,6 +223,67 @@ class GmailAttachmentTest {
     }
 
     @Test
+    fun approvalElsewhereDuringOAuthPreventsTheLocalContinuation() {
+        for (notifyBeforeReturn in listOf(true, false)) withMockApiTransport { server, transport ->
+            runTest {
+                val opened = CompletableDeferred<Unit>()
+                val result = CompletableDeferred<String>()
+                var receipt: FollowupDelivery? = null
+                val model =
+                    GmailAttachmentModel(
+                        GmailAttachmentService(transport),
+                        this,
+                        { true },
+                        {
+                            opened.complete(Unit)
+                            result.await()
+                        },
+                        { error("Unexpected local submission") },
+                        { throw it },
+                        recorded = { receipt },
+                    )
+                repeat(2) { server.enqueue(jsonResponse(add)) }
+                model.check(card)
+                model.waitForReview()
+                model.approve(card)
+                opened.await()
+                receipt = FollowupDelivery.Sent
+                // The OAuth result can resume before the history collector runs.
+                if (notifyBeforeReturn) model.onHistoryChanged()
+                result.complete(gmail)
+                testScheduler.advanceUntilIdle()
+                assertEquals(GmailAttachmentState.Submitted, model.states.value[card])
+                server.expect("GET")
+                server.expect("GET")
+                assertEquals(2, server.requestCount)
+            }
+        }
+    }
+
+    @Test
+    fun aRestoredRejectionClosesTheCardWithoutAnAccessRequest() =
+        withMockApiTransport { server, transport ->
+            runTest {
+                val model =
+                    GmailAttachmentModel(
+                        GmailAttachmentService(transport),
+                        this,
+                        { true },
+                        { error("Unexpected connection") },
+                        { error("Unexpected local submission") },
+                        { throw it },
+                        recorded = { FollowupDelivery.Rejected },
+                    )
+                model.check(card)
+                model.check(card, refresh = true)
+                model.approve(card)
+                testScheduler.advanceUntilIdle()
+                assertEquals(GmailAttachmentState.Closed, model.states.value[card])
+                assertEquals(0, server.requestCount)
+            }
+        }
+
+    @Test
     fun changedAccessRequiresFreshReviewAndAnotherDevicesSubmissionCannotRepeat() =
         withMockApiTransport { server, transport ->
             runTest {

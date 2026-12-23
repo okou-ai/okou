@@ -1,6 +1,10 @@
 package ai.okou.android.chat
 
+import com.github.f4b6a3.uuid.factory.standard.NameBasedSha1Factory
 import java.net.URLDecoder
+
+// Match gmailAttachmentInputId in api-contracts. UUIDv5 identifies a receipt, never a grant.
+private val gmailInputIds = NameBasedSha1Factory("2ceda042-94b5-46b8-a2d9-fc3dcfa31222")
 
 /** A single standalone request in one durable assistant event. Preserve the exact wire URL. */
 class GmailAttachmentRequest
@@ -11,6 +15,8 @@ private constructor(
     val sender: String,
     val filenames: List<String>,
 ) {
+    val inputId = gmailInputIds.create("${threadId.lowercase()}:${eventId.lowercase()}").toString()
+
     companion object {
         private val link = Regex("""\[[^\]]+]\(([^)]+)\)""")
         private val email =

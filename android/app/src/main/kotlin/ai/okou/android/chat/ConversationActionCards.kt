@@ -565,6 +565,7 @@ private constructor(
                         owner.gmailAttachments?.let { service ->
                             ConversationGmailAttachments(
                                 service,
+                                history,
                                 featureSwitches.snapshot,
                                 overlayAuthorization,
                                 scope,

@@ -121,6 +121,7 @@ commonmarkStrikethrough = { module = "org.commonmark:commonmark-ext-gfm-striketh
 commonmarkTaskListItems = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }
 htmlunitCssParser = { module = "org.htmlunit:htmlunit-cssparser", version.ref = "htmlunitCssParser" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
+uuid-creator = { module = "com.github.f4b6a3:uuid-creator", version = "6.1.1" }
 mermaid-compose = { module = "build.raft.mermaid:mermaid-compose", version.ref = "mermaid-native" }
 mermaid-layout = { module = "build.raft.mermaid:mermaid-layout-simple", version.ref = "mermaid-native" }
 ratex-android = { module = "io.github.erweixin:ratex-android", version.ref = "ratex" }
