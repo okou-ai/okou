@@ -18,7 +18,7 @@ EDITS = "/androidpublisher/v3/applications/ai.okou.android/edits"
 EDIT = EDITS + "/123"
 COMMIT = EDIT + ":commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW"
 LIVE = {"status": "completed", "versionCodes": ["40"]}
-DRAFT = {"name": "Release Please 42", "status": "draft", "versionCodes": ["42"]}
+RELEASE = {"status": "completed", "versionCodes": ["42"]}
 
 
 def response(payload, status=200, location=None):
@@ -38,7 +38,7 @@ class PlayUploadTest(unittest.TestCase):
         self.bundle.write_bytes(b"test bundle")
         self.uploaded = {"versionCode": 42, "sha256": hashlib.sha256(self.bundle.read_bytes()).hexdigest()}
         self.track = {"track": "internal", "releases": [LIVE]}
-        self.saved = {"track": "internal", "releases": [DRAFT]}
+        self.saved = {"track": "internal", "releases": [RELEASE | {"name": "0.203.0", "inAppUpdatePriority": 0}]}
         self.calls = []
 
     def run_upload(self, *responses, tracks=None):
@@ -61,14 +61,11 @@ class PlayUploadTest(unittest.TestCase):
               patch("urllib.request.HTTPSHandler.https_open", side_effect=send)):
             runpy.run_path(str(SCRIPT), run_name="__main__")
 
-    def test_commit_only_a_verified_draft(self):
+    def test_publish_verified_bundle_to_all_internal_testers_in_one_edit(self):
         for track in ("internal", "qa"):
             with self.subTest(track=track):
                 self.track["track"] = track
                 self.saved["track"] = track
-                if track == "qa":
-                    self.track["releases"].append({"name": "Release Please 41", "versionCodes": ["41"],
-                                                   "status": "draft", "inAppUpdatePriority": 0})
                 self.run_upload(response(self.uploaded), response(self.saved), response({"id": "123"}))
                 self.assertEqual([(m, p) for m, p, _, _ in self.calls], [
                     ("POST", EDITS), ("GET", EDIT + "/tracks"),
@@ -77,18 +74,19 @@ class PlayUploadTest(unittest.TestCase):
                 ])
                 self.assertEqual(self.calls[2][2], self.bundle.read_bytes())
                 self.assertEqual(self.calls[2][3]["Content-type"], "application/octet-stream")
-                self.assertEqual(json.loads(self.calls[3][2]), self.saved)
+                self.assertEqual(json.loads(self.calls[3][2]), {"track": track, "releases": [RELEASE]})
                 for _, _, _, headers in self.calls:
                     self.assertEqual(headers["Authorization"], "Bearer fixture-token")
 
     def test_leave_conflicting_tracks_untouched(self):
         for tracks in [
             [{"track": "production"}], [self.track, {"track": "qa"}],
-            [{"track": "internal", "releases": [DRAFT]}],
+            [{"track": "internal", "releases": [RELEASE]}],
             [{"track": "internal", "releases": [LIVE | {"versionCodes": ["43"]}]}],
-            [{"track": "internal", "releases": [LIVE, LIVE | {"status": "draft", "name": "Manual"}]}],
-            [{"track": "internal", "releases": [LIVE | {"status": "draft", "name": "Release Please 40",
-                                                        "releaseNotes": [{"language": "en-US", "text": "Review"}]}]}],
+            [{"track": "internal", "releases": [LIVE, {"status": "draft", "name": "Release Please 41",
+                                                       "versionCodes": ["41"]}]}],
+            [{"track": "internal", "releases": [LIVE | {"status": "inProgress"}]}],
+            [{"track": "internal", "releases": [LIVE | {"status": "halted"}]}],
         ]:
             with self.subTest(tracks=tracks):
                 with self.assertRaises(RuntimeError):
@@ -103,7 +101,8 @@ class PlayUploadTest(unittest.TestCase):
             [response({"error": "fixture-token"}, 403)],
             [response(None, 302, "https://other.invalid/bundle")],
             [response(self.uploaded), response(self.saved | {"track": "production"})],
-            [response(self.uploaded), response(self.saved | {"releases": [DRAFT | {"versionCodes": ["40"]}]})],
+            [response(self.uploaded), response(self.saved | {"releases": [RELEASE | {"status": "draft"}]})],
+            [response(self.uploaded), response(self.saved | {"releases": [RELEASE, LIVE]})],
             [response(self.uploaded), response(self.track)],
         ]:
             with self.subTest(replies=replies):

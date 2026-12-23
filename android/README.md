@@ -1207,7 +1207,7 @@ or conflicting mappings block update discovery. The job then uploads
 publication only after the APK upload completes. Store processing is not part
 of this distribution path.
 
-### Google Play internal drafts
+### Google Play internal testing
 
 For each Android release, `publish-android-play` runs in parallel with
 `publish-android`. Both jobs use the tagged commit, full Git history and the
@@ -1221,16 +1221,21 @@ main pushes to Release Please and a service account with app read and test
 track release access for `ai.okou.android`. Google Play requires an initial
 manual upload before [API edits](https://developers.google.com/android-publisher/edits).
 
-In Play Console, open **Testing → Internal testing**. Check that
-`Release Please <versionCode>` is a draft matching the tag and that the
-previous release still serves testers. Rollout is manual. Each newer release
-can replace an untouched automation draft. Rename the draft to reserve it
-for manual work. The job stops on conflicting drafts or an active review.
+The job verifies the uploaded bundle's version code and SHA-256, then commits
+a `completed` release directly to all eligible internal testers. No manual
+rollout is needed. Tester membership and other tracks stay unchanged.
+An existing draft, an unfinished rollout, an equal or newer version code
+on the internal track, or an active review blocks publication.
+
+In Play Console, open **Testing → Internal testing** and check the active
+version against the release tag and job's version code. Verify the update
+with an enrolled account once Google Play finishes processing the release.
 
 If the job fails, check the internal track and App Bundle Explorer before
-rerunning it. A lost commit response can leave a saved draft. If the version
-code already exists, inspect that bundle in the Console instead of uploading
-it again. Otherwise resolve the conflict and rerun only the failed Play job.
+rerunning it. Play may have published the release even if the commit response
+was lost. If the code already exists, inspect that bundle in the Console.
+Otherwise resolve the conflict and rerun only the failed Play job. To fix
+a build that testers already installed, ship a higher version code.
 
 ### Manual website APK or Play AAB
 

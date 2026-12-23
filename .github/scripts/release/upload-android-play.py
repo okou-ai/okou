@@ -1,4 +1,4 @@
-"""Save one signed ai.okou.android AAB as an internal Play draft.
+"""Publish one signed ai.okou.android AAB to Google Play internal testing.
 
 Run upload-android-play.py BUNDLE VERSION_CODE with GOOGLE_PLAY_ACCESS_TOKEN
 set to a short-lived Android Publisher token. Python 3 standard library only.
@@ -45,15 +45,6 @@ def request(method, path, body=None):
         raise RuntimeError(f"Google Play {method} {path} returned HTTP {error.code}") from None
 
 
-def draft(code):
-    return {"name": f"Release Please {code}", "status": "draft", "versionCodes": [str(code)]}
-
-
-def is_automation_draft(release, code):
-    # Play can return the default priority even when the request omitted it.
-    return {"inAppUpdatePriority": 0, **release} == {"inAppUpdatePriority": 0, **draft(code)}
-
-
 def internal_track(edit, code):
     # Google's Tracks guide calls internal testing "qa". Clients also see "internal".
     tracks = request("GET", f"{edit}/tracks")["tracks"]
@@ -63,11 +54,10 @@ def internal_track(edit, code):
 
     track = matches[0]
     for release in track.get("releases", []):
-        codes = [int(value) for value in release["versionCodes"]]
-        if max(codes) >= code:
-            raise RuntimeError("Google Play already has this version code or a newer one")
-        if release["status"] != "completed" and not is_automation_draft(release, codes[0]):
+        if release["status"] != "completed":
             raise RuntimeError("Resolve the existing internal release in Play Console first")
+        if max(map(int, release["versionCodes"])) >= code:
+            raise RuntimeError("Google Play already has this version code or a newer one")
     return track["track"]
 
 
@@ -84,11 +74,12 @@ def upload(bundle, code):
         if result["versionCode"] != code or result["sha256"] != digest:
             raise RuntimeError("Google Play bundle version code or SHA-256 mismatch")
 
-        release = draft(code)
+        release = {"status": "completed", "versionCodes": [str(code)]}
         result = request("PUT", f"{edit}/tracks/{track}", {"track": track, "releases": [release]})
-        drafts = [r for r in result["releases"] if r["status"] == "draft"]
-        if result["track"] != track or len(drafts) != 1 or not is_automation_draft(drafts[0], code):
-            raise RuntimeError("Google Play did not confirm the requested internal draft")
+        releases = result["releases"]
+        if (result["track"] != track or len(releases) != 1
+                or releases[0]["status"] != "completed" or releases[0]["versionCodes"] != [str(code)]):
+            raise RuntimeError("Google Play did not confirm the requested internal release")
     except Exception:
         try:
             request("DELETE", edit)
@@ -97,11 +88,11 @@ def upload(bundle, code):
         raise
 
     # After this point a lost response can mean success. Do not delete or retry.
-    print(f"Committing internal Play draft {code} ({digest}). Check Play Console before retrying.")
+    print(f"Publishing internal Play release {code} ({digest}). Check Play Console before retrying.")
     committed = request("POST", f"{edit}:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW")
     if committed["id"] != edit_id:
         raise RuntimeError("Google Play did not confirm the expected edit")
-    print(f"Saved internal Play draft {code}")
+    print(f"Committed version {code} to Google Play internal testing")
 
 
 if __name__ == "__main__":
