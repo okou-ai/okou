@@ -31,6 +31,7 @@ import {
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
+import { createDeferredPromise } from "../../../signals/utils.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   completedConversation,
@@ -446,6 +447,37 @@ async function waitForEnabled(button: HTMLElement) {
 }
 const attachmentUrl = `${RUN_PATH}#gmail-attachment?connectionId=0bc97d7a-816c-4aab-995b-d3f4894f32b0&messageId=19a0b123abcde456&from=billing%40example.com&file=invoice%20%231.pdf&file=items.csv`;
 const attachmentRequest = `Review the invoice.\n\n[Review attachments](${attachmentUrl})`;
+
+test("leaving a Gmail card cancels its metadata lookup", async () => {
+  installCapabilityChat({ events: completedConversation(attachmentRequest) });
+  const started = createDeferredPromise<AbortSignal>(context.signal);
+  const release = createDeferredPromise<void>(context.signal);
+  context.mocks.api(
+    webFilesContract.gmailAttachmentAccess,
+    async ({ request, respond }) => {
+      if (!started.settled()) {
+        started.resolve(request.signal);
+      }
+      await release.promise;
+      return respond(200, { kind: "ready" });
+    },
+  );
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  await screen.findByText("invoice #1.pdf");
+  const request = await started.promise;
+  expect(request.aborted).toBeFalsy();
+  click(screen.getByText("New chat", { selector: "a span" }));
+  await waitFor(() => {
+    expect(request.aborted).toBeTruthy();
+  });
+  release.resolve();
+});
 
 test("a single inline Gmail approval continues without a dialog or upload", async () => {
   const sourceEventId = "a0000000-0000-4000-a000-000000000710";

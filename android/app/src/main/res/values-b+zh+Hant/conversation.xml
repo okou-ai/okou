@@ -45,7 +45,8 @@
     </plurals>
     <string name="conversation_find_attachment">附件</string>
     <string name="conversation_link_unavailable">這個對話連結暫時無法使用</string>
-    <string name="chat_model_save_failed">未能確認此聊天的模型設定是否儲存。</string>
+    <string name="chat_model_save_failed">未能儲存此聊天的模型設定。</string>
+    <string name="chat_model_save_unconfirmed">未能確認此聊天的模型設定是否儲存。</string>
     <string name="conversation_feedback_suggestion">建議</string>
     <string name="conversation_feedback_email_draft">郵件草稿</string>
     <string name="conversation_feedback_sent_email">已傳送的郵件</string>

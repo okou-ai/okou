@@ -11,7 +11,7 @@ import {
   findPresentationRunbookPackage,
   listImageStyles,
 } from "@okouai/core/resource-registry";
-import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
+import { findWebsiteTemplateItem } from "@okouai/core/website-template-items";
 import { WORKFLOW_TEMPLATE_ITEMS } from "@okouai/core/workflow-template-items";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -21,7 +21,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { chatEventDisplayText } from "./helpers/chat-event";
@@ -58,10 +57,10 @@ function firstImageStyle() {
   return style;
 }
 
-function firstWebsiteTemplate() {
-  const item = WEBSITE_TEMPLATE_ITEMS[0];
+function blackSlabsWebsiteTemplate() {
+  const item = findWebsiteTemplateItem("website-template:black-slabs");
   if (!item) {
-    throw new Error("Expected at least one built-in website template");
+    throw new Error("Expected the Black Slabs website template");
   }
   return item;
 }
@@ -115,7 +114,6 @@ describe("CHAT-02: generation templates and attachments", () => {
           });
         }
       }
-      await settleIncludingAbort(flushApiTasksForTest);
     });
     return {
       track(runId: string, sandboxToken?: string): void {
@@ -211,7 +209,7 @@ describe("CHAT-02: generation templates and attachments", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
-      const website = firstWebsiteTemplate();
+      const website = blackSlabsWebsiteTemplate();
 
       const deckRun = await fixture.sendChatRun(actor, {
         prompt: "make a launch deck",
@@ -1270,7 +1268,7 @@ describe("CHAT-02: generation templates and attachments", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
-      const website = firstWebsiteTemplate();
+      const website = blackSlabsWebsiteTemplate();
       const style = firstImageStyle();
       await setPaidToolDisabled(context, actor, "image-generation", true);
 
@@ -1333,7 +1331,7 @@ describe("CHAT-02: generation templates and attachments", () => {
     async () => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
       const style = firstImageStyle();
-      const website = firstWebsiteTemplate();
+      const website = blackSlabsWebsiteTemplate();
 
       const firstRun = await fixture.sendChatRun(actor, {
         prompt: "draw a fox",

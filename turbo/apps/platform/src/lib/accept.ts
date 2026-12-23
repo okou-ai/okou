@@ -173,8 +173,9 @@ interface AcceptOptions {
 /**
  * Awaits a typed API response and returns it if the status code is in `codes`.
  * Otherwise throws an `ApiError` and, by default, shows a toast. A 401
- * propagates without a toast or request replay. A force-upgrade response (426)
- * aborts the root lifecycle before reaching `accept()`.
+ * reaching this layer propagates without a toast or further retries.
+ * A force-upgrade response (426) aborts the root lifecycle before reaching
+ * `accept()`.
  *
  * Browser network failures propagate without showing their raw error message.
  *
@@ -229,16 +230,4 @@ async function accept<
   );
 }
 
-/** Shared reads can outlive a route, but must stop with the document. */
-function acceptRootRead<
-  T extends { status: number; body: unknown },
-  S extends number,
->(read: (args: { fetchOptions: RequestInit }) => Promise<T>, codes: S[]) {
-  const signal = window._okou?.rootSignal;
-  if (!signal) {
-    throw new Error("Platform lifecycle was not initialized");
-  }
-  return accept(read({ fetchOptions: { signal } }), codes, signal);
-}
-
-export { accept, acceptRootRead };
+export { accept };

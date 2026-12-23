@@ -111,6 +111,8 @@ function driverError(reason?: string) {
   switch (reason) {
     case "CLICK_UNCONFIRMED":
       return "Click delivery unconfirmed. Inspect the page and do not replay the click.";
+    case "NAVIGATION_PENDING":
+      return "Navigation in progress. Wait for a fresh snapshot before interacting. Do not replay the click.";
     case "NUMBER_REQUIRES_FILL":
       return "Cannot append to a number field. Use fill with the complete number if replacing the value is intended.";
     case "INVALID_NUMBER":

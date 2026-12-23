@@ -20,8 +20,8 @@ confirmed default when available rather than guessing `Okou`.
 Keep available models and the member's confirmed default synchronized across
 Settings, Chat, and periodic ten-minute refreshes so stale or superseded
 responses never overwrite a newer selection or restore unavailable choices.
-Keep explicit draft and conversation overrides independent of the member
-default.
+Update the visible default when another device changes it and on reconnect.
+Keep explicit draft and conversation overrides independent of the member default.
 
 | Area             | Specification                                                                                                                                                                                          |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

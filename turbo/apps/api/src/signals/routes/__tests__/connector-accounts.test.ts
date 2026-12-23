@@ -1,4 +1,3 @@
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { randomUUID } from "node:crypto";
 
@@ -325,7 +324,6 @@ describe("connector account lifecycle routes", () => {
     await rename(owner, target, second, "Renamed");
     await setDefault(owner, target, second);
     await deleteAccount(owner, target, second);
-    await flushApiTasksForTest();
     expect(
       publishedChannelMessages(context.mocks, "connector:changed"),
     ).toStrictEqual([notice, notice, notice, notice, notice, notice]);

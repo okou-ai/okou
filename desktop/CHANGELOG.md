@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.50.1](https://github.com/okou-ai/okou/compare/desktop-v1.50.0...desktop-v1.50.1) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.50.0](https://github.com/okou-ai/okou/compare/desktop-v1.49.0...desktop-v1.50.0) (2026-12-23)
+
+
+### Features
+
+* **core:** enable the okou chrome extension beta for staff by default ([#58916](https://github.com/okou-ai/okou/issues/58916)) ([3f6357c](https://github.com/okou-ai/okou/commit/3f6357ce560bc8d0a68815787b473fe1a8bcefdb))
+* support both remote device kind formats across clients ([#58877](https://github.com/okou-ai/okou/issues/58877)) ([dd2aafc](https://github.com/okou-ai/okou/commit/dd2aafc0a6287cf153965e2fda3db78d192781a4))
+
 ## [1.49.0](https://github.com/okou-ai/okou/compare/desktop-v1.48.0...desktop-v1.49.0) (2026-12-23)
 
 

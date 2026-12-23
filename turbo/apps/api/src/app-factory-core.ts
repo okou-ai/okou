@@ -10,6 +10,7 @@ import {
   CLIENT_TYPE_IOS,
   CLIENT_TYPE_ANDROID,
   CLIENT_VERSION_HEADER,
+  SESSION_TOKEN_EXPIRED_HEADER,
 } from "@okouai/api-contracts/contracts/client-headers";
 import { command } from "ccstate";
 // oxlint-disable-next-line no-restricted-imports -- app factory owns the Hono instance
@@ -49,8 +50,6 @@ import {
   runInvocation,
   type InvocationMetrics,
 } from "./signals/context/request-io";
-import type { WakeApiTask } from "./lib/api-continuation";
-import { admitContinuations } from "./signals/services/api-continuation.service";
 import { honoSignalHandler } from "./signals/context/route";
 import {
   flushAxiom,
@@ -354,6 +353,10 @@ function axiomRequestLogEvent(
     _time: new Date(startedAt).toISOString(),
     method: context.req.method,
     status: response.status,
+    ...(response.status === 401 &&
+      response.headers.get(SESSION_TOKEN_EXPIRED_HEADER) === "1" && {
+        session_rejection: "token-expired",
+      }),
     host: requestHost(context),
     ...requestRoute(context),
     request_time_ms: Math.max(0, now() - startedAt),
@@ -450,14 +453,12 @@ function handleError(
 }
 
 export interface CreateAppWithRoutesOptions {
-  readonly wakeApiTask?: WakeApiTask;
   readonly captureException?: (error: unknown) => void;
   readonly signal: AbortSignal | (() => AbortSignal);
   readonly routes: readonly RouteEntry[];
 }
 
 export function createAppWithRoutes({
-  wakeApiTask,
   captureException,
   routes,
   signal,
@@ -507,8 +508,6 @@ export function createAppWithRoutes({
           throw result.error;
         }
       },
-      admitContinuations,
-      currentRequestRuntime()?.wakeApiTask ?? wakeApiTask,
       (result) => {
         return recordRequestLifecycle(c, timing, result);
       },

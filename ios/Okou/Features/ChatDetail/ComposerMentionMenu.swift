@@ -2,6 +2,47 @@ import CCStateSwiftUI
 import ChatData
 import SwiftUI
 
+/// Bind the menu to the current project and keyword. Never display a previous
+/// request's rows during a transition, even if its network read just completed.
+struct ProjectMentionMenu: View {
+  let draft: ComposerDraftStore
+  let source: ComposerMentionSource
+  let devices: RemoteDeviceResources?
+  let availableHeight: CGFloat
+  @LoadableValue private var artifacts: Loadable<ComposerMentionSearch.Matches>
+  @LoadableValue private var files: Loadable<ComposerMentionSearch.Matches>
+
+  init(
+    draft: ComposerDraftStore, source: ComposerMentionSource, devices: RemoteDeviceResources?,
+    availableHeight: CGFloat
+  ) {
+    self.draft = draft
+    self.source = source
+    self.devices = devices
+    self.availableHeight = availableHeight
+    _artifacts = LoadableValue(task: draft.mentionSearch.artifacts)
+    _files = LoadableValue(task: draft.mentionSearch.files)
+  }
+
+  var body: some View {
+    let request = draft.editor.mentionQuery.flatMap { source.request(for: $0) }
+    let menu = ComposerMentionMenu(
+      editor: draft.editor, source: source, availableHeight: availableHeight,
+      artifacts: artifacts.data?.request == request ? artifacts.data?.values ?? [] : [],
+      files: files.data?.request == request ? files.data?.values ?? [] : [],
+      loading: request != nil && (artifacts.state == .loading || files.state == .loading))
+    Group {
+      if let devices {
+        ComputerMentionMenu(menu: menu, resources: devices)
+      } else {
+        menu
+      }
+    }
+    .onChange(of: request, initial: true) { _, next in draft.mentionSearch.update(next) }
+    .onDisappear { draft.mentionSearch.update(nil) }
+  }
+}
+
 /// Mount the shared directory read only while a mention menu is open. No host probes or
 /// access mutations are needed to name a computer.
 struct ComputerMentionMenu: View {
@@ -24,13 +65,16 @@ struct ComposerMentionMenu: View {
   let editor: ComposerEditor
   let source: ComposerMentionSource
   let availableHeight: CGFloat
+  let artifacts: [ComposerMentionSuggestion]
+  let files: [ComposerMentionSuggestion]
+  let loading: Bool
 
   var body: some View { content(directory: .hasData([]), retry: nil) }
 
   func content(directory: Loadable<[ChatRemoteDevice]>, retry: (() -> Void)?) -> some View {
     let query = editor.mentionQuery ?? ""
-    let suggestions = source.suggestions(for: query, devices: directory.data ?? [])
-    let mixed = suggestions.contains(where: \.isComputer)
+    let suggestions = source.suggestions(
+      for: query, devices: directory.data ?? [], artifacts: artifacts, files: files)
     return OkouSuggestionPanel(availableHeight: availableHeight) { height in
       VStack(alignment: .leading, spacing: 0) {
         if case .hasError = directory, let retry {
@@ -43,7 +87,7 @@ struct ComposerMentionMenu: View {
         }
         if !suggestions.isEmpty {
           ComposerSuggestionTable(
-            items: rows(suggestions, mixed: mixed),
+            items: rows(suggestions),
             selectedIndex: editor.selectedMentionIndex,
             maximumHeight: min(OkouControl.suggestionListHeight, max(0, height - OkouSpace.sm)),
             accessibilityIdentifier: "mention-suggestions",
@@ -60,16 +104,12 @@ struct ComposerMentionMenu: View {
           )
           .id(query)
           .padding(.top, OkouSpace.sm)
-        } else if case .loading = directory {
+        } else if loading || directory.state == .loading {
           ProgressView().frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget)
         } else if case .hasData = directory {
-          Text(
-            retry == nil
-              ? String(localized: "No matching chats")
-              : computerText("No matching chats or computers")
-          )
-          .font(.okou(.subheadline)).foregroundStyle(OkouColor.mutedForeground)
-          .padding(OkouSpace.lg)
+          Text("No results")
+            .font(.okou(.subheadline)).foregroundStyle(OkouColor.mutedForeground)
+            .padding(OkouSpace.lg)
         }
       }
     }
@@ -77,24 +117,40 @@ struct ComposerMentionMenu: View {
     .accessibilityAction(.escape, editor.dismissMentions)
   }
 
-  private func rows(_ suggestions: [ComposerMentionSuggestion], mixed: Bool)
-    -> [ComposerSuggestionItem]
-  {
-    let names = Dictionary(grouping: suggestions.filter(\.isComputer)) { $0.title.lowercased() }
+  private func rows(_ suggestions: [ComposerMentionSuggestion]) -> [ComposerSuggestionItem] {
+    let computers = suggestions.filter { $0.kind == .computer }
+    let names = Dictionary(grouping: computers) { $0.title.lowercased() }
     return suggestions.map { suggestion in
-      let computer = suggestion.isComputer
-      let duplicate = computer && (names[suggestion.title.lowercased()]?.count ?? 0) > 1
+      let duplicate =
+        suggestion.kind == .computer && (names[suggestion.title.lowercased()]?.count ?? 0) > 1
       let suffix = duplicate ? String(suggestion.referenceID.suffix(6)) : nil
+      let label: String
+      let hint: String
+      switch suggestion.kind {
+      case .computer:
+        label = computerText("Computer: \(suggestion.title)") + (suffix.map { ", " + $0 } ?? "")
+        hint = computerText("Inserts this computer into your message")
+      case .chat:
+        label = String(localized: "Chat: \(suggestion.title)")
+        hint = String(localized: "Inserts this chat into your message")
+      case .project:
+        label = String(localized: "Project: \(suggestion.title)")
+        hint = ""
+      case .artifact:
+        label = String(localized: "Artifacts") + ", " + suggestion.title
+        hint = ""
+      case .file:
+        label = String(localized: "File") + ", " + suggestion.title
+        hint = ""
+      case .directory:
+        label = computerText("Folder") + ", " + suggestion.title
+        hint = ""
+      }
       return ComposerSuggestionItem(
-        id: "mention-" + suggestion.id, title: suggestion.title,
-        icon: mixed ? (computer ? "monitor" : "message-circle") : nil,
-        command: suffix,
-        accessibilityLabel: computer
-          ? computerText("Computer: \(suggestion.title)") + (suffix.map { ", " + $0 } ?? "")
-          : String(localized: "Chat: \(suggestion.title)"),
-        accessibilityHint: computer
-          ? computerText("Inserts this computer into your message")
-          : String(localized: "Inserts this chat into your message"))
+        id: "mention-" + suggestion.id, title: suggestion.title, icon: suggestion.kind.icon,
+        detail: suggestion.detail, command: suffix,
+        accessibilityLabel: [label, suggestion.detail].compactMap { $0 }.joined(separator: ", "),
+        accessibilityHint: hint)
     }
   }
 }

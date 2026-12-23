@@ -490,7 +490,9 @@ restores focus to that artifact (or the nearest surviving row / Back button if
 removed).
 
 The workflow section reflects earlier triggers in the conversation. A
-workflow can remain here after its automation is removed.
+workflow can remain here after its automation is removed. When a workflow
+is created in this chat, refresh the visible section using only those
+earlier references.
 
 ## Chat automations
 
@@ -505,7 +507,13 @@ Group by workflow in server order. Use the workflow name as a heading and
 the [automation row](workflows.md#automations) for each rule, including the
 last run when available. Back the per-chat list with the
 [ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache),
-loading only when the page opens. Keep confirmed rule status, edits, binding
+loading only while the page is open. A remote rule change invalidates the
+affected chat's cached list. Reconnecting invalidates all cached chat lists.
+Keep the open list visible during refresh and read closed chats only when
+reopened. Recheck connection status for rules that depend on a connector
+when the connection or account access changes.
+
+Keep confirmed rule status, edits, binding
 moves, and deletions synchronized across Chat automations, workflow detail, and
 the workflow directory (removing deleted rules or unavailable workflow groups
 immediately while keeping system rules and unrelated rule edits intact). Show

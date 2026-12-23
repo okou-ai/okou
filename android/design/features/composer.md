@@ -84,8 +84,11 @@ New Chat, Project New Chat, conversation replies, reply forks, and For You
   retry (up to 32 clips / `25 MiB` audio per message; pause send/draft sync
   with a limit notice if a restored rejection + new clips exceed the limit).
   Preserve full-length synced recordings and segment long recordings cleanly
-  during transcription. If Android evicts a failed local recording, keep the
-  row removable while disabling playback, `To text`, and retry.
+  during transcription. If a refresh has replaced the text and the editor
+  still shows the old selection, keep the audio and let the user retry
+  `To text` after the editor catches up. If Android evicts a failed local
+  recording, keep the row removable while disabling playback, `To text`,
+  and retry.
 - **Voice transitions:** Fade inline recorder/transcription/drafts/summary over
   `150ms` and resize from bottom over `250ms` standard easing. Hold-to-record
   expands a clipped circle from the mic over `400ms` fast-out-slow-in
@@ -109,7 +112,8 @@ quotes exist, and `Send`), keeping the shared composer card frame.
   an independent `48dp` remove (`×`) button.
 - Place a dedicated note editor (`Ask or comment on this quote`) directly below
   each quote, showing interstitial text editors around quotes when non-empty or
-  focused.
+  focused. Keep a newly emptied editor visible while its `+` menu is open and
+  until focus returns.
 - Cap the quote scroll area at `280dp` (`140dp` in short/compact IME windows)
   clamped above the `48dp` bottom row so `+`, count, and `Send` stay visible.
 - Adding a quote focuses and scrolls its note into view; removing a quote
@@ -132,10 +136,59 @@ Back, and returns.
   entry; on creation failure, keep follow-up edits with the restored draft.
 - **Indicators & sync:** Update list draft indicators on meaningful local edits
   (pending/queued sends do not count as drafts). Persist locally and sync
-  supported draft parts (text, inline Project/Chat/Computer mentions, editable quotes,
-  files, voice clips) silently with bounded retry; leave server drafts
-  containing unsupported parts untouched and pause sync for that draft while
-  uneditable on Android.
+  text, inline references, editable quotes, uploaded files, and voice clips
+  silently with bounded retry. Pause sync and leave the server draft untouched
+  if Android cannot edit any part of it, including unknown attachment details
+  or malformed references in the body or quote notes. An empty list of parts
+  in a saved message is invalid. Each uploaded file needs an ID, filename and
+  content type. File parts and attachment rows must agree on these fields
+  and the number of copies. Each copy remains independently removable.
+  A For You suggestion can keep a forwarded chat with its run, but the same
+  checks apply to text, references and quotes. Leave the draft and card
+  untouched if a quote range is invalid or only one of the range and event
+  ID is present. Reject invalid source links and malformed MCP client details
+  in either message, even when keeping the source as additional context.
+
+### References from another device
+
+Restore references in place in the message and in each quote note. Show
+artifacts and templates by their saved title, workspace files and folders as
+`@path`, and skills as `/name`. Use the [inline mention](#at-sign-mention-suggestions)
+highlight, selection and deletion behavior. A bound skill does not open workflow
+suggestions. A `/` or `@` query immediately before a reference stops at the
+reference. Choosing a suggestion inserts a space before the reference and
+leaves the caret there, even if the saved title starts with a space.
+When inserting a workflow command or follow-up, only matching
+plain text counts as already inserted. Spaces in a reference title do not
+separate a command from that reference. Keep any same-label reference intact.
+Typing the same label as ordinary text does not select a resource. If a
+refresh binds that text to a reference without changing the visible text,
+keep focus in the current editor and snap the caret or selection to the
+reference boundaries. If the user picks a workflow from `+` during that
+refresh, insert the command at the same boundary, keeping the reference
+intact. Keep pending keystrokes on the refreshed bindings
+when the text is unchanged. If a refresh replaces the text before an edit
+is committed, show the replacement and discard edits to the previous text.
+This also applies inside a quote note and between quotes when the quoted
+passages and their order stay the same. If a refreshed reference replaces
+a pending `/` or `@` query, dismiss its popup
+or full-screen picker and return focus to the editor. Workflows (including
+those opened from `+`), mentions and dictation stay with the editor where
+they started. If a refresh rebuilds the quote editors, dismiss the picker
+and never apply a pending selection or transcript to a different note.
+
+Keep each reference tied to its original item, including the skill's scope and
+the template's settings, through edits around it, reopening and failed sends.
+When editing on two devices, typing beside a reference must not bring back
+a reference or attachment removed on the other device. Edits within a quote
+note stay in that note. Removing the quote also removes its note, even if
+another device was editing the note.
+Opening a draft does not request access to those items. As on Web, omit retired
+video and avatar selections from editable drafts while keeping the surrounding
+content and sent history intact. This also applies to quote notes when a For You
+suggestion adds context to an existing chat. If two references with the same
+label surround a quote, deleting or replacing one keeps the other on its
+original side of the quote.
 
 ### System share into a new chat
 
@@ -211,7 +264,11 @@ In existing chats, model, reasoning effort, and fast-mode changes apply
 optimistically and save silently in order without blocking `Send` (running
 tasks retain launch settings; changing effort preserves compatible speed tiers
 including Ultrafast selected elsewhere). Failed or uncertain saves roll back
-only that change with one panel or conversation Snackbar.
+only that change with one panel or conversation Snackbar. Use
+`Couldn’t save the model change for this chat.` for a known failure and
+`Couldn’t confirm the model change for this chat.` for an unknown outcome.
+When consecutive failures share one Snackbar, an unresolved write takes
+precedence over a known rejection.
 
 ## Slash workflow suggestions
 
@@ -226,7 +283,9 @@ IME composition keep other matches for the last committed query visible and
 defer unrelated additions until the query changes or reopens. Clear the list
 on access loss. Recheck the name and ID on tap or Enter before
 inserting text. After an accepted send, record only complete, valid command
-tokens. A path such as `/tmp/build.log` must never trigger a lookup.
+tokens in the user's text and quote notes. Ignore quoted passages and bound
+references, including a skill with the same name as a workflow. A path such
+as `/tmp/build.log` must never trigger a lookup.
 
 - **Popup presentation:** Floating `Surface` panel (`1dp` `OutlineVariant`,
   `12dp` corners, max `240dp` high, `8dp` above composer / below app bar,
@@ -310,7 +369,30 @@ rejected, access-lost, or process exit.
 
 - **Existing chat rejection:** Replace the spinner with a `14dp` `Error`
   `error` icon (`Not sent`), exposing a `48 × 48dp` `Retry this same message`
-  target while safely replayable in memory.
+  target while safely replayable in memory. Resume syncing follow-up edits,
+  including deletion of the last reference during a retry. If the app exits
+  before confirmation, reopen the saved draft.
+- **Draft ownership:** Sending frees the editor immediately. Clear the saved
+  draft only after acceptance and only if it belonged to that send. A quick
+  reply sent before the first draft loads leaves that unseen draft intact.
+  Retrying a rejected message can clear the same saved version after reopening
+  it. Keep any local edits and any newer draft from another device, even when
+  its text matches the original. For drafts without version information,
+  compare the full message, including reference identities and attachments.
+  If saving the next draft replaces a sent message's draft, keep that
+  replacement until its own send succeeds or the user changes it.
+  If the save response is lost, check which draft is on the server before
+  retrying or clearing it.
+  If a newer refresh is pending, check it before clearing or saving.
+  When sending a draft prepared by For You, a refresh of that draft still
+  allows clearing it after acceptance or saving follow-up edits after
+  rejection. Leave a replacement with hidden context untouched.
+  If clearing a sent draft fails, adding a For You suggestion must preserve
+  any newer draft. When the saved version matches the sent draft, exclude
+  the sent content and its hidden context.
+  This applies whether or not the user reopens the chat first.
+  A failed or unfinished attachment on the next message delays saving that
+  message while the previous signed draft can still be cleared.
 - **Acceptance:** Remove spinner immediately and merge seamlessly when history
   syncs.
 
@@ -342,5 +424,20 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
 - Verify draft persistence, first-send handoff, system share into empty vs.
   non-empty drafts, reply forks, `Send to` chip exit/re-entry motion, and
   `/` / `@` suggestion popups and full-screen fallbacks.
+- Resume a mixed draft from another device in New Chat and existing chats.
+  Bind text in the focused note to a same-label skill on the other device,
+  then continue typing without refocusing or breaking the reference. Repeat
+  with the full-screen picker open in a short window, including an `@` path.
+  Complete a slash command directly before an artifact and continue typing
+  without changing the artifact. Switch the skill behind a label while
+  typing next to it and check that both the new skill and the typed text
+  survive. Edit around same-title references, remove one in a quote note,
+  and verify the remaining selections after concurrent attachment removal,
+  reopening, and sending a reference alone.
+- Add a For You suggestion with hidden context to a draft with retired video
+  templates before a quote and between two references in its note. Verify that
+  saving and sending keep the quote and both references without the retired
+  templates or extra blank lines. Repeat with matching labels on both sides
+  of the quote. Delete either one and check the order after reopening.
 - Verify paste/drop/camera/picker attachment staging, skip-failed confirmation,
   pending bubble retry/reconciliation, and Queue skip / Stop error recovery.

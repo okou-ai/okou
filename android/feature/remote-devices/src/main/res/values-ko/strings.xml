@@ -63,7 +63,6 @@
     <string name="computers_cloud_busy_notice">모든 클라우드 컴퓨터가 사용 중입니다. 자리가 날 때까지 새 메시지가 대기합니다.</string>
     <string name="computers_cloud_active_chats">내 활성 채팅</string>
     <string name="computers_cloud_no_active_chats">지금 실행 중인 채팅이 없습니다.</string>
-    <string name="computers_cloud_scope_hint">일부 활성 실행은 백그라운드 작업이나 보관된 채팅에 속할 수 있습니다.</string>
     <string name="computers_cloud_load_failed">클라우드 컴퓨터 상태를 불러오지 못했습니다</string>
     <string name="computers_cloud_refresh_failed">클라우드 컴퓨터 상태를 새로고침하지 못했습니다. 마지막으로 불러온 상태를 표시합니다.</string>
     <string name="computers_cloud_loading">클라우드 컴퓨터 상태 불러오는 중</string>

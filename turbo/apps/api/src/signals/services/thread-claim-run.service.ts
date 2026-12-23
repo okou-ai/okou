@@ -1,8 +1,5 @@
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
-import {
-  workflowAdmissionProgressInsert,
-  workflowTaskRunEventInsert,
-} from "./workflow-task-events";
+import { workflowTaskRunEventInsert } from "./workflow-task-events";
 import {
   proactiveInputSql,
   PROACTIVE_SELECTED_MODEL,
@@ -650,6 +647,7 @@ type ClaimLaunchRecord =
 type PendingClaimRun = {
   readonly kind: "pending";
   readonly admittedLaunch: AdmittedRunLaunch;
+  readonly getStartedTaskEventId: string | null;
   readonly threadHidden: boolean;
   readonly apiStartTime: number;
   readonly head: ChatQueueHeadContext;
@@ -2266,6 +2264,7 @@ export function createThreadClaimRunObjects(
       return {
         kind: "pending",
         admittedLaunch: committed.result.admittedLaunch,
+        getStartedTaskEventId: committed.result.getStartedTaskEventId,
         threadHidden: committed.result.threadHidden,
         apiStartTime: input.args.apiStartTime,
         head: context.head,
@@ -2692,6 +2691,7 @@ interface LaunchRunIdentity {
 
 interface PersistedAtomicLaunchRows {
   readonly kind: "pending";
+  readonly getStartedTaskEventId: string | null;
   readonly createdAt: Date;
   readonly isFirstRun: boolean;
   readonly threadHidden: boolean;
@@ -2713,6 +2713,7 @@ interface QueueFirstRunClaimLost {
 type AtomicLaunchCommitResult =
   | {
       readonly kind: "pending";
+      readonly getStartedTaskEventId: string | null;
       readonly threadHidden: boolean;
       readonly admittedLaunch: AdmittedRunLaunch;
       readonly publicationReturnedAt: number;
@@ -3323,6 +3324,7 @@ async function pendingLaunchCommitResult(
   }
   return {
     kind: "pending",
+    getStartedTaskEventId: persisted.getStartedTaskEventId,
     threadHidden: persisted.threadHidden,
     admittedLaunch: {
       ...args.dispatchInput,
@@ -3383,6 +3385,7 @@ const pendingLaunchRowSchema = discriminatedUnion("kind", [
     createdAt: pgTimestampWithoutTimezoneToDateSchema,
     isFirstRun: boolean(),
     threadHidden: boolean(),
+    getStartedTaskEventId: uuid().nullable(),
   }),
   object({ kind: literal("claim-lost") }),
   object({ kind: literal("org-full") }),
@@ -3419,10 +3422,7 @@ function pendingAtomicLaunchPlan(
         sql`EXISTS (SELECT 1 FROM ${context.launchRun})`,
       ),
     );
-  const progress = new QueryBuilder()
-    .$with("launch_workflow_progress", {})
-    .as(workflowAdmissionProgressInsert(rewardSource._.alias));
-  const ctes = [...context.ctes, rewardSource, progress];
+  const ctes = [...context.ctes, rewardSource];
   const names = ctes.map((cte) => {
     return cte._.alias;
   });
@@ -3466,6 +3466,7 @@ function pendingAtomicLaunchPlan(
       WHEN EXISTS (SELECT 1 FROM ${context.launchRun}) THEN 'pending'
       ${eligibility.capacityOutcome}
       ELSE 'claim-lost' END AS kind,
+      (SELECT id FROM launch_workflow_source) AS "getStartedTaskEventId",
       (SELECT ${returnedCteColumn(context.launchRun, "created_at")} FROM ${context.launchRun})::text AS "createdAt",
       CASE WHEN EXISTS (SELECT 1 FROM ${context.launchRun}) THEN
         ${notExists(earlierRunEvents)}

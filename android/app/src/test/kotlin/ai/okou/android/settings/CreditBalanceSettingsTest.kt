@@ -815,7 +815,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
 
                 fixture.usagePackStatus = 400
                 fixture.billingStatus = 400
-                m.creditBalance.refreshOnBillingInvalidation()
+                m.creditBalance.refreshOnCreditInvalidation(billing = true)
                 val both = m.awaitCredit {
                     it.usagePack.unavailable && it.workspaceCredits.unavailable
                 }
@@ -826,7 +826,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 holdBilling = true
                 fixture.usagePackStatus = 200
                 fixture.billingStatus = 200
-                m.creditBalance.refreshOnBillingInvalidation()
+                m.creditBalance.refreshOnCreditInvalidation(billing = true)
                 val partial = m.awaitCredit { !it.usagePack.unavailable }
                 assertNull(partial.usagePack.refreshFailure)
                 assertSame(notice, partial.refreshFailure)

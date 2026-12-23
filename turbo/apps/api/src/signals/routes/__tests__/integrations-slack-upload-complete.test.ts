@@ -15,7 +15,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsSlackUploadInitRoutes } from "../integrations-slack-upload-init";
 import { integrationsSlackUploadMaterializeRoutes } from "../integrations-slack-upload-materialize";
 import { integrationsSlackUploadCompleteRoutes } from "../integrations-slack-upload-complete";
@@ -48,7 +47,6 @@ async function installedUpload() {
   const { actor, slackUserId, slackWorkspaceId } = await slack.installOrg({
     withConnection: true,
   });
-  await flushApiTasksForTest();
   context.mocks.slack.conversations.open.mockClear();
   const run = await runs.forActor(actor);
   mockSharedSlackConversations();

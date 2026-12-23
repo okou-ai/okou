@@ -104,7 +104,9 @@ struct ComputerChannel: Sendable {
     let screenFeatures: [String]?
   }
 
-  func hello(_ offer: ComputerOffer, version: String) async throws -> Welcome {
+  func hello(_ offer: ComputerOffer, version: String, interactive: Bool = true) async throws
+    -> Welcome
+  {
     struct Hello: Encodable {
       let type = "hello"
       let versions = [3, 3]
@@ -119,7 +121,7 @@ struct ComputerChannel: Sendable {
       welcome.kind == "desktop" || welcome.kind == "standalone",
       welcome.services == ["svc:control"]
     else { throw ComputerConnectionFailure.denied }
-    guard welcome.version == 3, welcome.streamGrants == true else {
+    guard welcome.version == 3, !interactive || welcome.streamGrants == true else {
       throw ComputerConnectionFailure.unsupported
     }
     return welcome
@@ -147,6 +149,10 @@ struct ComputerChannel: Sendable {
     }
     // H.264 and HEVC, embedded cursor, 1080p capture ceiling.
     try await write(Data([displaySwitch ? 0x2b : 0x0b]))
+  }
+
+  func openFileSearch() async throws {
+    _ = try await exchange(["target": "svc:control", "operation": "fs"], expecting: "opened")
   }
 
   private struct Response: Decodable {

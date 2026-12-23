@@ -13,7 +13,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { workflowsRoutes } from "../workflows";
 import { getStartedRoutes } from "../get-started";
@@ -101,7 +100,6 @@ function registerRunCleanup(
   runnerGroup: () => string,
 ) {
   onTestFinished(async () => {
-    await flushApiTasksForTest();
     const cleanedRunIds = new Set<string>();
     for (let round = 0; round < 5; round++) {
       const dispatches = runsApi.receivedDispatches(runnerGroup());
@@ -126,7 +124,6 @@ function registerRunCleanup(
               { authorization: `Bearer ${sandboxToken}` },
               [200],
             );
-            await flushApiTasksForTest();
             cleanedAny = true;
           }
           cleanedRunIds.add(runId);
@@ -198,7 +195,6 @@ describe("workflow execution public run", () => {
         chatThreadId: threadId,
         runId: null,
       });
-      await flushApiTasksForTest();
 
       const secondRun = await accept(
         workflowDetailApi.run({
@@ -212,7 +208,6 @@ describe("workflow execution public run", () => {
         chatThreadId: threadId,
         runId: null,
       });
-      await flushApiTasksForTest();
 
       const events = await workflowsBdd.readThreadEvents(threadId);
       const launchedRuns = events.filter((event) => {
@@ -272,7 +267,6 @@ describe("workflow execution public run", () => {
         sandboxHeaders,
         [200],
       );
-      await flushApiTasksForTest();
       const after = await accept(
         getStartedApi.status({ headers: asUser(admin) }),
         [200],
@@ -375,7 +369,6 @@ describe("workflow execution public run", () => {
         sandboxHeaders,
         [200],
       );
-      await flushApiTasksForTest();
 
       const events = await workflowsBdd.readThreadEvents(firstRun.threadId);
       const secondRunId = events.find((event) => {

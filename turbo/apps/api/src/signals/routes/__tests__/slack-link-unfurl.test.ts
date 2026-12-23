@@ -12,7 +12,6 @@ import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { artifactAccessRoutes } from "../artifact-access";
@@ -63,7 +62,6 @@ async function shareLinks(
   user?: string,
 ): Promise<readonly UnfurlRequest[]> {
   // Settle installation notifications so only this delivery is observed.
-  await flushApiTasksForTest();
   const unfurl = context.mocks.slack.chat.unfurl;
   unfurl.mockClear();
   context.mocks.slack.createClient.mockClear();
@@ -77,7 +75,6 @@ async function shareLinks(
       return { url, domain: new URL(url).hostname };
     }),
   });
-  await flushApiTasksForTest();
   return unfurl.mock.calls.map((call) => {
     return call[0] as UnfurlRequest;
   });
@@ -271,7 +268,6 @@ describe("Slack link previews", () => {
       message_ts: MESSAGE_TS,
       links: [{ url: "https://alias.okou.app/", domain: "alias.okou.app" }],
     });
-    await flushApiTasksForTest();
 
     expect(context.mocks.slack.chat.unfurl).not.toHaveBeenCalled();
   });

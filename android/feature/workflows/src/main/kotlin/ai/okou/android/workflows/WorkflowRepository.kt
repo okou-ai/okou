@@ -13,10 +13,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -87,8 +89,12 @@ class WorkflowRepository(
     val state = mutable.asStateFlow()
     private val cacheUpdates = Mutex()
     private val recentUpdates = Mutex()
+    private val suggestionVisits = mutableMapOf<Job, String?>()
     private var commandRead: Job? = null
+    private var commandReadForSend = false
     private var pendingCommands: WorkflowRangeAttempt? = null
+    private var commandRefreshPending = false
+    private var commandIdsInvalidated = false
     private var sequence = 0L
     private var commandSequence = 0L
     internal val catalogRead = WorkflowRangeRead()
@@ -110,6 +116,7 @@ class WorkflowRepository(
         changes: WorkflowDirectoryChanges,
     ) {
         val commands = rows.mapNotNull { if (it.canUse) it.command else null }
+        commandIdsInvalidated = false
         publish(changes.commands(commands, ::cachedCommand))
         commandRead?.cancel()
     }
@@ -162,22 +169,62 @@ class WorkflowRepository(
         return snapshot
     }
 
-    private suspend fun readCommands(): List<ComposerWorkflow> {
+    private suspend fun readCommands(): Exception? {
         val attempt = WorkflowRangeAttempt(nextSequence())
+        commandRefreshPending = false
         pendingCommands = attempt
-        try {
-            val commands = service.composerWorkflows()
-            currentCoroutineContext().ensureActive()
+        val commands =
+            try {
+                service.composerWorkflows()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (authorized()) reportSessionFailure(error)
+                return error
+            } finally {
+                if (pendingCommands === attempt) pendingCommands = null
+            }
+        currentCoroutineContext().ensureActive()
+        if (!commandRefreshPending && authorized()) {
             commandSequence = attempt.sequence
-            return attempt.changes.commands(commands, ::cachedCommand)
-        } finally {
-            if (pendingCommands === attempt) pendingCommands = null
+            commandIdsInvalidated = attempt.invalidated
+            val workflows = attempt.changes.commands(commands, ::cachedCommand)
+            onCommandsReceived(publish(workflows).byId)
         }
+        return null
     }
 
     private fun canReadRecent(): Boolean {
         val current = state.value
         return authorized() && !current.failed && !current.snapshot?.workflows.isNullOrEmpty()
+    }
+
+    suspend fun showSuggestions(threadId: String?) {
+        val visit = currentCoroutineContext().job
+        suggestionVisits[visit] = threadId
+        try {
+            refresh()
+            awaitCancellation()
+        } finally {
+            suggestionVisits.remove(visit)
+        }
+    }
+
+    internal fun invalidateCommands() {
+        // A private command can take over a cached name while the picker is closed.
+        commandIdsInvalidated = true
+        // A picker can reopen before a read from its previous visit finishes.
+        pendingCommands?.let {
+            it.invalidated = true
+            // An accepted send still needs the IDs after the picker has closed.
+            if (commandReadForSend) commandRefreshPending = true
+        }
+        catalogRead.pending?.invalidated = true
+    }
+
+    internal fun refreshSuggestions(threads: Set<String>, resync: Boolean) {
+        if (suggestionVisits.values.any { resync || it in threads }) refreshCatalog()
     }
 
     fun refresh() {
@@ -211,40 +258,40 @@ class WorkflowRepository(
         }
     }
 
-    private fun refreshCatalog(): Job? {
+    private fun refreshCatalog(forSend: Boolean = false): Job? {
         if (!authorized()) return null
         val pending = commandRead
-        if (pending?.isActive == true) return pending
+        if (pending?.isActive == true) {
+            // Keep accepted sends waiting on this job. Only new demand needs a trailing read.
+            if (forSend) commandReadForSend = true
+            if (pendingCommands?.invalidated == true) commandRefreshPending = true
+            return pending
+        }
+        commandReadForSend = forSend
         mutable.value = mutable.value.copy(failed = false)
         return scope
             .launch {
                 hydrate()
-                // A successful directory read publishes commands and cancels this job. If the
-                // directory closes or fails instead, the composer still needs its own answer.
-                catalogRead.job?.join()
-                val failure =
-                    retryBoundedRead(authorized) {
-                        val workflows =
-                            try {
-                                readCommands()
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                reportSessionFailure(error)
-                                return@retryBoundedRead error
-                            }
-                        if (authorized()) {
-                            onCommandsReceived(publish(workflows).byId)
-                        }
-                        null
+                // A signal during the final attempt still needs a fresh read if that attempt fails.
+                do {
+                    // A current directory result satisfies this lookup. If search closes or
+                    // fails instead, the composer still needs its own answer.
+                    catalogRead.job?.join()
+                    val failure = retryBoundedRead(authorized, ::readCommands)
+                    currentCoroutineContext().ensureActive()
+                    if (!authorized()) return@launch
+                    if (failure is ApiFailure.Http && failure.status in setOf(403, 404)) {
+                        denyAccess()
+                        return@launch
                     }
-                if (failure == null || !authorized()) return@launch
-                currentCoroutineContext().ensureActive()
-                if (failure is ApiFailure.Http && failure.status in setOf(403, 404)) {
-                    denyAccess()
-                } else {
-                    mutable.value = mutable.value.copy(failed = true)
-                }
+                    if (
+                        failure != null &&
+                            (!commandRefreshPending || failure.isWorkspaceSessionFailure())
+                    ) {
+                        mutable.value = mutable.value.copy(failed = true)
+                        return@launch
+                    }
+                } while (commandRefreshPending)
             }
             .also { commandRead = it }
     }
@@ -261,20 +308,19 @@ class WorkflowRepository(
 
         scope.launch {
             hydrate()
-            if (!canRecord()) return@launch
-            // Either list can confirm a missing name while disk restoration is suspended.
-            val refreshed =
-                catalogRead.receipt !== catalogAtSend || commandSequence != commandsAtSend
-            val lookup =
-                if (refreshed || state.value.snapshot?.covers(commands) == true)
-                    commandRead?.takeIf { it.isActive }
-                else refreshCatalog()
             recentUpdates.withLock {
-                lookup?.join()
                 search?.join()
+                if (!canRecord()) return@withLock
+                // Either list may have settled the names while waiting for search or a prior send.
+                val refreshed =
+                    catalogRead.receipt !== catalogAtSend || commandSequence != commandsAtSend
+                val missing = !refreshed && state.value.snapshot?.covers(commands) != true
+                if (commandIdsInvalidated || missing || commandRead?.isActive == true)
+                    refreshCatalog(forSend = true)?.join()
+                if (!canRecord() || commandIdsInvalidated) return@withLock
                 val snapshot = mutable.value.snapshot ?: return@withLock
                 val ids = snapshot.idsFor(commands)
-                if (!canRecord() || ids.isEmpty()) return@withLock
+                if (ids.isEmpty()) return@withLock
                 // Recording returns the full order, superseding even a read still awaiting IDs.
                 recentRead?.cancel()
                 val generation = recentGeneration.incrementAndGet()

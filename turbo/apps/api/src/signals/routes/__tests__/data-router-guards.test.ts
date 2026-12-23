@@ -18,7 +18,6 @@ import {
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { chatEventsRoutes } from "../chat-events";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -257,7 +256,6 @@ test(
       bearer(ordinaryExecution.sandboxToken),
       [200],
     );
-    await flushApiTasksForTest();
 
     const proactiveExecution = await runs.nextReceivedExecution(group);
     expect(
@@ -578,7 +576,6 @@ async function completeTestRun(execution: {
     bearer(execution.sandboxToken),
     [200],
   );
-  await flushApiTasksForTest();
 }
 
 test(

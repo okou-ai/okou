@@ -19,6 +19,33 @@ public struct ChatArtifacts: Sendable {
   public var apiURL: URL { client.baseURL }
   init(client: APIClient) { self.client = client }
 
+  public struct Mention: Decodable, Sendable {
+    public struct Source: Decodable, Sendable {
+      public let title: String?
+    }
+    public let id: String
+    public let title: String
+    public let sourceChatThread: Source
+  }
+
+  /// The thread authorizes the project on the server. A move during a read must not leak
+  /// the destination project's candidates into the still-visible source menu.
+  public func mentions(threadID: String, projectID: String, keyword: String) async throws
+    -> [Mention]
+  {
+    struct Response: Decodable, Sendable {
+      let projectId: String?
+      let artifacts: [Mention]
+    }
+    guard keyword.utf16.count <= 500 else { return [] }
+    let query = keyword.isEmpty ? [] : [URLQueryItem(name: "keyword", value: keyword)]
+    let result: Response = try await client.request(
+      "/api/chat-threads/\(threadID)/artifact-mention-candidates", query: query)
+    try Task.checkCancellation()
+    guard result.projectId == projectID else { return [] }
+    return result.artifacts
+  }
+
   /// Read the resource named in the message, preserving the clicked fragment for navigation.
   public func detail(_ artifact: ChatArtifact) async throws -> ChatArtifact {
     let link: String
@@ -146,9 +173,13 @@ public struct ChatArtifacts: Sendable {
     throw APIClientError.invalidResponse
   }
 
-  public func thumbnail(_ artifact: ChatArtifact, webURL: URL) async throws -> (
-    ChatArtifact, ChatAttachmentFile?
-  ) {
+  public enum ThumbnailSize: Hashable, Sendable {
+    case standard, galleryStrip, galleryFrame
+  }
+
+  public func thumbnail(
+    _ artifact: ChatArtifact, webURL: URL, size: ThumbnailSize = .standard
+  ) async throws -> (ChatArtifact, ChatAttachmentFile?) {
     try Task.checkCancellation()
     if let file = files.file(for: artifact.id, uploadedOnly: true) { return (artifact, file) }
     for attempt in 0...1 {
@@ -174,9 +205,13 @@ public struct ChatArtifacts: Sendable {
         return (resolved.artifact, nil)
       }
       do {
-        let isOriginal = cover == nil && resolved.artifact.kind == .image
+        let previewURL = ChatArtifactReference.galleryImageURL(
+          url, contentType: cover == nil ? resolved.artifact.contentType : nil,
+          webURL: webURL, size: size)
+        // A transformed response must never satisfy a later request for the original.
+        let isOriginal = cover == nil && resolved.artifact.kind == .image && previewURL == url
         let file = try await download(
-          url, filename: isOriginal ? resolved.artifact.filename : "thumbnail",
+          previewURL, filename: isOriginal ? resolved.artifact.filename : "thumbnail",
           maximumSize: 20 * 1024 * 1024, attachmentID: isOriginal ? resolved.fileID : nil)
         try Task.checkCancellation()
         if isOriginal { files.insert(file, for: key) }

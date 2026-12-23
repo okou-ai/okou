@@ -17,6 +17,35 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1027.1](https://github.com/okou-ai/okou/compare/core-v8.1027.0...core-v8.1027.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **android:** preserve cross-device references in chat drafts ([#58501](https://github.com/okou-ai/okou/issues/58501)) ([1f7a30a](https://github.com/okou-ai/okou/commit/1f7a30af79a8ed4ac4315480fadc8d93f1fc4e69))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.103.1
+
+## [8.1027.0](https://github.com/okou-ai/okou/compare/core-v8.1026.1...core-v8.1027.0) (2026-12-23)
+
+
+### Features
+
+* **core:** enable the okou chrome extension beta for staff by default ([#58916](https://github.com/okou-ai/okou/issues/58916)) ([3f6357c](https://github.com/okou-ai/okou/commit/3f6357ce560bc8d0a68815787b473fe1a8bcefdb))
+* **ios:** release computers in add to chat and retire both composer switches ([#58915](https://github.com/okou-ai/okou/issues/58915)) ([30fc6f8](https://github.com/okou-ai/okou/commit/30fc6f8faabae2b18f79871c5463d7a4280ce4a0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.103.0
+
 ## [8.1026.1](https://github.com/okou-ai/okou/compare/core-v8.1026.0...core-v8.1026.1) (2026-12-23)
 
 

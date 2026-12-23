@@ -90,7 +90,7 @@ import { rootSignal$ } from "../../signals/root-signal.ts";
 import { mainStylesheetLoaded$ } from "../../signals/app-skeleton.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { confirmPendingDeleteChatThread$ } from "../../signals/chat-page/chat-event.ts";
-import { renameChatThreadFromInput$ } from "../../signals/chat-page/chat-thread-rename.ts";
+import { submitThreadRename$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import {
   unreadSidebarChatThreadRows$,
   type SidebarChatThreadListSignals,
@@ -118,7 +118,6 @@ import {
   pendingDeleteThreadId$,
   renameDialogOpen$,
   setPendingDeleteThreadId$,
-  renameDialogThreadId$,
   renameDialogInput$,
   setRenameDialogInput$,
   CHAT_THREAD_VIRTUAL_ROW_HEIGHT,
@@ -853,11 +852,10 @@ function ChatThreadRenameDialog() {
 
 function ChatThreadRenameDialogBody() {
   const { t } = useTranslation();
-  const renameDialogThreadId = useGet(renameDialogThreadId$);
   const renameDialogInput = useGet(renameDialogInput$);
   const closeRenameChatThreadDialog = useSet(closeRenameChatThreadDialog$);
   const setRenameDialogInput = useSet(setRenameDialogInput$);
-  const renameChatThreadFromInput = useSet(renameChatThreadFromInput$);
+  const submitRename = useSet(submitThreadRename$);
   const pageSignal = useGet(pageSignal$);
 
   function closeRenameDialog() {
@@ -865,20 +863,7 @@ function ChatThreadRenameDialogBody() {
   }
 
   function handleRename() {
-    if (!renameDialogThreadId || !renameDialogInput.trim()) {
-      return;
-    }
-    detach(
-      renameChatThreadFromInput(
-        {
-          threadId: renameDialogThreadId,
-          input: renameDialogInput,
-        },
-        pageSignal,
-      ),
-      Reason.DomCallback,
-    );
-    closeRenameDialog();
+    detach(submitRename(pageSignal), Reason.DomCallback);
   }
 
   return (

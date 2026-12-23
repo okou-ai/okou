@@ -24,12 +24,9 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
-import { nowDate } from "../../lib/time";
+import { unreadWindowStart } from "./chat-thread-unread";
 import { db$, writeDb$ } from "../external/db";
-import {
-  INDICATOR_UNREAD_CANDIDATE_LIMIT,
-  INDICATOR_UNREAD_LOOKBACK_MS,
-} from "./chat-thread.service";
+import { INDICATOR_UNREAD_CANDIDATE_LIMIT } from "./chat-thread.service";
 
 function terminalWatermarkCondition(threadIds: readonly string[]) {
   return and(
@@ -163,10 +160,7 @@ export function createWorkspaceThreadReadPreparation(args: {
           eq(chatThreads.userId, args.userId),
           eq(chatThreads.orgId, args.orgId),
           eq(chatThreads.muted, false),
-          gte(
-            chatThreads.lastMessageAt,
-            new Date(nowDate().getTime() - INDICATOR_UNREAD_LOOKBACK_MS),
-          ),
+          gte(chatThreads.lastMessageAt, unreadWindowStart()),
           or(
             isNull(chatThreads.lastReadAt),
             gt(chatThreads.lastMessageAt, chatThreads.lastReadAt),

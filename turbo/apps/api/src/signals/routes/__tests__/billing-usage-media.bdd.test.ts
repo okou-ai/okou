@@ -16,7 +16,6 @@ import { createAppWithRoutes } from "../../../app-factory-core";
 import { mockEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { billingStatusRoutes } from "../billing-status";
 import { builtInGenerationRoutes } from "../built-in-generation";
 import { imageIoGenerateRoutes } from "../image-io-generate";
@@ -126,7 +125,6 @@ async function deliverStripeWebhook(
   });
   expect(response.status).toBe(200);
   await expect(response.text()).resolves.toBe("OK");
-  await flushApiTasksForTest();
 }
 
 function configureImageProviderMocks(): void {
@@ -594,7 +592,6 @@ test("billing-usage-media.bdd-004 (2/2) completes the queued image generation vi
   );
   expect(webhookResponse.status).toBe(200);
   await expect(webhookResponse.json()).resolves.toBe("OK");
-  await flushApiTasksForTest();
 
   signIn(admin);
   const completed = await accept(

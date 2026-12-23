@@ -23,7 +23,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise } from "../../utils";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactReferenceRoutes } from "../artifact-references";
@@ -278,7 +277,6 @@ async function sendChat(
     }),
     [201],
   );
-  await flushApiTasksForTest();
   const execution = await runs.nextReceivedExecution(owner.runnerGroup);
   owner.rememberExecution(execution.runId, execution.sandboxToken);
   const threadId = sent.body.threadId;

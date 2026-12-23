@@ -1,3 +1,5 @@
+import { requestIO } from "../context/request-io";
+import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
 import type { RunActivitySnapshot } from "@okouai/db/jsonb-contracts/run-activity";
 import type { RunActivity } from "@okouai/api-contracts/validators/run-diagnostics";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
@@ -715,21 +717,6 @@ const prepareTerminalFailure$ = command(
   },
 );
 
-function taskSnapshot(
-  input: CompleteAgentRunInput,
-  initialRun: InitialCompletionRun,
-) {
-  return {
-    triggerSource: initialRun.triggerSource,
-    selectedModel: initialRun.selectedModel,
-    modelProvider: initialRun.modelProvider,
-    modelRuntimeProvider: initialRun.modelRuntimeProvider,
-    autonomyBudget: initialRun.autonomyBudget,
-    failureReason:
-      prepareCompletion(input, input.body.completion).failureReason ?? null,
-  };
-}
-
 /** One validated completion request owns this graph. */
 export function createAgentRunCompletion(runId: string, userId: string) {
   const initialRun$ = createInitialCompletionRun(runId, userId);
@@ -768,7 +755,6 @@ export function createAgentRunCompletion(runId: string, userId: string) {
           orgId: input.auth.orgId,
           expectedChatThreadId,
           contextType: initialRun.contextType,
-          snapshot: taskSnapshot(input, initialRun),
           failure,
           at: nowDate(),
           environment: env("ENV"),
@@ -802,6 +788,11 @@ export function createAgentRunCompletion(runId: string, userId: string) {
           releasedSlots,
         );
         recordWebhookCompletionSnapshot(input, committed, row.run.startedAt);
+        if (row.progressEventId) {
+          requestIO().join(
+            set(publishGetStartedTaskRefresh$, row.progressEventId, signal),
+          );
+        }
         // Credential collection needs a fresh post-publication snapshot.
         if (committed.transitioned) {
           for (const statement of disconnectedPersonalAccountCleanupSql([

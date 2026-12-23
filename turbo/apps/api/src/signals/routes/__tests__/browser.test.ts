@@ -17,7 +17,6 @@ import {
 import { env, mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { browserRoutes } from "../browser";
 import { browserAuthorizationRoutes } from "../browser-authorization";
 import { browserUserActionRoutes } from "../browser-user-actions";
@@ -1082,7 +1081,6 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       );
       expect(beforeDeadline.body.state).toBe("pending");
 
-      await flushApiTasksForTest();
       context.mocks.ably.publish.mockClear();
 
       mockNow(deadlineMs + 1);
@@ -1134,7 +1132,6 @@ describe("Browser user-action, preference, isolation, and authorization routes",
         }),
         [410],
       );
-      await flushApiTasksForTest();
 
       expect(expiredGet.body.error.code).toBe("BROWSER_USER_ACTION_EXPIRED");
       expect(expiredPrepare.body.error.code).toBe(

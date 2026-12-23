@@ -4,6 +4,7 @@ import { logger } from "../../lib/log";
 import {
   publishDesktopShellAuthorizationChangedSafely$,
   publishRunQueueChangedForOrgSafely$,
+  publishCancelToRunnerGroup$,
 } from "../external/realtime";
 import { tapError } from "../utils";
 import { dispatchRunCallbacks$ } from "./agent-run-callback.service";
@@ -20,24 +21,6 @@ export function shouldDispatchCancelSideEffects(
     result.cancellationRecoveryCompleted !== null ||
     result.runnerCancellationChanged
   );
-}
-
-// The Guest may complete and release the slot before the notification
-// arrives. Waiting for the Runner here would serialize those two paths.
-function queueRunnerCancellation(result: CancelRunResult) {
-  if (
-    result.runnerCancellationChanged &&
-    (result.alreadyCancelled || result.previousStatus === "running") &&
-    result.runnerGroup &&
-    result.runnerCancellationMode
-  ) {
-    requestIO().enqueue({
-      kind: "runner-cancel",
-      runnerGroup: result.runnerGroup,
-      runId: result.runId,
-      mode: result.runnerCancellationMode,
-    });
-  }
 }
 
 /**
@@ -63,7 +46,21 @@ export const dispatchCancelSideEffects$ = command(
     if (!shouldDispatchCancelSideEffects(result)) {
       return;
     }
-    queueRunnerCancellation(result);
+    if (
+      result.runnerCancellationChanged &&
+      (result.alreadyCancelled || result.previousStatus === "running") &&
+      result.runnerGroup &&
+      result.runnerCancellationMode
+    ) {
+      requestIO().join(
+        set(
+          publishCancelToRunnerGroup$,
+          result.runnerGroup,
+          result.runId,
+          result.runnerCancellationMode,
+        ),
+      );
+    }
     await Promise.all([
       result.chatThreadId !== null
         ? set(publishDesktopShellAuthorizationChangedSafely$, result)

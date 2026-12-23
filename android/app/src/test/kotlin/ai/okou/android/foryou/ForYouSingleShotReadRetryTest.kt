@@ -24,6 +24,7 @@ import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ServerDraftTarget
+import ai.okou.android.chat.composerSendActions
 import ai.okou.android.chat.openChatCache
 import ai.okou.android.chatEventWire
 import androidx.lifecycle.ViewModelStore
@@ -352,11 +353,9 @@ class ForYouSingleShotReadRetryTest {
                 ChatListModel(
                         chatService,
                         historyService = chatService,
-                        warmingService = chatService,
                         cache = lease,
                         projectCache = lease,
                         historyCache = lease,
-                        warmingCache = lease,
                         identity,
                         { true },
                         {},
@@ -371,7 +370,7 @@ class ForYouSingleShotReadRetryTest {
                         { true },
                         {},
                         {},
-                        chatList = chats,
+                        sendActions = chats.composerSendActions(),
                     )
                     .also { store.put("composer", it) }
             lateinit var model: ForYouModel

@@ -1,7 +1,7 @@
 import { projectsContract } from "@okouai/api-contracts/client/projects";
 import { workspaceSkillsChangedEvent } from "@okouai/api-contracts/validators/workspaces";
 import type { WorkspaceSkill } from "@okouai/api-contracts/contracts/workspaces";
-import { command, computed, state, type Computed } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
@@ -30,40 +30,28 @@ export const subscribeProjectSkillsRealtime$ = command(
   },
 );
 
-const projectSkillsCache$ = computed((get) => {
-  get(authenticatedSessionKey$);
+// Each composer reads its current project only. Navigation drops the old
+// dependency, and realtime invalidations still refresh every mounted reader.
+export const projectSkills$ = computed((get) => {
+  const session = get(authenticatedSessionKey$);
   get(rootVersion$);
-  return new Map<string, Computed<Promise<readonly WorkspaceSkill[]>>>();
-});
-
-export function projectSkillsSignal(
-  projectId: string,
-): Computed<Promise<readonly WorkspaceSkill[]>> {
-  return computed(async (get): Promise<readonly WorkspaceSkill[]> => {
-    const cache = get(projectSkillsCache$);
-    let entry = cache.get(projectId);
-    if (!entry) {
-      entry = computed(async (innerGet): Promise<readonly WorkspaceSkill[]> => {
-        const session = innerGet(authenticatedSessionKey$);
-        innerGet(projectSkillsRevision$);
-        if (!session) {
-          return [];
-        }
-        const response = await accept(
-          innerGet(apiClient$)(projectsContract).skills({
-            params: { id: projectId },
-          }),
-          [200, 404],
-          undefined,
-          { showErrorToast: false },
-        );
-        if (response.status !== 200) {
-          return [];
-        }
-        return response.body.skills;
-      });
-      cache.set(projectId, entry);
+  get(projectSkillsRevision$);
+  const client = get(apiClient$)(projectsContract);
+  return async (projectId: string): Promise<readonly WorkspaceSkill[]> => {
+    if (!session) {
+      return [];
     }
-    return await get(entry);
-  });
-}
+    const response = await accept(
+      client.skills({
+        params: { id: projectId },
+      }),
+      [200, 404],
+      undefined,
+      { showErrorToast: false },
+    );
+    if (response.status !== 200) {
+      return [];
+    }
+    return response.body.skills;
+  };
+});

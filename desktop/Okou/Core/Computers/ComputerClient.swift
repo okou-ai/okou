@@ -16,9 +16,7 @@ public struct RemoteComputer: Identifiable, Sendable, Equatable {
   public var isMac: Bool { device.software?.product == .desktop }
   public var supportsDesktop: Bool { compatible && connection.supportsRemoteDesktop == true }
   public var supportsTerminal: Bool { compatible && connection.supportsTerminal == true }
-  public var supportsResources: Bool {
-    !shared && compatible && device.supportsResources == true
-  }
+  public var supportsResources: Bool { compatible && device.supportsResources == true }
   private var compatible: Bool {
     device.supportsTunnelV3 == true && device.serviceSessions == true
   }
@@ -112,29 +110,28 @@ public struct ComputerClient: Sendable {
   }
 
   enum Purpose: Sendable {
-    case desktop
-    case dashboard(verify: Bool)
+    case desktop, dashboard
   }
 
   func offer(for computer: RemoteComputer, purpose: Purpose = .desktop) async throws
     -> ComputerOffer
   {
     let service: String
+    let refresh: Bool
     switch purpose {
     case .desktop:
       guard computer.supportsDesktop else { throw ComputerFailure.unsupported }
+      let policy = try await request(
+        ApiRoutes.orgReverification, as: OrganizationReverification.self)
+      if policy.required { try await reverify() }
+      refresh = policy.required
       // Owner Control tickets authorize interactive streams separately. A desktop
       // must still open when the computer does not advertise resource monitoring.
       service = "svc:meta"
     case .dashboard:
       guard computer.supportsResources else { throw ComputerFailure.unsupported }
       service = "svc:resources"
-    }
-    let policy = try await request(ApiRoutes.orgReverification, as: OrganizationReverification.self)
-    if policy.required {
-      // Selection and search must never present a sign-in challenge on their own.
-      if case .dashboard(verify: false) = purpose { throw DashboardAccess.verificationRequired }
-      try await reverify()
+      refresh = false
     }
     let id = computer.connection.id
     let route = ApiRoutes.nodeV3Connect
@@ -143,7 +140,7 @@ public struct ComputerClient: Sendable {
       body: .object([
         "connectionId": .string(id),
         "services": .array([.string(service)]),
-      ]), refresh: policy.required, as: ComputerOffer.self)
+      ]), refresh: refresh, as: ComputerOffer.self)
     guard offer.service == .control, !offer.ticket.isEmpty, offer.target.nodeId == id,
       !offer.target.relayUrls.isEmpty || !offer.target.directAddrs.isEmpty
     else { throw ComputerFailure.denied }

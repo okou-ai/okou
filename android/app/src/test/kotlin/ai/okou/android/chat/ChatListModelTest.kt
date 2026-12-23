@@ -380,6 +380,9 @@ internal abstract class ChatListModelTestFixture {
     protected lateinit var workspaceCache: ChatCacheStore.Lease
         private set
 
+    protected lateinit var warming: ChatHistoryWarming
+        private set
+
     protected lateinit var updates: ChatUpdatesModel
         private set
 
@@ -681,11 +684,9 @@ internal abstract class ChatListModelTestFixture {
                     ChatListModel(
                         service = object : ChatListService by service {},
                         historyService = service,
-                        warmingService = service,
                         cache = workspaceCache,
                         projectCache = workspaceCache,
                         historyCache = workspaceCache,
-                        warmingCache = workspaceCache,
                         workspace,
                         authorized,
                         onFailure,
@@ -753,6 +754,16 @@ internal abstract class ChatListModelTestFixture {
                     wallMillis = wallMillis,
                     onNotificationsMayBeRead = onNotificationsMayBeRead,
                 )
+            warming =
+                store.openHistoryWarming(
+                    service,
+                    workspaceCache,
+                    model,
+                    authorized,
+                    onFailure,
+                    dispatcher,
+                    wallMillis,
+                )
             if (realtime != null) {
                 val workspace = WorkspaceRealtime()
                 store.put("realtime", workspace)
@@ -760,6 +771,7 @@ internal abstract class ChatListModelTestFixture {
                     workspace.attach(
                         realtime,
                         model,
+                        warming,
                         authorized,
                         onFailure,
                         onDraftChanged = {},
@@ -1538,6 +1550,70 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             assertTrue(model.state.threads.any { it.id == preview.threadId })
             assertTrue(model.state.acceptedNewChats.isEmpty())
             assertEquals(2, detailReads)
+        }
+    }
+
+    @Test
+    fun delayedMissingChatReceiptReachesTheReplacementAfterTheOlderEditorDetaches() {
+        val detail = deferred<ThreadDetail>()
+        val started = gate()
+        refreshedModelTest(
+            setup = {
+                detailRead = {
+                    started.complete(Unit)
+                    detail.await()
+                }
+            },
+        ) { _, chats ->
+            val store =
+                ComposerJournalStore(
+                    ApplicationProvider.getApplicationContext(),
+                    temporary.newFolder(),
+                    StandardTestDispatcher(testScheduler),
+                )
+            val old = ViewModelStore()
+            val replacement = ViewModelStore()
+            val target = ComposerTarget(projectId = CHAT_PROJECT)
+            val thread = ComposerTarget(threadId = CHAT_IN_PROJECT)
+            val journal =
+                ComposerJournal(
+                    format = 3,
+                    entries = mapOf(target.key to ComposerEntry(createdThreadId = CHAT_IN_PROJECT)),
+                    drafts = mapOf(thread.key to EditableComposerDraft("Keep the follow-up")),
+                )
+            fun attach(owner: ViewModelStore) =
+                ChatComposerModel(
+                        null,
+                        store,
+                        identity,
+                        { true },
+                        {},
+                        {},
+                        sendActions = chats.composerSendActions(),
+                    )
+                    .also { owner.put("composer", it) }
+
+            try {
+                store.persist(identity, journal).await()
+                attach(old)
+                started.await()
+                val current = attach(replacement)
+                old.clear()
+                runCurrent()
+                assertEquals(CHAT_IN_PROJECT, current.uiState.value.entry(target).createdThreadId)
+                assertEquals(CHAT_IN_PROJECT, chats.state.acceptedNewChats.single().threadId)
+
+                reject(detail, httpError(404))
+                assertTrue(chats.state.acceptedNewChats.isEmpty())
+                assertNull(current.uiState.value.entry(target).createdThreadId)
+                val restored = store.load(identity).journal
+                assertNull(restored.entries[target.key]?.createdThreadId)
+                assertEquals("Keep the follow-up", restored.drafts.getValue(thread.key).text)
+            } finally {
+                old.clear()
+                replacement.clear()
+                store.close()
+            }
         }
     }
 
@@ -3743,6 +3819,23 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
+    @Test
+    fun onlyAnAuthoritativeProjectAbsenceCanRecoverADraftDuringCatchUp() {
+        val empty = ProjectListUiState(source = ChatListSource.Network, phase = Phase.Ready)
+        assertTrue(empty.isDeletedForDraft(CHAT_PROJECT))
+        assertFalse(empty.copy(source = ChatListSource.Cache).isDeletedForDraft(CHAT_PROJECT))
+        assertFalse(empty.copy(phase = Phase.Loading).isDeletedForDraft(CHAT_PROJECT))
+        for (phase in
+            listOf(
+                ProjectCreatePhase.Creating,
+                ProjectCreatePhase.Checking,
+                ProjectCreatePhase.Unconfirmed,
+            )) {
+            val creating = ProjectCreation(CHAT_PROJECT, "Research", phase, null)
+            assertFalse(empty.copy(creation = creating).isDeletedForDraft(CHAT_PROJECT))
+        }
+    }
+
     private fun researchProjectService() =
         Service().apply {
             projectSnapshotRead = { singleProjectSnapshot("Research") }

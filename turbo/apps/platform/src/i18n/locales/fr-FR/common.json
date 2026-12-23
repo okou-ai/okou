@@ -2006,8 +2006,44 @@
       "wrongMailbox": "Sélectionnez le compte Gmail indiqué et réessayez."
     },
     "holidayTemplates": {
-      "empty": "Les modèles de fêtes arrivent bientôt. Décrivez votre site ci-dessous pour commencer.",
-      "title": "Modèles de fêtes"
+      "aurora": {
+        "description": "Orientez les miroirs pour allumer les lanternes.",
+        "sample": "Crée un jeu de miroirs pour enfants. À chaque lanterne allumée, fais apparaître un animal différent.",
+        "title": "Miroirs polaires"
+      },
+      "booth": {
+        "description": "Transformez quatre photos en une bande rétro.",
+        "sample": "Crée un photomaton de mariage pour laisser un mot aux mariés et télécharger une bande de photos datée.",
+        "title": "Photomaton de Noël"
+      },
+      "cards": "Créer une carte",
+      "fill": "Insérer un exemple",
+      "fireworks": {
+        "description": "Illuminez le ciel avec vos photos et vos vœux.",
+        "sample": "Crée un compte à rebours du Nouvel An sur le port. À minuit, fais apparaître nos photos et nos vœux d’équipe dans le feu d’artifice.",
+        "title": "Feu de vœux"
+      },
+      "hint": "Que souhaitez-vous modifier ?",
+      "open": "Ouvrir le site",
+      "reference": "Crée un site inspiré de {{title}} ({{url}}).",
+      "request": "Votre demande",
+      "title": "Atelier de Noël",
+      "together": {
+        "description": "Écrivez dans la neige et illuminez le sapin à deux.",
+        "sample": "Crée un paysage enneigé pour ma sœur et moi. Si nous appuyons en même temps, illumine la maison de notre enfance.",
+        "title": "Neige à deux"
+      },
+      "train": {
+        "description": "Imprimez votre vœu sur un billet pour 2027.",
+        "sample": "Crée un train d’anniversaire avec une année de photos par arrêt et une lettre à l’arrivée.",
+        "title": "Le dernier train de 2026"
+      },
+      "tree": {
+        "description": "Accrochez vos photos et ajoutez un petit mot.",
+        "sample": "Accroche douze photos de famille au sapin, une par mois. Au toucher, chaque photo dévoile un souvenir.",
+        "title": "Sapin étoilé"
+      },
+      "tryIt": "Essayer"
     },
     "homePage": {
       "getStarted": {
@@ -2435,6 +2471,7 @@
       "keepGoing": "Continuez",
       "keepGoingAt": "Continuez · {{timestamp}}",
       "modelChangedTo": "Le modèle a été changé en {{model}}",
+      "modelWorkedFor": "{{model}} a travaillé pendant {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artefact",
       "relatedArtifactCount_many": "{{formattedCount}} artefacts",
       "relatedArtifactCount_other": "{{formattedCount}} artefacts",

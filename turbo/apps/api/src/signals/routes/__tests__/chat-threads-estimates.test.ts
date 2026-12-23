@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createRunEstimatesFixture } from "./helpers/run-estimates-fixture";
 
 describe("chat thread run estimates", () => {
@@ -314,7 +313,6 @@ describe("chat thread run estimates", () => {
       [200],
     );
     await fixture.failChatRun(first.runId, sandboxHeaders, "Interrupted");
-    await flushApiTasksForTest();
 
     const revision = "Continue with 15 slides";
     const second = await fixture.sendChatRun(actor, {

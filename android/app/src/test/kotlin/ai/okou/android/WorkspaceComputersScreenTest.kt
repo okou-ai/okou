@@ -294,7 +294,7 @@ internal class WorkspaceComputersScreenTest : ComposeRuleFixture {
             "Expected cloud title ($titleCenterY) and Manage limit ($manageCenterY) to align vertically",
             abs(titleCenterY - manageCenterY) <= 2f,
         )
-        assertDisplayed(tag("cloud-busy-callout"), tag("cloud-scope-hint"))
+        assertDisplayed(tag("cloud-busy-callout"))
         tag("cloud-active-chat-chat-active").assertIsDisplayed().assertTextContains("Deploy build")
         assertMissing(tag("cloud-active-chat-chat-archived-active"))
 

@@ -18,7 +18,6 @@ import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test
 import { createRunCompletionFixture } from "../signals/routes/__tests__/helpers/run-completion-fixture";
 import { createDeferredPromise } from "../signals/utils";
 import worker from "../worker";
-import { flushApiTasksForTest } from "./api-task-host";
 import { localHyperdrive, workerHost } from "./worker-host";
 import { testContext } from "./test-context";
 
@@ -58,11 +57,6 @@ test("worker-lifecycle-001 serves DB-backed foreground writes through response E
   ]);
   const metadataBody: unknown = await metadata.json();
   await denied.arrayBuffer();
-  const settled = await Promise.allSettled([
-    ...host.workflows,
-    ...anonymous.workflows,
-  ]);
-
   expect(created.status).toBe(201);
   expect(createdBody).toMatchObject({ title: "Worker foreground" });
   expect(denied.status).toBe(401);
@@ -71,11 +65,6 @@ test("worker-lifecycle-001 serves DB-backed foreground writes through response E
     id: createdBody.id,
     title: "Worker foreground",
   });
-  expect(
-    settled.filter((result) => {
-      return result.status === "rejected";
-    }),
-  ).toStrictEqual([]);
 });
 
 test("worker-lifecycle-011 keeps database checkout failures private on reads and receiver bootstrap", async () => {
@@ -124,7 +113,6 @@ test("worker-lifecycle-011 keeps database checkout failures private on reads and
       error: "Internal server error",
     });
   }
-  expect(host.workflowKeys).toStrictEqual([]);
 });
 
 test("the API Worker signs badge pushes through its private APNs binding and retains the device after unverified failures", async () => {
@@ -208,7 +196,7 @@ test("the API Worker signs badge pushes through its private APNs binding and ret
 });
 
 // Chat delivery invalidates indicators. Settlement refreshes authorization cards.
-function captureTerminalSignals() {
+function captureTerminalSignals(onDelivery?: () => Promise<void>) {
   const signals: string[] = [];
   captureAblyPublications(context, {
     onPublish({ name }) {
@@ -217,13 +205,16 @@ function captureTerminalSignals() {
         name === "desktopShellAuthorizationChanged"
       ) {
         signals.push(name);
+        if (name === "chatIndicatorsChanged") {
+          return onDelivery?.();
+        }
       }
     },
   });
   return signals;
 }
 
-test("a Web send reaches the Runner once across retries when Workflow wakes fail", async () => {
+test("a Web send reaches the Runner before responding and a retry cannot launch it twice", async () => {
   const fixture = createChatEventsFixture(context);
   const { actor } = await fixture.entitledNativeChatActor();
   const thread = await fixture.chat.createThread(actor, {
@@ -231,7 +222,7 @@ test("a Web send reaches the Runner once across retries when Workflow wakes fail
     model: "claude-fable-5-1",
   });
   const clientEventId = randomUUID();
-  const prompt = "Launch before a Workflow can claim the send";
+  const prompt = "Launch from the HTTP request";
   const body = JSON.stringify({
     threadId: thread.id,
     clientEventId,
@@ -240,7 +231,7 @@ test("a Web send reaches the Runner once across retries when Workflow wakes fail
     userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
   });
   async function send() {
-    const host = workerHost({ taskBinding: "reject" });
+    const host = workerHost();
     const response = await host.request("/api/chat/events", {
       method: "POST",
       headers: {
@@ -253,10 +244,9 @@ test("a Web send reaches the Runner once across retries when Workflow wakes fail
     await expect(response.json()).resolves.toMatchObject({
       threadId: thread.id,
     });
-    return host;
   }
 
-  const first = await send();
+  await send();
   const { events } = await fixture.chat.listThreadEvents(actor, thread.id);
   const claimed = events.filter((event) => {
     return (
@@ -271,39 +261,52 @@ test("a Web send reaches the Runner once across retries when Workflow wakes fail
   }
   const { execution, sandboxHeaders } = await fixture.runExecution(runId);
   expect(execution.prompt).toContain(prompt);
-  const retry = await send();
-  expect(retry.workflowKeys).toHaveLength(0);
+  await send();
   const repeated = await fixture.chat.listThreadEvents(actor, thread.id);
   expect(
     repeated.events.filter((event) => {
       return event.revokesEventId === clientEventId;
     }),
   ).toStrictEqual(claimed);
-  // The launch follow-up remains durable even after the HTTP response ends.
-  const [key] = first.workflowKeys;
-  expect(first.workflowKeys).toHaveLength(1);
-  const recovery = workerHost();
-  await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe(
-    "completed",
-  );
-  await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe("idle");
   await fixture.completeChatRunOk(runId, sandboxHeaders);
 });
 
-test("worker-lifecycle-009 leaves delivery and settlement for fresh Workers when the Guest disconnects and wakes fail", async () => {
+test("a failed cancellation publication fails the request without rolling back the cancellation", async () => {
+  const { setupNativeRunMember } = createRunCompletionFixture(context);
+  const member = await setupNativeRunMember();
+  const run = await member.launchChatRun({ prompt: "Cancel this run" });
+  const publications = captureAblyPublications(context, { reject: true });
+  const response = await workerHost().request(`/api/runs/${run.runId}/cancel`, {
+    method: "POST",
+    headers: { authorization: "Bearer clerk-session" },
+  });
+  expect(response.status).toBe(500);
+  await expect(response.json()).resolves.toStrictEqual({
+    error: "Internal server error",
+  });
+  expect(
+    publications.filter(({ name }) => {
+      return name === "cancel";
+    }),
+  ).toHaveLength(1);
+  await expect(
+    member.readRunOutcome(run.threadId, run.runId),
+  ).resolves.toMatchObject({ status: "cancelled" });
+});
+
+test("worker-lifecycle-009 holds the completion response until delivery and settlement finish", async () => {
   const { setupNativeRunMember } = createRunCompletionFixture(context);
   const member = await setupNativeRunMember();
   const run = await member.launchChatRun({ prompt: "Finish this turn" });
-  const signals = captureTerminalSignals();
-  const client = new AbortController();
   const started = createDeferredPromise<void>(context.signal);
-  const host = workerHost({
-    onFirstTask: started.resolve,
-    taskBinding: "reject",
+  const release = createDeferredPromise<void>(context.signal);
+  const signals = captureTerminalSignals(() => {
+    started.resolve();
+    return release.promise;
   });
+  const host = workerHost();
   const response = host.request("/api/webhooks/run/complete", {
     method: "POST",
-    signal: client.signal,
     headers: {
       authorization: `Bearer ${run.execution.sandboxToken}`,
       "content-type": "application/json",
@@ -311,30 +314,19 @@ test("worker-lifecycle-009 leaves delivery and settlement for fresh Workers when
     body: JSON.stringify({ runId: run.runId, exitCode: 0, completion: {} }),
   });
 
-  // An unsuccessful handoff must leave both effects unclaimed.
-  await started.promise;
-  client.abort();
-  await response;
+  const first = await Promise.race([
+    started.promise.then(() => {
+      return "delivery";
+    }),
+    response.then(() => {
+      return "response";
+    }),
+  ]);
+  release.resolve();
+  const receipt = await response;
   run.trackedEntry.done = true;
-  expect(host.workflows).toHaveLength(0);
-  expect(signals).toStrictEqual([]);
-  expect(host.workflowKeys).toHaveLength(1);
-  const delivery = workerHost({ taskBinding: "reject" });
-  const [id] = host.workflowKeys;
-  await expect(delivery.tasks.consumeContinuation(id)).resolves.toBe(
-    "completed",
-  );
-  await expect(delivery.tasks.consumeContinuation(id)).resolves.toBe("idle");
-  expect(signals).toStrictEqual(["chatIndicatorsChanged"]);
-
-  // Delivery also wakes the released-slot pick and push. Recover each key once.
-  const recovery = workerHost();
-  for (const key of delivery.workflowKeys) {
-    await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe(
-      "completed",
-    );
-    await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe("idle");
-  }
+  expect(first).toBe("delivery");
+  expect(receipt.status).toBe(200);
   expect(signals).toStrictEqual([
     "chatIndicatorsChanged",
     "desktopShellAuthorizationChanged",
@@ -350,17 +342,12 @@ test("worker-lifecycle-009 leaves delivery and settlement for fresh Workers when
   ).toHaveLength(1);
 });
 
-test.each(["bound", "unbound"] as const)(
-  "worker-lifecycle-010 concurrent completion retries return the same committed terminal event (%s)",
-  checkConcurrentCompletion,
-);
-
-async function checkConcurrentCompletion(taskBinding: "bound" | "unbound") {
+test("worker-lifecycle-010 concurrent completion retries return the same committed terminal event", async () => {
   const { setupNativeRunMember } = createRunCompletionFixture(context);
   const member = await setupNativeRunMember();
   const run = await member.launchChatRun({ prompt: "Finish exactly once" });
   const signals = captureTerminalSignals();
-  const hosts = [workerHost({ taskBinding }), workerHost({ taskBinding })];
+  const hosts = [workerHost(), workerHost()];
   const responses = await Promise.all(
     hosts.map(async (host) => {
       const response = await host.request("/api/webhooks/run/complete", {
@@ -375,9 +362,6 @@ async function checkConcurrentCompletion(taskBinding: "bound" | "unbound") {
       return await response.json();
     }),
   );
-  if (taskBinding === "bound") {
-    await flushApiTasksForTest();
-  }
   run.trackedEntry.done = true;
   expect(signals).toStrictEqual([
     "chatIndicatorsChanged",
@@ -396,7 +380,7 @@ async function checkConcurrentCompletion(taskBinding: "bound" | "unbound") {
       return row.runId === run.runId && row.eventType === "run.completed";
     }),
   ).toHaveLength(1);
-}
+});
 
 test("worker-lifecycle-008 dispatches only due jobs and reports a failure without retrying its sibling", async () => {
   const host = workerHost();
@@ -448,45 +432,32 @@ test("worker-lifecycle-008 dispatches only due jobs and reports a failure withou
   expect(retry).toBeFalsy();
 });
 
-test("the task RPC survives a lost wakeup and admits one monitor per UTC occurrence", async () => {
-  const scheduledTime = now();
-  const producer = workerHost();
-  await expect(producer.tasks.admitMonitor(scheduledTime)).resolves.toBe(
-    "admitted",
+test("the minute Cron runs the chat queue monitor once and awaits its HTTP result", async () => {
+  const calls: string[] = [];
+  const monitor = "/api/cron/monitor-chat-event-queue";
+  const tick = worker.scheduled(
+    { cron: "* * * * *", scheduledTime: now(), noRetry() {} },
+    { HYPERDRIVE: localHyperdrive() },
+    {
+      exports: {
+        default: {
+          fetch(input, init) {
+            const path = new URL(new Request(input, init).url).pathname;
+            calls.push(path);
+            return Promise.resolve(
+              new Response(null, { status: path === monitor ? 503 : 200 }),
+            );
+          },
+        },
+      },
+    },
   );
-
-  // Drop the first host before consumption. A later Workflow can recover a
-  // pending occurrence even when delivery of the original tick is replayed.
-  const next = workerHost();
-  await expect(
-    next.tasks.admitMonitor(scheduledTime, true),
-  ).resolves.toStrictEqual({
-    outcome: "duplicate",
-    workflowProgress: true,
-    continuations: true,
+  await expect(tick).rejects.toMatchObject({
+    errors: [new Error(`Cron ${monitor} returned HTTP 503`)],
   });
-  await expect(next.tasks.admitMonitor(scheduledTime)).resolves.toBe(
-    "duplicate",
-  );
-  const consumers = await Promise.all([
-    next.tasks.consumeMonitor(scheduledTime),
-    workerHost().tasks.consumeMonitor(scheduledTime),
-  ]);
-  expect(consumers.sort()).toStrictEqual(["completed", "idle"]);
-  const replay = workerHost();
-  await expect(replay.tasks.admitMonitor(scheduledTime)).resolves.toBe(
-    "duplicate",
-  );
-  await expect(replay.tasks.consumeMonitor(scheduledTime)).resolves.toBe(
-    "idle",
-  );
-  await expect(replay.tasks.admitMonitor(scheduledTime + 60_000)).resolves.toBe(
-    "admitted",
-  );
-  await expect(
-    replay.tasks.consumeMonitor(scheduledTime + 60_000),
-  ).resolves.toBe("completed");
-  expect(producer.workflows).toHaveLength(0);
-  expect(next.workflows).toHaveLength(0);
-  expect(replay.workflows).toHaveLength(0);
+  expect(
+    calls.filter((path) => {
+      return path === monitor;
+    }),
+  ).toStrictEqual([monitor]);
 });

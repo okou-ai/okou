@@ -59,6 +59,7 @@ import {
 import type { SharedThreadArtifactSignals } from "../../signals/shared-thread-page/shared-thread-rich-content.ts";
 import { FilePreviewIcon } from "../okou-page/file-preview-icon.tsx";
 import { ArtifactLinkHoverCard } from "../okou-page/artifact-link-hover-card.tsx";
+import { ChatMediaGalleryView } from "../okou-page/chat-media-gallery.tsx";
 import {
   fallbackHtmlPreviewTitle,
   shouldUseNativeAnchorNavigation,
@@ -943,6 +944,9 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
   // A card slot enters the tree as a paragraph and leaves it as this div, so it
   // carries the block spacing the paragraph would have had — without it two
   // consecutive cards sit border-to-border.
+  if (data?.mediaGallery) {
+    return <ChatMediaGalleryView gallery={data.mediaGallery} />;
+  }
   if (data?.workflowRecap) {
     return (
       <div
