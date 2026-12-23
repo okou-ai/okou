@@ -149,62 +149,46 @@ internal fun WorkspaceHubPane(
 ) {
     val remote = workspaceSearch?.results?.collectAsStateWithLifecycle()?.value
     val keyword = searchState.keyword
-    val type = searchState.type
-    val all = type == WorkspaceSearchType.All
-    val searchingAll = all && keyword.isNotEmpty()
-    val workflowScope = if (all) WorkflowScope.All else workflowRoute.scope
-    val connectorScope = if (all) ConnectorDirectoryScope.All else connectorDirectory.scope
-    val computerScope = if (all) ComputersDirectoryScope.All else computersDirectory.scope
-    val currentWorkflows = workflows?.state?.collectAsStateWithLifecycle()?.value
+    val searchingAll = searchState.type == WorkspaceSearchType.All && keyword.isNotEmpty()
+    val workflowState = workflows?.state?.collectAsStateWithLifecycle()?.value
     val connectorState =
         connectors?.uiState?.collectAsStateWithLifecycle()?.value ?: remember { ConnectorUiState() }
-    // The directory, preview and total must see the same access changes even during composition.
-    val workflowState =
-        if (currentWorkflows != null && (searchingAll || type == WorkspaceSearchType.Workflows)) {
-            rememberWorkflowCatalogState(
-                currentWorkflows,
-                workflowScope,
+    val computersState =
+        computers?.uiState?.collectAsStateWithLifecycle()?.value
+            ?: remember { RemoteDeviceDirectoryUiState() }
+    // Only All has tool result headings. Use each directory's committed rows for its preview and
+    // total.
+    val workflowRead =
+        if (searchingAll && workflowState != null) {
+            val displayed =
+                rememberWorkflowCatalogState(
+                    workflowState,
+                    WorkflowScope.All,
+                    keyword,
+                    searchState.hasPendingInput,
+                )
+            remember(
+                displayed.catalog,
+                displayed.catalogRefreshing,
+                displayed.catalogFailure,
                 keyword,
-                searchState.hasPendingInput,
-            )
-        } else currentWorkflows
+            ) {
+                displayed.searchCatalog(keyword)
+            }
+        } else null
     val connectorCatalog =
-        if (searchingAll || type == WorkspaceSearchType.Connectors) {
+        if (searchingAll) {
             rememberConnectorCatalog(
                 connectorState,
-                connectorScope,
+                ConnectorDirectoryScope.All,
                 connectorFilter,
                 keyword,
                 searchState.hasPendingInput,
-                includePartial = all,
+                includePartial = true,
             )
-        } else null
-    val currentComputers =
-        computers?.uiState?.collectAsStateWithLifecycle()?.value
-            ?: remember { RemoteDeviceDirectoryUiState() }
-    val computersState =
-        if (searchingAll || type == WorkspaceSearchType.Computers) {
-            rememberComputersCatalogState(
-                currentComputers,
-                computerScope,
-                keyword,
-                searchState.hasPendingInput,
-            )
-        } else currentComputers
-    val workflowRead =
-        if (keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Workflows)) {
-            remember(
-                workflowState?.catalog,
-                workflowState?.catalogRefreshing,
-                workflowState?.catalogFailure,
-                keyword,
-                workflowScope,
-            ) {
-                workflowState?.searchCatalog(keyword, workflowScope)
-            }
         } else null
     val connectorRead =
-        if (keyword.isNotEmpty() && connectorCatalog != null) {
+        if (connectorCatalog != null) {
             remember(
                 connectorCatalog,
                 connectorState.connected,
@@ -216,16 +200,22 @@ internal fun WorkspaceHubPane(
             }
         } else null
     val computerRead =
-        if (keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Computers)) {
+        if (searchingAll) {
+            val displayed =
+                rememberComputersCatalogState(
+                    computersState,
+                    ComputersDirectoryScope.All,
+                    keyword,
+                    searchState.hasPendingInput,
+                )
             remember(
-                computersState.devices,
-                computersState.directoryRefreshing,
-                computersState.directoryFailure,
-                computersState.presenceByHostId,
+                displayed.devices,
+                displayed.directoryRefreshing,
+                displayed.directoryFailure,
+                displayed.presenceByHostId,
                 keyword,
-                computerScope,
             ) {
-                computersState.searchCatalog(keyword, computerScope)
+                displayed.searchCatalog(keyword)
             }
         } else null
     val recents = workspaceSearch?.recentlyOpened?.collectAsStateWithLifecycle()?.value
@@ -384,6 +374,7 @@ internal fun WorkspaceHubPane(
                 scope = workflowRoute.scope,
                 selectedId = workflowRoute.id.takeIf { wide },
                 keyword = searchState.keyword,
+                hasPendingInput = searchState.hasPendingInput,
                 position = workflowPosition,
                 announced = workflowDirectoryAnnouncements,
                 canNavigate = canNavigate,
@@ -419,7 +410,7 @@ internal fun WorkspaceHubPane(
                 category = connectorDirectory.category,
                 query = searchState.keyword,
                 directory = connectorState,
-                catalog = connectorCatalog,
+                hasPendingInput = searchState.hasPendingInput,
                 filter = connectorFilter,
                 position = connectorPosition,
                 announcements = connectorAnnouncements,
@@ -485,9 +476,10 @@ internal fun WorkspaceHubPane(
             val runningFrame = rememberRunningWaveFrame(computersPosition, cloudRunningKeys)
             ComputersCatalogBody(
                 model = computers,
-                directory = computersState,
+                state = computersState,
                 scope = computersDirectory.scope,
                 query = searchState.keyword,
+                hasPendingInput = searchState.hasPendingInput,
                 currentUserId = currentUserId,
                 computerLimit = computerLimit,
                 isWorkspaceAdmin = isWorkspaceAdmin,

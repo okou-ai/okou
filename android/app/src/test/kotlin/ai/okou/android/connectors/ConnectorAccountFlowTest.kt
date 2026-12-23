@@ -3,7 +3,6 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.*
-import ai.okou.android.chat.assertSearchCount
 import ai.okou.android.inTag
 import ai.okou.android.stateDesc
 import androidx.compose.ui.input.key.Key
@@ -183,28 +182,6 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             gmailDetail.assertDoesNotExist()
         }
     }
-
-    @Test
-    fun failedDiscoveryOnlyKeepsAnEmptyResultAfterItWasConfirmed() =
-        withDirectory(awaitCalendar = true) { fixture, model ->
-            fixture.discoveryRetryAfterSeconds = 0
-            fixture.failDiscoveryForKeyword = { it != null }
-            tag(SEARCH_TAG).performTextReplacement("unmatched")
-            compose.waitText("Couldn’t load connectors")
-            assertMissing("No matching connectors")
-            assertSearchCount("Connectors", null)
-
-            fixture.failDiscoveryForKeyword = null
-            compose.pauseAndResume(model)
-            assertSearchCount("Connectors", 0)
-            text("No matching connectors").assertIsDisplayed()
-
-            fixture.failDiscoveryForKeyword = { it != null }
-            compose.pauseAndResume(model)
-            compose.waitText("Couldn’t refresh. Showing the last loaded connectors.")
-            text("No matching connectors").assertIsDisplayed()
-            assertSearchCount("Connectors", null)
-        }
 
     @Test
     fun directoryKeepsCachedResultsAndViewportWhenRefreshingFails() =
@@ -594,4 +571,28 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         }
 
     private fun withKeyboard(exercise: () -> Unit) = compose.withKeyboardInput(block = exercise)
+}
+
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+internal class ConnectorSearchRecoveryTest : ActivityComposeFixture() {
+    @Test
+    fun failedDiscoveryOnlyKeepsAnEmptyResultAfterItWasConfirmed() =
+        compose.withConnectorHub { fixture, model ->
+            compose.waitText("Google Calendar")
+            fixture.discoveryRetryAfterSeconds = 0
+            fixture.failDiscoveryForKeyword = { it != null }
+            tag(SEARCH_TAG).performTextReplacement("unmatched")
+            compose.waitText("Couldn’t load connectors")
+            text("No matching connectors").assertDoesNotExist()
+
+            fixture.failDiscoveryForKeyword = null
+            compose.pauseAndResume(model)
+            compose.waitText("No matching connectors")
+            text("No matching connectors").assertIsDisplayed()
+
+            fixture.failDiscoveryForKeyword = { it != null }
+            compose.pauseAndResume(model)
+            compose.waitText("Couldn’t refresh. Showing the last loaded connectors.")
+            text("No matching connectors").assertIsDisplayed()
+        }
 }

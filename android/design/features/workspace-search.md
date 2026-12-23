@@ -70,11 +70,11 @@ TalkBack wording).
 
 For Workflows, Connectors and Computers, count each matching item once, including
 promoted results and those beyond the preview. With the same query and filters,
-All and the full directory agree. Narrowing a directory updates its count.
-For example, a built-in category in `Connected only` does not depend on the
-custom connector list. With no connected built-in services, its count is zero.
-Show and announce a confirmed zero. While only partial results are available,
-keep the available hits in All and omit that domain's total.
+`All` and the full directory agree. Only show and announce the total on an
+existing group heading in `All`. Empty groups and groups with every match in
+`Top match` have no heading. When results are partial, keep the available hits
+and omit that domain's total. A confirmed zero contributes to the empty state.
+
 In Connectors, if a required source fails without cached data and no rows
 match, show the load failure. Keep a previously confirmed empty result on
 refresh failure when all required data remains available.
@@ -169,7 +169,8 @@ match arrives while composing, defer it without showing a false empty state.
 - Verify `Top match` ranking, heading counts (`N+`), partial-failure
   notices, and artifact catalog denial propagation across `All` and `Artifacts`.
 - Switch from All to each tool directory and back with the same nonempty query.
-  Check the matching rows, displayed totals and TalkBack descriptions together.
+  Check the matching rows and, back in `All`, the visible heading totals and
+  TalkBack descriptions.
 - Search for a picker label, a workflow step, a diagram node and an HTML
   preview heading. Check the highlight and jump target when a word appears
   only in hidden content and when it also appears in visible text. Verify

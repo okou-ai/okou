@@ -594,6 +594,7 @@ fun WorkflowCatalogBody(
     scope: WorkflowScope,
     selectedId: String?,
     keyword: String,
+    hasPendingInput: Boolean,
     position: LazyListState,
     announced: PaneReadAnnouncements,
     canNavigate: Boolean,
@@ -627,9 +628,10 @@ fun WorkflowCatalogBody(
             )
         }
     }
-    val catalog = state.catalog
-    val rules = state.rules
-    val connections = state.connections
+    val displayed = rememberWorkflowCatalogState(state, scope, keyword, hasPendingInput)
+    val catalog = displayed.catalog
+    val rules = displayed.rules
+    val connections = displayed.connections
     val rows =
         remember(catalog, scope, keyword) {
             catalog?.filter { it.matches(scope, keyword) }.orEmpty()

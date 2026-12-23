@@ -12,7 +12,6 @@ import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.assertSearchCount
 import ai.okou.android.focus
 import ai.okou.android.inTag
 import ai.okou.android.press
@@ -247,7 +246,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun connectedCategoryCountsBuiltinsWhileTheCustomCatalogIsPendingOrDenied() {
+    fun connectedCategoryShowsBuiltinsWhileTheCustomCatalogIsPendingOrDenied() {
         val custom = CountDownLatch(1)
         compose.withConnectorHub(
             configure = {
@@ -267,29 +266,27 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 compose.selectPopupOption("connector_filter", "Connected only")
                 compose.selectPopupOption("connector_filter", "Meetings and scheduling")
                 tag("chat_search_query").performTextReplacement("Google")
-                assertSearchCount("Connectors", 1)
+                compose.waitText("Google Calendar")
                 text("Google Calendar").assertIsDisplayed()
 
                 custom.countDown()
                 waitIdle {
                     model.uiState.value.customConnectors.failure == ConnectorReadFailure.Unavailable
                 }
-                assertSearchCount("Connectors", 1)
+
                 text("Google Calendar").assertIsDisplayed()
                 tag("connector-new-custom").assertIsNotEnabled()
 
                 compose.selectPopupOption("connector_filter", "Any category")
                 text("Google Calendar").assertIsDisplayed()
-                assertSearchCount("Connectors", null)
 
                 tag("chat_search_query").performTextReplacement("Billing")
                 compose.waitText("Couldn’t load connectors.")
                 text("No matching connectors").assertDoesNotExist()
-                assertSearchCount("Connectors", null)
                 tag("connector-new-custom").assertIsNotEnabled()
 
                 compose.selectPopupOption("connector_filter", "Meetings and scheduling")
-                assertSearchCount("Connectors", 0)
+                compose.waitText("No matching connectors")
                 text("No matching connectors").assertIsDisplayed()
                 text("Couldn’t load connectors.").assertDoesNotExist()
             }
@@ -310,14 +307,12 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             tag("chat_search_query").performTextReplacement("Prod Billing")
             compose.waitText("Couldn’t load connectors.")
             text("No matching connectors").assertDoesNotExist()
-            assertSearchCount("Connectors", null)
             tag("connector-new-custom").assertIsEnabled()
 
             tag("chat_search_query").performTextReplacement("Billing")
             compose.waitTag(billing)
             tag(billing).assertIsDisplayed()
             text("Couldn’t load connectors.").assertDoesNotExist()
-            assertSearchCount("Connectors", null)
         }
 
     @Test

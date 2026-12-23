@@ -100,7 +100,8 @@ internal fun ComposeRuleFixture.assertSearchCount(
         return
     }
     val announcement = if (hasMore) "At least $count results" else "Results: $count"
-    val resolved = heading and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, announcement)
+    val resolved =
+        heading and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, announcement)
     waitExists(resolved)
     node(resolved).assertIsDisplayed()
     val label = if (hasMore) "$count+" else count.toString()

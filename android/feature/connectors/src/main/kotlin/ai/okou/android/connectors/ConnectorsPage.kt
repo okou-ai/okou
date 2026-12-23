@@ -633,7 +633,7 @@ fun ConnectorCatalogBody(
     category: String?,
     query: String,
     directory: ConnectorUiState,
-    catalog: ConnectorCatalog?,
+    hasPendingInput: Boolean,
     filter: ConnectorBrowseFilter?,
     position: LazyListState,
     announcements: PaneReadAnnouncements,
@@ -668,7 +668,16 @@ fun ConnectorCatalogBody(
         }
     }
     val restoreRow = returnFocus.pending?.rowKey
-    val sections = catalog?.sections
+    val catalog =
+        rememberConnectorCatalog(
+            directory,
+            scope,
+            filter,
+            query,
+            hasPendingInput,
+            includePartial = false,
+        )
+    val sections = catalog.sections
     val connectedOnly = scope == ConnectorDirectoryScope.Connected
     val customOnly = scope == ConnectorDirectoryScope.Custom
     val recommended = scope == ConnectorDirectoryScope.All && filter == null
@@ -678,7 +687,7 @@ fun ConnectorCatalogBody(
     val filtered = directory.directoryMatchesRead(scope, filter)
     val catalogRead = filtered ?: directory.browse
     val serviceEntries = catalogRead.data?.entries
-    val failure = catalog?.failure
+    val failure = catalog.failure
 
     val startedAt =
         when {
@@ -841,7 +850,7 @@ fun ConnectorCatalogBody(
                         returnFocus.requestNearestVisibleRow(position, request.previousIndex)
                 },
                 revealRow = returnRow,
-                refreshInProgress = catalog?.startedAt != null,
+                refreshInProgress = catalog.startedAt != null,
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) directoryContent@{

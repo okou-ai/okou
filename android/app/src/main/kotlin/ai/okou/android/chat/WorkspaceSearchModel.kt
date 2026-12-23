@@ -101,7 +101,6 @@ private fun WorkflowCatalogItem.toSearchHit() =
 
 internal fun WorkflowState.searchCatalog(
     keyword: String,
-    scope: WorkflowScope = WorkflowScope.All,
 ): SearchRead<SearchWorkflowHit> {
     val rows =
         catalog
@@ -112,7 +111,7 @@ internal fun WorkflowState.searchCatalog(
             }
     val (privateMatches, sharedMatches) =
         rows
-            .filter { it.matches(scope, keyword) }
+            .filter { it.matches(WorkflowScope.All, keyword) }
             .partition { it.visibility == WorkflowVisibility.Private }
     val matches = (privateMatches + sharedMatches).map(WorkflowCatalogItem::toSearchHit)
     return SearchRead.Ready(
@@ -179,10 +178,9 @@ internal data class SearchComputerHit(
 
 internal fun RemoteDeviceDirectoryUiState.searchCatalog(
     keyword: String,
-    scope: ComputersDirectoryScope = ComputersDirectoryScope.All,
 ): SearchRead<SearchComputerHit> {
     val sections =
-        computersCatalogSections(this, scope, keyword)
+        computersCatalogSections(this, ComputersDirectoryScope.All, keyword)
             ?: return when {
                 directoryRefreshing || directoryFailure == null -> SearchRead.Loading
                 directoryFailure == RemoteDeviceReadFailure.Unavailable -> SearchRead.AccessLost

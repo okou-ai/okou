@@ -218,9 +218,10 @@ fun rememberComputersCatalogState(
 @Composable
 fun ComputersCatalogBody(
     model: RemoteDeviceDirectoryModel?,
-    directory: RemoteDeviceDirectoryUiState,
+    state: RemoteDeviceDirectoryUiState,
     scope: ComputersDirectoryScope,
     query: String,
+    hasPendingInput: Boolean,
     currentUserId: String?,
     computerLimit: Int?,
     isWorkspaceAdmin: Boolean,
@@ -246,11 +247,12 @@ fun ComputersCatalogBody(
     SideEffect {
         if (resumed) {
             announcements.retain(
-                listOfNotNull(directory.directoryFailureRound, directory.cloudFailureRound),
+                listOfNotNull(state.directoryFailureRound, state.cloudFailureRound),
             )
         }
     }
     var browserUnavailable by remember(scope, query) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
+    val directory = rememberComputersCatalogState(state, scope, query, hasPendingInput)
     val sections =
         remember(directory.devices, scope, query) {
             computersCatalogSections(directory, scope, query)
@@ -623,12 +625,12 @@ fun ComputersCatalogBody(
             }
         }
     }
-    if (model != null) ComputerSessionHost(model, directory, sessions)
-    if (model != null && directory.setup != null && showConnect) {
+    if (model != null) ComputerSessionHost(model, state, sessions)
+    if (model != null && state.setup != null && showConnect) {
         ComputerSetupSheet(
             model = model,
-            state = directory,
-            setup = directory.setup,
+            state = state,
+            setup = state.setup,
             computerLimit = computerLimit,
             now = now,
             dates = dates,
