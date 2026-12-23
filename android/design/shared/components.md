@@ -19,8 +19,11 @@ or override is recorded here or in
   accessibility focus.
 - **Returning to a control:** Restore the reading position in either mode.
   References to restoring button or row focus throughout this specification
-  apply to keyboard and D-pad navigation. In touch mode leave the original and
-  fallback actions unfocused, including after refresh or window recreation.
+  apply to keyboard and D-pad navigation. Use the input mode when the control
+  is ready to receive focus, even if it changed while a panel was open or a
+  request was pending. In touch mode leave the original and fallback actions
+  unfocused, including after refresh or window recreation. Switching back to
+  the keyboard later must not replay a completed return.
   If the user drags the list while results load or refresh, keep their new
   reading position when the data arrives.
   An overlay still handles Back and an editor can still receive input focus.

@@ -10,6 +10,7 @@ import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -97,6 +99,7 @@ internal fun ConversationToolbarActions(
             if (dismissToken > 0) menu = false
         }
         val focus = actionsFocus ?: remember { FocusRequester() }
+        val inputMode = LocalInputModeManager.current
         if (renameFocus != null) RestoreRenameOriginFocus(renameFocus, focus, onRenameFocusFinished)
         var keyboardFocused by remember { mutableStateOf(false) }
         var restoreFocus by remember { mutableStateOf(false) }
@@ -195,7 +198,7 @@ internal fun ConversationToolbarActions(
         LaunchedWhenInteractive(menu, restoreFocus) {
             if (!menu && restoreFocus) {
                 restoreFocus = false
-                focus.requestFocus()
+                focus.restoreFocusIfKeyboard(inputMode)
             }
         }
     }

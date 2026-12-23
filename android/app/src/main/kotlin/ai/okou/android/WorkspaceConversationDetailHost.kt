@@ -88,7 +88,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -425,9 +424,7 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
         ) {
             if (!queue.open && restoreTrigger?.value == true) {
                 restoreTrigger.value = false
-                if (platform.returnInputMode.inputMode == InputMode.Keyboard) {
-                    queue.trigger.requestFocus()
-                }
+                queue.trigger.restoreFocusIfKeyboard(platform.returnInputMode)
             }
         }
         ConversationQueueButton(
@@ -487,7 +484,7 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
     LaunchedWhenInteractive(chrome.restoreConversationActionsFocus, actionableThread != null) {
         if (chrome.restoreConversationActionsFocus && actionableThread != null) {
             chrome.restoreConversationActionsFocus = false
-            chrome.resourcesFocus.requestFocus()
+            chrome.resourcesFocus.restoreFocusIfKeyboard(platform.returnInputMode)
         }
     }
 }
@@ -570,7 +567,7 @@ internal fun WorkspaceDetailBarHost(
     }
     LaunchedWhenInteractive(shareVisit) {
         if (shareVisit != null && chrome.restoreShareFocus) {
-            chrome.shareCloseFocus.requestFocus()
+            chrome.shareCloseFocus.restoreFocusIfKeyboard(platform.returnInputMode)
         }
     }
 }

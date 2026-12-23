@@ -55,7 +55,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -72,6 +74,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.hasClickAction
@@ -597,6 +600,30 @@ internal class OkouAppTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun settingsReturnUsesTheCurrentModeEvenWhenOverflowReplacesTheButton() =
+        compose.withKeyboardInput {
+            var mode by mutableStateOf(InputMode.Keyboard)
+            var update by mutableStateOf<UpdateUiState?>(null)
+            render(updateState = { update }, inputModeManager = testInputModeManager({ mode }))
+
+            val settings = desc("Settings")
+            settings.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+            text("Display mode").assertExists()
+            clickBack()
+            settings.assertIsFocused().press(Key.Enter)
+            text("Display mode").assertExists()
+
+            compose.runOnIdle {
+                mode = InputMode.Touch
+                update = availableUpdate
+            }
+            clickBack()
+            val overflow = desc("More actions").assertIsDisplayed().assertIsNotFocused()
+            compose.runOnIdle { mode = InputMode.Keyboard }
+            overflow.assertIsNotFocused()
+        }
+
+    @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun chatFilterSurvivesSettingsAndBack() {
         render()
@@ -1015,6 +1042,32 @@ internal class OkouAppTest : ActivityComposeFixture() {
         action.performClick()
         tag("chat_filter_heading").assertDoesNotExist()
     }
+
+    @Test
+    fun switchingToTouchKeepsFindSelectionAndSkipsTheChatActionReturn() =
+        compose.withKeyboardInput {
+            var mode by mutableStateOf(InputMode.Keyboard)
+            render(
+                chatService = SingleChatTestService(),
+                inputModeManager = testInputModeManager({ mode }),
+            )
+            waitExists(hasText("Personal chat"), 5_000)
+            text("Personal chat").performClick()
+            waitDesc("Chat actions", 5_000)
+            val actions = desc("Chat actions")
+            actions.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+            text("Find messages").performClick()
+            val query = tag("conversation_find_query").assertIsFocused()
+            query.performTextReplacement("meeting")
+            query.performTextInputSelection(TextRange(1, 4))
+
+            compose.runOnIdle { mode = InputMode.Touch }
+            assertEquals(TextRange(1, 4), query.assertIsFocused().selectionRange())
+            clickBack()
+            actions.assertIsDisplayed().assertIsNotFocused()
+            compose.runOnIdle { mode = InputMode.Keyboard }
+            actions.assertIsNotFocused()
+        }
 
     @Test
     fun unreadyWorkspaceConversationOmitsOpenBrowserMenuAction() {
