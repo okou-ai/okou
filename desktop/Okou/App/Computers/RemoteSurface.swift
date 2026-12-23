@@ -22,8 +22,9 @@ final class RemoteSurface: NSView {
 
   var mapping: DesktopViewport.Layout? {
     guard let format = input?.format, !bounds.isEmpty else { return nil }
-    return viewport.layout(in: bounds.size, pixels: CGSize(width: format.width, height: format.height),
-                           backing: window?.backingScaleFactor ?? 1)
+    return viewport.layout(
+      in: bounds.size, pixels: CGSize(width: format.width, height: format.height),
+      backing: window?.backingScaleFactor ?? 1)
   }
 
   override func layout() {
@@ -37,8 +38,9 @@ final class RemoteSurface: NSView {
 
   override func magnify(with event: NSEvent) {
     guard buttons == 0, let mapping else { return }
-    session?.viewport.set(.zoom(mapping.factor * (1 + event.magnification)), in: mapping,
-                          anchor: convert(event.locationInWindow, from: nil))
+    session?.viewport.set(
+      .zoom(mapping.factor * (1 + event.magnification)), in: mapping,
+      anchor: convert(event.locationInWindow, from: nil))
   }
 
   func zoom(_ scale: DesktopViewport.Scale) {

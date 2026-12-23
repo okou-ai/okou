@@ -83,7 +83,9 @@ struct ConnectionDetails: View {
     }.padding().frame(width: 320)
   }
 
-  private func chart(_ title: String, _ series: [Double?], _ unit: String, _ color: Color) -> some View {
+  private func chart(_ title: String, _ series: [Double?], _ unit: String, _ color: Color)
+    -> some View
+  {
     VStack(alignment: .leading, spacing: 6) {
       HStack {
         Text(title)
@@ -95,11 +97,17 @@ struct ConnectionDetails: View {
         var path = Path()
         var start = true
         for (index, point) in series.enumerated() {
-          guard let point else { start = true; continue }
+          guard let point else {
+            start = true
+            continue
+          }
           let x = size.width * CGFloat(index + 30 - series.count) / 29
           let y = size.height - 2 - (size.height - 4) * CGFloat(point / peak)
-          if start { path.move(to: CGPoint(x: x, y: y)) }
-          else { path.addLine(to: CGPoint(x: x, y: y)) }
+          if start {
+            path.move(to: CGPoint(x: x, y: y))
+          } else {
+            path.addLine(to: CGPoint(x: x, y: y))
+          }
           start = false
         }
         context.stroke(path, with: .color(color), lineWidth: 2)

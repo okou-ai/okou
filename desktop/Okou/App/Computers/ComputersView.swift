@@ -60,7 +60,9 @@ final class ComputersModel: ObservableObject {
     }
   }
 
-  func open(_ computer: RemoteComputer, client: ComputerClient, control: Bool, mode: ViewerSession.Mode) {
+  func open(
+    _ computer: RemoteComputer, client: ComputerClient, control: Bool, mode: ViewerSession.Mode
+  ) {
     if let viewer, viewer.session.computer.connection.id == computer.connection.id {
       if viewer.session.mode != mode { viewer.session.start(mode, control: control) }
       viewer.showWindow(nil)
@@ -338,7 +340,9 @@ struct ComputersView: View {
   @ViewBuilder private func quickActions(_ computer: RemoteComputer) -> some View {
     if computer.reachable(directory.presence[computer.connection.id]) {
       if computer.supportsTerminal {
-        Button { open(computer, control: false, mode: .terminal) } label: {
+        Button {
+          open(computer, control: false, mode: .terminal)
+        } label: {
           Image(systemName: "terminal")
         }.buttonStyle(.borderless).help("Terminal").accessibilityLabel("Terminal")
       }
@@ -378,7 +382,8 @@ struct ComputersView: View {
     computer.supportsDesktop && computer.reachable(directory.presence[computer.connection.id])
   }
 
-  private func open(_ computer: RemoteComputer, control: Bool, mode: ViewerSession.Mode = .desktop) {
+  private func open(_ computer: RemoteComputer, control: Bool, mode: ViewerSession.Mode = .desktop)
+  {
     guard let client = model.computerClient else { return }
     if directory.viewer != nil && viewer(for: computer) == nil {
       replacement = Replacement(computer: computer, control: control, mode: mode)
@@ -425,7 +430,9 @@ struct ComputersView: View {
         HStack(spacing: 8) {
           tab("Dashboard", symbol: "waveform.path.ecg", selected: !showDesktop) { desktop = false }
           if reachable, computer.supportsTerminal {
-            Button { open(computer, control: false, mode: .terminal) } label: {
+            Button {
+              open(computer, control: false, mode: .terminal)
+            } label: {
               Label("Terminal", systemImage: "terminal")
             }.buttonStyle(.borderless)
           }

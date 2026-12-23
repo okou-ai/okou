@@ -6,21 +6,29 @@ extension ComputerClient {
   private func interactive(
     _ computer: RemoteComputer, operation: ComputerChannel.Operation,
     quality: DesktopQuality = .fullHD, network: @escaping NetworkUpdate,
-    use: @escaping @Sendable (ComputerChannel, [String], String, String, @escaping @Sendable () -> Void) async throws -> Void
+    use:
+      @escaping @Sendable (
+        ComputerChannel, [String], String, String, @escaping @Sendable () -> Void
+      ) async throws -> Void
   ) async throws {
-    let offer = try await offer(for: computer, purpose: operation == .desktop ? .desktop : .terminal)
-    try await ComputerMux(helper: helper, target: offer.target).run(network: network) { path, stop in
+    let offer = try await offer(
+      for: computer, purpose: operation == .desktop ? .desktop : .terminal)
+    try await ComputerMux(helper: helper, target: offer.target).run(network: network) {
+      path, stop in
       let (controlChannel, welcome) = try await ComputerMux.setup(abort: stop) {
         let channel = try await ComputerChannel.connect(path: path)
         return try await (channel, channel.hello(offer, version: version))
       }
       defer { withExtendedLifetime(controlChannel) {} }
       guard welcome.streamGrants == true else { throw ComputerFailure.unsupported }
-      let grant = try await authorize(host: welcome.nodeId, session: welcome.sessionId, operation: operation)
+      let grant = try await authorize(
+        host: welcome.nodeId, session: welcome.sessionId, operation: operation)
       let features = welcome.screenFeatures ?? []
       let stream = try await ComputerMux.setup(abort: stop) {
         let channel = try await ComputerChannel.connect(path: path)
-        try await channel.open(grant, operation: operation, displaySwitch: features.contains("displaySwitch"), quality: quality)
+        try await channel.open(
+          grant, operation: operation, displaySwitch: features.contains("displaySwitch"),
+          quality: quality)
         return channel
       }
       try Task.checkCancellation()
@@ -33,7 +41,8 @@ extension ComputerClient {
     network: @escaping @MainActor @Sendable (ComputerNetwork) -> Void,
     connected: @escaping @MainActor @Sendable (RemoteTerminal) throws -> Void
   ) async throws {
-    try await interactive(computer, operation: .terminal, network: network) { channel, _, _, _, stop in
+    try await interactive(computer, operation: .terminal, network: network) {
+      channel, _, _, _, stop in
       let terminal = await RemoteTerminal(channel: channel, disconnected: stop)
       try await connected(terminal)
       try await terminal.run()
@@ -60,10 +69,12 @@ extension ComputerClient {
       guard quality.accepts(width: format.width, height: format.height) else {
         throw ComputerFailure.invalidVideo
       }
-      let clipboard = features.contains("clipboard")
+      let clipboard =
+        features.contains("clipboard")
         ? await ViewerClipboard(path: path, desktop: grantID) : nil
       let input = await ComputerInput(
-        format: format, control: control, clipboard: clipboard, write: screen.write, disconnected: stop)
+        format: format, control: control, clipboard: clipboard, write: screen.write,
+        disconnected: stop)
       try await connected(input)
       var needsCatalog = switching
       var first = true

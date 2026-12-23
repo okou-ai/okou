@@ -147,7 +147,9 @@ public struct ComputerClient: Sendable {
     return offer
   }
 
-  func authorize(host: String, session: UUID, operation: ComputerChannel.Operation) async throws -> ComputerStreamGrant {
+  func authorize(host: String, session: UUID, operation: ComputerChannel.Operation) async throws
+    -> ComputerStreamGrant
+  {
     try await request(
       ApiRoutes.nodeV3AuthorizeStream,
       body: .object([

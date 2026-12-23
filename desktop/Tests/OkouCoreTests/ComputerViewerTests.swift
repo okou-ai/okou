@@ -280,8 +280,9 @@ extension ComputerViewerTests {
   func testRetinaZoomKeepsCursorAnchoredAndClampsDragRelease() throws {
     var viewport = DesktopViewport()
     func layout() -> DesktopViewport.Layout {
-      viewport.layout(in: CGSize(width: 800, height: 600),
-                      pixels: CGSize(width: 2560, height: 1440), backing: 2)
+      viewport.layout(
+        in: CGSize(width: 800, height: 600),
+        pixels: CGSize(width: 2560, height: 1440), backing: 2)
     }
     let anchor = CGPoint(x: 300, y: 220)
     let pixel = try XCTUnwrap(layout().hostPoint(anchor, dragging: false))
@@ -305,12 +306,15 @@ extension ComputerViewerTests {
   func testQualityBitsAndNegotiatedDisplayCeiling() async throws {
     for (quality, bits) in [(DesktopQuality.quadHD, UInt8(0x33)), (.ultraHD, 0x3b)] {
       let wire = try Wire(ComputerChannel.packet(["type": "opened"]) + Data("OKS2".utf8))
-      try await wire.channel.open(.init(id: session, ticket: "screen"), displaySwitch: true,
-                                  quality: quality)
+      try await wire.channel.open(
+        .init(id: session, ticket: "screen"), displaySwitch: true,
+        quality: quality)
       let sent = await wire.output
       XCTAssertEqual(sent.last, Data([bits]))
     }
-    let catalog = Data([0,0,0,1, 0,0,0,0, 0,0,0,1, 15,0,8,112, 0,0,0,1, 15,0,8,112,1])
+    let catalog = Data([
+      0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 15, 0, 8, 112, 0, 0, 0, 1, 15, 0, 8, 112, 1,
+    ])
     XCTAssertThrowsError(try ComputerDisplays(catalog, quality: .quadHD))
     let display = try ComputerDisplays(catalog, quality: .ultraHD)
     XCTAssertEqual(display.width, 3840)
@@ -319,11 +323,13 @@ extension ComputerViewerTests {
 
   func testClipboardBindsToDesktopAndInvalidatesStaleCopies() async throws {
     let body = Data("hello".utf8)
-    let events = Data([9,0,0,0,0, 1,0,0,0,5]) + body + Data([8,0,0,0,0, 2,1,0,0,1])
+    let events =
+      Data([9, 0, 0, 0, 0, 1, 0, 0, 0, 5]) + body + Data([8, 0, 0, 0, 0, 2, 1, 0, 0, 1])
     let wire = try Wire(ComputerChannel.packet(["type": "opened"]) + events)
     try await wire.channel.openClipboard(desktop: session)
     let requests = await wire.output
-    let request = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(requests.first).dropFirst(4))
+    let request = try JSONDecoder().decode(
+      JSONValue.self, from: XCTUnwrap(requests.first).dropFirst(4))
     XCTAssertEqual(request["authorization"]["desktop"].string, session)
     let link = ViewerClipboard(path: "", desktop: session)
     for _ in 0..<2 {
@@ -340,7 +346,7 @@ extension ComputerViewerTests {
       XCTFail("Reject an oversized PNG before reading its body")
     } catch ComputerFailure.unsupported {}
     XCTAssertThrowsError(try link.receive(2, body))
-    let png = Data([137,80,78,71,13,10,26,10])
+    let png = Data([137, 80, 78, 71, 13, 10, 26, 10])
     try link.receive(2, png)
     XCTAssertEqual(link.remote, .image(png))
     try link.receive(10, Data())
@@ -355,8 +361,9 @@ extension ComputerViewerTests {
 
   func testShellSwitchRevokesQueuedInputAndRestoresSnapshotBeforeControl() async throws {
     let wire = try Wire(ComputerChannel.packet(["type": "opened"]))
-    try await wire.channel.open(.init(id: session, ticket: "shell"), operation: .terminal,
-                                displaySwitch: false)
+    try await wire.channel.open(
+      .init(id: session, ticket: "shell"), operation: .terminal,
+      displaySwitch: false)
     let term = RemoteTerminal(channel: wire.channel, disconnected: {})
     var screen = Data()
     term.display = { event in
@@ -388,10 +395,13 @@ extension ComputerViewerTests {
     await term.flush()
     term.close()
     let writes = await wire.output
-    let commands = try writes.map { try JSONDecoder().decode(JSONValue.self, from: $0.dropFirst(4)) }
+    let commands = try writes.map {
+      try JSONDecoder().decode(JSONValue.self, from: $0.dropFirst(4))
+    }
     XCTAssertEqual(commands.first?["operation"].string, "terminal")
-    XCTAssertEqual(commands.dropFirst().compactMap { $0["type"].string },
-                   ["attach", "attach", "take", "input"])
+    XCTAssertEqual(
+      commands.dropFirst().compactMap { $0["type"].string },
+      ["attach", "attach", "take", "input"])
     XCTAssertEqual(commands.last?["id"].string, session)
     XCTAssertEqual(commands.last?["data"].string, "new")
     XCTAssertFalse(term.controlling)

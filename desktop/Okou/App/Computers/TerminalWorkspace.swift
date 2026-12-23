@@ -19,9 +19,12 @@ struct TerminalWorkspace: View {
                     if id == current { console.focus() } else { terminal.attach(id) }
                   } label: {
                     Label(title(id), systemImage: "terminal")
-                      .lineLimit(1).frame(maxWidth: 190).padding(.horizontal, 10).padding(.vertical, 5)
-                      .background(current == id ? Color.accentColor.opacity(0.16) : Color.clear,
-                                  in: RoundedRectangle(cornerRadius: 6))
+                      .lineLimit(1).frame(maxWidth: 190).padding(.horizontal, 10).padding(
+                        .vertical, 5
+                      )
+                      .background(
+                        current == id ? Color.accentColor.opacity(0.16) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 6))
                   }.buttonStyle(.plain).id(id)
                 }
               }
@@ -51,15 +54,19 @@ struct TerminalWorkspace: View {
       }
       Divider()
       HStack {
-        Label(terminal.current == nil ? "Sessions" : terminal.controlling ? "Controlling" : "View only",
-              systemImage: "terminal")
+        Label(
+          terminal.current == nil ? "Sessions" : terminal.controlling ? "Controlling" : "View only",
+          systemImage: "terminal")
         if let id = terminal.current { Text(title(id)).lineLimit(1) }
         Spacer()
         ConnectionReadout(session: session)
       }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).frame(height: 36)
     }
-    .alert("End this session?", isPresented: Binding(get: { ending != nil }, set: { if !$0 { ending = nil } }),
-           presenting: ending) { id in
+    .alert(
+      "End this session?",
+      isPresented: Binding(get: { ending != nil }, set: { if !$0 { ending = nil } }),
+      presenting: ending
+    ) { id in
       Button("End session", role: .destructive) { terminal.end(id) }
       Button("Cancel", role: .cancel) {}
     } message: { id in
@@ -73,9 +80,12 @@ struct TerminalWorkspace: View {
         Text("Terminal sessions").font(.title2.bold())
         Text("Detached sessions keep running on \(session.computer.name).")
           .foregroundStyle(.secondary)
-        if terminal.unavailable { Text("Session unavailable. Choose another session.").foregroundStyle(.orange) }
+        if terminal.unavailable {
+          Text("Session unavailable. Choose another session.").foregroundStyle(.orange)
+        }
         if terminal.ids.isEmpty {
-          Button("New session", systemImage: "plus") { terminal.create() }.buttonStyle(.borderedProminent)
+          Button("New session", systemImage: "plus") { terminal.create() }.buttonStyle(
+            .borderedProminent)
         }
         ForEach(terminal.ids, id: \.self) { id in
           Divider()

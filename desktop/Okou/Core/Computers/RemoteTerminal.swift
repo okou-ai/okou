@@ -149,7 +149,9 @@ public final class RemoteTerminal {
       titles = event.titles ?? [:]
       ready = true
     case "snapshot":
-      guard let id = event.id, UUID(uuidString: id) != nil else { throw ComputerFailure.unsupported }
+      guard let id = event.id, UUID(uuidString: id) != nil else {
+        throw ComputerFailure.unsupported
+      }
       // A refresh for the previous PTY can race an attach.
       if let selection {
         if selection.type == "attach" && selection.id != id { return }

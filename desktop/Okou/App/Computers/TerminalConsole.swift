@@ -141,8 +141,10 @@ final class TerminalConsole: NSScrollView {
   private func synchronizeOutput() async throws {
     guard let backend else { return }
     let deadline = ContinuousClock.now + .seconds(10)
-    while let hostGrid, Int(viewport?.columns ?? 0) != hostGrid.columns
-            || Int(viewport?.rows ?? 0) != hostGrid.rows {
+    while let hostGrid,
+      Int(viewport?.columns ?? 0) != hostGrid.columns
+        || Int(viewport?.rows ?? 0) != hostGrid.rows
+    {
       guard ContinuousClock.now < deadline else { throw ComputerFailure.disconnected }
       try await Task.sleep(for: .milliseconds(8))
     }

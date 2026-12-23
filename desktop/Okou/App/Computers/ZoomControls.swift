@@ -15,7 +15,7 @@ struct ZoomControls: View {
     switch session.viewport.scale {
     case .fit: "Fit"
     case .actual: "1:1"
-    case .zoom(let value): value.formatted(.percent.precision(.fractionLength(0)))
+    case .zoom(let value): Double(value).formatted(.percent.precision(.fractionLength(0)))
     }
   }
 
@@ -23,7 +23,9 @@ struct ZoomControls: View {
     HStack(spacing: 10) {
       Button("Zoom out", systemImage: "minus") { zoom(.zoom(factor - 0.25)) }
         .labelStyle(.iconOnly).help("Zoom out (⌘ −)").disabled(factor <= 1)
-      Button { expanded.toggle() } label: {
+      Button {
+        expanded.toggle()
+      } label: {
         HStack(spacing: 3) {
           Text(label).monospacedDigit()
           Image(systemName: "chevron.down")
@@ -33,9 +35,10 @@ struct ZoomControls: View {
       .popover(isPresented: $expanded) {
         VStack(alignment: .leading, spacing: 12) {
           Text("Window zoom").font(.headline)
-          Slider(value: Binding(
-            get: { min(5, max(1, Double(factor))) },
-            set: { zoom(.zoom(CGFloat($0))) }), in: 1...5
+          Slider(
+            value: Binding(
+              get: { min(5, max(1, Double(factor))) },
+              set: { zoom(.zoom(CGFloat($0))) }), in: 1...5
           ).accessibilityLabel("Window zoom")
           HStack {
             Button("Fit to window") { zoom(.fit) }
@@ -89,13 +92,15 @@ struct ViewportMap: View {
             .offset(x: rect.minX * w, y: rect.minY * h)
         }
         .frame(width: w, height: h).border(.white.opacity(0.6))
-        .gesture(DragGesture(minimumDistance: 0).onChanged { event in
-          let point = event.location
-          session.viewport.move(
-            dx: proxy.size.width / 2 - layout.frame.minX - point.x / w * layout.frame.width,
-            dy: proxy.size.height / 2 - layout.frame.maxY + point.y / h * layout.frame.height,
-            in: layout)
-        })
+        .gesture(
+          DragGesture(minimumDistance: 0).onChanged { event in
+            let point = event.location
+            session.viewport.move(
+              dx: proxy.size.width / 2 - layout.frame.minX - point.x / w * layout.frame.width,
+              dy: proxy.size.height / 2 - layout.frame.maxY + point.y / h * layout.frame.height,
+              in: layout)
+          }
+        )
         .padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
       }
     }

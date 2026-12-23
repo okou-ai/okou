@@ -3,7 +3,8 @@ import Foundation
 /// All points use AppKit's bottom-left origin until conversion to host pixels.
 public struct DesktopViewport: Equatable, Sendable {
   public enum Scale: Equatable, Sendable {
-    case fit, actual, zoom(CGFloat)
+    case fit, actual
+    case zoom(CGFloat)
   }
 
   public private(set) var scale: Scale = .fit
@@ -54,26 +55,35 @@ public struct DesktopViewport: Equatable, Sendable {
     }
     return Layout(
       viewport: size, pixels: pixels,
-      frame: CGRect(x: origin(size.width - width, offset.width),
-                    y: origin(size.height - height, offset.height), width: width, height: height),
+      frame: CGRect(
+        x: origin(size.width - width, offset.width),
+        y: origin(size.height - height, offset.height), width: width, height: height),
       factor: factor, actual: actual)
   }
 
   public mutating func set(_ next: Scale, in layout: Layout, anchor: CGPoint? = nil) {
     let factor: CGFloat
     switch next {
-    case .fit: self = Self(); return
-    case .actual: factor = layout.actual; scale = .actual
+    case .fit:
+      self = Self()
+      return
+    case .actual:
+      factor = layout.actual
+      scale = .actual
     case .zoom(let zoom):
-      guard zoom > 1 else { self = Self(); return }
+      guard zoom > 1 else {
+        self = Self()
+        return
+      }
       factor = min(zoom, 5)
       scale = .zoom(factor)
     }
     let point = anchor ?? CGPoint(x: layout.viewport.width / 2, y: layout.viewport.height / 2)
     let ratio = factor / layout.factor
-    center(x: point.x + (layout.frame.midX - point.x) * ratio,
-           y: point.y + (layout.frame.midY - point.y) * ratio,
-           in: layout, ratio: ratio)
+    center(
+      x: point.x + (layout.frame.midX - point.x) * ratio,
+      y: point.y + (layout.frame.midY - point.y) * ratio,
+      in: layout, ratio: ratio)
   }
 
   public mutating func move(dx: CGFloat, dy: CGFloat, in layout: Layout) {
@@ -85,7 +95,8 @@ public struct DesktopViewport: Equatable, Sendable {
       let limit = max(0, (length * ratio - size) / 2)
       return min(limit, max(-limit, position - size / 2))
     }
-    offset = CGSize(width: clamp(x, layout.frame.width, layout.viewport.width),
-                    height: clamp(y, layout.frame.height, layout.viewport.height))
+    offset = CGSize(
+      width: clamp(x, layout.frame.width, layout.viewport.width),
+      height: clamp(y, layout.frame.height, layout.viewport.height))
   }
 }

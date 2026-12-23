@@ -6,7 +6,7 @@ struct ViewerView: View {
   let session: ViewerSession
   let fullScreen: () -> Void
   @State private var center = false
-  @State private var initialClipboard: Int?
+  @State private var pasteboard: ViewerPasteboard?
   @State private var clipboard = false
   @State private var confirmDisconnect = false
   @AppStorage("viewer.shortcutTarget") private var target: ViewerShortcutRouting.Target = .remote
@@ -53,10 +53,13 @@ struct ViewerView: View {
 
   private var toolbar: some View {
     HStack(spacing: 14) {
-      Picker("Mode", selection: Binding(
-        get: { session.mode },
-        set: { if $0 != session.mode { session.start($0) } }
-      )) {
+      Picker(
+        "Mode",
+        selection: Binding(
+          get: { session.mode },
+          set: { if $0 != session.mode { session.start($0) } }
+        )
+      ) {
         if session.computer.supportsDesktop {
           Label("Desktop", systemImage: "display").tag(ViewerSession.Mode.desktop)
         }
@@ -68,7 +71,9 @@ struct ViewerView: View {
       if session.mode == .desktop {
         let input = session.input
         let control = input?.controlling == true
-        Button(control ? "Stop control" : "Take control", systemImage: control ? "stop" : "cursorarrow") {
+        Button(
+          control ? "Stop control" : "Take control", systemImage: control ? "stop" : "cursorarrow"
+        ) {
           session.hand = false
           input?.control(!control)
           session.surface?.focus()
@@ -79,7 +84,7 @@ struct ViewerView: View {
           .labelStyle(.iconOnly).help("Clipboard").disabled(input?.hasVideo != true)
           .popover(isPresented: $clipboard) {
             if let input {
-              ClipboardPanel(input: input, name: session.computer.name, initial: initialClipboard)
+              ClipboardPanel(input: input, name: session.computer.name, board: pasteboard)
             }
           }
         Button("Control Center", systemImage: "slider.horizontal.3") { center.toggle() }
@@ -121,8 +126,9 @@ struct ViewerView: View {
       }.clipped()
       HStack(spacing: 10) {
         if let input, input.hasVideo {
-          Label(controlling ? (session.hand ? "Panning" : "Controlling") : "View only",
-                systemImage: controlling ? "cursorarrow" : "eye")
+          Label(
+            controlling ? (session.hand ? "Panning" : "Controlling") : "View only",
+            systemImage: controlling ? "cursorarrow" : "eye")
           Button("\(input.format.width) × \(input.format.height)") { center = true }
             .buttonStyle(.plain).help("Change display or quality")
           if controlling && shortcuts.requiresCapture && session.captureUnavailable {
@@ -138,8 +144,11 @@ struct ViewerView: View {
       .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).frame(height: 36)
     }
     .onChange(of: controlling) {
-      initialClipboard = controlling ? NSPasteboard.general.changeCount : nil
-      if !controlling { session.hand = false; clipboard = false }
+      pasteboard = controlling && input?.clipboard != nil ? ViewerPasteboard() : nil
+      if !controlling {
+        session.hand = false
+        clipboard = false
+      }
     }
     .onChange(of: clipboard) { if !clipboard { session.surface?.focus() } }
     .onChange(of: center) { if !center { session.surface?.focus() } }
@@ -159,7 +168,8 @@ struct ViewerView: View {
                 input?.select(display.id)
               } label: {
                 VStack {
-                  Image(systemName: display.id == catalog.active ? "display.and.arrow.down" : "display")
+                  Image(
+                    systemName: display.id == catalog.active ? "display.and.arrow.down" : "display")
                   Text("Display \(index + 1)")
                   Text("\(display.width) × \(display.height)").font(.caption)
                 }.frame(width: 118).padding(.vertical, 4)
@@ -173,12 +183,15 @@ struct ViewerView: View {
       }
       Divider()
       Text("Video quality").fontWeight(.medium)
-      Picker("Capture ceiling", selection: Binding(get: { session.quality }, set: session.chooseQuality)) {
+      Picker(
+        "Capture ceiling", selection: Binding(get: { session.quality }, set: session.chooseQuality)
+      ) {
         ForEach(DesktopQuality.allCases, id: \.self) { quality in
           Text(String(quality.height) + "p").tag(quality)
         }
       }.pickerStyle(.segmented).labelsHidden()
-      Text("Changing quality reconnects in view-only mode.").font(.caption).foregroundStyle(.secondary)
+      Text("Changing quality reconnects in view-only mode.").font(.caption).foregroundStyle(
+        .secondary)
       Divider()
       Text("Keyboard shortcuts").fontWeight(.medium)
       Picker("Shortcut target", selection: $target) {

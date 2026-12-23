@@ -15,7 +15,9 @@ public final class ViewerClipboard {
     }
 
     public init?(png: Data) {
-      guard png.count <= 16 << 20, png.starts(with: [137,80,78,71,13,10,26,10]) else { return nil }
+      guard png.count <= 16 << 20, png.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else {
+        return nil
+      }
       self = .image(png)
     }
 
@@ -23,8 +25,12 @@ public final class ViewerClipboard {
       let kind: UInt8
       let body: Data
       switch self {
-      case .text(let text): kind = 1; body = Data(text.utf8)
-      case .image(let png): kind = 2; body = png
+      case .text(let text):
+        kind = 1
+        body = Data(text.utf8)
+      case .image(let png):
+        kind = 2
+        body = png
       }
       return Data([kind]) + withUnsafeBytes(of: UInt32(body.count).bigEndian) { Data($0) } + body
     }
@@ -76,6 +82,10 @@ public final class ViewerClipboard {
     channel = nil
     remote = nil
     status = .unavailable
+  }
+
+  public func clearReceipt() {
+    if status == .sent || status == .failed { status = .ready }
   }
 
   public func send(_ item: Item) {

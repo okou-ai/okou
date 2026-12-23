@@ -23,8 +23,7 @@ private final class DashboardAPI: URLProtocol, @unchecked Sendable {
       json =
         url.host == "verify.test"
         ? #"{"enabled":true,"required":true}"# : #"{"enabled":false,"required":false}"#
-    case ApiRoutes.nodeV3Connect.path:
-      XCTAssertEqual(url.query, "service=control")
+    case ApiRoutes.nodeV3Connect.path, ApiRoutes.nodeV3AuthorizeStream.path:
       var data = request.httpBody ?? Data()
       if let input = request.httpBodyStream {
         input.open()
@@ -38,6 +37,16 @@ private final class DashboardAPI: URLProtocol, @unchecked Sendable {
       }
       let body = try? JSONDecoder().decode(JSONValue.self, from: data)
       XCTAssertEqual(body?["connectionId"].string, hostID)
+      if url.path == ApiRoutes.nodeV3AuthorizeStream.path {
+        XCTAssertEqual(url.host, "viewer.test")
+        XCTAssertEqual(body?["sessionId"].string, "40000000-0000-0000-0000-000000000002")
+        let operation = try? XCTUnwrap(body?["operation"].string)
+        json = """
+          {"id":"30000000-0000-0000-0000-000000000003","ticket":"\(operation ?? "")-grant"}
+          """
+        break
+      }
+      XCTAssertEqual(url.query, "service=control")
       XCTAssertEqual(
         body?["services"], .strings(url.host == "viewer.test" ? ["svc:meta"] : ["svc:resources"]))
       json = """
@@ -60,7 +69,7 @@ private final class DashboardAPI: URLProtocol, @unchecked Sendable {
 final class ComputerDashboardTests: XCTestCase {
   private func computer(
     _ name: String, id: String = hostID, shared: Bool = false,
-    resources: Bool = true, desktop: Bool = false
+    resources: Bool = true, desktop: Bool = false, terminal: Bool = false
   ) throws -> RemoteComputer {
     try XCTUnwrap(
       RemoteComputer(
@@ -68,7 +77,7 @@ final class ComputerDashboardTests: XCTestCase {
           id: name, displayName: name, accessAllowed: false, accessExpiresAt: nil,
           connections: [
             .init(
-              supportsRemoteDesktop: desktop, id: id, kind: .desktop,
+              supportsTerminal: terminal, supportsRemoteDesktop: desktop, id: id, kind: .desktop,
               hostKind: .desktop, displayName: name, lastSeenAt: nil, sshDependencyIds: [])
           ], sharedWithMe: shared, supportsResources: resources, supportsTunnelV3: true,
           serviceSessions: true),
@@ -160,14 +169,91 @@ final class ComputerDashboardTests: XCTestCase {
     }
   }
 
-  func testMonitorReadsNetworkAndSplitEventsWithoutOpeningAnInteractiveStream() async throws {
+  private func makePeer() throws -> URL {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    addTeardownBlock { try FileManager.default.removeItem(at: directory) }
     let helper = directory.appendingPathComponent("mux")
     try Data(Self.peer.utf8).write(to: helper)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
-    let client = client("monitor.test", helper: helper)
+    return helper
+  }
+
+  func testTerminalOnlyHostCreatesShellAndWaitsForControlBeforeAllowingInput() async throws {
+    let client = try client("viewer.test", helper: makePeer())
+    let computer = try computer("Build", resources: false, terminal: true)
+    let echoed = expectation(description: "Interactive terminal output")
+    let task = Task {
+      try await client.terminal(computer, network: { _ in }) { terminal in
+        terminal.display = { [weak terminal] event in
+          switch event {
+          case .control(true): terminal?.input(Data("echo test".utf8))
+          case .output(let data):
+            XCTAssertEqual(data, Data("test".utf8))
+            echoed.fulfill()
+          default: break
+          }
+        }
+        terminal.synchronize = { [weak terminal] in
+          guard let terminal, terminal.ready, !terminal.busy, terminal.current == nil else {
+            return
+          }
+          terminal.create()
+        }
+      }
+    }
+    let result = await XCTWaiter.fulfillment(of: [echoed], timeout: 10)
+    task.cancel()
+    _ = await task.result
+    XCTAssertEqual(result, .completed)
+  }
+
+  func testClipboardUsesLiveDesktopGrantAndStopsWhenControlIsReleased() async throws {
+    let client = try client("viewer.test", helper: makePeer())
+    let computer = try computer("Display", desktop: true)
+    let received = expectation(description: "Remote acknowledged the local clipboard")
+    var transfer: Task<Void, Never>?
+    let task = Task {
+      try await client.view(
+        computer, control: false, quality: .quadHD,
+        connected: { input in
+          transfer = Task { @MainActor in
+            do {
+              let clipboard = try XCTUnwrap(input.clipboard)
+              while !input.hasVideo { try await Task.sleep(for: .milliseconds(10)) }
+              XCTAssertFalse(clipboard.ready)
+              input.control(true)
+              while clipboard.remote == nil { try await Task.sleep(for: .milliseconds(10)) }
+              XCTAssertEqual(clipboard.remote, .text("remote"))
+              clipboard.send(.text(String(repeating: "x", count: 70_000)))
+              while clipboard.status == .sending { try await Task.sleep(for: .milliseconds(10)) }
+              XCTAssertEqual(clipboard.status, .sent)
+              input.control(false)
+              XCTAssertFalse(clipboard.ready)
+              XCTAssertNil(clipboard.remote)
+              received.fulfill()
+            } catch is CancellationError {
+              return
+            } catch {
+              XCTFail("Unexpected transfer failure: \(error)")
+            }
+          }
+        }, resetVideo: {},
+        decode: { data, codec, key in
+          XCTAssertEqual(data, Data([42]))
+          XCTAssertTrue(key)
+          XCTAssertEqual(codec, 1)
+        })
+    }
+    let result = await XCTWaiter.fulfillment(of: [received], timeout: 10)
+    transfer?.cancel()
+    task.cancel()
+    _ = await task.result
+    XCTAssertEqual(result, .completed)
+  }
+
+  func testMonitorReadsNetworkAndSplitEventsWithoutOpeningAnInteractiveStream() async throws {
+    let client = try client("monitor.test", helper: makePeer())
     let studio = try computer("Studio")
     let route = expectation(description: "Live relay and latency")
     let events = expectation(description: "Snapshot followed by an unchanged sample")
@@ -216,11 +302,43 @@ final class ComputerDashboardTests: XCTestCase {
         hello = read(control.makefile("rb"))
         assert json.loads(hello[4:])["ticket"] == "monitor"
         control.sendall(frame(message(dict(type="welcome", version=3, nodeId="\#(hostID)", endpointId="local",
-            kind="desktop", services=["svc:control"], sessionId="40000000-0000-0000-0000-000000000002"))))
+            kind="desktop", streamGrants=True, screenFeatures=["clipboard"], services=["svc:control"], sessionId="40000000-0000-0000-0000-000000000002"))))
         channel, _ = listener.accept()
         channel.sendall(struct.pack(">I", 2))
         request = channel.makefile("rb")
-        assert json.loads(read(request)[4:]) == dict(target="svc:control", operation="resources")
+        opening = json.loads(read(request)[4:])
+        if opening["operation"] == "desktop":
+            assert opening == dict(target="svc:control", operation="desktop", authorization={"ticket":"desktop-grant"})
+            channel.sendall(frame(message(dict(type="opened"))) + frame(b"OKS2"))
+            assert read(request) == b"\x13"
+            channel.sendall(frame(struct.pack(">HHBB",2560,1440,1,0)))
+            assert read(request) == bytes(4)
+            channel.sendall(frame(b"\x01" + frame(bytes([42]))))
+            assert read(request) == bytes(1)
+            clip, _ = listener.accept()
+            clip.sendall(struct.pack(">I", 3))
+            data = clip.makefile("rb")
+            grant = {"desktop":"30000000-0000-0000-0000-000000000003"}
+            assert json.loads(read(data)[4:]) == dict(target="svc:control", operation="desktop", authorization=grant)
+            clip.sendall(frame(message(dict(type="opened"))) + frame(b"\x09"+bytes(4)+b"\x01"+frame(b"remote")))
+            assert read(data) + read(data) == b"\x01"+frame(b"x"*70000)
+            clip.sendall(frame(b"\x06"+frame(bytes(4))))
+            sys.stdin.buffer.read()
+            sys.exit(0)
+        if opening["operation"] == "terminal":
+            assert opening == dict(target="svc:control", operation="terminal", authorization={"ticket":"terminal-grant"})
+            channel.sendall(frame(message(dict(type="opened"))))
+            assert json.loads(read(request)[4:]) == dict(type="list")
+            channel.sendall(frame(message(dict(type="list",ids=[]))))
+            assert json.loads(read(request)[4:]) == dict(type="create")
+            shell = "20000000-0000-0000-0000-000000000004"
+            channel.sendall(frame(message(dict(type="snapshot",id=shell,cols=80,rows=24)))
+                            + frame(message(dict(type="control",control=True))))
+            assert json.loads(read(request)[4:]) == dict(type="input",id=shell,data="echo test")
+            channel.sendall(frame(message(dict(type="output",data="dGVzdA=="))))
+            sys.stdin.buffer.read()
+            sys.exit(0)
+        assert opening == dict(target="svc:control", operation="resources")
         channel.sendall(frame(message(dict(type="opened"))))
         get = read(request)
         assert get.startswith(b"GET /v1/resources HTTP/1.1\r\n") and b"Accept: text/event-stream\r\n" in get
