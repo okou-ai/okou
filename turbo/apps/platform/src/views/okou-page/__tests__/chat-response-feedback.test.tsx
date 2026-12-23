@@ -878,7 +878,9 @@ test("Opening Side Chat preserves the original response and its saved rating", a
     selector: '[data-testid="chat-thread-header-title"]',
   });
   expect(location.pathname).toBe(RUN_PATH);
-  expect(new URLSearchParams(location.search).get("threadId")).toBe(side.id);
+  expect(new URLSearchParams(location.search).get("pnl_threadId")).toBe(
+    side.id,
+  );
   const retainedActions = await responseActions();
   const { good: selected } = await findRating(retainedActions, "up");
   expect(retainedActions).toBe(actions);

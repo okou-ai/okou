@@ -1,3 +1,4 @@
+import { panelOwnerKeys, isPanel } from "./panel-location.ts";
 import { takePanelQuote$ } from "./chat-thread-feedback.ts";
 import {
   imageLocation$,
@@ -12,7 +13,8 @@ import { authenticatedSessionKey$ } from "../auth.ts";
 import { setupToolPanel$, toolPanel$ } from "./tool-panel.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
-import { searchParams$ } from "../route.ts";
+import { recordLastVisitedChatPage$ } from "../okou-page/nav.ts";
+import { panelSearchParams$ } from "../route.ts";
 import { projects$ } from "../projects/projects.ts";
 import {
   gitProjectId$,
@@ -54,39 +56,15 @@ const setupThreadPanel$ = command(
   },
 );
 
-// Register only parameters that replace an owner. A new file, mail selection
-// or device tab must leave its enclosing panel alive.
-const panels = {
-  image: ["threadId", "groupId"],
-  chat: ["threadId"],
-  git: ["projectId"],
-  mail: ["threadId"],
-  mails: ["threadId"],
-  "mail-batch": ["threadId"],
-  browser: ["threadId"],
-  artifacts: ["threadId"],
-  artifact: ["threadId", "artifactId", "artifactSource"],
-  attachment: ["threadId", "attachmentId"],
-  computers: ["threadId"],
-  automations: ["threadId"],
-  queue: [],
-  terminal: ["connectionId", "projectId"],
-  desktop: ["connectionId", "projectId"],
-  dashboard: ["connectionId", "projectId"],
-} as const;
-function isPanel(id: string | null): id is keyof typeof panels {
-  return id !== null && Object.hasOwn(panels, id);
-}
-
-function panelKind(id: keyof typeof panels) {
+function panelKind(id: keyof typeof panelOwnerKeys) {
   return id === "dashboard" || id === "desktop" || id === "terminal"
     ? "node"
     : id;
 }
 
 const currentPanel$ = computed((get) => {
-  const params = get(searchParams$);
-  const id = params.get("panel");
+  const params = get(panelSearchParams$);
+  const id = params.get("pnl_type");
   if (!isPanel(id)) {
     return null;
   }
@@ -107,20 +85,17 @@ const currentPanel$ = computed((get) => {
     project && project.connectionId && project.path
       ? { connectionId: project.connectionId, path: project.path }
       : null;
-  const threadId = params.get("threadId");
-  const list = mail?.view === "list";
+  const threadId = params.get("pnl_threadId");
   const kind = panelKind(id);
   const key = JSON.stringify([
     get(authenticatedSessionKey$),
     kind,
-    ...panels[id].map((name) => {
-      return params.get(name);
+    ...panelOwnerKeys[id].map((name) => {
+      return params.get("pnl_" + name);
     }),
-    list,
-    projectId,
     folder && folderKey(folder),
   ]);
-  return { id, kind, key, folder, threadId, list };
+  return { id, kind, key, folder, threadId };
 });
 
 const resetPanelSignal$ = resetSignal();
@@ -140,7 +115,7 @@ export const stopPanel$ = command(({ get, set }) => {
   }
   set(clearPanelThread$);
 });
-const startPanel$ = command(({ get, set }, signal: AbortSignal) => {
+const setupPanel$ = command(({ get, set }, signal: AbortSignal) => {
   const panel = get(currentPanel$);
   if (!panel) {
     return;
@@ -196,17 +171,20 @@ const startPanel$ = command(({ get, set }, signal: AbortSignal) => {
   }
 });
 
-export const setupPanel$ = command(({ get, set }, parent: AbortSignal) => {
+export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   if (parent.aborted) {
     return;
   }
+  set(recordLastVisitedChatPage$);
   const panel = get(currentPanel$);
   const previous = get(session$);
   if (!panel) {
-    set(stopPanel$);
+    if (previous) {
+      set(stopPanel$);
+    }
     return;
   }
-  const { key, id, list } = panel;
+  const { key, id } = panel;
   const selection = JSON.stringify(
     id === "image"
       ? get(imageLocation$)?.imageId
@@ -228,14 +206,14 @@ export const setupPanel$ = command(({ get, set }, parent: AbortSignal) => {
       },
       { once: true },
     );
-    set(startPanel$, signal);
+    set(setupPanel$, signal);
   } else if (id === "image") {
     set(selectGalleryImage$, signal);
   }
   if (id === "git") {
     set(syncGitDetail$, signal);
   }
-  if ((id === "mail" || id === "mail-batch") && !list) {
+  if (id === "mail" || id === "mail-batch") {
     detach(set(selectMailPanel$, signal), Reason.Daemon);
   }
 });

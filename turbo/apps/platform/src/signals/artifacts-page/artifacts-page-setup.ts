@@ -16,7 +16,6 @@ import {
   cancelArtifactCatalogQuery$,
   initializeArtifactCatalogQueryFromRoute$,
   loadThroughArtifactCatalog$,
-  prepareArtifactCatalogPreviewHistory$,
   reloadArtifactCatalog$,
 } from "./artifact-catalog-signals.ts";
 
@@ -39,7 +38,7 @@ export const setupArtifactsPage$ = command(
     const favoritesEnabled = await get(artifactFavoritesEnabled$);
     signal.throwIfAborted();
     const routeSearchParams = new URLSearchParams(get(searchParams$));
-    const artifactId = routeSearchParams.has("threadId")
+    const artifactId = routeSearchParams.has("pnl_threadId")
       ? null
       : artifactIdFromCatalogSearchParams(routeSearchParams);
     // Each visit installs its route-owned query and starts fresh paging.
@@ -59,9 +58,7 @@ export const setupArtifactsPage$ = command(
       },
       signal,
     );
-    if (artifactId) {
-      set(prepareArtifactCatalogPreviewHistory$, artifactId, routeSearchParams);
-    } else {
+    if (!artifactId) {
       set(closeLightboxImmediately$);
     }
     const scrollToArtifactId =

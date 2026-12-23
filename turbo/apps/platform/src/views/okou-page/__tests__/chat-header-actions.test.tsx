@@ -109,7 +109,7 @@ test("a side chat over Artifacts allows sharing and closing without a primary ch
   });
   await setupPage({
     context,
-    path: "/artifacts?panel=chat&threadId=" + RUN_THREAD_ID,
+    path: "/artifacts?pnl_type=chat&pnl_threadId=" + RUN_THREAD_ID,
   });
   const side = await header(firstTitle);
   expect(queryButton("Share messages", side)).not.toHaveAttribute(
@@ -151,7 +151,7 @@ test.each([
     );
     await setupPage({
       context,
-      path: "/artifacts?panel=" + panel + "&threadId=" + id,
+      path: "/artifacts?pnl_type=" + panel + "&pnl_threadId=" + id,
     });
     const region = await screen.findByRole("complementary", { name });
     await within(region).findByText(empty);

@@ -63,7 +63,9 @@ test("Opening Side Chat preserves the main composer and its send lock until the 
       selector: '[data-testid="chat-thread-header-title"]',
     });
     expect(location.pathname).toBe(`/chats/${main.id}`);
-    expect(new URLSearchParams(location.search).get("threadId")).toBe(side.id);
+    expect(new URLSearchParams(location.search).get("pnl_threadId")).toBe(
+      side.id,
+    );
 
     const editor = await findComposerEditor();
     const composer = editor.closest('[data-slot="chat-composer-card"]')!;

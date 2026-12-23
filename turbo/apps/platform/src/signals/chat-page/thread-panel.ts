@@ -1,5 +1,9 @@
-import { changePanel$ } from "./panel-location.ts";
-import { searchParams$ } from "../route.ts";
+import {
+  panelSearchParams$,
+  updateSearchParams$,
+  withoutPanel,
+  searchParams$,
+} from "../route.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import {
   createAttachmentPreviewRegistry,
@@ -400,11 +404,11 @@ function createThreadPanelPreviewSignals(
 function createThreadTool(threadId: string) {
   const previewSession$ = state<ThreadPanelArtifactSource | null>(null);
   const tool$ = computed((get): ThreadPanelTarget | null => {
-    const params = get(searchParams$);
-    if ((params.get("threadId") ?? "") !== threadId) {
+    const params = get(panelSearchParams$);
+    if ((params.get("pnl_threadId") ?? "") !== threadId) {
       return null;
     }
-    const panel = params.get("panel");
+    const panel = params.get("pnl_type");
     switch (panel) {
       case "artifacts":
       case "automations":
@@ -423,7 +427,7 @@ function createThreadTool(threadId: string) {
         const matches =
           source.kind === "catalog"
             ? panel === "artifact" &&
-              source.artifactId === params.get("artifactId")
+              source.artifactId === params.get("pnl_artifactId")
             : panel === "attachment";
         return matches ? { type: "artifact", source } : null;
       }
@@ -513,9 +517,9 @@ export function createThreadPanelSignals(
     openCatalogArtifact$,
     ...attachment,
     refreshPreviewSessions$,
-    close$: command(({ set }) => {
+    close$: command(({ get, set }) => {
       set(dismiss$);
-      set(changePanel$, null);
+      set(updateSearchParams$, withoutPanel(get(searchParams$)));
     }),
     ...automationEditor,
     fullscreen$: computed((get) => {

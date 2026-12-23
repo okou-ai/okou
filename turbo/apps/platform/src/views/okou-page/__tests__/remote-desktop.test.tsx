@@ -1302,9 +1302,9 @@ test.each(["project", "chat"])(
     await waitFor(() => {
       expect(requests).toStrictEqual([{ type: "create", cwd: local.path }]);
       const params = new URLSearchParams(location.search);
-      expect(params.get("panel")).toBe("terminal");
-      expect(params.get("connectionId")).toBe(connectionId);
-      expect(params.get("projectId")).toBe(local.id);
+      expect(params.get("pnl_type")).toBe("terminal");
+      expect(params.get("pnl_connectionId")).toBe(connectionId);
+      expect(params.get("pnl_projectId")).toBe(local.id);
     });
   },
 );
@@ -1325,7 +1325,7 @@ test.each([true, false])(
     });
     await expect(findFastControl("link", "Terminal")).resolves.toHaveAttribute(
       "href",
-      "/computers?scope=remote-control&panel=terminal&connectionId=" +
+      "/computers?scope=remote-control&pnl_type=terminal&pnl_connectionId=" +
         connectionId,
     );
     click(await findFastControl("link", /Build Mac/));
@@ -1333,8 +1333,10 @@ test.each([true, false])(
     expect(tab).not.toHaveAttribute("aria-haspopup");
     expect(requests).toStrictEqual([]);
     click(tab);
-    expect(new URLSearchParams(location.search).get("panel")).toBe("terminal");
-    expect(new URLSearchParams(location.search).get("connectionId")).toBe(
+    expect(new URLSearchParams(location.search).get("pnl_type")).toBe(
+      "terminal",
+    );
+    expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
       connectionId,
     );
     await waitFor(() => {
@@ -1357,8 +1359,10 @@ test.each([true, false])(
       "true",
     );
     click(await findFastControl("tab", "Dashboard"));
-    expect(new URLSearchParams(location.search).get("panel")).toBe("dashboard");
-    expect(new URLSearchParams(location.search).get("connectionId")).toBe(
+    expect(new URLSearchParams(location.search).get("pnl_type")).toBe(
+      "dashboard",
+    );
+    expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
       connectionId,
     );
     click(await findFastControl("tab", "Logs"));

@@ -1,7 +1,11 @@
+import {
+  panelSearchParams$,
+  updateSearchParams$,
+  withoutPanel,
+  searchParams$,
+} from "../route.ts";
 import { command, computed, state } from "ccstate";
 import { pageVersion$ } from "../page-signal.ts";
-import { searchParams$ } from "../route.ts";
-import { changePanel$ } from "../chat-page/panel-location.ts";
 
 const capacityDialogPage$ = state<number | null>(null);
 
@@ -13,7 +17,7 @@ const internalConcurrencyQuantity$ = state<number | null>(
 );
 
 export const queuePanelOpen$ = computed((get) => {
-  return get(searchParams$).get("panel") === "queue";
+  return get(panelSearchParams$).get("pnl_type") === "queue";
 });
 
 export const computerCapacityDialogOpen$ = computed((get) => {
@@ -55,6 +59,6 @@ export const openComputerCapacityDialog$ = command(({ get, set }) => {
 export const closeQueuePanel$ = command(({ get, set }) => {
   set(capacityDialogPage$, null);
   if (get(queuePanelOpen$)) {
-    set(changePanel$, null);
+    set(updateSearchParams$, withoutPanel(get(searchParams$)));
   }
 });

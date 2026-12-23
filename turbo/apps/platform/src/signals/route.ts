@@ -47,43 +47,59 @@ export const historyState$ = computed((get) => {
   return get(internalHistoryState$);
 });
 
-export const updateSearchParams$ = command(
-  (
-    { set },
-    searchParams: URLSearchParams,
-    historyState: unknown = {},
-    hash = "",
-  ) => {
-    const str = searchParams.toString();
-    pushState(historyState, "", `${pathname()}${str ? `?${str}` : ""}${hash}`);
-    set(internalHistoryState$, historyState);
-    set(reloadPathname$, (x) => {
-      return x + 1;
-    });
-    set(syncRoutePanel$);
-  },
-);
+function isPanelParam(key: string) {
+  return key.startsWith("pnl_");
+}
 
-export const replaceSearchParams$ = command(
-  (
-    { set },
-    searchParams: URLSearchParams,
-    historyState: unknown = {},
-    hash = "",
-  ) => {
-    const str = searchParams.toString();
-    replaceState(
-      historyState,
-      "",
-      `${pathname()}${str ? `?${str}` : ""}${hash}`,
-    );
-    set(internalHistoryState$, historyState);
-    set(reloadPathname$, (x) => {
-      return x + 1;
-    });
-    set(syncRoutePanel$);
-  },
-);
+export function withoutPanel(params: URLSearchParams) {
+  return new URLSearchParams(
+    [...params].filter(([key]) => {
+      return !isPanelParam(key);
+    }),
+  );
+}
+
+export function panelQuery(params: URLSearchParams) {
+  const panel = new URLSearchParams(
+    [...params].filter(([key]) => {
+      return isPanelParam(key);
+    }),
+  );
+  return panel.toString();
+}
+
+const panelQuery$ = computed((get) => {
+  return panelQuery(get(searchParams$));
+});
+export const panelSearchParams$ = computed((get) => {
+  return new URLSearchParams(get(panelQuery$));
+});
+
+function writeSearchParams(write: typeof pushState) {
+  return command(
+    (
+      { get, set },
+      params: URLSearchParams,
+      historyState: unknown = get(historyState$),
+      fragment = get(hash$),
+    ) => {
+      const str = params.toString();
+      const url = `${pathname()}${str ? `?${str}` : ""}${fragment}`;
+      if (isCurrentLocation(url) && historyState === get(historyState$)) {
+        return;
+      }
+      write(historyState, "", url);
+      set(internalHistoryState$, historyState);
+      set(reloadPathname$, (x) => {
+        return x + 1;
+      });
+      set(syncRoutePanel$);
+    },
+  );
+}
+
+export const updateSearchParams$ = writeSearchParams(pushState);
+export const replaceSearchParams$ = writeSearchParams(replaceState);
 
 export const replacePathSilently$ = command(
   (
@@ -99,6 +115,7 @@ export const replacePathSilently$ = command(
     set(reloadPathname$, (x) => {
       return x + 1;
     });
+    set(syncRoutePanel$);
   },
 );
 
@@ -108,13 +125,13 @@ interface Route {
   analytics?: boolean;
   /** Query changes the mounted page owns without replacing its lifetime. */
   inPlaceSearchParams?: readonly string[];
-  setupPanel$?: Command<void, [AbortSignal]>;
+  syncPanel$?: Command<void, [AbortSignal]>;
 }
 
 function isInPlaceSearchChange(
   previous: URLSearchParams,
   next: URLSearchParams,
-  allowed: readonly string[],
+  route: Route,
 ): boolean {
   const keys = new Set([...previous.keys(), ...next.keys()]);
   const changed = [...keys].filter((key) => {
@@ -130,7 +147,10 @@ function isInPlaceSearchChange(
   return (
     changed.length > 0 &&
     changed.every((key) => {
-      return allowed.includes(key);
+      return (
+        (route.syncPanel$ && isPanelParam(key)) ||
+        route.inPlaceSearchParams?.includes(key)
+      );
     })
   );
 }
@@ -170,9 +190,9 @@ export const pathParams$ = computed((get) => {
 // All in-place navigations, including direct search writes and popstate,
 // go through the same panel lifecycle without restarting the page.
 export const syncRoutePanel$ = command(({ get, set }) => {
-  const setup = get(currentRoute$)?.setupPanel$;
-  if (setup && get(pageVersion$) > 0) {
-    set(setup, get(rootSignal$));
+  const sync = get(currentRoute$)?.syncPanel$;
+  if (sync && get(pageVersion$) > 0) {
+    set(sync, get(rootSignal$));
   }
 });
 const resetRouteSignal$ = resetSignal();
@@ -342,14 +362,10 @@ export const initRoutes$ = command(
         const nextParams = new URLSearchParams(search());
         const route = get(currentRoute$);
         const inPlace =
-          route?.inPlaceSearchParams !== undefined &&
+          route !== null &&
           pathname() === get(pathname$) &&
           hash() === get(hash$) &&
-          isInPlaceSearchChange(
-            get(searchParams$),
-            nextParams,
-            route.inPlaceSearchParams,
-          );
+          isInPlaceSearchChange(get(searchParams$), nextParams, route);
         // The browser has already moved to the destination, while the route
         // state still describes the page on screen. After an edge swipe the
         // browser has animated the change itself, so a slide would play twice.
@@ -366,7 +382,7 @@ export const initRoutes$ = command(
         set(navigateToDefaultWhenInvalid$);
         if (!inPlace) {
           await set(loadRoute$, signal);
-        } else if (route.setupPanel$) {
+        } else if (route.syncPanel$) {
           set(syncRoutePanel$);
         }
         if (transition) {
@@ -412,20 +428,18 @@ const navigate$ = command(
     L.debug("navigating to", pathname);
     const current = get(currentRoute$);
     const inPlace =
-      current?.inPlaceSearchParams &&
+      current &&
       pathname === get(pathname$) &&
       routeHash(options.hash) === get(hash$) &&
       isInPlaceSearchChange(
         get(searchParams$),
         options.searchParams ?? new URLSearchParams(),
-        current.inPlaceSearchParams,
+        current,
       );
     if (inPlace) {
       set(
         options.replace ? replaceSearchParams$ : updateSearchParams$,
         options.searchParams ?? new URLSearchParams(),
-        get(historyState$),
-        get(hash$),
       );
       signal.throwIfAborted();
       return;

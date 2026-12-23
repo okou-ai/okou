@@ -1016,7 +1016,7 @@ test("A draft opens over Artifacts without loading its source chat and closes in
   });
   await setupPage({
     context,
-    path: "/artifacts?panel=mail&mailId=" + id,
+    path: "/artifacts?pnl_type=mail&pnl_mailId=" + id,
     host: "app.okou.ai",
   });
   const panel = await screen.findByTestId("mail-draft-sidebar");
@@ -1043,8 +1043,8 @@ test("A mail detail deep link opens without the source card or a second chat", a
     events: completedConversation("Keep this chat open"),
   });
   const query = new URLSearchParams({
-    panel: "mail",
-    mailId: id,
+    pnl_type: "mail",
+    pnl_mailId: id,
   });
   await setupPage({
     context,

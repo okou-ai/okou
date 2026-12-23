@@ -80,9 +80,9 @@ test("a reference over Artifacts resolves the private document independently of 
     return respond(200, { artifacts: [], nextCursor: null });
   });
   const params = new URLSearchParams({
-    panel: "attachment",
-    threadId: ATTACHMENT_THREAD_ID,
-    attachmentId: "ref:" + file.path.slice("/artifacts/".length),
+    pnl_type: "attachment",
+    pnl_threadId: ATTACHMENT_THREAD_ID,
+    pnl_attachmentId: "ref:" + file.path.slice("/artifacts/".length),
   });
   await setupPage({ context, path: "/artifacts?" + params.toString() });
   const preview = await screen.findByTestId("artifact-sidebar");
@@ -427,7 +427,7 @@ test("chat-attachment-artifact-viewer-006 each open chat navigates only its own 
     path:
       "/chats/" +
       ATTACHMENT_THREAD_ID +
-      "?panel=chat&threadId=" +
+      "?pnl_type=chat&pnl_threadId=" +
       SECOND_ATTACHMENT_THREAD_ID,
     host: "app.okou.ai",
   });

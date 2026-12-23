@@ -114,7 +114,7 @@ test("Editing a side chat leaves the main chat's pending draft save intact", asy
   );
   await setupPage({
     context,
-    path: "/chats/" + main.id + "?panel=chat&threadId=" + side.id,
+    path: "/chats/" + main.id + "?pnl_type=chat&pnl_threadId=" + side.id,
     ...workspace.pageOptions,
   });
   const agenda = await screen.findByText("Initial agenda");
@@ -379,7 +379,7 @@ async function splitWorkspace() {
   await setupPage({
     context,
     ...workspace.pageOptions,
-    path: "/chats/" + main.id + "?panel=chat&threadId=" + side.id,
+    path: "/chats/" + main.id + "?pnl_type=chat&pnl_threadId=" + side.id,
   });
   const sideText = await screen.findByText("Draft for ❓");
   const sidePane = sideText.closest<HTMLElement>(
@@ -397,7 +397,7 @@ test("chat-continuity-keyboard-001 moves the focused main conversation to its ne
   await user.keyboard("{Control>}{Shift>}{ArrowUp}{/Shift}{/Control}");
   await screen.findByText("Draft for Release checklist");
   expect(location.pathname).toBe("/chats/" + newer.id);
-  expect(new URL(location.href).searchParams.get("threadId")).toBe(side.id);
+  expect(new URL(location.href).searchParams.get("pnl_threadId")).toBe(side.id);
   expect(within(sidePane).getByText("Draft for ❓")).toBeVisible();
 });
 test("chat-continuity-keyboard-002 sets and clears the main chat icon from its composer", async () => {

@@ -754,7 +754,7 @@ test("a Git link over the artifact library resolves the project binding without 
     },
   });
   await projectEditor(context, [local], {
-    path: "/artifacts?panel=git&projectId=" + local.id,
+    path: "/artifacts?pnl_type=git&pnl_projectId=" + local.id,
   });
   await findFastControl("button", /find\.ts/);
   expect(location.pathname).toBe("/artifacts");
@@ -825,11 +825,11 @@ test("opens an independent Git panel connection and reuses it for the patch and 
   click(await findFastControl("button", /find\.ts/));
   await screen.findByText("-oldLine");
   const selection = new URLSearchParams(location.search);
-  expect(selection.get("gitFile")).toBe("src/find.ts");
-  expect(selection.get("gitKind")).toBe("unstaged");
-  expect(selection.get("gitView")).toBe("diff");
+  expect(selection.get("pnl_gitFile")).toBe("src/find.ts");
+  expect(selection.get("pnl_gitKind")).toBe("unstaged");
+  expect(selection.get("pnl_gitView")).toBe("diff");
   click(await findFastControl("button", "File"));
-  expect(new URLSearchParams(location.search).get("gitView")).toBe("file");
+  expect(new URLSearchParams(location.search).get("pnl_gitView")).toBe("file");
   await screen.findByText("newLine");
   const divider = await screen.findByRole("separator", {
     name: "Resize changed files list",
@@ -840,7 +840,7 @@ test("opens an independent Git panel connection and reuses it for the patch and 
   await waitFor(() => {
     expect(location.pathname).toBe("/projects/" + local.id);
   });
-  expect(location.search).toBe("?panel=git&projectId=" + local.id);
+  expect(location.search).toBe("?pnl_type=git&pnl_projectId=" + local.id);
   const file = await findFastControl("button", /find\.ts/);
   expect(screen.queryByText("newLine")).toBeNull();
   click(file);
@@ -1088,14 +1088,14 @@ test("opening Git from Side Chat replaces it with its own Project while the main
   });
   await projectEditor(context, [website, docs], {
     threads: [main, side],
-    path: "/chats/" + main.id + "?panel=chat&threadId=" + side.id,
+    path: "/chats/" + main.id + "?pnl_type=chat&pnl_threadId=" + side.id,
   });
   const original = await findFastControl("button", "Website changes");
   click(await findFastControl("button", "Docs changes"));
   await findFastControl("button", /docs-branch\.md/);
   expect(original).toBeInTheDocument();
   expect(location.pathname).toBe("/chats/" + main.id);
-  expect(location.search).toBe("?panel=git&projectId=" + docs.id);
+  expect(location.search).toBe("?pnl_type=git&pnl_projectId=" + docs.id);
   expect(queryFastControl("button", "Docs changes")).toBeNull();
   expect(node.activeConnections()).toBe(1);
   window.history.back();

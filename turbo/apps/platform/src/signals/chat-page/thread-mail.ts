@@ -20,7 +20,11 @@ import { ApiError } from "../../lib/api-error.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { onRef, resetSignal } from "../utils.ts";
-import { hash$, replaceSearchParams$, searchParams$ } from "../route.ts";
+import {
+  replaceSearchParams$,
+  searchParams$,
+  panelSearchParams$,
+} from "../route.ts";
 import {
   gmailReviewId,
   type MailDraftCardSignalsRegistry,
@@ -29,7 +33,7 @@ import {
 import {
   closeThreadMailLocation$,
   threadMailLocation$,
-  threadMailRoute,
+  threadMailParams,
 } from "./thread-mail-location.ts";
 
 export type ThreadMailFilter = "all" | "draft" | "sent";
@@ -688,48 +692,40 @@ function createMailLocationSignals(threadId: string) {
     return location?.threadId === threadId && location.view === "list";
   });
   const query$ = computed((get) => {
-    const params = get(searchParams$);
-    return params.get("threadId") === threadId
-      ? (params.get("mailQuery") ?? "")
+    const params = get(panelSearchParams$);
+    return params.get("pnl_threadId") === threadId
+      ? (params.get("pnl_mailQuery") ?? "")
       : "";
   });
   const filter$ = computed((get): ThreadMailFilter => {
-    const params = get(searchParams$);
+    const params = get(panelSearchParams$);
     const filter =
-      params.get("threadId") === threadId ? params.get("mailFilter") : null;
+      params.get("pnl_threadId") === threadId
+        ? params.get("pnl_mailFilter")
+        : null;
     return filter === "draft" || filter === "sent" ? filter : "all";
   });
   const setQuery$ = command(({ get, set }, query: string) => {
-    const { params, hash } = threadMailRoute(
-      get(searchParams$),
-      get(hash$),
-      threadId,
-      {
-        view: "list",
-      },
-    );
+    const params = threadMailParams(get(searchParams$), threadId, {
+      view: "list",
+    });
     if (query) {
-      params.set("mailQuery", query);
+      params.set("pnl_mailQuery", query);
     } else {
-      params.delete("mailQuery");
+      params.delete("pnl_mailQuery");
     }
-    set(replaceSearchParams$, params, {}, hash);
+    set(replaceSearchParams$, params);
   });
   const setFilter$ = command(({ get, set }, filter: ThreadMailFilter) => {
-    const { params, hash } = threadMailRoute(
-      get(searchParams$),
-      get(hash$),
-      threadId,
-      {
-        view: "list",
-      },
-    );
+    const params = threadMailParams(get(searchParams$), threadId, {
+      view: "list",
+    });
     if (filter === "all") {
-      params.delete("mailFilter");
+      params.delete("pnl_mailFilter");
     } else {
-      params.set("mailFilter", filter);
+      params.set("pnl_mailFilter", filter);
     }
-    set(replaceSearchParams$, params, {}, hash);
+    set(replaceSearchParams$, params);
   });
   const close$ = command(({ get, set }) => {
     // A delayed popup dismissal must not close the detail that replaced it.

@@ -121,7 +121,9 @@ async function route(other = false) {
     path:
       "/chats/" +
       ATTACHMENT_THREAD_ID +
-      (other ? "?panel=chat&threadId=" + SECOND_ATTACHMENT_THREAD_ID : ""),
+      (other
+        ? "?pnl_type=chat&pnl_threadId=" + SECOND_ATTACHMENT_THREAD_ID
+        : ""),
   });
 }
 async function page(
@@ -260,7 +262,9 @@ test("chat-artifact-action-group-001 a second thread cannot inherit the first pr
   const trigger = getAction("link", next.item.title, panel);
   expect(trigger).toBeInTheDocument();
   await userEvent.setup({ delay: null }).click(trigger);
-  expect(new URLSearchParams(location.search).get("panel")).toBe("attachment");
+  expect(new URLSearchParams(location.search).get("pnl_type")).toBe(
+    "attachment",
+  );
   const side = await waitFor(() => {
     const node = screen.getAllByTestId("artifact-sidebar").find((x) => {
       return x.querySelector("iframe")?.src.includes(next.file.url);

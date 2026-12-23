@@ -1,4 +1,4 @@
-import { searchParams$, syncRoutePanel$ } from "../route.ts";
+import { panelSearchParams$, syncRoutePanel$ } from "../route.ts";
 import { command, computed, state, type Computed } from "ccstate";
 import { rootSignal$ } from "../root-signal.ts";
 import { animationFrame } from "signal-timers";
@@ -161,11 +161,11 @@ export const hasGitConsumers$ = computed((get) => {
 });
 
 export const gitProjectId$ = computed((get) => {
-  const params = get(searchParams$);
-  if (params.get("panel") !== "git") {
+  const params = get(panelSearchParams$);
+  if (params.get("pnl_type") !== "git") {
     return null;
   }
-  return params.get("projectId");
+  return params.get("pnl_projectId");
 });
 
 const readSummary$ = command(

@@ -1,5 +1,6 @@
+import { searchParams$, updateSearchParams$ } from "../route.ts";
+import { panelParams } from "./panel-location.ts";
 import { currentLeftThread$ } from "./chat-thread-pane-state.ts";
-import { changePanel$ } from "./panel-location.ts";
 import {
   command,
   computed,
@@ -1026,7 +1027,10 @@ export function createArtifactFeedback(threadId: string) {
       return;
     }
     set(pendingQuote$, { threadId, input });
-    set(changePanel$, { panel: "chat", threadId });
+    set(
+      updateSearchParams$,
+      panelParams(get(searchParams$), { type: "chat", threadId }),
+    );
   });
   return {
     ...selectionControls(selection, start$, manualScroll$),

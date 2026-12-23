@@ -1,9 +1,14 @@
 import { command } from "ccstate";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
-import { detachedNavigateTo$, searchParams$, hash$ } from "../route.ts";
+import {
+  detachedNavigateTo$,
+  searchParams$,
+  withoutPanel,
+  updateSearchParams$,
+} from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 
-import { panelParams, sideChatId, withoutPanel } from "./panel-location.ts";
+import { panelParams, sideChatId } from "./panel-location.ts";
 
 export const loadLeftThread$ = command(
   ({ get, set }, threadId: string): void => {
@@ -35,11 +40,9 @@ export const loadRightThread$ = command(
       return;
     }
 
-    const next = panelParams(get(searchParams$), { panel: "chat", threadId });
-    set(detachedNavigateTo$, ROUTES.chat, {
-      pathParams: { threadId: mainThreadId },
-      hash: get(hash$),
-      searchParams: next,
-    });
+    set(
+      updateSearchParams$,
+      panelParams(get(searchParams$), { type: "chat", threadId }),
+    );
   },
 );

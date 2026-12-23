@@ -1,3 +1,5 @@
+import { panelParams } from "./panel-location.ts";
+import { updateSearchParams$, searchParams$ } from "../route.ts";
 import { chatEventFromRow } from "@okouai/api-contracts/contracts/chat-event-row-projection";
 import { command } from "ccstate";
 import { EXIT, visit } from "unist-util-visit";
@@ -6,20 +8,22 @@ import { renderMermaidDiagramFile } from "../../lib/mermaid-renderer.ts";
 import { queryChatEventDatabase$ } from "../chat-database/signals.ts";
 import { createObjectUrlResource } from "../object-url-resource.ts";
 import { prepareNarrowPanelScroll$ } from "./chat-layout.ts";
-import { changePanel$ } from "./panel-location.ts";
 
 export function diagramPreview(
   threadId: string,
   eventId: string,
   index: number,
 ) {
-  return command(({ set }) => {
+  return command(({ get, set }) => {
     set(prepareNarrowPanelScroll$);
-    set(changePanel$, {
-      panel: "attachment",
-      threadId,
-      attachmentId: `diagram:${index}:${eventId}`,
-    });
+    set(
+      updateSearchParams$,
+      panelParams(get(searchParams$), {
+        type: "attachment",
+        threadId,
+        attachmentId: `diagram:${index}:${eventId}`,
+      }),
+    );
   });
 }
 

@@ -1,8 +1,8 @@
+import { searchParams$, updateSearchParams$, withoutPanel } from "../route.ts";
 import { command, computed, state, type Command } from "ccstate";
 
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { logger } from "../log.ts";
-import { changePanel$ } from "./panel-location.ts";
 import {
   createChatPanelSignals,
   ensureThreadDraft$,
@@ -116,8 +116,8 @@ export const clearPageThread$ = command(({ set }) => {
 export const clearPanelThread$ = command(({ set }) => {
   set(rightPane.clear$);
 });
-export const unloadRightThread$ = command(({ set }) => {
-  set(changePanel$, null);
+export const unloadRightThread$ = command(({ get, set }) => {
+  set(updateSearchParams$, withoutPanel(get(searchParams$)));
 });
 
 const resolvePaneThread$ = command(

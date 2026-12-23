@@ -848,7 +848,8 @@ test("A copied favorite preview in the regular library checks current access and
   await setupPage({
     context,
     path:
-      "/artifacts?panel=artifact&artifactSource=favorite&artifactId=" + site.id,
+      "/artifacts?pnl_type=artifact&pnl_artifactSource=favorite&pnl_artifactId=" +
+      site.id,
   });
   const sidebar = await screen.findByTestId("artifact-sidebar");
   expect(queryButtonByName("Share artifact", sidebar)).toBeUndefined();

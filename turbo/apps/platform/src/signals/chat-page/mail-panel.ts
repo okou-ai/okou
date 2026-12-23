@@ -1,10 +1,10 @@
+import { searchParams$, updateSearchParams$, withoutPanel } from "../route.ts";
 import { registerActiveChatEventSignals$ } from "./chat-event-signal-registry.ts";
 import { createThreadMailSignals } from "./thread-mail.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { command, computed, state } from "ccstate";
 
 import { onRef, resetSignal } from "../utils.ts";
-import { changePanel$ } from "./panel-location.ts";
 import {
   createMailDraftCardSignalsRegistry,
   type MailDraftSignals,
@@ -197,8 +197,8 @@ export const backLinkRef$ = onRef(
     element.focus({ preventScroll: true });
   }),
 );
-export const closeMailPanel$ = command(({ set }) => {
-  set(changePanel$, null);
+export const closeMailPanel$ = command(({ get, set }) => {
+  set(updateSearchParams$, withoutPanel(get(searchParams$)));
 });
 export const deleteMailDraft$ = command(
   async (

@@ -1,8 +1,11 @@
-import { sideChatId$ } from "../chat-page/panel-location.ts";
 import { command, computed, state } from "ccstate";
 import { activeRoute$ } from "../active-route.ts";
 import { pageLayout$ } from "../react-router.ts";
-import { detachedNavigateTo$, pathParams$ } from "../route.ts";
+import {
+  detachedNavigateTo$,
+  pathParams$,
+  panelSearchParams$,
+} from "../route.ts";
 import { ROUTES, type RouteKey } from "../route-paths.ts";
 
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
@@ -67,13 +70,14 @@ type ChatRailDestination =
       readonly pathname: typeof ROUTES.chat;
       readonly options: {
         readonly pathParams: { readonly threadId: string };
-        readonly searchParams?: URLSearchParams;
+        readonly searchParams: URLSearchParams;
       };
     }
   | {
       readonly pathname: typeof ROUTES.project;
       readonly options: {
         readonly pathParams: { readonly projectId: string };
+        readonly searchParams: URLSearchParams;
       };
     };
 
@@ -96,7 +100,10 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
     if (typeof projectId === "string" && projectId.length > 0) {
       set(internalLastVisitedChatPage$, {
         pathname: ROUTES.project,
-        options: { pathParams: { projectId } },
+        options: {
+          pathParams: { projectId },
+          searchParams: get(panelSearchParams$),
+        },
       });
     }
     return;
@@ -104,16 +111,11 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
   if (route === "chat") {
     const threadId = get(pathParams$)?.threadId;
     if (typeof threadId === "string" && threadId.length > 0) {
-      const sidebarThreadId = get(sideChatId$);
-      const searchParams =
-        sidebarThreadId && sidebarThreadId !== threadId
-          ? new URLSearchParams({ panel: "chat", threadId: sidebarThreadId })
-          : undefined;
       set(internalLastVisitedChatPage$, {
         pathname: ROUTES.chat,
         options: {
           pathParams: { threadId },
-          ...(searchParams ? { searchParams } : {}),
+          searchParams: get(panelSearchParams$),
         },
       });
     }

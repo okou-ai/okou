@@ -1257,9 +1257,9 @@ test.each([
       ),
     });
     const params = new URLSearchParams({
-      panel: "mail-batch",
-      threadId: RUN_THREAD_ID,
-      batchId,
+      pnl_type: "mail-batch",
+      pnl_threadId: RUN_THREAD_ID,
+      pnl_batchId: batchId,
     });
     const path = restorePanel ? `${RUN_PATH}?${params.toString()}` : RUN_PATH;
     try {
@@ -1543,10 +1543,10 @@ async function openRestoredChat(view: "batch" | "detail") {
     ),
   });
   const params = new URLSearchParams({
-    panel: view === "batch" ? "mail-batch" : "mail",
-    threadId: RUN_THREAD_ID,
-    batchId,
-    ...(view === "detail" ? { mailId: second, mailFrom: "batch" } : {}),
+    pnl_type: view === "batch" ? "mail-batch" : "mail",
+    pnl_threadId: RUN_THREAD_ID,
+    pnl_batchId: batchId,
+    ...(view === "detail" ? { pnl_mailId: second, pnl_mailFrom: "batch" } : {}),
   });
   await setupPage({
     context,
@@ -1573,7 +1573,7 @@ async function expectRestoredBatch({
         return row.dataset.mailDraftId;
       }),
   ).toStrictEqual([first, second]);
-  expect(new URLSearchParams(location.search).get("batchId")).toBe(batchId);
+  expect(new URLSearchParams(location.search).get("pnl_batchId")).toBe(batchId);
   expect(mailbox.batchReads).toContain(batchId);
   expect(mailbox.sends).toStrictEqual([]);
 }

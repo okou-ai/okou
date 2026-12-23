@@ -1,13 +1,16 @@
+import {
+  updateSearchParams$,
+  withoutPanel,
+  pathname$,
+  searchParams$,
+  panelQuery,
+} from "../route.ts";
 import { toolPanel$ } from "./tool-panel.ts";
 import { attachmentPanelId } from "./attachment-panel.ts";
 import { galleryImageId } from "./image-gallery.ts";
 import { imagePanelCanvas, imageLocation$ } from "./image-panel.ts";
 import { mailPanelTarget$ } from "./mail-panel.ts";
-import {
-  changePanel$,
-  PANEL_SEARCH_PARAMS,
-  commitPanel$,
-} from "./panel-location.ts";
+import { panelParams } from "./panel-location.ts";
 
 import type { NodeTab } from "../remote-node.ts";
 import { command, computed } from "ccstate";
@@ -36,10 +39,9 @@ import type { TabStripMotion } from "../browser/tab-strip.ts";
 import { createThreadPanelLayoutMotion } from "./workspace-panel-motion.ts";
 import { workspaceResizing$ } from "./workspace-resize.ts";
 import { animationFrame } from "signal-timers";
-import { hash$, pathname$, searchParams$ } from "../route.ts";
 import {
   threadMailLocation$,
-  threadMailRoute,
+  threadMailParams,
   type ThreadMailDestination,
 } from "./thread-mail-location.ts";
 
@@ -94,9 +96,7 @@ const restorePanelScroll$ = command(
     const previous = get(searchParams$);
     if (
       window.location.pathname !== get(pathname$) ||
-      PANEL_SEARCH_PARAMS.every((key) => {
-        return next.get(key) === previous.get(key);
-      })
+      panelQuery(next) === panelQuery(previous)
     ) {
       return;
     }
@@ -179,32 +179,60 @@ export const closeDeletedThreadArtifact$ = command(
   },
 );
 
-export const openThreadArtifacts$ = command(({ set }, threadId: string) => {
-  set(changePanel$, { panel: "artifacts", threadId: threadId || undefined });
+export const openThreadArtifacts$ = command(
+  ({ get, set }, threadId: string) => {
+    set(
+      updateSearchParams$,
+      panelParams(get(searchParams$), {
+        type: "artifacts",
+        threadId: threadId || undefined,
+      }),
+    );
+  },
+);
+
+export const openQueuePanel$ = command(({ get, set }) => {
+  set(prepareNarrowPanelScroll$);
+  set(updateSearchParams$, panelParams(get(searchParams$), { type: "queue" }));
 });
 
-export const openQueuePanel$ = command(({ set }) => {
+export const openProjectGit$ = command(({ get, set }, projectId: string) => {
   set(prepareNarrowPanelScroll$);
-  set(changePanel$, { panel: "queue" });
+  set(
+    updateSearchParams$,
+    panelParams(get(searchParams$), { type: "git", projectId }),
+  );
 });
 
-export const openProjectGit$ = command(({ set }, projectId: string) => {
-  set(prepareNarrowPanelScroll$);
-  set(changePanel$, { panel: "git", projectId });
-});
-
-export const openThreadComputers$ = command(({ set }, threadId: string) => {
-  set(prepareNarrowPanelScroll$);
-  set(changePanel$, { panel: "computers", threadId });
-});
-export const openThreadAutomations$ = command(({ set }, threadId: string) => {
-  set(prepareNarrowPanelScroll$);
-  set(changePanel$, { panel: "automations", threadId });
-});
-export const openThreadCatalogArtifact$ = command(
-  ({ set }, threadId: string, artifactId: string) => {
+export const openThreadComputers$ = command(
+  ({ get, set }, threadId: string) => {
     set(prepareNarrowPanelScroll$);
-    set(changePanel$, { panel: "artifact", threadId, artifactId });
+    set(
+      updateSearchParams$,
+      panelParams(get(searchParams$), { type: "computers", threadId }),
+    );
+  },
+);
+export const openThreadAutomations$ = command(
+  ({ get, set }, threadId: string) => {
+    set(prepareNarrowPanelScroll$);
+    set(
+      updateSearchParams$,
+      panelParams(get(searchParams$), { type: "automations", threadId }),
+    );
+  },
+);
+export const openThreadCatalogArtifact$ = command(
+  ({ get, set }, threadId: string, artifactId: string) => {
+    set(prepareNarrowPanelScroll$);
+    set(
+      updateSearchParams$,
+      panelParams(get(searchParams$), {
+        type: "artifact",
+        threadId,
+        artifactId,
+      }),
+    );
   },
 );
 
@@ -216,14 +244,9 @@ export const navigateThreadMail$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const { params } = threadMailRoute(
-      get(searchParams$),
-      get(hash$),
-      threadId,
-      destination,
-    );
+    const params = threadMailParams(get(searchParams$), threadId, destination);
     set(prepareNarrowPanelScroll$);
-    set(commitPanel$, params);
+    set(updateSearchParams$, params);
     detach(
       set(refreshWorkspaceLayout$, signal),
       Reason.DomCallback,
@@ -276,26 +299,32 @@ export const openThreadMailDraft$ = command(
 type RemoteTarget = { type: NodeTab; connectionId: string; projectId?: string };
 
 export const closeWorkspacePanel$ = command(({ get, set }) => {
-  set(changePanel$, null);
+  set(updateSearchParams$, withoutPanel(get(searchParams$)));
   detach(set(restoreNarrowPanelScroll$, get(pageSignal$)), Reason.DomCallback);
 });
 
 export const openThreadRemote$ = command(
-  ({ set }, threadId: string | undefined, target: RemoteTarget) => {
+  ({ get, set }, threadId: string | undefined, target: RemoteTarget) => {
     set(prepareNarrowPanelScroll$);
-    set(changePanel$, {
-      panel: target.type,
-      connectionId: target.connectionId,
-      projectId: target.projectId,
-      threadId,
-    });
+    set(
+      updateSearchParams$,
+      panelParams(get(searchParams$), {
+        type: target.type,
+        connectionId: target.connectionId,
+        projectId: target.projectId,
+        threadId,
+      }),
+    );
   },
 );
 
 export const openThreadBrowserSession$ = command(
-  ({ set }, threadId: string) => {
+  ({ get, set }, threadId: string) => {
     set(prepareNarrowPanelScroll$);
-    set(changePanel$, { panel: "browser", threadId });
+    set(
+      updateSearchParams$,
+      panelParams(get(searchParams$), { type: "browser", threadId }),
+    );
   },
 );
 
@@ -331,19 +360,22 @@ export const openArtifactSidebar$ = command(
     }
     set(prepareNarrowPanelScroll$);
     set(
-      changePanel$,
-      ref.groupId
-        ? {
-            panel: "image",
-            threadId: owner,
-            groupId: ref.groupId,
-            imageId: galleryImageId(ref.url),
-          }
-        : {
-            panel: "attachment",
-            threadId: owner,
-            attachmentId: attachmentPanelId(ref.url),
-          },
+      updateSearchParams$,
+      panelParams(
+        get(searchParams$),
+        ref.groupId
+          ? {
+              type: "image",
+              threadId: owner,
+              groupId: ref.groupId,
+              imageId: galleryImageId(ref.url),
+            }
+          : {
+              type: "attachment",
+              threadId: owner,
+              attachmentId: attachmentPanelId(ref.url),
+            },
+      ),
     );
     return true;
   },
@@ -364,5 +396,5 @@ export const activePanelBrowserThreadId$ = computed((get): string | null => {
 
 export const threadToolLocation$ = computed((get) => {
   const params = get(searchParams$);
-  return { threadId: params.get("threadId"), type: params.get("panel") };
+  return { threadId: params.get("pnl_threadId"), type: params.get("pnl_type") };
 });

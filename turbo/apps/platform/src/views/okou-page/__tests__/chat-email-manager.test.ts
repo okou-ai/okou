@@ -145,7 +145,8 @@ async function mount(split = false, mobile = false, review = false) {
   }
   await setupPage({
     context,
-    path: "/chats/" + left + (split ? "?panel=chat&threadId=" + right : ""),
+    path:
+      "/chats/" + left + (split ? "?pnl_type=chat&pnl_threadId=" + right : ""),
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: review },
   });
   return mail;
@@ -203,15 +204,15 @@ test("thread-mail-009 The left chat opens its own unfiltered email manager after
   expect(query()).toHaveValue("Proposal 12");
   await manage("left");
   await waitFor(() => {
-    return expect(params().get("threadId")).toBe(left);
+    return expect(params().get("pnl_threadId")).toBe(left);
   });
   expect(query()).toHaveValue("");
   await expect(
     findFastControl("button", "All", list()),
   ).resolves.toHaveAttribute("aria-pressed", "true");
-  expect(params().get("panel")).toBe("mails");
-  expect(params().get("mailFilter")).toBeNull();
-  expect(params().get("mailQuery")).toBeNull();
+  expect(params().get("pnl_type")).toBe("mails");
+  expect(params().get("pnl_mailFilter")).toBeNull();
+  expect(params().get("pnl_mailQuery")).toBeNull();
 });
 test("thread-mail-004 Opening a sent proposal keeps the list scroll and search, while returning to a transcript email has no list backlink", async () => {
   await mount();
@@ -237,12 +238,12 @@ test("thread-mail-004 Opening a sent proposal keeps the list scroll and search, 
   const url = new URL(link.getAttribute("href")!, location.href);
   expect(url.pathname).toBe("/chats/" + left);
   expect(Object.fromEntries(url.searchParams)).toMatchObject({
-    threadId: left,
-    panel: "mail",
-    mailId: id(12),
-    mailFilter: "sent",
-    mailQuery: "Proposal",
-    mailFrom: "list",
+    pnl_threadId: left,
+    pnl_type: "mail",
+    pnl_mailId: id(12),
+    pnl_mailFilter: "sent",
+    pnl_mailQuery: "Proposal",
+    pnl_mailFrom: "list",
   });
   click(link);
   await screen.findByText("Message contents 12");
@@ -388,7 +389,7 @@ test("thread-mail-013 A pending send survives navigation and retry sends only th
     expect(dialog).toBeVisible();
     window.history.back();
     await waitFor(() => {
-      return expect(params().get("panel")).toBeNull();
+      return expect(params().get("pnl_type")).toBeNull();
     });
     window.history.forward();
     // The in-flight confirmation is modal and hides the panel behind it.
@@ -605,14 +606,14 @@ test("thread-mail-010 Two browser Back operations restore right email detail the
   await screen.findByTestId("thread-sidebar-artifact-unavailable");
   window.history.back();
   await screen.findByText("Message contents 12");
-  expect(params().get("threadId")).toBe(right);
+  expect(params().get("pnl_threadId")).toBe(right);
   window.history.back();
   await screen.findByRole("complementary", { name: "Emails" });
   await findFastControl("link", "Open email: Proposal 12", list());
   expect(
     screen.queryByTestId("thread-sidebar-artifact-unavailable"),
   ).toBeNull();
-  expect(params().get("threadId")).toBe(right);
+  expect(params().get("pnl_threadId")).toBe(right);
 });
 
 test("thread-mail-007 Back through narrow detail and list restores the visible message at the second paint on both trips", async () => {
@@ -805,10 +806,10 @@ test("thread-mail-008 Ctrl activation leaves the thread email list open and pres
   const dest = new URL(link.getAttribute("href")!, location.origin);
   expect(dest.pathname).toBe(threadPath);
   expect(Object.fromEntries(dest.searchParams)).toMatchObject({
-    threadId: ATTACHMENT_THREAD_ID,
-    panel: "mail",
-    mailFrom: "list",
-    mailId: mailId(2),
+    pnl_threadId: ATTACHMENT_THREAD_ID,
+    pnl_type: "mail",
+    pnl_mailFrom: "list",
+    pnl_mailId: mailId(2),
   });
   const activation = new MouseEvent("click", {
     bubbles: true,
@@ -827,7 +828,7 @@ test("thread-mail-008 Ctrl activation leaves the thread email list open and pres
   link.dispatchEvent(activation);
   expect(intercepted).toBeFalsy();
   expect(box).toBeVisible();
-  expect(new URL(location.href).searchParams.get("panel")).toBe("mails");
+  expect(new URL(location.href).searchParams.get("pnl_type")).toBe("mails");
   expect(link).toHaveAttribute("href", dest.pathname + dest.search);
 });
 test("thread-mail-011 A forbidden conversation email list stays open and announces the load failure", async () => {

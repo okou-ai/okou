@@ -56,8 +56,8 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
         const params = get(searchParams$);
         const resume =
           element.dataset.resume ??
-          (embedded && params.get("connectionId") === connectionId
-            ? uuid().safeParse(params.get("sessionId")).data
+          (embedded && params.get("pnl_connectionId") === connectionId
+            ? uuid().safeParse(params.get("pnl_sessionId")).data
             : params.get("terminal") === connectionId
               ? uuid().safeParse(params.get("session")).data
               : undefined);

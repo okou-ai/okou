@@ -1,4 +1,9 @@
-import { changePanel$ } from "./chat-page/panel-location.ts";
+import {
+  searchParams$,
+  updateSearchParams$,
+  withoutPanel,
+  detachedNavigateTo$,
+} from "./route.ts";
 import { command } from "ccstate";
 import {
   artifactPreviewDeletionScope,
@@ -13,7 +18,6 @@ import {
 import { closeDeletedThreadArtifact$ } from "./chat-page/panel-coordinator.ts";
 import { closeLightboxWithDialogExit$ } from "./okou-page/attachment-chips.ts";
 import { rootSignal$ } from "./root-signal.ts";
-import { detachedNavigateTo$ } from "./route.ts";
 
 /**
  * The preview surface an artifact is deleted from. The deletion command
@@ -100,7 +104,7 @@ export const confirmArtifactDeletion$ = command(
             return;
           }
           case "image-panel": {
-            set(changePanel$, null);
+            set(updateSearchParams$, withoutPanel(get(searchParams$)));
             return;
           }
           case "artifact-page": {
@@ -126,7 +130,7 @@ export const confirmArtifactDeletion$ = command(
             if (thread) {
               set(closeDeletedThreadArtifact$, thread, signal);
             } else {
-              set(changePanel$, null);
+              set(updateSearchParams$, withoutPanel(get(searchParams$)));
             }
             return;
           }

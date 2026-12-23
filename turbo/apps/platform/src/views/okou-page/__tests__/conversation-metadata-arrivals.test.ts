@@ -323,7 +323,7 @@ async function sideBySide(failPrimary = false) {
     context,
     auth: pageOptions.auth,
     cachedChatThreadEvents: { snapshot: null, events: [] },
-    path: "/chats/" + left.id + "?panel=chat&threadId=" + right.id,
+    path: "/chats/" + left.id + "?pnl_type=chat&pnl_threadId=" + right.id,
   });
   return {
     page,
@@ -384,7 +384,7 @@ test.each(["primary", "side"] as const)(
       path:
         target === "primary"
           ? "/chats/" + hidden.id
-          : "/chats/" + visible.id + "?panel=chat&threadId=" + hidden.id,
+          : "/chats/" + visible.id + "?pnl_type=chat&pnl_threadId=" + hidden.id,
     });
     await app.ready;
     await screen.findByText("Chat thread not found");

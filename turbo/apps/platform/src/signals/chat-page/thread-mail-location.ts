@@ -1,12 +1,17 @@
+import { panelParams } from "./panel-location.ts";
+import {
+  panelSearchParams$,
+  updateSearchParams$,
+  withoutPanel,
+  searchParams$,
+} from "../route.ts";
 import { restoreNarrowPanelScroll$ } from "./chat-layout.ts";
 import { pageSignal$ } from "../page-signal.ts";
 import { detach, Reason } from "../utils.ts";
-import { withoutPanel, changePanel$ } from "./panel-location.ts";
 import { parseTrustedPlatformLink } from "./trusted-platform-url.ts";
 import { command, computed } from "ccstate";
 import { uuid } from "zod";
 
-import { searchParams$ } from "../route.ts";
 import { parseMailDraftUrl } from "./mail-draft-url.ts";
 
 export type ThreadMailDestination =
@@ -31,72 +36,46 @@ type ThreadMailLocation = { readonly threadId: string } & (
     }
 );
 
-/** A chat may already be anchored to a particular event; the hash keeps it. */
-export function threadMailRoute(
+export function threadMailParams(
   params: URLSearchParams,
-  hash: string,
   threadId: string,
   destination: ThreadMailDestination,
 ) {
-  const next = withoutPanel(params);
-  if (params.get("threadId") === threadId) {
-    for (const key of ["mailFilter", "mailQuery"]) {
-      const value = params.get(key);
-      if (value !== null) {
-        next.set(key, value);
-      }
-    }
-  }
-  next.set(
-    "panel",
-    destination.view === "list"
-      ? "mails"
-      : destination.view === "batch"
-        ? "mail-batch"
-        : "mail",
-  );
-  if (threadId) {
-    next.set("threadId", threadId);
-  }
-  if (destination.view === "detail") {
-    next.set("mailId", destination.mailDraftId);
-  } else {
-    next.delete("mailId");
-  }
+  const detail = destination.view === "detail" ? destination : undefined;
   const batchId =
-    destination.view === "batch"
-      ? destination.batchId
-      : destination.view === "detail"
-        ? destination.fromBatchId
-        : undefined;
-  if (batchId) {
-    next.set("batchId", batchId);
-    next.delete("mailFilter");
-    next.delete("mailQuery");
-  } else {
-    next.delete("batchId");
-  }
-  if (destination.view === "detail" && destination.fromBatchId) {
-    next.set("mailFrom", "batch");
-  } else if (destination.view === "detail" && destination.fromList) {
-    next.set("mailFrom", "list");
-  } else {
-    next.delete("mailFrom");
-  }
-  return { params: next, hash };
+    destination.view === "batch" ? destination.batchId : detail?.fromBatchId;
+  const keepFilters = !batchId && params.get("pnl_threadId") === threadId;
+  return panelParams(params, {
+    type:
+      destination.view === "list" ? "mails" : detail ? "mail" : "mail-batch",
+    threadId: threadId || undefined,
+    mailId: detail?.mailDraftId,
+    batchId,
+    mailFrom: detail?.fromBatchId
+      ? "batch"
+      : detail?.fromList
+        ? "list"
+        : undefined,
+    mailFilter: keepFilters
+      ? (params.get("pnl_mailFilter") ?? undefined)
+      : undefined,
+    mailQuery: keepFilters
+      ? (params.get("pnl_mailQuery") ?? undefined)
+      : undefined,
+  });
 }
 
 function batchIdFromThreadMailParams(params: URLSearchParams): string | null {
-  const values = params.getAll("batchId");
+  const values = params.getAll("pnl_batchId");
   const batchId = uuid().safeParse(values.length === 1 ? values[0] : undefined);
   return batchId.success ? batchId.data.toLowerCase() : null;
 }
 
 export const threadMailLocation$ = computed(
   (get): ThreadMailLocation | null => {
-    const params = get(searchParams$);
-    const panel = params.get("panel");
-    const threadId = params.get("threadId") ?? "";
+    const params = get(panelSearchParams$);
+    const panel = params.get("pnl_type");
+    const threadId = params.get("pnl_threadId") ?? "";
     if (panel === "mails" && threadId) {
       return { threadId, view: "list" };
     }
@@ -108,13 +87,13 @@ export const threadMailLocation$ = computed(
       return null;
     }
     const link = parseTrustedPlatformLink(
-      `/mail/drafts/${params.get("mailId") ?? ""}`,
+      `/mail/drafts/${params.get("pnl_mailId") ?? ""}`,
     );
     const descriptor = link && parseMailDraftUrl(link);
     if (!descriptor) {
       return null;
     }
-    if (params.get("mailFrom") === "batch") {
+    if (params.get("pnl_mailFrom") === "batch") {
       // Membership is checked once the batch is read, not from the URL.
       const batchId = batchIdFromThreadMailParams(params);
       return batchId
@@ -130,7 +109,7 @@ export const threadMailLocation$ = computed(
       threadId,
       view: "detail",
       mailDraftId: descriptor.mailDraftId,
-      ...(threadId && params.get("mailFrom") === "list"
+      ...(threadId && params.get("pnl_mailFrom") === "list"
         ? { fromList: true }
         : {}),
     };
@@ -143,7 +122,7 @@ export const closeThreadMailLocation$ = command(
     if (!location || (threadId && location.threadId !== threadId)) {
       return;
     }
-    set(changePanel$, null);
+    set(updateSearchParams$, withoutPanel(get(searchParams$)));
     detach(
       set(restoreNarrowPanelScroll$, get(pageSignal$)),
       Reason.DomCallback,

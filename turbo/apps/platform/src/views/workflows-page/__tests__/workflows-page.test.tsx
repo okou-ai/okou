@@ -180,6 +180,15 @@ test("workflows-page-021 the settings form sends the revised title, slug and des
   expect(screen.getByLabelText("Slug")).toHaveValue(next.name);
 });
 
+test("workflow tabs preserve the entire panel query", async () => {
+  const { base } = directory();
+  const query = "?pnl_type=queue&pnl_view=compact";
+  await setupPage({ context, path: base + "/automations" + query });
+  click(await findAction("tab", "Settings"));
+  await screen.findByLabelText("Name");
+  expect(location.pathname + location.search).toBe(base + "/info" + query);
+});
+
 test("workflows-page-022 settings and instructions tabs navigate within the same workflow", async () => {
   const { base } = directory();
   await setupPage({ context, path: base + "/automations" });

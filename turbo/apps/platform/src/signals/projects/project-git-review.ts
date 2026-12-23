@@ -1,8 +1,7 @@
 import {
+  panelSearchParams$,
   searchParams$,
   replaceSearchParams$,
-  historyState$,
-  hash$,
 } from "../route.ts";
 
 import { gitPanelReader$, type GitStatus, type Reader } from "./project-git.ts";
@@ -36,16 +35,16 @@ function parseHunks(text: string) {
 export type GitHunks = ReturnType<typeof parseHunks>;
 
 export const gitSelection$ = computed((get): FileChoice | null => {
-  const params = get(searchParams$);
-  const file = params.get("gitFile");
-  const kind = params.get("gitKind");
+  const params = get(panelSearchParams$);
+  const file = params.get("pnl_gitFile");
+  const kind = params.get("pnl_gitKind");
   if (
     !file ||
     (kind !== "unstaged" && kind !== "staged" && kind !== "untracked")
   ) {
     return null;
   }
-  return { file, kind, raw: params.get("gitView") === "file" };
+  return { file, kind, raw: params.get("pnl_gitView") === "file" };
 });
 
 // The command owns cancellation. Only a rendered detail reads the file.
@@ -53,7 +52,10 @@ const resetFile$ = resetSignal();
 type ReadFile = (reader: Reader, path: string) => Promise<unknown>;
 const readFile$ = state<ReadFile | null>(null);
 export const syncGitDetail$ = command(({ get, set }, parent: AbortSignal) => {
-  if (get(searchParams$).get("panel") !== "git" || !get(gitSelection$)) {
+  if (
+    get(panelSearchParams$).get("pnl_type") !== "git" ||
+    !get(gitSelection$)
+  ) {
     set(resetFile$);
     set(readFile$, null);
     return;
@@ -68,10 +70,10 @@ export const syncGitDetail$ = command(({ get, set }, parent: AbortSignal) => {
 
 export const selectGitFile$ = command(({ get, set }, choice: FileChoice) => {
   const params = new URLSearchParams(get(searchParams$));
-  params.set("gitFile", choice.file);
-  params.set("gitKind", choice.kind);
-  params.set("gitView", choice.raw ? "file" : "diff");
-  set(replaceSearchParams$, params, get(historyState$), get(hash$));
+  params.set("pnl_gitFile", choice.file);
+  params.set("pnl_gitKind", choice.kind);
+  params.set("pnl_gitView", choice.raw ? "file" : "diff");
+  set(replaceSearchParams$, params);
 });
 export const gitDetail$ = computed(async (get) => {
   const reader = get(gitPanelReader$);

@@ -1,21 +1,20 @@
+import {
+  panelSearchParams$,
+  searchParams$,
+  replaceSearchParams$,
+} from "./route.ts";
 import { command, computed, state } from "ccstate";
 import { projects$ } from "./projects/projects.ts";
 import { uuid } from "zod";
 import { createResourceMonitor } from "./node-resources.ts";
 import { createDesktopSignals } from "./remote-desktop.ts";
 import { createTerminalSignals } from "./remote-terminal.ts";
-import {
-  searchParams$,
-  replaceSearchParams$,
-  historyState$,
-  hash$,
-} from "./route.ts";
 import { rootVersion$ } from "./root-signal.ts";
 
 export const remotePanel$ = computed((get): RemotePanelTarget | null => {
-  const params = get(searchParams$);
-  const type = params.get("panel");
-  const connectionId = uuid().safeParse(params.get("connectionId")).data;
+  const params = get(panelSearchParams$);
+  const type = params.get("pnl_type");
+  const connectionId = uuid().safeParse(params.get("pnl_connectionId")).data;
   return connectionId &&
     (type === "dashboard" || type === "desktop" || type === "terminal")
     ? { type, connectionId }
@@ -38,13 +37,13 @@ function createNodePanel(connectionId: string) {
       return;
     }
     const params = new URLSearchParams(get(searchParams$));
-    params.set("panel", tab);
-    set(replaceSearchParams$, params, get(historyState$), get(hash$));
+    params.set("pnl_type", tab);
+    set(replaceSearchParams$, params);
   });
   const terminalOpen$ = state(false);
   const desktopOpen$ = state(false);
   const cwd$ = computed((get) => {
-    const id = get(searchParams$).get("projectId");
+    const id = get(panelSearchParams$).get("pnl_projectId");
     if (!id) {
       return undefined;
     }

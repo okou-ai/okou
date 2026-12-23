@@ -77,8 +77,8 @@ export function ProjectGitSummary({
       options={{
         pathParams: { projectId: project.id },
         searchParams: new URLSearchParams({
-          panel: "git",
-          projectId: project.id,
+          pnl_type: "git",
+          pnl_projectId: project.id,
         }),
       }}
       aria-label={t(

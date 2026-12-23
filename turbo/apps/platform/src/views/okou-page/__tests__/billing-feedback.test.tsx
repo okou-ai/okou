@@ -564,7 +564,7 @@ test("the queue upgrade attributes its plan and member-pack Stripe checkout", as
       });
     },
   );
-  await setupPage({ context, path: "/?panel=queue", host: "app.okou.ai" });
+  await setupPage({ context, path: "/?pnl_type=queue", host: "app.okou.ai" });
   const drawer = await screen.findByRole("complementary", {
     name: "All Okou Computers are busy",
   });
@@ -681,7 +681,7 @@ test.each([false, true])(
         return respond(200, { url: body.successUrl });
       },
     );
-    await setupPage({ context, path: "/?panel=queue", host: "app.okou.ai" });
+    await setupPage({ context, path: "/?pnl_type=queue", host: "app.okou.ai" });
     const drawer = await screen.findByRole("complementary", {
       name: "All Okou Computers are busy",
     });

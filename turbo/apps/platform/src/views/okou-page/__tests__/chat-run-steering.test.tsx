@@ -333,7 +333,7 @@ test.each([
     });
     const label = await screen.findByText(status);
     await click(await findFastControl("button", "View usage"));
-    expect(new URLSearchParams(location.search).get("panel")).toBe("queue");
+    expect(new URLSearchParams(location.search).get("pnl_type")).toBe("queue");
     await expect(
       findFastControl("link", "View computers and devices"),
     ).resolves.toHaveAttribute("href", "/computers");

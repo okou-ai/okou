@@ -1,13 +1,12 @@
+import {
+  panelSearchParams$,
+  replaceSearchParams$,
+  searchParams$,
+} from "../route.ts";
 import { command, computed, state } from "ccstate";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import { createAttachmentPreviewSignals } from "../attachment-resource-url.ts";
 import { queryChatEventDatabase$ } from "../chat-database/signals.ts";
-import {
-  hash$,
-  historyState$,
-  replaceSearchParams$,
-  searchParams$,
-} from "../route.ts";
 import { resetSignal } from "../utils.ts";
 import { createZoomableImageCanvasSignals } from "../zoomable-image-canvas.ts";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
@@ -19,11 +18,11 @@ const fullscreen$ = state(false);
 const resetImage$ = resetSignal();
 
 export const imageLocation$ = computed((get) => {
-  const params = get(searchParams$);
-  const threadId = params.get("threadId");
-  const groupId = params.get("groupId");
-  const imageId = params.get("imageId");
-  return params.get("panel") === "image" && threadId && groupId && imageId
+  const params = get(panelSearchParams$);
+  const threadId = params.get("pnl_threadId");
+  const groupId = params.get("pnl_groupId");
+  const imageId = params.get("pnl_imageId");
+  return params.get("pnl_type") === "image" && threadId && groupId && imageId
     ? { threadId, groupId, imageId }
     : null;
 });
@@ -199,8 +198,8 @@ export const navigateGallery$ = command(
     const id = get(imagePanel$)?.[direction];
     if (id) {
       const next = new URLSearchParams(get(searchParams$));
-      next.set("imageId", id);
-      set(replaceSearchParams$, next, get(historyState$), get(hash$));
+      next.set("pnl_imageId", id);
+      set(replaceSearchParams$, next);
     }
   },
 );

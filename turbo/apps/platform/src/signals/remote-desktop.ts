@@ -17,7 +17,7 @@ import {
   type DisplayMenu,
 } from "./remote-desktop-client.ts";
 import type { DesktopStats } from "./remote-desktop-stats.ts";
-import { searchParams$, updateSearchParams$ } from "./route.ts";
+import { searchParams$, updateSearchParams$, withoutPanel } from "./route.ts";
 import { onRef, resetSignal } from "./utils.ts";
 
 export const standaloneDesktopId$ = computed((get) => {
@@ -25,12 +25,10 @@ export const standaloneDesktopId$ = computed((get) => {
 });
 
 export const closeRemotePanel$ = command(({ get, set }) => {
-  const params = new URLSearchParams(get(searchParams$));
-  params.delete("connectionId");
+  const params = withoutPanel(get(searchParams$));
   params.delete("desktop");
   params.delete("terminal");
   params.delete("session");
-  params.delete("panel");
   set(updateSearchParams$, params);
 });
 

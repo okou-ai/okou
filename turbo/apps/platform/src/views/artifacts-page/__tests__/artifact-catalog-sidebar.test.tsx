@@ -115,7 +115,7 @@ test("A routed website preview opens in the sidebar and Close returns to its cat
     });
   });
   await openCatalog(
-    `/artifacts?tab=hosted-site&panel=artifact&artifactId=${summary.id}`,
+    `/artifacts?tab=hosted-site&pnl_type=artifact&pnl_artifactId=${summary.id}`,
   );
   await waitFor(() => {
     expect(sidebar()).toBeInTheDocument();
@@ -135,7 +135,7 @@ test("A routed website preview opens in the sidebar and Close returns to its cat
 
   await waitFor(() => {
     expect(
-      new URLSearchParams(window.location.search).has("artifactId"),
+      new URLSearchParams(window.location.search).has("pnl_artifactId"),
     ).toBeFalsy();
   });
   expect(window.location.pathname).toBe("/artifacts");

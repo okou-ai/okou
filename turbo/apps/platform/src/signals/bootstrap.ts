@@ -52,7 +52,6 @@ import { setupWorkflowsPage$ } from "./workflows-page/workflows-page-setup.ts";
 import { setupWorkflowDetailPage$ } from "./workflows-page/workflow-detail-page-setup.ts";
 import { setupWorksPage$ } from "./works-page/works-page-setup.ts";
 import { setupHomeChatPage$ } from "./okou-page/home-chat-page-setup.ts";
-import { recordLastVisitedChatPage$ } from "./okou-page/nav.ts";
 import { setupProjectPage$ } from "./projects/project-page-setup.ts";
 import { restoreProjectExpansion$ } from "./projects/project-expansion.ts";
 import { revealCurrentThreadProject$ } from "./projects/projects.ts";
@@ -79,8 +78,7 @@ import { setupBrowserAuthorizationPage$ } from "./browser-authorization/browser-
 import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page-setup.ts";
 import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
 import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
-import { PANEL_SEARCH_PARAMS } from "./chat-page/panel-location.ts";
-import { setupPanel$, stopPanel$ } from "./chat-page/setup-panel.ts";
+import { syncPanel$, stopPanel$ } from "./chat-page/setup-panel.ts";
 import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
 import { setupDirectedConnectPage$ } from "./connectors-page/directed-connect-page-setup.ts";
@@ -191,8 +189,7 @@ const setupPwaMeRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const workspacePanelRoute = {
-  setupPanel$,
-  inPlaceSearchParams: PANEL_SEARCH_PARAMS,
+  syncPanel$,
 } as const;
 const ROUTE_CONFIG = [
   {
@@ -363,7 +360,7 @@ const ROUTE_CONFIG = [
     path: ROUTES.forYou,
     ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupForYouPage$),
-    inPlaceSearchParams: [...PANEL_SEARCH_PARAMS, "suggestion"],
+    inPlaceSearchParams: ["suggestion"],
   },
   {
     path: ROUTES.me,
@@ -594,7 +591,6 @@ function prepareRouteSetup(
 ) {
   const clearPanes = path !== ROUTES.chat;
   return command(async ({ set }, signal: AbortSignal) => {
-    set(recordLastVisitedChatPage$);
     if (!workspace) {
       set(stopPanel$);
     }
@@ -608,7 +604,7 @@ function prepareRouteSetup(
 const PAGE_ROUTES = ROUTE_CONFIG.map((route) => {
   return {
     ...route,
-    setup: prepareRouteSetup(route.path, "setupPanel$" in route, route.setup),
+    setup: prepareRouteSetup(route.path, "syncPanel$" in route, route.setup),
   };
 });
 

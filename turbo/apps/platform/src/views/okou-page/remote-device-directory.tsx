@@ -888,8 +888,8 @@ function DeviceLink({
   const options = {
     searchParams: new URLSearchParams({
       ...directoryParams,
-      panel: "desktop" in target ? "desktop" : "terminal",
-      connectionId: "desktop" in target ? target.desktop : target.terminal,
+      pnl_type: "desktop" in target ? "desktop" : "terminal",
+      pnl_connectionId: "desktop" in target ? target.desktop : target.terminal,
     }),
   };
   return (
@@ -1276,8 +1276,8 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
     params.set("keywords", keywords);
   }
   if (paired) {
-    params.set("panel", "dashboard");
-    params.set("connectionId", paired.id);
+    params.set("pnl_type", "dashboard");
+    params.set("pnl_connectionId", paired.id);
   }
 
   return (
@@ -1370,8 +1370,8 @@ function ComputerRowActions({
                                 searchParams: new URLSearchParams({
                                   ...directoryParams,
                                   ...(keywords ? { keywords } : {}),
-                                  panel: tab,
-                                  connectionId: paired.id,
+                                  pnl_type: tab,
+                                  pnl_connectionId: paired.id,
                                 }),
                               }}
                               aria-label={label}

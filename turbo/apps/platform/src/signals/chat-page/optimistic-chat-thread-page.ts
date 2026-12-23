@@ -1,4 +1,5 @@
-import { sideChatId, withoutPanel } from "./panel-location.ts";
+import { withoutPanel, detachedNavigateTo$, searchParams$ } from "../route.ts";
+import { sideChatId } from "./panel-location.ts";
 import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-context";
 import type {
   ChatThreadWorkspace,
@@ -41,7 +42,6 @@ import {
   trimUserMessageForSend,
   type EditorDocumentSnapshot,
 } from "../okou-page/user-message-document-codec.ts";
-import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { beginThreadCreation$ } from "./chat-thread-creation.ts";
 import { createNewThreadRecord, sendRawEvent$ } from "./send-raw-event.ts";
 import { sendChatEvent } from "./chat-event-api.ts";

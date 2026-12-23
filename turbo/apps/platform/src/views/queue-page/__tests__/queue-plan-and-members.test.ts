@@ -195,7 +195,7 @@ async function open(
   });
   await setupPage({
     context,
-    path: "/?panel=queue",
+    path: "/?pnl_type=queue",
   });
   const drawer = await screen.findByRole("complementary", {
     name:
@@ -208,13 +208,13 @@ async function open(
 }
 test("queue-001 Closing the full Team queue dismisses its deep-linked panel", async () => {
   const { drawer } = await open(plan("team", 10));
-  expect(new URLSearchParams(location.search).get("panel")).toBe("queue");
+  expect(new URLSearchParams(location.search).get("pnl_type")).toBe("queue");
   expect(drawer).toHaveAccessibleDescription(
     "Your task is queued and will start automatically when one is available.",
   );
   click(await findFastControl("button", "Close", drawer));
   await waitFor(() => {
-    expect(new URLSearchParams(location.search).has("panel")).toBeFalsy();
+    expect(new URLSearchParams(location.search).has("pnl_type")).toBeFalsy();
     expect(drawer).not.toBeInTheDocument();
   });
 });
@@ -305,7 +305,7 @@ test("The queue drawer receives the active organization's capacity update on its
   api.setQueueResponse(queueResponse(plan("team", 7, 6)));
   context.mocks.ably.triggerOnChannel(organization, topic);
   await view.findByText("Okou Computers");
-  expect(new URLSearchParams(location.search).get("panel")).toBe("queue");
+  expect(new URLSearchParams(location.search).get("pnl_type")).toBe("queue");
   expect(drawer).toHaveAccessibleDescription(
     "Each active task requires an Okou Computer. Completed tasks don’t count toward the limit.",
   );
@@ -340,7 +340,7 @@ test("Computers opens the add-on form directly and reviews the selected quantity
   const dialog = await screen.findByRole("dialog", {
     name: "Add cloud computers",
   });
-  expect(new URLSearchParams(location.search).has("panel")).toBeFalsy();
+  expect(new URLSearchParams(location.search).has("pnl_type")).toBeFalsy();
   expect(dialog).toHaveAccessibleDescription(/automatically freed up/);
   click(
     await findFastControl("button", "Increase cloud computer count", dialog),

@@ -1,17 +1,5 @@
-import { command, state } from "ccstate";
-import { animationFrame } from "signal-timers";
 import {
-  pageCatalog,
-  artifactCatalogSidebar,
-} from "./artifact-catalog-instance.ts";
-import { artifactIdFromCatalogSearchParams } from "./artifact-location.ts";
-import { changePanel$, withoutPanel } from "../chat-page/panel-location.ts";
-import type {
-  ArtifactCatalogCategory,
-  ArtifactCatalogDirection,
-  ArtifactCatalogKind,
-} from "@okouai/api-contracts/contracts/artifact-catalog";
-import {
+  withoutPanel,
   hash$,
   historyState$,
   pathname$,
@@ -19,6 +7,18 @@ import {
   searchParams$,
   updateSearchParams$,
 } from "../route.ts";
+import { panelParams } from "../chat-page/panel-location.ts";
+import { command, state } from "ccstate";
+import { animationFrame } from "signal-timers";
+import {
+  pageCatalog,
+  artifactCatalogSidebar,
+} from "./artifact-catalog-instance.ts";
+import type {
+  ArtifactCatalogCategory,
+  ArtifactCatalogDirection,
+  ArtifactCatalogKind,
+} from "@okouai/api-contracts/contracts/artifact-catalog";
 import { ROUTES } from "../route-paths.ts";
 import { onRef } from "../utils.ts";
 import { pageSignal$ } from "../page-signal.ts";
@@ -111,20 +111,7 @@ const writeArtifactCatalogQueryToRoute$ = command(
     if (next.toString() === get(searchParams$).toString()) {
       return;
     }
-    const historyState = get(historyState$);
-    const artifactId = artifactIdFromCatalogSearchParams(next);
-    if (artifactId) {
-      // Keep the selected artifact addressable as the catalog filters change.
-      set(replaceSearchParams$, next, {
-        [ARTIFACT_SCROLL_HISTORY_STATE_KEY]: artifactId,
-      });
-      return;
-    }
-    set(
-      replace ? replaceSearchParams$ : updateSearchParams$,
-      next,
-      historyState,
-    );
+    set(replace ? replaceSearchParams$ : updateSearchParams$, next);
   },
 );
 
@@ -255,36 +242,15 @@ export const scrollArtifactCardIntoViewRef$ = onRef(
   }),
 );
 
-const ARTIFACT_PREVIEW_HISTORY_STATE_KEY = "artifactCatalogPreviewId";
 const ARTIFACT_SCROLL_HISTORY_STATE_KEY = "artifactCatalogScrollId";
 
-function artifactIdFromHistoryState(
-  state: unknown,
-  key:
-    | typeof ARTIFACT_PREVIEW_HISTORY_STATE_KEY
-    | typeof ARTIFACT_SCROLL_HISTORY_STATE_KEY,
-): string | null {
-  if (typeof state !== "object" || state === null) {
-    return null;
-  }
-  const value =
-    key === ARTIFACT_PREVIEW_HISTORY_STATE_KEY &&
-    ARTIFACT_PREVIEW_HISTORY_STATE_KEY in state
-      ? state.artifactCatalogPreviewId
-      : key === ARTIFACT_SCROLL_HISTORY_STATE_KEY &&
-          ARTIFACT_SCROLL_HISTORY_STATE_KEY in state
-        ? state.artifactCatalogScrollId
-        : null;
-  return typeof value === "string" ? value : null;
-}
-
-export function artifactCatalogScrollTargetFromHistoryState(
-  historyState: unknown,
-): string | null {
-  return artifactIdFromHistoryState(
-    historyState,
-    ARTIFACT_SCROLL_HISTORY_STATE_KEY,
-  );
+export function artifactCatalogScrollTargetFromHistoryState(state: unknown) {
+  return typeof state === "object" &&
+    state !== null &&
+    ARTIFACT_SCROLL_HISTORY_STATE_KEY in state &&
+    typeof state[ARTIFACT_SCROLL_HISTORY_STATE_KEY] === "string"
+    ? state[ARTIFACT_SCROLL_HISTORY_STATE_KEY]
+    : null;
 }
 
 export const rememberArtifactCatalogScrollTarget$ = command(
@@ -304,49 +270,10 @@ export const rememberArtifactCatalogScrollTarget$ = command(
   },
 );
 
-/**
- * Give a routed preview its own entry above the catalog. Browser Back can then
- * close the preview while leaving the user on the matching artifact tab.
- */
-export const prepareArtifactCatalogPreviewHistory$ = command(
-  ({ get, set }, artifactId: string, previewSearchParams: URLSearchParams) => {
-    if (
-      artifactIdFromHistoryState(
-        get(historyState$),
-        ARTIFACT_PREVIEW_HISTORY_STATE_KEY,
-      ) === artifactId
-    ) {
-      return;
-    }
-    const catalogSearchParams = withoutPanel(previewSearchParams);
-    set(replaceSearchParams$, catalogSearchParams, {
-      [ARTIFACT_SCROLL_HISTORY_STATE_KEY]: artifactId,
-    });
-    set(updateSearchParams$, previewSearchParams, {
-      [ARTIFACT_PREVIEW_HISTORY_STATE_KEY]: artifactId,
-      [ARTIFACT_SCROLL_HISTORY_STATE_KEY]: artifactId,
-    });
-  },
-);
-
 export const closeArtifactCatalogPreview$ = command(({ get, set }) => {
   const previewTrigger = get(internalPreviewTrigger$);
   set(internalPreviewTrigger$, null);
-  set(artifactCatalogSidebar.close$);
-  const artifactId = artifactIdFromCatalogSearchParams(get(searchParams$));
-  const previewArtifactId = artifactIdFromHistoryState(
-    get(historyState$),
-    ARTIFACT_PREVIEW_HISTORY_STATE_KEY,
-  );
-  if (
-    get(pathname$) === ROUTES.artifacts &&
-    artifactId !== null &&
-    artifactId === previewArtifactId
-  ) {
-    window.history.back();
-    return;
-  }
-  set(changePanel$, null);
+  set(updateSearchParams$, withoutPanel(get(searchParams$)));
   if (get(pathname$) === ROUTES.artifacts) {
     const viewport = get(artifactCatalogViewport$);
     animationFrame(
@@ -369,11 +296,14 @@ export const closeArtifactCatalogPreview$ = command(({ get, set }) => {
 export const openArtifactFromTrigger$ = command(
   ({ get, set }, artifactId: string, trigger: HTMLElement) => {
     set(internalPreviewTrigger$, trigger);
-    set(changePanel$, {
-      panel: "artifact",
-      artifactId,
-      artifactSource:
-        get(pageCatalog.collection$) === "favorites" ? "favorite" : undefined,
-    });
+    set(
+      updateSearchParams$,
+      panelParams(get(searchParams$), {
+        type: "artifact",
+        artifactId,
+        artifactSource:
+          get(pageCatalog.collection$) === "favorites" ? "favorite" : undefined,
+      }),
+    );
   },
 );

@@ -113,10 +113,10 @@ test("a cold gallery link loads the selected upload and its neighbor without mou
     return respond(200, { artifacts: [], nextCursor: null });
   });
   const params = new URLSearchParams({
-    panel: "image",
-    threadId: ATTACHMENT_THREAD_ID,
-    groupId,
-    imageId: "file:harbor.png",
+    pnl_type: "image",
+    pnl_threadId: ATTACHMENT_THREAD_ID,
+    pnl_groupId: groupId,
+    pnl_imageId: "file:harbor.png",
   });
   await setupPage({ context, path: "/artifacts?" + params.toString() });
   const gallery = await screen.findByTestId("artifact-sidebar");
@@ -129,9 +129,9 @@ test("a cold gallery link loads the selected upload and its neighbor without mou
 test("a missing gallery stays unavailable after one catch-up", async () => {
   const requests = watchGalleryReads();
   const path =
-    "/artifacts?panel=image&threadId=" +
+    "/artifacts?pnl_type=image&pnl_threadId=" +
     ATTACHMENT_THREAD_ID +
-    "&groupId=missing&imageId=file%3Aquay.png";
+    "&pnl_groupId=missing&pnl_imageId=file%3Aquay.png";
   await setupPage({ context, path });
   await screen.findByText("This artifact is no longer available.");
   expect(requests).toStrictEqual([ATTACHMENT_THREAD_ID]);
@@ -142,13 +142,13 @@ test("the selected upload reopens on the artifact library from a fresh runtime w
   twoImageChat();
   const first = await openFirstPhoto();
   const initial = new URLSearchParams(location.search);
-  expect(initial.get("panel")).toBe("image");
-  expect(initial.get("threadId")).toBe(ATTACHMENT_THREAD_ID);
-  expect(initial.get("groupId")).toBeTruthy();
-  expect(initial.get("imageId")).toBe("file:quay.png");
+  expect(initial.get("pnl_type")).toBe("image");
+  expect(initial.get("pnl_threadId")).toBe(ATTACHMENT_THREAD_ID);
+  expect(initial.get("pnl_groupId")).toBeTruthy();
+  expect(initial.get("pnl_imageId")).toBe("file:quay.png");
   click(await findNamedButton("Next image artifact", first));
   await within(first).findByRole("group", { name: "harbor.png preview" });
-  initial.set("imageId", "file:harbor.png");
+  initial.set("pnl_imageId", "file:harbor.png");
   expect(new URLSearchParams(location.search)).toStrictEqual(initial);
   const path = "/artifacts" + location.search;
   cleanup();
@@ -162,7 +162,7 @@ test("the selected upload reopens on the artifact library from a fresh runtime w
   click(await findNamedButton("Previous image artifact", gallery));
   await within(gallery).findByRole("group", { name: "quay.png preview" });
   expect(location.pathname).toBe("/artifacts");
-  expect(new URLSearchParams(location.search).get("imageId")).toBe(
+  expect(new URLSearchParams(location.search).get("pnl_imageId")).toBe(
     "file:quay.png",
   );
   expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
@@ -223,7 +223,9 @@ test("a queued upload and the next image share a gallery after the previous run 
   });
   const gallery = await openFirstPhoto();
   await within(gallery).findByRole("group", { name: "quay.png preview" });
-  expect(new URLSearchParams(location.search).get("groupId")).toBe(claimedId);
+  expect(new URLSearchParams(location.search).get("pnl_groupId")).toBe(
+    claimedId,
+  );
   click(await findNamedButton("Next image artifact", gallery));
   await within(gallery).findByRole("group", { name: "harbor.png preview" });
 });
@@ -327,7 +329,7 @@ test("a gallery on a later transcript page includes the whole reply across seque
   await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
   click(await findNamedLink("Arrival"));
   const gallery = await screen.findByTestId("artifact-sidebar");
-  expect(new URLSearchParams(location.search).get("groupId")).toBe(start);
+  expect(new URLSearchParams(location.search).get("pnl_groupId")).toBe(start);
   expect(queryNamedButton("Next image artifact", gallery)).toBeNull();
   click(await findNamedButton("Previous image artifact", gallery));
   await within(gallery).findByRole("group", { name: "route.png preview" });

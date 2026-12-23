@@ -27,7 +27,7 @@ import {
   openThreadMailList$,
 } from "../../signals/chat-page/panel-coordinator.ts";
 import {
-  threadMailRoute,
+  threadMailParams,
   type ThreadMailDestination,
 } from "../../signals/chat-page/thread-mail-location.ts";
 import { hash$, pathname$, searchParams$ } from "../../signals/route.ts";
@@ -56,16 +56,11 @@ export function ThreadMailLink({
   const currentHash = useGet(hash$);
   const signal = useGet(pageSignal$);
   const navigate = useSet(navigateThreadMail$);
-  const { params, hash } = threadMailRoute(
-    searchParams,
-    currentHash,
-    thread.threadId,
-    destination,
-  );
+  const params = threadMailParams(searchParams, thread.threadId, destination);
   return (
     <a
       {...props}
-      href={`${pathname}?${params.toString()}${hash}`}
+      href={`${pathname}?${params.toString()}${currentHash}`}
       aria-disabled={disabled || undefined}
       tabIndex={disabled ? -1 : props.tabIndex}
       className={cn(className, disabled && "pointer-events-none opacity-50")}

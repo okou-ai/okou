@@ -116,9 +116,9 @@ test("An artifact library deep link renders the second diagram from its message 
     return respond(200, { artifacts: [], nextCursor: null });
   });
   const params = new URLSearchParams({
-    panel: "attachment",
-    threadId: chat.threadId,
-    attachmentId: "diagram:1:" + message.id,
+    pnl_type: "attachment",
+    pnl_threadId: chat.threadId,
+    pnl_attachmentId: "diagram:1:" + message.id,
   });
   await setupPage({ context, path: "/artifacts?" + params.toString() });
   const side = await screen.findByTestId("artifact-sidebar");

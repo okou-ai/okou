@@ -1,102 +1,49 @@
-import { command, computed } from "ccstate";
-import {
-  hash$,
-  historyState$,
-  searchParams$,
-  updateSearchParams$,
-} from "../route.ts";
+import { computed } from "ccstate";
+import { panelSearchParams$, withoutPanel } from "../route.ts";
 
-const THREAD_MAIL_SEARCH_PARAMS = [
-  "batchId",
-  "mailId",
-  "mailFrom",
-  "mailFilter",
-  "mailQuery",
-] as const;
-export const PANEL_SEARCH_PARAMS = [
-  "panel",
-  "threadId",
-  "projectId",
-  "artifactId",
-  "artifactSource",
-  "connectionId",
-  "groupId",
-  "imageId",
-  "attachmentId",
-  "sessionId",
-  "gitFile",
-  "gitKind",
-  "gitView",
-  ...THREAD_MAIL_SEARCH_PARAMS,
-] as const;
-
-export type PanelLocation =
-  | { panel: "image"; threadId: string; groupId: string; imageId: string }
-  | { panel: "attachment"; threadId: string; attachmentId: string }
-  | { panel: "queue" }
-  | { panel: "chat"; threadId: string }
-  | { panel: "git"; projectId: string }
-  | {
-      panel: "artifacts" | "browser" | "automations" | "computers";
-      threadId?: string;
-    }
-  | {
-      panel: "artifact";
-      artifactId: string;
-      threadId?: string;
-      artifactSource?: "favorite";
-    }
-  | {
-      panel: "terminal" | "desktop" | "dashboard";
-      connectionId: string;
-      sessionId?: string;
-      projectId?: string;
-      threadId?: string;
-    };
-
-export function withoutPanel(params: URLSearchParams) {
-  const next = new URLSearchParams(params);
-  for (const key of PANEL_SEARCH_PARAMS) {
-    next.delete(key);
-  }
-  return next;
+// Register only parameters that replace an owner. A new file, mail selection
+// or device tab must leave its enclosing panel alive.
+export const panelOwnerKeys = {
+  image: ["threadId", "groupId"],
+  chat: ["threadId"],
+  git: ["projectId"],
+  mail: ["threadId"],
+  mails: ["threadId"],
+  "mail-batch": ["threadId"],
+  browser: ["threadId"],
+  artifacts: ["threadId"],
+  artifact: ["threadId", "artifactId", "artifactSource"],
+  attachment: ["threadId", "attachmentId"],
+  computers: ["threadId"],
+  automations: ["threadId"],
+  queue: [],
+  terminal: ["connectionId", "projectId"],
+  desktop: ["connectionId", "projectId"],
+  dashboard: ["connectionId", "projectId"],
+} as const;
+export function isPanel(id: string | null): id is keyof typeof panelOwnerKeys {
+  return id !== null && Object.hasOwn(panelOwnerKeys, id);
 }
+
 export function panelParams(
   params: URLSearchParams,
-  location: PanelLocation | null,
+  fields: { type: keyof typeof panelOwnerKeys } & Record<
+    string,
+    string | undefined
+  >,
 ) {
   const next = withoutPanel(params);
-  if (location) {
-    for (const [key, value] of Object.entries(location)) {
-      if (value !== undefined) {
-        next.set(key, value);
-      }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) {
+      next.set("pnl_" + key, value);
     }
   }
   return next;
 }
 
 export function sideChatId(params: URLSearchParams) {
-  return params.get("panel") === "chat" ? params.get("threadId") : null;
+  return params.get("pnl_type") === "chat" ? params.get("pnl_threadId") : null;
 }
 export const sideChatId$ = computed((get) => {
-  return sideChatId(get(searchParams$));
+  return sideChatId(get(panelSearchParams$));
 });
-
-export const commitPanel$ = command(({ get, set }, next: URLSearchParams) => {
-  const params = get(searchParams$);
-  if (
-    PANEL_SEARCH_PARAMS.every((key) => {
-      return next.get(key) === params.get(key);
-    })
-  ) {
-    return;
-  }
-  set(updateSearchParams$, next, get(historyState$), get(hash$));
-});
-
-export const changePanel$ = command(
-  ({ get, set }, location: PanelLocation | null) => {
-    set(commitPanel$, panelParams(get(searchParams$), location));
-  },
-);

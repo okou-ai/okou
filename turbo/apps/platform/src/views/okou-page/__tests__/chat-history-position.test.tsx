@@ -565,7 +565,7 @@ test("Only the updated conversation gains a message when startup warms two open 
   );
   const options = {
     ...ws.pageOptions,
-    path: "/chats/" + stable.id + "?panel=chat&threadId=" + changed.id,
+    path: "/chats/" + stable.id + "?pnl_type=chat&pnl_threadId=" + changed.id,
   };
   const original = createTestRuntime(context);
   await setupPage({ ...options, context: original });
