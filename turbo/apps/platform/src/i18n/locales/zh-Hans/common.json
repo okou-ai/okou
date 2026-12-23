@@ -5677,6 +5677,12 @@
         "codexGroup": "你的 ChatGPT 套餐",
         "codexPlans": "Plus、Pro 或 Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "账号",
+          "plan": "套餐",
+          "remaining": "剩余额度",
+          "resets": "重置次数"
+        },
         "connect": "连接",
         "connectAccount": "连接账号",
         "creditsBalance": "{{value}} {{provider}} 积分",

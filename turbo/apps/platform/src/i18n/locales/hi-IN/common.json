@@ -5706,6 +5706,12 @@
         "codexGroup": "आपका ChatGPT प्लान",
         "codexPlans": "Plus, Pro या Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "खाता",
+          "plan": "प्लान",
+          "remaining": "शेष कोटा",
+          "resets": "रीसेट"
+        },
         "connect": "कनेक्ट करें",
         "connectAccount": "खाता कनेक्ट करें",
         "creditsBalance": "{{value}} {{provider}} क्रेडिट",

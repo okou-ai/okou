@@ -5761,6 +5761,12 @@
         "codexGroup": "Il tuo piano ChatGPT",
         "codexPlans": "Plus, Pro o Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "Account",
+          "plan": "Piano",
+          "remaining": "Quota residua",
+          "resets": "Ripristini"
+        },
         "connect": "Collega",
         "connectAccount": "Collega account",
         "creditsBalance": "{{value}} crediti {{provider}}",
