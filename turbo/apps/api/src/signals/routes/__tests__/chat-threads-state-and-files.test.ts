@@ -70,7 +70,10 @@ import {
 } from "./helpers/chat-events-fixture";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
-import { countPublishedTo } from "./helpers/realtime-publications";
+import {
+  countPublishedTo,
+  publishedChannelMessages,
+} from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const SESSION_HEADERS = Object.freeze({
@@ -917,6 +920,9 @@ describe("chat indicator realtime signal", () => {
       };
       const sessionId = `claude-session-${launched.runId}`;
 
+      expect(
+        publishedChannelMessages(context.mocks, "chatRunFinished"),
+      ).toStrictEqual([]);
       context.mocks.ably.channelGet.mockClear();
       context.mocks.ably.publish.mockClear();
 
@@ -959,6 +965,9 @@ describe("chat indicator realtime signal", () => {
         }),
       ).toBe(0);
 
+      expect(
+        publishedChannelMessages(context.mocks, "chatRunFinished"),
+      ).toStrictEqual([]);
       context.mocks.ably.channelGet.mockClear();
       context.mocks.ably.publish.mockClear();
 
@@ -982,6 +991,11 @@ describe("chat indicator realtime signal", () => {
           topic: "chatIndicatorsChanged",
         }),
       ).toBe(1);
+      expect(
+        publishedChannelMessages(context.mocks, "chatRunFinished"),
+      ).toStrictEqual([
+        { channel: userOrgChannel, payload: { threadId: launched.threadId } },
+      ]);
       const completedRun = await runs.readThreadRunOutcome(
         actor,
         launched.threadId,

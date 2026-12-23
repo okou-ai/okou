@@ -8,8 +8,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { setupPage } from "../../../__tests__/page-helper.ts";
-import { mockNow, mockMonotonicNow } from "../../../lib/time.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import {
@@ -18,12 +17,12 @@ import {
 } from "./chat-continuity-test-helpers.ts";
 import { threadLinkByTitle } from "./sidebar-test-helpers.tsx";
 const context = testContext();
-function feeds(...others: ReturnType<typeof chatListThread>[]) {
+function feeds() {
   const thread = chatListThread(17, "Release review");
   const witness = chatListThread(18, "Build in progress");
   const { pageOptions } = installContinuityWorkspace(context, {
     caseId: 917,
-    threads: [thread, witness, ...others],
+    threads: [thread, witness],
   });
   return {
     thread,
@@ -40,84 +39,96 @@ function feeds(...others: ReturnType<typeof chatListThread>[]) {
 const notify = () => {
   return context.mocks.ably.trigger("chatIndicatorsChanged", {});
 };
-test("sidebar-controls-010 Newly running chats warm separately while the unread badge keeps updating", async () => {
-  const other = chatListThread(19, "Second review");
-  const { thread, witness, start } = feeds(other);
-  let utc = Date.UTC(2026, 7, 20);
-  mockNow(() => {
-    return utc;
-  }, context.signal);
-  let monotonic = 8000;
-  mockMonotonicNow(() => {
-    return monotonic;
-  }, context.signal);
-  let status: "unread" | "active" = "unread";
-  const startup = context.mocks.deferred<string[]>();
-  const activationBodies: string[][] = [];
+test("sidebar-controls-010 A finished chat opens from cache while badges refresh independently", async () => {
+  const { thread, witness, start } = feeds();
+  const rows = mockChatEventRows(
+    normalizeMockChatEvents(
+      [
+        {
+          role: "user" as const,
+          content: "Review the release",
+          seqId: 1,
+          runId: crypto.randomUUID(),
+          id: crypto.randomUUID(),
+          createdAt: "2026-09-16T10:12:00Z",
+        },
+      ],
+      thread.id,
+    ),
+  );
+  let running = false;
+  const startup = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
+  const started = context.mocks.deferred<void>();
+  const nextFinish = context.mocks.deferred<void>();
   context.mocks.api(
     chatThreadEventsContract.catchUp,
     async ({ body, respond }) => {
-      const ids = body.map(([id]) => {
-        return id;
-      });
-      if (status === "active") {
-        activationBodies.push(ids);
-        await release.promise;
-      } else if (!startup.settled()) {
-        startup.resolve(ids.sort());
+      const events = Object.fromEntries(
+        body.map(([id]) => {
+          return [id, []];
+        }),
+      );
+      if (!startup.settled()) {
+        startup.resolve();
+      } else if (Object.hasOwn(events, thread.id)) {
+        if (!started.settled()) {
+          started.resolve();
+          await release.promise;
+          return respond(200, {
+            events: { ...events, [thread.id]: rows },
+            notFoundThreads: [],
+          });
+        }
+        if (!nextFinish.settled()) {
+          nextFinish.resolve();
+        }
       }
-      return respond(200, {
-        events: Object.fromEntries(
-          ids.map((id) => {
-            return [id, []];
-          }),
-        ),
-        notFoundThreads: [],
-      });
+      return respond(200, { events, notFoundThreads: [] });
     },
   );
   context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
     return respond(200, {
-      threads: {
-        [thread.id]: status,
-        [witness.id]: "active",
-        ...(status === "active" ? { [other.id]: "active" as const } : {}),
-      },
-      unreadAt: status === "unread" ? { [thread.id]: thread.updatedAt } : {},
+      threads: running ? { [witness.id]: "active" } : {},
+      unreadAt: {},
     });
   });
   await start();
   await screen.findByText(thread.title!);
-  const link = threadLinkByTitle(thread.title!);
-  await waitFor(() => {
-    return expect(link).toHaveAccessibleName("Release review Unread");
-  });
-  await expect(startup.promise).resolves.toStrictEqual(
-    [thread.id, witness.id, other.id].sort(),
-  );
+  await startup.promise;
   try {
-    status = "active";
+    context.mocks.ably.trigger("chatRunFinished", { threadId: thread.id });
+    await started.promise;
+    running = true;
     notify();
     await waitFor(() => {
-      return expect(link).toHaveAccessibleName("Release review Running");
-    });
-    await waitFor(() => {
-      expect(activationBodies).toContainEqual([thread.id]);
-      expect(activationBodies).toContainEqual([other.id]);
-    });
-    for (const ids of activationBodies) {
-      expect([[thread.id], [other.id]]).toContainEqual(ids);
-    }
-    utc += 60_000;
-    monotonic += 60_000;
-    status = "unread";
-    notify();
-    await waitFor(() => {
-      return expect(link).toHaveAccessibleName("Release review Unread");
+      return expect(
+        threadLinkByTitle("Build in progress"),
+      ).toHaveAccessibleName("Build in progress Running");
     });
   } finally {
     release.resolve();
+  }
+  context.mocks.ably.trigger("chatRunFinished", { threadId: thread.id });
+  await nextFinish.promise;
+
+  // Withhold fresh history so only the background catch-up can supply the message.
+  const remote = context.mocks.deferred<void>();
+  context.mocks.api(chatThreadEventsContract.rows, async ({ respond }) => {
+    await remote.promise;
+    return respond(200, {
+      rows: [],
+      cursor: { lastEventId: rows[0].id, lastSeqId: rows[0].seqId },
+      hasMore: false,
+    });
+  });
+  try {
+    click(threadLinkByTitle("Release review"));
+    await expect(
+      screen.findByText("Review the release"),
+    ).resolves.toBeInTheDocument();
+  } finally {
+    remote.resolve();
   }
 });
 test("sidebar-controls-012 A burst received during an unsuccessful leading refresh still exposes the latest unread chat", async () => {
