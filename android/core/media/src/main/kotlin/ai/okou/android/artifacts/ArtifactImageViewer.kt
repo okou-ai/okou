@@ -609,7 +609,7 @@ fun ViewerOverflowMenu(
             modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
         ) {
             Icon(
-                painterResource(R.drawable.okou_ic_more_vert),
+                painterResource(UiR.drawable.okou_ic_more_vert),
                 stringResource(label),
                 Modifier.size(24.dp),
             )

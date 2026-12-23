@@ -76,7 +76,7 @@ internal fun ColumnScope.TerminalViewer(
             enabled = controlling,
         )
         ViewerIcon(
-            R.drawable.okou_ic_terminal,
+            UiR.drawable.okou_ic_terminal,
             R.string.computer_viewer_sessions,
             { panel = true },
             enabled = shells != null && !state.pending,

@@ -77,7 +77,7 @@ fun zipArchiveSummaryText(index: ZipArchiveIndex): String {
 @DrawableRes
 internal fun ZipArchiveEntry.iconRes(): Int =
     if (isEncrypted) {
-        R.drawable.okou_ic_lock
+        UiR.drawable.okou_ic_lock
     } else {
         when (kind) {
             ZipEntryKind.Image -> UiR.drawable.okou_ic_image
