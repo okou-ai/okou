@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.49.0](https://github.com/okou-ai/okou/compare/desktop-v1.48.0...desktop-v1.49.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** run chrome profile commands through agent-browser ([#58899](https://github.com/okou-ai/okou/issues/58899)) ([484a72d](https://github.com/okou-ai/okou/commit/484a72d62f56a4417515a81db849bd3217475928))
+
 ## [1.48.0](https://github.com/okou-ai/okou/compare/desktop-v1.47.0...desktop-v1.48.0) (2026-12-23)
 
 
