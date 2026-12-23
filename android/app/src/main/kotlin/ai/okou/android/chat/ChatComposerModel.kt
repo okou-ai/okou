@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
@@ -99,6 +100,35 @@ internal constructor(
     internal fun isVoiceAuthorized(): Boolean = connection.current()
 
     internal fun sentVoiceSeconds(fileId: String): Int? = owner.sentVoiceSeconds(fileId)
+
+    internal val skillContext
+        get() = mentionSource?.chats
+
+    internal fun currentSkillWorkspace(target: ComposerTarget): String? {
+        if (!connection.canUseRemote()) return null
+        return skillContext?.value?.skillWorkspace(target, uiState.value.entry(target))
+    }
+
+    internal suspend fun readSkills(projectId: String): ComposerSkills =
+        try {
+            val result = connection.service.workspaceSkills(projectId)
+            if (result.workspaceId != projectId) throw ApiFailure.IncompatibleResponse()
+            val skills =
+                result.skills.map {
+                    ComposerMentionTarget.WorkspaceSkill(
+                        projectId,
+                        it.name,
+                        it.path,
+                        it.scope.name.lowercase(),
+                    )
+                }
+            if (!skills.all { it.isValidMention() }) throw ApiFailure.IncompatibleResponse()
+            ComposerSkills.Loaded(skills.distinct())
+        } catch (failure: ApiFailure) {
+            if (connection.current() && failure.isWorkspaceSessionFailure())
+                connection.onFailure(failure)
+            ComposerSkills.Failed
+        }
 
     internal fun reportVoiceFailure(error: Exception): Boolean {
         if (!connection.current() || !error.isWorkspaceSessionFailure()) return false

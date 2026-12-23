@@ -361,6 +361,7 @@ export const getProjectSkills$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly projectId: string;
+      readonly includeShadowed?: boolean;
     },
     signal: AbortSignal,
   ): Promise<
@@ -411,7 +412,20 @@ export const getProjectSkills$ = command(
       status: "ok",
       projectId: row.projectId,
       revision: `${row.workspaceRevision}:${row.personalRevision}`,
-      skills: mergeWorkspaceSkills(row.workspaceSkills, row.personalSkills),
+      // Explicit references can address both scopes. Name-only project commands
+      // still resolve to the workspace override.
+      skills: params.includeShadowed
+        ? [
+            ...row.workspaceSkills.map((skill) => ({
+              ...skill,
+              scope: "workspace" as const,
+            })),
+            ...row.personalSkills.map((skill) => ({
+              ...skill,
+              scope: "personal" as const,
+            })),
+          ]
+        : mergeWorkspaceSkills(row.workspaceSkills, row.personalSkills),
     };
   },
 );
@@ -440,6 +454,7 @@ export const getWorkspaceSkills$ = command(
         orgId: params.orgId,
         userId: params.userId,
         projectId: params.workspaceId,
+        includeShadowed: true,
       },
       signal,
     );

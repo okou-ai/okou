@@ -543,6 +543,10 @@ private constructor(
 
     override suspend fun composerDraft(target: ServerDraftTarget) = api.composerDraft(target)
 
+    override suspend fun workspaceSkills(projectId: String) = api.read {
+        workspaceSkills(it, projectId)
+    }
+
     override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
         api.saveComposerDraft(target, text)
 

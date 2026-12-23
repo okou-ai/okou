@@ -160,8 +160,8 @@ quotes exist, and `Send`), keeping the shared composer card frame.
 - Adding a quote focuses and scrolls its note into view; removing a quote
   merges adjacent text gaps (preserving inline mention offsets) and returns to
   the single editor when the last quote is removed. Quote-only drafts are
-  sendable. Mentions, workflows, templates, attachments and dictation target the
-  active editor.
+  sendable. Mentions, workflows, skills, templates, attachments and dictation
+  target the active editor.
 
 ## Draft persistence
 
@@ -412,6 +412,26 @@ precedence over a known rejection.
 
 ## Slash workflow suggestions
 
+In a connected Project, include skills from its authorized workspace list.
+Use the selected destination for New Chat and the chat’s current Project
+for replies. Read on opening a slash query and filter locally. Discard the
+list when the workspace, target editor or visit changes. Keep workflows
+available while skills load or if access fails. Show local text for
+`Loading skills` or `Couldn’t load skills`. Keep `+` actions separate from slash search.
+
+Use the same popup and short-window search for all slash results. Distinguish
+`Workflow`, `Personal skill` and `Workspace skill` even when all three are
+`/review`. Show the slash name in `bodyLarge` above the scope in
+`bodySmall`. Include the full path when needed to distinguish choices in
+the same scope. Let names and paths wrap. Keep each action and its scope in a single accessibility stop.
+
+On tap or keyboard selection, recheck the live target and query. A skill
+replaces only that slash token in the body, a gap or a quote note. Bind its
+workspace, name, scope and path with the [shared inline style](../../../mobile/design/shared/foundations.md#inline-references).
+Keep the destination, surrounding content and editor focus. Workflow selection
+inserts plain text. Opening, selecting and reading never send, run or grant
+access. A typed or pasted command remains text.
+
 Trigger on a single caret inside an ASCII `/` token at start of text or after
 whitespace (ignoring full-width `／`, URLs/paths, or selections). Rank exact →
 prefix → contiguous → fuzzy (`>= 3` chars) matches case-insensitively with
@@ -428,13 +448,14 @@ references, including a skill with the same name as a workflow. A path such
 as `/tmp/build.log` must never trigger a lookup.
 
 - **Popup presentation:** Floating suggestion panel (a title of
-  `Search workflows` or `Workflows` with a `Dismiss suggestions` close button,
+  `Search workflows` or `Workflows`, extended to `Search workflows and skills`
+  or `Workflows and skills` for connected projects, with a `Dismiss suggestions` close button,
   `FloatingControl` fill with no edge, `20dp` card corners, flat with no
   shadow, max `264dp` high, `8dp` above composer / below app bar,
-  [150ms popup motion](../../../mobile/design/shared/motion.md#in-place-transitions)) with `>= 56dp`
-  rows at the `16dp` chat radius (`20dp` workflow icon, `labelLarge` command
-  with SemiBold matches,
-  `bodySmall` `name · purpose`). Status copy: `Loading workflows`, `No
+  [150ms popup motion](../../../mobile/design/shared/motion.md#in-place-transitions)) with `>= 48dp`
+  rows. Workflow rows have a `bodyLarge` title and monospaced `labelMedium`
+  command with SemiBold matches. Show the type in a mixed list and the
+  available description in `bodySmall`. Status copy: `Loading workflows`, `No
 workflows available`, `No matching workflows`, `Workflows are temporarily
 unavailable`. If a full row cannot fit above the composer, open the
   full-screen Workflow picker after IME commit. Tapping replaces the command
@@ -678,6 +699,11 @@ trigger removes it optimistically (`Couldn’t skip the automation.` on failure)
   a rejected message. Verify that neither sends until you dismiss the panel
   and tap again. Reverse the order and verify that the continuation finishes
   while the unsent draft stays in the editor.
+
+- Choose each of three `/review` rows by touch and keyboard. Check the
+  short-window picker, Back, project and editor changes during a read,
+  access loss, same-scope paths and the confirmed skill after a failed send.
+
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body
   saves, including during a late read or write. Check accepted and rejected

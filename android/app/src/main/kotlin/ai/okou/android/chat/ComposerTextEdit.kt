@@ -43,6 +43,11 @@ internal fun ComposerTextEdit.insertTemplate(
     target: ComposerMentionTarget.Template,
 ): ComposerTextEdit = content.insertToken(selection, target.displayToken(), target)
 
+internal fun ComposerInlineContent.insertSkill(
+    token: WorkflowToken,
+    skill: ComposerMentionTarget.WorkspaceSkill,
+): ComposerTextEdit = insertToken(token.range, skill.displayToken(), skill)
+
 private fun ComposerInlineContent.plainWhitespaceAt(index: Int) =
     text.getOrNull(index)?.takeIf { it.isWhitespace() && !mentions.overlaps(index, index + 1) }
 

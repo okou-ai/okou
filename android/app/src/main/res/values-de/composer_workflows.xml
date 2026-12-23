@@ -8,4 +8,12 @@
     <string name="composer_workflow_empty">Keine Workflows verfügbar</string>
     <string name="composer_workflow_no_match">Keine passenden Workflows</string>
     <string name="composer_workflow_read_failed">Workflows sind vorübergehend nicht verfügbar</string>
+    <string name="composer_slash_title">Workflows und Skills</string>
+    <string name="composer_slash_search">Workflows und Skills suchen</string>
+    <string name="composer_slash_workflow">Workflow</string>
+    <string name="composer_personal_skill">Persönlicher Skill</string>
+    <string name="composer_workspace_skill">Arbeitsbereich-Skill</string>
+    <string name="composer_skills_loading">Skills werden geladen</string>
+    <string name="composer_skills_failed">Skills konnten nicht geladen werden</string>
+    <string name="composer_slash_no_match">Keine passenden Workflows oder Skills</string>
 </resources>

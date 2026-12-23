@@ -8,4 +8,12 @@
     <string name="composer_workflow_empty">No hay flujos de trabajo disponibles</string>
     <string name="composer_workflow_no_match">No hay flujos de trabajo coincidentes</string>
     <string name="composer_workflow_read_failed">Los flujos de trabajo no están disponibles temporalmente</string>
+    <string name="composer_slash_title">Flujos de trabajo y habilidades</string>
+    <string name="composer_slash_search">Buscar flujos de trabajo y habilidades</string>
+    <string name="composer_slash_workflow">Flujo de trabajo</string>
+    <string name="composer_personal_skill">Habilidad personal</string>
+    <string name="composer_workspace_skill">Habilidad del espacio de trabajo</string>
+    <string name="composer_skills_loading">Cargando habilidades</string>
+    <string name="composer_skills_failed">No se pudieron cargar las habilidades</string>
+    <string name="composer_slash_no_match">No se encontraron flujos de trabajo ni habilidades</string>
 </resources>

@@ -588,7 +588,9 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
                     onDismiss = { visible = false },
                     alwaysFullScreen = true,
                 ) {
-                    ComposerWorkflowPickerContent(catalog, state) { selected = it }
+                    ComposerWorkflowPickerContent(catalog, state) {
+                        selected = (it as WorkflowMatch).workflow
+                    }
                 }
             }
         }

@@ -152,6 +152,28 @@ data class ProjectRecord(
 )
 
 @Serializable
+enum class WorkspaceSkillsSkillsItemScope {
+    @SerialName("workspace") WORKSPACE,
+    @SerialName("personal") PERSONAL,
+}
+
+@Serializable
+data class WorkspaceSkillsSkillsItem(
+    val `name`: String,
+    val `description`: String?,
+    val `argumentHint`: String?,
+    val `path`: String,
+    val `scope`: WorkspaceSkillsSkillsItemScope,
+)
+
+@Serializable
+data class WorkspaceSkills(
+    val `workspaceId`: String,
+    val `revision`: String,
+    val `skills`: List<WorkspaceSkillsSkillsItem>,
+)
+
+@Serializable
 data class MoveThreadToProjectRequest(
     val `eventId`: String,
     val `projectId`: String?,
