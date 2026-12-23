@@ -441,7 +441,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 }
                 val fullLoading = string(MediaR.string.artifact_image_loading)
                 waitOne(hasTestTag("inline_image_loading"))
-                text(fullLoading, useUnmergedTree = true).assertDoesNotExist()
+                unmergedText(fullLoading).assertDoesNotExist()
                 desc("Diagram")
                     .assert(
                         stateDesc(fullLoading),
@@ -706,7 +706,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             assertMissing(desc(imageActions), text(viewSource))
             showVisit("denied-doc", "Denied doc", ArtifactKind.File, accessDenied)
             desc(moreActions).assertDoesNotExist()
-            compose.onNodeWithText(viewSource).assertDoesNotExist()
+            text(viewSource).assertDoesNotExist()
         }
     }
 

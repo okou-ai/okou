@@ -38,7 +38,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -286,7 +285,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
     private fun openArchiveMenu() {
         toolbarMore().performClick()
         waitText(str(MediaR.string.artifact_save))
-        compose.onNodeWithContentDescription(str(MediaR.string.artifact_share_file)).assertExists()
+        desc(str(MediaR.string.artifact_share_file)).assertExists()
     }
 
     private fun assertArchiveExportWithoutOpen() {

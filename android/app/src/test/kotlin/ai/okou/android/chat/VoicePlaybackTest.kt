@@ -176,7 +176,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             awaitPlaying(first)
             advance(300)
             val loading = voiceLoading()
-            val pause = compose.onNode(loading).assertExists()
+            val pause = node(loading).assertExists()
             assertEquals(bounds, pause.getUnclippedBoundsInRoot())
             compose.runOnIdle { checkNotNull(players.current).emitReady(5_000L) }
             node(loading).assertDoesNotExist()
@@ -250,9 +250,9 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             awaitPlaying(first)
             advance(300)
             val loading = voiceLoading()
-            compose.onNode(loading).assertExists()
+            node(loading).assertExists()
             compose.runOnIdle { interactive.value = false }
-            node(loading, useUnmergedTree = true).assertDoesNotExist()
+            unmergedNode(loading).assertDoesNotExist()
             assertEquals(0, players.activeCount)
             compose.runOnIdle { interactive.value = true }
             node(loading).assertDoesNotExist()

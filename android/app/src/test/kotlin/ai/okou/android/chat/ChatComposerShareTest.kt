@@ -10,11 +10,8 @@ import android.content.ClipDescription
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.ProviderInfo
-import android.database.Cursor
-import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Process
-import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModelStore
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
@@ -115,21 +112,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             val oversized = Uri.parse("content://com.external.big/video.mp4")
             registerStubProvider(
                 "com.external.big",
-                object : StubContentProvider() {
-                    override fun query(
-                        uri: Uri,
-                        projection: Array<out String>?,
-                        selection: String?,
-                        selectionArgs: Array<out String>?,
-                        sortOrder: String?,
-                    ): Cursor =
-                        MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
-                            .apply {
-                                addRow(arrayOf<Any>("video.mp4", MaxChatAttachmentBytes + 1))
-                            }
-
-                    override fun getType(uri: Uri) = "video/mp4"
-                },
+                AttachmentMetadataProvider("video/mp4", "video.mp4", MaxChatAttachmentBytes + 1),
             )
 
             val composer = openIdle(model, ComposerTarget())

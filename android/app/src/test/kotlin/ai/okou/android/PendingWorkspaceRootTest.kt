@@ -18,8 +18,6 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.AssistantRecoveryService
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatCheckpoint
 import ai.okou.android.chat.ChatComposerService
@@ -27,7 +25,6 @@ import ai.okou.android.chat.ChatCursor
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConversationHistorySync
-import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
@@ -35,6 +32,7 @@ import ai.okou.android.chat.SearchRead
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.cursor
 import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.chat.stubAttachmentService
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.updates.R as UpdatesR
@@ -78,7 +76,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpRect
 import androidx.lifecycle.Lifecycle
-import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -277,21 +274,12 @@ open class FreshWorkspaceAccessApplication : PendingWorkspaceApplication() {
         composerService =
             object : ChatComposerService by TestChatComposerService() {
                 override val attachmentService =
-                    object : ChatAttachmentService {
-                        override suspend fun uploadChatAttachment(
-                            file: File,
-                            attachment: DraftChatAttachment,
-                            progress: (Long) -> Unit,
-                        ) = error("Unexpected upload")
-
-                        override suspend fun saveAttachmentDraft(
-                            target: ServerDraftTarget,
-                            text: String,
-                            attachments: List<ChatAttachmentReference>,
-                        ) {
+                    stubAttachmentService(
+                        upload = { _, _ -> error("Unexpected upload") },
+                        save = { target, text, attachments ->
                             drafts[target] = plainDraftDocument(text, attachments)
-                        }
-                    }
+                        },
+                    )
 
                 override suspend fun newChatReady() = true
 
@@ -461,7 +449,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         assertMissing(text("Loading chats…"))
         filter.assertIsEnabled()
         openFilter("Archived")
-        filter.assert(hasState("Archived"))
+        filter.assert(stateDesc("Archived"))
         openFilter("Chats")
         text(CACHED_CHAT).assertIsDisplayed()
         filter.performClick()

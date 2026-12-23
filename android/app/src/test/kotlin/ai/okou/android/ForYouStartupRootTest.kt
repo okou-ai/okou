@@ -269,8 +269,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
             compose.waitUntil(10_000) { requestGate.started.count == 0L }
             text(FIRST_SUGGESTION_TITLE).assertIsDisplayed()
             tag("for_you_dismiss").assertIsNotEnabled()
-            compose
-                .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+            node(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
                 .assertDoesNotExist()
         }
         waitExists(hasText(NEXT_SUGGESTION_TITLE))

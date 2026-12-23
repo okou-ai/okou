@@ -544,7 +544,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
                 )
             val bounds = labels.map { id ->
                 val label = compose.activity.getString(id)
-                val node = text(label, useUnmergedTree = true).assertIsDisplayed()
+                val node = unmergedText(label).assertIsDisplayed()
                 val layout = node.textLayoutResult()
                 assertFalse("$label overflowed vertically", layout.didOverflowHeight)
                 for (line in 0 until layout.lineCount) {
@@ -1188,8 +1188,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         )
         resultText("Top match").assertIsDisplayed()
         text("GitHub").assertIsDisplayed().performClick()
-        text("Connector").assertIsDisplayed()
-        text("Personal Git").assertIsDisplayed()
+        assertDisplayed("Connector", "Personal Git")
         desc("View all Artifacts").performScrollTo().assertIsDisplayed()
         resultText("Artifacts").assert(hasCount("At least 1 results"))
         // A promoted match still counts in its own kind's heading.
@@ -1338,7 +1337,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             loading.assertIsDisplayed()
             val chat = confirmedChat(id = hit.threadId)
             updateFrame { chats = chatState(chat, confirmedAt = 2) }
-            text(hit.content, useUnmergedTree = true).assertIsDisplayed()
+            unmergedText(hit.content).assertIsDisplayed()
             loading.assertDoesNotExist()
         }
     }
@@ -1370,8 +1369,8 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             ),
         )
         fun heading(label: String) = resultText(label).bounds()
-        val label = text("Searching messages…", useUnmergedTree = true).bounds()
-        val title = text("Launch brief", useUnmergedTree = true).bounds()
+        val label = unmergedText("Searching messages…").bounds()
+        val title = unmergedText("Launch brief").bounds()
         assertEquals(title.left, label.left)
         assertTrue(clickableText("Launch plan").bounds().bottom <= heading("Messages").top)
         assertTrue(heading("Messages").bottom <= label.top)

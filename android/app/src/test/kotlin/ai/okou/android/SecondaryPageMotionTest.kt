@@ -313,8 +313,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 
         duringExit(trigger = { desc("Back to artifacts").performClick() }) {
             text(body, substring = true, useUnmergedTree = true).assertExists()
-            tag("artifact_preview_title", useUnmergedTree = true)
-                .assertTextEquals(fixture.summary.title)
+            unmergedTag("artifact_preview_title").assertTextEquals(fixture.summary.title)
         }
         text(fixture.summary.title).assertIsDisplayed()
     }
@@ -354,7 +353,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         assertTrue("Expected artifact preview to scroll, saw $scrolledOffset", scrolledOffset > 0f)
 
         openSource()
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        waitExists(hasTestTag("conversation"))
         desc("Back to artifact preview").performClick()
         awaitText("Section 1: launch readiness note", partial = true)
         assertEquals(scrolledOffset, scrollOffset(), 1f)

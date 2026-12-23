@@ -5,11 +5,8 @@ import ai.okou.android.artifacts.LocalFilePreviewKind
 import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.localFilePreviewKind
 import ai.okou.android.completeOnExit
-import android.database.Cursor
-import android.database.MatrixCursor
 import android.graphics.Bitmap
 import android.net.Uri
-import android.provider.OpenableColumns
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -442,28 +439,9 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         size: Long? = null,
         failure: RuntimeException? = null,
     ) {
-        val provider =
-            object : StubContentProvider() {
-                override fun query(
-                    uri: Uri,
-                    projection: Array<out String>?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                    sortOrder: String?,
-                ): Cursor {
-                    failure?.let { throw it }
-                    return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
-                        .apply { addRow(arrayOf<Any?>(displayName, size)) }
-                }
-
-                override fun getType(uri: Uri): String? {
-                    failure?.let { throw it }
-                    return type
-                }
-
-                override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? =
-                    streamTypes
-            }
-        registerStubProvider(authority, provider)
+        registerStubProvider(
+            authority,
+            AttachmentMetadataProvider(type, displayName, size, streamTypes, failure),
+        )
     }
 }

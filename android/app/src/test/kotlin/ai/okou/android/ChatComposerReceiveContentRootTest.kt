@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.chat.AttachmentMetadataProvider
 import ai.okou.android.chat.ChatAttachmentPicker
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
@@ -13,12 +14,11 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerMentionTarget
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ComposerTextController
-import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.MentionToken
 import ai.okou.android.chat.ServerDraftTarget
-import ai.okou.android.chat.StubContentProvider
 import ai.okou.android.chat.insertMention
 import ai.okou.android.chat.replaceSelection
+import ai.okou.android.chat.stubAttachmentService
 import ai.okou.android.entry.PendingComposerEntry
 import ai.okou.android.entry.PendingComposerEntryKind
 import ai.okou.android.state.JournalEditor
@@ -27,11 +27,8 @@ import android.content.ClipDescription
 import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.ProviderInfo
-import android.database.Cursor
-import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Looper
-import android.provider.OpenableColumns
 import android.view.DragEvent
 import android.view.InputDevice
 import android.view.KeyCharacterMap
@@ -63,7 +60,6 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -73,7 +69,6 @@ import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
-import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -266,7 +261,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         compose.onNode(hasText("New Message") and hasClickAction()).performClick()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
-        return compose.onNodeWithTag("message_input").assertIsDisplayed().apply {
+        return tag("message_input").assertIsDisplayed().apply {
             performClick()
             if (draft != null) performTextInput(draft)
         }
@@ -778,25 +773,17 @@ private fun stubComposerService(withAttachments: Boolean): ChatComposerService =
         override val attachmentService: ChatAttachmentService? =
             if (!withAttachments) null
             else
-                object : ChatAttachmentService {
-                    override suspend fun uploadChatAttachment(
-                        file: File,
-                        attachment: DraftChatAttachment,
-                        progress: (Long) -> Unit,
-                    ): ChatAttachmentReference =
+                stubAttachmentService(
+                    upload = { _, attachment ->
                         ChatAttachmentReference(
                             "id-${attachment.key}",
                             attachment.filename,
                             attachment.contentType,
                             attachment.size,
                         )
-
-                    override suspend fun saveAttachmentDraft(
-                        target: ServerDraftTarget,
-                        text: String,
-                        attachments: List<ChatAttachmentReference>,
-                    ) = Unit
-                }
+                    },
+                    save = { _, _, _ -> },
+                )
 
         override suspend fun newChatReady(): Boolean = true
 
@@ -910,21 +897,7 @@ internal fun registerTestContentProvider(
     contentResolver: ContentResolver = context.contentResolver,
 ): Uri {
     val uri = Uri.parse("content://$authority/$path")
-    val provider =
-        object : StubContentProvider() {
-            override fun query(
-                uri: Uri,
-                projection: Array<out String>?,
-                selection: String?,
-                selectionArgs: Array<out String>?,
-                sortOrder: String?,
-            ): Cursor =
-                MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
-                    addRow(arrayOf<Any?>(displayName, bytes.size.toLong()))
-                }
-
-            override fun getType(uri: Uri): String? = mimeType
-        }
+    val provider = AttachmentMetadataProvider(mimeType, displayName, bytes.size.toLong())
     provider.attachInfo(context, ProviderInfo().apply { this.authority = authority })
     ShadowContentResolver.registerProviderInternal(authority, provider)
     shadowOf(contentResolver).registerInputStream(uri, bytes.inputStream())

@@ -910,16 +910,12 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
             renderArtifactPreview({ preview }, target = { target }, documentActions = actions)
         awaitTextNode("Diagram source")
         awaitTextNode("Couldn’t render this diagram")
-        val forbiddenLabels =
-            listOf(
-                "Kotlin",
-                "Diagram",
-                "Table",
-                "Diagram source",
-                "Couldn’t render this diagram",
-                "Showing 12 / 16 lines",
-                "View full code",
+        fun assertCleanText(text: String) =
+            assertSelectionContent(
+                text,
+                listOf("Document intro.", "Column", "Status", "Build", "Green", "Document outro."),
             )
+
         fun selectAllMenu(): List<TextContextMenuItem> {
             text("Document intro.").performScrollTo().performTouchInput { longClick() }
             waitMainIdle(5_000) { provider.dataProvider != null }

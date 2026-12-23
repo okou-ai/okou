@@ -169,10 +169,9 @@ internal abstract class TextSelectionFixture : ActivityFileFixture() {
         val forbiddenLabels =
             listOf(
                 "Kotlin",
-                "Mermaid",
+                "Diagram",
                 "Table",
-                "Show source",
-                "Hide source",
+                "Diagram source",
                 "Couldn’t render this diagram",
                 "Showing 12 / 16 lines",
                 "View full code",
@@ -954,29 +953,19 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             )
         awaitText("Diagram source")
         awaitText("Couldn’t render this diagram")
-        val expectedContent =
-            listOf("Intro paragraph.", "Metric", "Value", "Latency", "42ms", "Outro paragraph.")
-        val forbiddenLabels =
-            listOf(
-                "Kotlin",
-                "Diagram",
-                "Table",
-                "Diagram source",
-                "Couldn’t render this diagram",
-                "Showing 12 / 16 lines",
-                "View full code",
+        fun assertCleanSelection(selected: String) =
+            assertSelectionContent(
+                selected,
+                listOf(
+                    "Intro paragraph.",
+                    "Metric",
+                    "Value",
+                    "Latency",
+                    "42ms",
+                    "Outro paragraph.",
+                ),
             )
-        fun assertCleanSelection(selected: String) {
-            for (token in expectedContent) {
-                assertTrue("Expected '$token' in: $selected", selected.contains(token))
-            }
-            for (label in forbiddenLabels) {
-                assertFalse(
-                    "Control label '$label' leaked into: $selected",
-                    selected.contains(label),
-                )
-            }
-        }
+
         // Control labels themselves cannot start a text selection toolbar.
         for (controlText in
             listOf("Kotlin", "Diagram", "Couldn’t render this diagram", "Showing 12 / 16 lines")) {

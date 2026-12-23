@@ -42,7 +42,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
@@ -117,7 +116,7 @@ internal class ChatListViewportTest : ComposeRuleFixture {
                 (0 until buttonPixels.height).any { y -> buttonPixels[x, y].matches(content) }
             },
         )
-        val viewport = compose.onNodeWithTag("viewport")
+        val viewport = tag("viewport")
         val buttonBounds = action.getUnclippedBoundsInRoot()
         val viewportBounds = viewport.getUnclippedBoundsInRoot()
         val pixels = viewport.captureToImage().toPixelMap()
@@ -156,9 +155,9 @@ internal class ChatListViewportTest : ComposeRuleFixture {
                 }
             }
         }
-        val rows = compose.onNodeWithTag("rows")
-        val row = compose.onNodeWithText("Chat 19")
-        val feedback = compose.onNodeWithTag("feedback")
+        val rows = tag("rows")
+        val row = text("Chat 19")
+        val feedback = tag("feedback")
         rows.performScrollToIndex(if (floatingAction) 19 else 20)
         val rowBounds = row.displayedBounds()
         val feedbackBottom =
@@ -167,7 +166,7 @@ internal class ChatListViewportTest : ComposeRuleFixture {
                     .onNode(hasText("New Message") and hasClickAction())
                     .getUnclippedBoundsInRoot()
                     .top - 8.dp
-            else compose.onNodeWithTag("viewport").getUnclippedBoundsInRoot().bottom - 8.dp
+            else tag("viewport").getUnclippedBoundsInRoot().bottom - 8.dp
         for (height in listOf(48.dp, 100.dp, 0.dp)) {
             compose.runOnIdle { feedbackHeight.value = height }
             assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
@@ -200,8 +199,8 @@ internal class ChatListViewportTest : ComposeRuleFixture {
             }
         }
         val action = compose.onNode(hasText("New Message") and hasClickAction())
-        val row = compose.onNodeWithTag("chat_row")
-        val viewport = compose.onNodeWithTag("viewport").getUnclippedBoundsInRoot()
+        val row = tag("chat_row")
+        val viewport = tag("viewport").getUnclippedBoundsInRoot()
         val floating = action.getUnclippedBoundsInRoot()
         assertEquals(114.dp, viewport.right - floating.right)
         assertEquals(16.dp, viewport.bottom - floating.bottom)
@@ -243,20 +242,20 @@ internal class ChatListViewportTest : ComposeRuleFixture {
                 }
             }
         }
-        val rows = compose.onNodeWithTag("rows")
+        val rows = tag("rows")
         rows.performScrollToIndex(29)
-        compose.onNodeWithTag("chat_29").assertIsDisplayed()
+        tag("chat_29").assertIsDisplayed()
         compose.runOnIdle { rowCount.value = 32 }
-        val lastRow = compose.onNodeWithTag("chat_31")
+        val lastRow = tag("chat_31")
         lastRow.assertIsDisplayed()
         compose.runOnIdle { projectCount.value = 160 }
         lastRow.assertIsDisplayed()
         compose.runOnIdle { height.value = 280.dp }
         lastRow.assertIsDisplayed()
-        val action = compose.onNodeWithText("New Message").getUnclippedBoundsInRoot()
+        val action = text("New Message").getUnclippedBoundsInRoot()
         assertTrue(lastRow.getUnclippedBoundsInRoot().bottom < action.top)
         rows.performScrollToIndex(projectCount.value + 8)
-        val visibleRow = compose.onNodeWithTag("chat_8")
+        val visibleRow = tag("chat_8")
         val position = visibleRow.getUnclippedBoundsInRoot().top
         visibleRow.performTouchInput { click(Offset(center.x, 1.dp.toPx())) }
         compose.runOnIdle { assertEquals(8, clickedChat) }

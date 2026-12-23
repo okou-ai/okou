@@ -43,7 +43,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -274,14 +273,14 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
             }
         }
         fun gap() =
-            compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot().top -
+            tag("conversation_reply_actions").getUnclippedBoundsInRoot().top -
                 compose
                     .onNodeWithTag("message_${row.value.message.id}")
                     .getUnclippedBoundsInRoot()
                     .bottom
         assertEquals(12.dp, gap())
         row.value = reply(card, recapEvent(2, "Saved"))
-        compose.onNodeWithText("Saved").assertIsDisplayed()
+        text("Saved").assertIsDisplayed()
         assertEquals(8.dp, gap())
     }
 

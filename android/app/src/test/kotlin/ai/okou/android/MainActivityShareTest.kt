@@ -22,7 +22,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -299,7 +298,7 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
                 hasSetTextAction() and hasText("Second wide share", substring = true),
                 5_000,
             )
-            compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
+            tag("workspace_popup").assertDoesNotExist()
             assertComposerSelectionEnd("First\n\nSecond wide share".length)
             assertNull(checkNotNull(scenario.readyComposer()).draftPreviewVisit)
         }

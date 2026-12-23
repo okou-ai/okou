@@ -117,10 +117,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
                 text(compose.activity.getString(SettingsR.string.settings_license_website))
                     .performScrollTo()
                     .performClick()
-                compose.waitUntilExactlyOneExists(
-                    hasText(compose.activity.getString(UiR.string.browser_unavailable)),
-                    10_000,
-                )
+                waitExists(hasText(compose.activity.getString(UiR.string.browser_unavailable)))
             } finally {
                 android.checkActivities(false)
             }

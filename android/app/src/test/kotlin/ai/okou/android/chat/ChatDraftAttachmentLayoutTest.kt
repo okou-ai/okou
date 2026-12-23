@@ -164,8 +164,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                         ChatComposerField(model, it)
                     }
                 }
-            waitExists(hasContentDescription("To text"))
-            desc("To text").performClick()
+            awaitDescription("To text").performClick()
             text("Preparing text…").assertIsDisplayed()
             val editor = tag("message_input")
             fun height() = editor.fetchSemanticsNode().boundsInRoot.height
@@ -182,7 +181,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 compose
                     .onNode(hasContentDescription("Remove voice draft") and isEnabled())
                     .assertDoesNotExist()
-                compose.mainClock.advanceTimeBy(300)
+                advance(300)
                 desc("Remove voice draft").assertDoesNotExist()
                 val expanded = height()
                 assertTrue(
@@ -237,12 +236,12 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 compose
                     .onNode(hasContentDescription("Remove voice draft") and isEnabled())
                     .assertDoesNotExist()
-                compose.mainClock.advanceTimeBy(300)
+                advance(300)
                 delete.assertDoesNotExist()
                 assertEquals(0f, bounds().height, 0f)
                 show(true)
                 assertIntermediate("opening")
-                compose.mainClock.advanceTimeBy(300)
+                advance(300)
                 assertEquals(full, bounds())
                 delete.assertIsDisplayed()
                 scale.floatValue = 0f
@@ -538,8 +537,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 restoration.emulateSavedInstanceStateRestore()
                 waitExists(hasText("Preview unavailable"))
                 compose.runOnIdle { assertTrue(opened.isEmpty()) }
-                compose
-                    .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+                node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
                     .performSemanticsAction(SemanticsActions.Dismiss)
                 file.performClick()
                 waitIdle(5_000) { opened.isNotEmpty() }
@@ -558,8 +556,8 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 failure = AttachmentFailure.TooLarge,
             )
         withAttachment(oversized, fontScale = 2f) {
-            val filename = compose.onNodeWithText("cover.png", useUnmergedTree = true)
-            val status = compose.onNodeWithText("File exceeds 512 MiB", useUnmergedTree = true)
+            val filename = unmergedText("cover.png")
+            val status = unmergedText("File exceeds 512 MiB")
             assertFalse(status.textLayoutResult().multiParagraph.didExceedMaxLines)
             assertTrue(
                 filename.getUnclippedBoundsInRoot().bottom <= status.getUnclippedBoundsInRoot().top,

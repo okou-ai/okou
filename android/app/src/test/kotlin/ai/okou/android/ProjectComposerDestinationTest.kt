@@ -88,9 +88,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
 
     private fun openProjectDraft(name: String) {
         awaitLabel(name).performSemanticsAction(SemanticsActions.OnLongClick)
-        node(hasText("New chat") and hasAnyAncestor(hasTestTag("workspace_popup")))
-            .assertIsDisplayed()
-            .performClick()
+        node(hasText("New chat") and inTag("workspace_popup")).assertIsDisplayed().performClick()
     }
 
     private fun openNewProjectEditor() {
@@ -177,7 +175,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
                 listOf(name?.let { "Message. Send to $it" } ?: "Message"),
             ),
         )
-        val targetBounds = hint.assertIsDisplayed().bounds()
+        val targetBounds = hint.displayedBounds()
         val cardBounds = card.bounds()
         assertEquals(cardBounds.left, targetBounds.left)
         assertEquals(6f, (cardBounds.top - targetBounds.bottom).value, 1f)
@@ -216,8 +214,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val layout =
             compose
                 .onNode(
-                    hasText("Send to $LongProjectName") and
-                        hasAnyAncestor(hasTestTag("composer_destination")),
+                    hasText("Send to $LongProjectName") and inTag("composer_destination"),
                     useUnmergedTree = true,
                 )
                 .textLayoutResult()
@@ -450,10 +447,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             hint.assertDoesNotExist()
             input.assertContentDescriptionEquals("Message")
             assertMissing("Interviews")
-            compose
-                .onNodeWithContentDescription(current.getString(R.string.voice_record))
-                .assertIsDisplayed()
-                .assertIsEnabled()
+            desc(current.getString(R.string.voice_record)).assertIsDisplayed().assertIsEnabled()
             send.assertIsNotEnabled()
             assertSlowSendShown(eventId)
             input.assertIsEnabled().performTextReplacement("Newer draft")

@@ -640,7 +640,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 compose.mainClock.autoAdvance = false
                 try {
                     clickPickerBack()
-                    compose.mainClock.advanceTimeBy(500)
+                    advance(500)
                     node(saveFailure and inFeedback).shown()
                     compose.onAllNodes(saveNotice).assertCountEquals(1)
                 } finally {

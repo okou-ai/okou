@@ -8,6 +8,7 @@ import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
+import ai.okou.android.assertDisplayed
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorAction
 import ai.okou.android.connectors.ConnectorAuthGrantKind
@@ -526,8 +527,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
             compose.setOkouContent { MailBounceDetails(draft) }
             partialText("three@example.com").assertDoesNotExist()
             text("2 more bounced addresses").performClick()
-            partialText("three@example.com").assertIsDisplayed()
-            partialText("four@example.com").assertIsDisplayed()
+            assertDisplayed(partialText("three@example.com"), partialText("four@example.com"))
             text("Show less").performClick()
             partialText("three@example.com").assertDoesNotExist()
 

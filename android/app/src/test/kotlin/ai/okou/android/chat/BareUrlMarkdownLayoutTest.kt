@@ -6,6 +6,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.assertDisplayed
+import ai.okou.android.assertExists
 import ai.okou.android.inTag
 import ai.okou.android.jsonResponse
 import ai.okou.android.setOkouContent
@@ -167,7 +168,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 "slidesdeck.html" to null,
             )) {
             // Covers and tiles take the last results below the window.
-            compose.onNode(clickableText(title)).performSemanticsAction(SemanticsActions.OnClick)
+            node(clickableText(title)).performSemanticsAction(SemanticsActions.OnClick)
             if (detail != null)
                 compose
                     .onNode(clickableText(title) and hasText(detail, substring = true))
@@ -738,7 +739,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         compose.onNode(result("j0cekeay38.png") and isButtonCard).assertIsDisplayed()
         compose.onNode(hasText("sproutpop-launch-deck") and isButtonCard).assertIsDisplayed()
         assertUnavailableCards(1)
-        compose.onNodeWithText(welcomeDeck).performFirstLinkClick()
+        text(welcomeDeck).performFirstLinkClick()
         assertEquals(1, inlineOpened.size)
     }
 
@@ -869,8 +870,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 node(film).performClick()
                 waitExists(hasContentDescription("Film") and isSelected(), 5_000)
                 text("3/3").assertIsDisplayed()
-                partialText("Before").assertExists()
-                partialText("after").assertExists()
+                assertExists(partialText("Before"), partialText("after"))
             }
         }
     }

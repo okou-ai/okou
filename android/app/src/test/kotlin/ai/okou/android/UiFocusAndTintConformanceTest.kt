@@ -60,9 +60,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -121,8 +119,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 }
             }
         }
-        val host = compose.onNodeWithTag("toolbar_host")
-        val button = compose.onNodeWithContentDescription("Download update")
+        val host = tag("toolbar_host")
+        val button = desc("Download update")
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
             val colors = okouColors(isDark)
@@ -173,9 +171,9 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             forYou = { ForYouEntry(unread = 2L, selected = selected.value, open = {}) },
         )
         val okou = okouColors(dark = false)
-        val row = compose.onNodeWithTag("for_you_entry").assertIsDisplayed()
-        val label = compose.onNodeWithText("For you", useUnmergedTree = true).assertIsDisplayed()
-        val dot = compose.onNodeWithTag("for_you_unread", useUnmergedTree = true)
+        val row = tag("for_you_entry").assertIsDisplayed()
+        val label = unmergedText("For you").assertIsDisplayed()
+        val dot = unmergedTag("for_you_unread")
         val glyph = leadingIconRange(row, label)
         // As the iOS sidebar draws it: a clear row whose selection is the translucent state pill,
         // the hand-heart in the quiet mark grey either way, and the unread dot in sky.
@@ -249,8 +247,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         )
         val okou = okouColors(dark = false)
         val rowTag = hasTestTag("chat_$threadId")
-        val row = compose.onNode(rowTag).assertIsDisplayed()
-        val label = compose.onNodeWithText("Muted draft chat", useUnmergedTree = true)
+        val row = node(rowTag).assertIsDisplayed()
+        val label = unmergedText("Muted draft chat")
         // As on iOS the trailing column draws one mark, muted before draft, and the row still
         // names both states.
         row.assert(
@@ -262,7 +260,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             ),
         )
         val draftMark = hasTestTag("chat_draft_icon") and hasAnyAncestor(rowTag)
-        compose.onNode(draftMark, useUnmergedTree = true).assertDoesNotExist()
+        unmergedNode(draftMark).assertDoesNotExist()
         val statusGlyph = leadingIconRange(row, label)
         fun assertMarks(pixels: PixelMap, expected: Color, state: String) {
             val mark = (pixels.width - 44).coerceAtLeast(0) until pixels.width
@@ -370,26 +368,24 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
     @Test
     fun chatDraftAttachmentCountDrawsRoundedCornerKeyboardFocusOutline() {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Box(Modifier.width(240.dp).background(colors.surface).testTag("draft_summary")) {
-                    ChatDraftAttachmentCount(
-                        attachments =
-                            listOf(
-                                DraftChatAttachment(
-                                    key = "k1",
-                                    filename = "report.pdf",
-                                    contentType = "application/pdf",
-                                    size = 128L,
-                                ),
+        compose.setOkouContent {
+            Box(Modifier.width(240.dp).background(colors.surface).testTag("draft_summary")) {
+                ChatDraftAttachmentCount(
+                    attachments =
+                        listOf(
+                            DraftChatAttachment(
+                                key = "k1",
+                                filename = "report.pdf",
+                                contentType = "application/pdf",
+                                size = 128L,
                             ),
-                        open = {},
-                    )
-                }
+                        ),
+                    open = {},
+                )
             }
         }
-        val host = compose.onNodeWithTag("draft_summary").assertIsDisplayed()
-        val summary = compose.onNodeWithContentDescription("Attachment count 1").assertIsDisplayed()
+        val host = tag("draft_summary").assertIsDisplayed()
+        val summary = desc("Attachment count 1").assertIsDisplayed()
         // At mdpi (1dp = 1px) the 48dp target has a 12dp corner, so its inset focus arc crosses
         // (5, 5), strictly outside any 1..3px rectangular stroke and before the centred icon.
         val cornerArcX = 4..7
@@ -466,7 +462,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             advance(80)
             val opening = icons()
             // The disclosure is a spring: let it come fully to rest before taking its end state.
-            compose.mainClock.advanceTimeBy(1_000)
+            advance(1_000)
             val open = icons()
             toggle(expand = false)
             advance(80)
@@ -531,13 +527,13 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 expandProjects = { setOf(ACTION_COLOR_PROJECT) },
                 selectFilter = { filters += it },
             )
-            val action = compose.onNodeWithText("Show archived chats")
-            val label = compose.onNodeWithText("Show archived chats", useUnmergedTree = true)
+            val action = text("Show archived chats")
+            val label = unmergedText("Show archived chats")
             for (isDark in listOf(false, true)) {
                 compose.runOnIdle { dark.value = isDark }
                 val tokens = okouColors(isDark).tokens
                 val quiet = tokens.mutedForeground
-                compose.onNodeWithText("No chats yet").assertIsDisplayed()
+                text("No chats yet").assertIsDisplayed()
                 action.assertIsDisplayed().assertIsEnabled()
                 assertEquals(quiet, label.textLayoutResult().layoutInput.style.color)
                 action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
@@ -561,14 +557,14 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             newChatEnabled = { enabled.value },
             expandProjects = { setOf(ACTION_COLOR_PROJECT) },
         )
-        compose.onNodeWithText("No chats yet").assertIsDisplayed()
+        text("No chats yet").assertIsDisplayed()
         // No chat was archived from it, so the line stands alone.
-        compose.onNodeWithText("Show archived chats").assertDoesNotExist()
-        val project = compose.onNodeWithText("Research")
+        text("Show archived chats").assertDoesNotExist()
+        val project = text("Research")
         project.performSemanticsAction(SemanticsActions.OnLongClick)
-        compose.onNodeWithText("New chat").assertDoesNotExist()
+        text("New chat").assertDoesNotExist()
         compose.runOnIdle { enabled.value = true }
-        compose.onNodeWithText("New chat").performClick()
+        text("New chat").performClick()
         compose.runOnIdle { assertEquals(listOf<String?>(ACTION_COLOR_PROJECT), chats) }
     }
 
@@ -590,7 +586,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 true
             },
         )
-        val list = compose.onNodeWithTag("chat_list")
+        val list = tag("chat_list")
         val listBounds = list.getUnclippedBoundsInRoot()
         val slotBounds =
             compose.onNodeWithTag("chat_$ACTION_COLOR_CHAT_A").getUnclippedBoundsInRoot()
@@ -607,7 +603,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             // interactive row replaces the inert preview, after Short3 (150ms) has faded ChatRow
             // out completely and brought replacingChat to full opacity.
             repeat(25) {
-                compose.mainClock.advanceTimeByFrame()
+                advanceFrame()
                 if (!hasAny(hasText("No chats yet"))) {
                     lastPreviewPixels = list.captureToImage().toPixelMap()
                 }
@@ -630,7 +626,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 tolerance = EXACT_CHANNEL_TOLERANCE,
             ),
         )
-        compose.onNodeWithText("No chats yet").assertIsDisplayed()
+        text("No chats yet").assertIsDisplayed()
     }
 
     private fun tintTestScheme() =

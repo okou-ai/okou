@@ -291,7 +291,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             compose.waitForCardText("Current plan: Free")
             compose.onApprovalText("Action unavailable").assertIsDisplayed()
             assertMissing(
-                text("presentationPaywallRun", substring = true),
+                partialText("presentationPaywallRun"),
                 text("Compare plans on Web"),
             )
             emitTier("free")
@@ -391,7 +391,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 compose.onAllNodesWithTag("browser-session-card").assertCountEquals(0)
                 compose.runOnIdle { source.value += " " }
                 compose.waitUntilAtLeastOneExists(hasText("Live", substring = true), 5_000)
-                text("Research browser", substring = true).assertIsDisplayed()
+                partialText("Research browser").assertIsDisplayed()
                 tag("browser-session-card").performClick()
                 assertEquals(
                     "${BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",

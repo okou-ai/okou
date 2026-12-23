@@ -63,9 +63,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -118,8 +115,8 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                 }
             }
         }
-        val choiceRow = compose.onNodeWithTag("choice")
-        val settingsRow = compose.onNodeWithTag("setting")
+        val choiceRow = tag("choice")
+        val settingsRow = tag("setting")
         val baselineChoice = choiceRow.getUnclippedBoundsInRoot()
         val baselineSettings = settingsRow.getUnclippedBoundsInRoot()
         assertEquals(56.dp, baselineChoice.bottom - baselineChoice.top)
@@ -127,12 +124,9 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         compose.runOnIdle { fontScale.floatValue = 2f }
         val choiceBounds = choiceRow.getUnclippedBoundsInRoot()
         val settingsBounds = settingsRow.getUnclippedBoundsInRoot()
-        val choiceLabel =
-            compose.onNodeWithText(choice, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val title =
-            compose.onNodeWithText(setting, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val description =
-            compose.onNodeWithText(supporting, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val choiceLabel = unmergedText(choice).getUnclippedBoundsInRoot()
+        val title = unmergedText(setting).getUnclippedBoundsInRoot()
+        val description = unmergedText(supporting).getUnclippedBoundsInRoot()
         assertTrue(choiceBounds.bottom - choiceBounds.top > 56.dp)
         assertTrue(settingsBounds.bottom - settingsBounds.top > 72.dp)
         assertEquals(16.dp, choiceLabel.left - choiceBounds.left)
@@ -248,7 +242,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             list.performScrollToIndex(0)
             compose.waitUntil(5_000) { scroll.value() < initial }
             assertEquals(barBounds, bar.bounds())
-            desc("Back").performClick()
+            clickBack()
             bar.assertDoesNotExist()
             trigger.assertIsFocused()
             compose.runOnIdle { assertTrue(selections.isEmpty()) }
@@ -280,7 +274,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             }
             val firstRow = compose.onNode(hasText(first.label) and isSelectable())
             val secondRow = compose.onNode(hasText(second.label) and isSelectable())
-            compose.onNodeWithTag("chat-model-list").assertIsFocused().press(Key.Enter)
+            tag("chat-model-list").assertIsFocused().press(Key.Enter)
             firstRow.assertIsSelected().assertIsFocused()
             firstRow.press(Key.DirectionDown)
             secondRow.assertIsFocused().assertIsNotSelected()
@@ -458,9 +452,9 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                 CreateProjectDialog(editor, null, create = { submitted = it }, dismiss = {})
             }
         }
-        compose.onNodeWithText("New project").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Project name").performTextReplacement("Field notes")
-        compose.onNodeWithText("Create").performScrollTo().assertIsDisplayed().performClick()
+        text("New project").assertIsDisplayed()
+        desc("Project name").performTextReplacement("Field notes")
+        text("Create").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("Field notes", submitted) }
     }
 
@@ -491,7 +485,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                     }
                 }
             }
-            val back = compose.onNodeWithContentDescription("Back")
+            val back = desc("Back")
             back.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).assertIsDisplayed()
             tag("chat-model-list").performClick()
             assertDisplayed(
@@ -510,10 +504,10 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun compactModelSaveFeedbackLeavesShortChoicesAvailable() =
         showModelSaveFeedback { label, fail ->
-            val row = compose.onNodeWithTag("chat-model-list").assertIsDisplayed()
+            val row = tag("chat-model-list").assertIsDisplayed()
             val rowBounds = row.getUnclippedBoundsInRoot()
             pickModel(label)
-            val notice = compose.onNodeWithText(fail(true)).assertIsDisplayed()
+            val notice = text(fail(true)).assertIsDisplayed()
             row.assertTextContains("Okou")
             assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
             val noticeBounds = notice.getUnclippedBoundsInRoot()
@@ -528,11 +522,11 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun phoneModelSaveFeedbackKeepsSheetBoundsAndScrollsShortChoicesClear() =
         showModelSaveFeedback { label, fail ->
-            val picker = compose.onNodeWithTag("model-picker")
+            val picker = tag("model-picker")
             val initialPickerBounds = picker.getUnclippedBoundsInRoot()
-            val row = compose.onNodeWithTag("chat-model-list").assertIsDisplayed()
+            val row = tag("chat-model-list").assertIsDisplayed()
             pickModel(label)
-            val notice = compose.onNodeWithText(fail(true)).assertIsDisplayed()
+            val notice = text(fail(true)).assertIsDisplayed()
             assertEquals(initialPickerBounds, picker.getUnclippedBoundsInRoot())
             row.assertTextContains("Okou")
             val noticeBounds = notice.getUnclippedBoundsInRoot()
@@ -551,11 +545,11 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         var dismissed = false
         showModelSaveFeedback(dismiss = { dismissed = true }) { label, fail ->
             val failure = fail(false)
-            val back = compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+            val back = desc("Back").assertIsDisplayed()
             val backBounds = back.getUnclippedBoundsInRoot()
-            compose.onNodeWithTag("chat-model-list").performScrollTo()
+            tag("chat-model-list").performScrollTo()
             pickModel(label)
-            val notice = compose.onNodeWithText(failure)
+            val notice = text(failure)
             notice.performScrollTo().assertIsDisplayed()
             assertTrue(
                 "Notice ${notice.getUnclippedBoundsInRoot()} covers Back $backBounds",
@@ -615,8 +609,8 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                 dismissedStep = -1
                 step.intValue = current
             }
-            compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
-            val back = compose.onNodeWithContentDescription("Back")
+            tag("compact-panel-top-app-bar").assertIsDisplayed()
+            val back = desc("Back")
             back.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).assertIsDisplayed()
             back.performClick()
             compose.runOnIdle { assertEquals(current, dismissedStep) }
@@ -682,7 +676,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                 assertEquals(barBounds.left + 16.dp, body.left)
                 assertEquals(barBounds.right - 16.dp, body.right)
                 assertTrue(body.top >= divider.bottom)
-                val close = text("Close").assertIsDisplayed().bounds()
+                val close = text("Close").displayedBounds()
                 assertEquals(window.bottom - 32.dp, bounds.bottom)
                 assertEquals(12.dp, bounds.bottom - close.bottom)
             }
@@ -754,12 +748,12 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
 
     /** Opens the model list and picks [label], which returns to the form that names it. */
     private fun pickModel(label: String) {
-        compose.onNodeWithTag("chat-model-list").performTouchInput { click() }
+        tag("chat-model-list").performTouchInput { click() }
         val _ =
             compose.onNode(hasText(label) and isSelectable()).performScrollTo().performTouchInput {
                 click()
             }
-        val _ = compose.onNodeWithTag("chat-model-list").assertTextContains(label)
+        val _ = tag("chat-model-list").assertTextContains(label)
     }
 
     private fun readNoticePair() =

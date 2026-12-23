@@ -164,7 +164,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         }
         val card = hasContentDescription("Preview Launch demo")
         waitExists(card)
-        compose.onNode(card).performClick()
+        node(card).performClick()
         waitExists(hasContentDescription("Play"))
         assertNull(players.current)
         desc("Play").performClick()

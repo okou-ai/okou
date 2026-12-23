@@ -15,7 +15,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -271,7 +270,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     @Test
     fun openingShareDuringBackFromAFindMatchRetiresTheOldGesture() {
         val back = openChatActionDuringBackFromMatch("Share chat")
-        val selection = compose.onNodeWithText("0 selected").assertIsDisplayed()
+        val selection = text("0 selected").assertIsDisplayed()
         back.commit()
         selection.assertIsDisplayed()
 
@@ -393,7 +392,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
             // The row is hidden optimistically. Commit Back during the confirmation read.
             waitMainIdle("Delete readback started", 10_000) { readbackGate.started.count == 0L }
 
-            val bounds = conversation.assertIsDisplayed().bounds()
+            val bounds = conversation.displayedBounds()
             val source = text("Project update", substring = true, useUnmergedTree = true)
             val back = PredictiveBackGesture(compose)
             back.start()

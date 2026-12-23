@@ -115,7 +115,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
                     it.item.textDecoration == TextDecoration.LineThrough
             },
         )
-        compose.onNodeWithText("Top\nBottom").assertIsDisplayed()
+        text("Top\nBottom").assertIsDisplayed()
     }
 
     @Test
@@ -463,13 +463,11 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         showTable(
             "| ID | Task | Due |\n| --- | --- | --- |\n| 1 | $task | Fri |\n| 2 | Draft | Mon |",
         )
-        val key = compose.onNodeWithText("ID").getUnclippedBoundsInRoot()
-        val value = compose.onNodeWithText("Task").getUnclippedBoundsInRoot()
+        val key = text("ID").getUnclippedBoundsInRoot()
+        val value = text("Task").getUnclippedBoundsInRoot()
         assertTrue("key=$key, value=$value", value.left - key.left < 112.dp)
         val grid =
-            compose.onNode(
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange),
-            )
+            node(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
         grid.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(300f, 0f)) }
         compose.waitUntil(5_000) {
             grid
@@ -477,7 +475,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
                 .config[SemanticsProperties.HorizontalScrollAxisRange]
                 .value() > 0f
         }
-        compose.onNodeWithText("Fri").assertIsDisplayed()
+        text("Fri").assertIsDisplayed()
         copyTable()
         compose.waitUntil(5_000) { clipboard() != null }
         assertEquals("ID\tTask\tDue\n1\t$task\tFri\n2\tDraft\tMon", clipboard())

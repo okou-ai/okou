@@ -47,8 +47,6 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -1241,8 +1239,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             filter.performClick()
             markAllRead.assertIsDisplayed()
         }
-        desc("Settings").assertDoesNotExist()
-        desc("More actions").assertDoesNotExist()
+        assertMissing(desc("Settings"), desc("More actions"))
         // The list menu stays open while an update appears beside it and clears again.
         openFilter()
         update.setOnIdle(availableUpdate())
@@ -1487,7 +1484,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             ),
         )
         longClickChat(MENU_CHAT_A)
-        val menu = hasAnyAncestor(hasTestTag("workspace_popup"))
+        val menu = inTag("workspace_popup")
         val tops =
             listOf(
                     "Weekly brief",

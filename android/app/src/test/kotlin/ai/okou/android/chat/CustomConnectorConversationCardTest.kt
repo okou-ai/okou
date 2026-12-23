@@ -363,10 +363,10 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
                     check(changes.tryEmit(ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR))))
                 }
                 waitAny(hasText("Checking request…", substring = true))
-                text("Connected", substring = true).assertDoesNotExist()
+                partialText("Connected").assertDoesNotExist()
                 gate.countDown()
                 waitAny(hasText("Connected", substring = true))
-                text("Checking request…", substring = true).assertDoesNotExist()
+                partialText("Checking request…").assertDoesNotExist()
             }
         }
 

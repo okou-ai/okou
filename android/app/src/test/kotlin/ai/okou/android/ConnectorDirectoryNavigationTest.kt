@@ -104,8 +104,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
         compose.runWithManualClock {
             clickBack()
             advance(80)
-            unmergedTag("connector-detail").assertExists()
-            unmergedText("team@example.com").assertExists()
+            assertExists(unmergedTag("connector-detail"), unmergedText("team@example.com"))
             advance(250)
         }
         tag("connector-detail").assertDoesNotExist()

@@ -51,9 +51,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -89,20 +86,18 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         var closed = false
         var recovering by mutableStateOf(false)
         var selected by mutableStateOf("restored-artifact")
-        compose.setContent {
-            OkouTheme(false) {
-                SearchArtifactPreviewHost(
-                    model = null,
-                    searchArtifactId = selected,
-                    onClose = { closed = true },
-                    startupRecovery = if (recovering) ({ Text("Retry workspace") }) else null,
-                )
-            }
+        compose.setOkouContent {
+            SearchArtifactPreviewHost(
+                model = null,
+                searchArtifactId = selected,
+                onClose = { closed = true },
+                startupRecovery = if (recovering) ({ Text("Retry workspace") }) else null,
+            )
         }
-        val close = compose.onNodeWithContentDescription("Close artifact preview")
+        val close = desc("Close artifact preview")
         close.assertIsDisplayed().assertIsEnabled()
-        val toolbar = compose.onNodeWithTag("artifact_image_toolbar")
-        val scope = compose.onNodeWithTag("artifact_preview_title")
+        val toolbar = tag("artifact_image_toolbar")
+        val scope = tag("artifact_preview_title")
         toolbar.assertHeightIsEqualTo(64.dp)
         scope.assertTextEquals("Search results")
         val backTouch = close.fetchSemanticsNode().touchBoundsInRoot
@@ -110,18 +105,18 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         assertTrue(backTouch.width >= minimumAction && backTouch.height >= minimumAction)
         val originalScope = scope.getUnclippedBoundsInRoot()
         compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-        compose.onNodeWithTag("artifact_preview_loading").assertIsDisplayed()
-        compose.onNodeWithTag("artifact_catalog").assertDoesNotExist()
+        tag("artifact_preview_loading").assertIsDisplayed()
+        tag("artifact_catalog").assertDoesNotExist()
         compose.runWithManualClock {
             compose.runOnIdle { Snapshot.withMutableSnapshot { selected = "replacement-artifact" } }
-            compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
+            advanceFrame()
+            tag("artifact_preview_loading").assertDoesNotExist()
             compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-            compose.onNodeWithTag("artifact_preview_loading").assertIsDisplayed()
+            tag("artifact_preview_loading").assertIsDisplayed()
         }
         compose.runOnIdle { recovering = true }
-        compose.onNodeWithText("Retry workspace").assertIsDisplayed()
-        compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
+        text("Retry workspace").assertIsDisplayed()
+        tag("artifact_preview_loading").assertDoesNotExist()
         scope.assertTextEquals("Search results")
         assertEquals(originalScope, scope.getUnclippedBoundsInRoot())
         close.performClick()
@@ -586,24 +581,24 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                         )
                     }
                 }
-                compose.onNodeWithTag("artifact_type_filter").performClick()
-                compose.onNodeWithText("Files").performClick()
+                tag("artifact_type_filter").performClick()
+                text("Files").performClick()
                 val title = openedTitle(fixture)
-                compose.onNodeWithTag("chat_search_query").performTextReplacement(title)
+                tag("chat_search_query").performTextReplacement(title)
                 val artifact = hasTestTag("artifact_row") and hasText(title)
                 compose.waitUntilExactlyOneExists(artifact, 10_000)
-                compose.onNode(artifact).performClick()
+                node(artifact).performClick()
                 val expand = hasContentDescription(expandDescription)
                 awaitInitialOpen(expand)
-                val back = compose.onNodeWithContentDescription("Back to artifacts")
+                val back = desc("Back to artifacts")
                 back.assertIsDisplayed()
                 val startingBack = back.getUnclippedBoundsInRoot()
-                val scope = compose.onNodeWithTag("artifact_preview_title")
+                val scope = tag("artifact_preview_title")
                 scope.assertTextEquals(title)
                 val startingScope = scope.getUnclippedBoundsInRoot()
-                compose.onNodeWithTag("artifact_type_filter").performClick()
+                tag("artifact_type_filter").performClick()
                 compose.onNode(hasText("All") and hasAnyAncestor(isPopup())).performClick()
-                compose.onNodeWithTag("chat_search_query").performTextReplacement("checklist")
+                tag("chat_search_query").performTextReplacement("checklist")
                 compose.waitUntilExactlyOneExists(
                     hasTestTag("artifact_row") and hasText(fixture.checklist.title),
                     10_000,
@@ -616,13 +611,10 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                 assertEquals(startingScope.left, restoredScope.left)
                 assertEquals(startingScope.top, restoredScope.top)
                 assertEquals(startingBack, back.getUnclippedBoundsInRoot())
-                compose.onNode(expand).assertDoesNotExist()
+                node(expand).assertDoesNotExist()
                 compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-                compose
-                    .onNodeWithTag(skeletonTag)
-                    .assertWidthIsEqualTo(260.dp)
-                    .assertHeightIsEqualTo(skeletonHeight)
-                compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
+                tag(skeletonTag).assertWidthIsEqualTo(260.dp).assertHeightIsEqualTo(skeletonHeight)
+                tag("artifact_preview_loading").assertDoesNotExist()
                 back.requestAndAssertFocus()
                 compose.runOnIdle { model = scoped }
                 awaitScopedReady()
@@ -630,19 +622,18 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                 scope.assertTextEquals(title)
                 assertEquals(startingScope, scope.getUnclippedBoundsInRoot())
                 assertEquals(startingBack, back.getUnclippedBoundsInRoot())
-                compose.onNode(expand).assertIsDisplayed()
+                node(expand).assertIsDisplayed()
 
                 restoration.emulateSavedInstanceStateRestore()
                 back.performClick()
-                compose
-                    .onNodeWithTag("artifact_type_filter")
+                tag("artifact_type_filter")
                     .assert(
                         stateDesc("Files"),
                     )
-                compose.onNodeWithTag("chat_search_query").assertTextEquals(title)
+                tag("chat_search_query").assertTextEquals(title)
                 compose.runOnIdle { model = scoped }
                 compose.waitUntilExactlyOneExists(artifact, 10_000)
-                compose.onNode(artifact).assertIsFocused()
+                node(artifact).assertIsFocused()
             }
         }
     }

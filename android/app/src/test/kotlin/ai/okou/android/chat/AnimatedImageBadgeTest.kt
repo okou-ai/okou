@@ -12,6 +12,7 @@ import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.allowAnimatedImage
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.uploadedAttachmentVideoPosterKey
+import ai.okou.android.assertDisplayed
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
@@ -55,8 +56,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
@@ -186,8 +185,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             fun assertAnimated(specimen: InlineSpecimen) {
                 compose.runOnIdle { active.value = specimen }
                 waitExists(animatedImageMatcher(specimen.alt), 5_000)
-                unmergedTag("inline_image_animated_badge").assertIsDisplayed()
-                unmergedText("GIF").assertIsDisplayed()
+                assertDisplayed(unmergedTag("inline_image_animated_badge"), unmergedText("GIF"))
                 text("GIF").assertDoesNotExist()
             }
             specimens.take(3).forEach(::assertAnimated)
@@ -253,8 +251,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         waitExists(animatedImageMatcher("dance.webp"), 5_000)
         allUnmergedTags("chat_attachment_animated_badge").assertCountEquals(2)
         compose.onAllNodesWithText("GIF", useUnmergedTree = true).assertCountEquals(2)
-        compose
-            .onNodeWithContentDescription("still.gif")
+        desc("still.gif")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
     }
 
@@ -283,8 +280,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 )
             }
             waitExists(animatedImageMatcher("remote.webp"), 5_000)
-            unmergedTag("chat_attachment_animated_badge").assertIsDisplayed()
-            unmergedText("GIF").assertIsDisplayed()
+            assertDisplayed(unmergedTag("chat_attachment_animated_badge"), unmergedText("GIF"))
         }
 
     @Test
@@ -562,8 +558,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         compose.setContent {
             OkouTheme { Box(Modifier.width(width.value)) { ConversationMessageRow(entry) } }
         }
-        val attachment = compose.onNodeWithContentDescription(image.filename)
-        val group = compose.onNodeWithTag("chat-message-attachments")
+        val attachment = desc(image.filename)
+        val group = tag("chat-message-attachments")
         fun assertTile() {
             attachment
                 .assertWidthIsEqualTo(OkouControl.mediaTileWidth)

@@ -19,9 +19,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.atomic.AtomicInteger
@@ -64,12 +61,11 @@ internal class SessionRootTest : MainActivityComposeFixture {
 
     @Test
     fun pendingAuthenticationShowsBrandWithoutWorkspaceContentAcrossRecreation() {
-        compose.onNodeWithContentDescription("Restoring your session…").assertExists()
-        compose.onNodeWithTag("chat_list").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Settings").assertDoesNotExist()
+        desc("Restoring your session…").assertExists()
+        assertMissing(tag("chat_list"), desc("Settings"))
         compose.activityRule.scenario.recreate()
-        compose.onNodeWithContentDescription("Restoring your session…").assertExists()
-        compose.onNodeWithTag("chat_list").assertDoesNotExist()
+        desc("Restoring your session…").assertExists()
+        tag("chat_list").assertDoesNotExist()
     }
 
     @Test
@@ -84,7 +80,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
         waitText("Join Invited Team")
         text(R.string.auth_create_workspace).assertIsDisplayed()
 
-        compose.onNodeWithText("Join Invited Team").performClick()
+        text("Join Invited Team").performClick()
         waitWorkspaceReady("Invited Team")
     }
 
@@ -240,7 +236,7 @@ internal class SessionEntryProgressTest : ComposeRuleFixture {
             }
             advanceFrame()
             val title = text(app.getString(R.string.auth_preparing_workspace))
-            val bounds = title.assertIsDisplayed().bounds()
+            val bounds = title.displayedBounds()
 
             advance(250)
             title.assertIsDisplayed()

@@ -201,12 +201,12 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
             // Render the handoff without advancing through a fresh skeleton delay.
             repeat(6) {
                 shadowOf(Looper.getMainLooper()).idle()
-                compose.mainClock.advanceTimeByFrame()
+                advanceFrame()
             }
             waitMainIdle {
                 instructionsApp.instructionsRequested.isCompleted
             }
-            compose.mainClock.advanceTimeByFrame()
+            advanceFrame()
             skeleton.assertIsDisplayed()
         }
         compose.runOnIdle {
@@ -220,8 +220,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
                 ),
             )
         }
-        compose.waitUntilExactlyOneExists(hasTestTag("instructions_editor"), 10_000)
-        tag("instructions_editor").assertTextContains("Saved instructions")
+        awaitTagNode("instructions_editor").assertTextContains("Saved instructions")
         skeleton.assertDoesNotExist()
     }
 
@@ -275,7 +274,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         compose.waitUntil(10_000) { searchApp.artifactSearchStarted.isCompleted }
         failAccessCheck()
         val failure = label(UiR.string.chat_list_first_load_failed)
-        compose.waitUntilExactlyOneExists(hasText(failure), 10_000)
+        waitExists(hasText(failure))
         text(failure).assertIsDisplayed()
         text(label(R.string.chat_search_messages_loading)).assertDoesNotExist()
         query.assertTextContains("quarterly")
@@ -414,10 +413,10 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         query.performTextReplacement("quarterly")
         val searching = label(R.string.chat_search_messages_loading)
         val loadingChats = label(R.string.chat_loading)
-        compose.waitUntilExactlyOneExists(hasText(searching), 10_000)
+        waitExists(hasText(searching))
         failAccessCheck()
         val workspaceFailure = label(R.string.auth_unavailable)
-        compose.waitUntilExactlyOneExists(hasText(workspaceFailure), 10_000)
+        waitExists(hasText(workspaceFailure))
         assertEquals(1, nodeCount(hasText(workspaceFailure)))
         val searchBarBounds = tag("chat_search_bar").getUnclippedBoundsInRoot()
         text(searching).assertDoesNotExist()

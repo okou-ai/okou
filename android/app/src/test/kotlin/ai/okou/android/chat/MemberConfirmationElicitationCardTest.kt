@@ -153,11 +153,6 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
         return cards
     }
 
-    protected fun submitResponse() {
-        text("Submit").performClick()
-        await("Response submitted")
-    }
-
     protected fun awaitCardText(label: String): SemanticsNodeInteraction {
         await(label)
         return text(label)

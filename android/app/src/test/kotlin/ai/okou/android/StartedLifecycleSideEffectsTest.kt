@@ -1012,8 +1012,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         }
 
         fun stopAndWait() {
-            compose.runOnIdle { maxState = Lifecycle.State.CREATED }
-            compose.waitForIdle()
+            updateAndSettle { maxState = Lifecycle.State.CREATED }
         }
 
         fun onIdle(block: () -> Unit) {

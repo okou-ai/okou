@@ -175,8 +175,8 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
             assertEquals(200.dp, frame.width)
             assertEquals(180.dp, frame.height)
             // The frame shows the picture glyph alone; its state and action are for TalkBack.
-            tag("inline_image_placeholder", useUnmergedTree = true).assertIsDisplayed()
-            text("View original", useUnmergedTree = true).assertDoesNotExist()
+            unmergedTag("inline_image_placeholder").assertIsDisplayed()
+            unmergedText("View original").assertDoesNotExist()
         }
         waitMainIdle("original image request", 8_000) { fixture.originals.isNotEmpty() }
     }

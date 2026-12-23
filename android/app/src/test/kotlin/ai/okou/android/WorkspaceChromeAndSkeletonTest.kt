@@ -106,9 +106,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -136,32 +133,30 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
     fun detailTopBarAppliesStandardAndWideInsetsHeadingActionGapAndDivider() {
         var wideInset by mutableStateOf(false)
         var showDivider by mutableStateOf(true)
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceDetailTopBar(
-                    title = "Release notes",
-                    subtitle = { ConversationProjectSubtitle(project = "Project Alpha") },
-                    modifier = Modifier.testTag("detail_top_bar"),
-                    onBack = {},
-                    horizontalInset = if (wideInset) 28.dp else 12.dp,
-                    showDivider = showDivider,
-                    actions = {
-                        IconButton(onClick = {}, modifier = Modifier.testTag("action_one")) {
-                            Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
-                        }
-                        IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
-                            Icon(painterResource(UiR.drawable.okou_ic_more_vert), "Action two")
-                        }
-                    },
-                )
-            }
+        compose.setOkouContent {
+            WorkspaceDetailTopBar(
+                title = "Release notes",
+                subtitle = { ConversationProjectSubtitle(project = "Project Alpha") },
+                modifier = Modifier.testTag("detail_top_bar"),
+                onBack = {},
+                horizontalInset = if (wideInset) 28.dp else 12.dp,
+                showDivider = showDivider,
+                actions = {
+                    IconButton(onClick = {}, modifier = Modifier.testTag("action_one")) {
+                        Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
+                    }
+                    IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
+                        Icon(painterResource(UiR.drawable.okou_ic_more_vert), "Action two")
+                    }
+                },
+            )
         }
-        val bar = compose.onNodeWithTag("detail_top_bar")
-        val back = compose.onNodeWithContentDescription("Back")
-        val title = compose.onNodeWithText("Release notes")
-        val subtitle = compose.onNodeWithText("Project Alpha")
-        val actionOne = compose.onNodeWithTag("action_one")
-        val actionTwo = compose.onNodeWithTag("action_two")
+        val bar = tag("detail_top_bar")
+        val back = desc("Back")
+        val title = text("Release notes")
+        val subtitle = text("Project Alpha")
+        val actionOne = tag("action_one")
+        val actionTwo = tag("action_two")
         title.assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         subtitle.assertIsDisplayed()
         // The iOS inline navigation title: Headline, 17 sp.
@@ -223,24 +218,22 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1100dp-h800dp")
     fun settingsPageWithSharedDetailTopBarDrawsSingleDividerInWideMode() {
-        compose.setContent {
-            OkouTheme(false) {
-                Column(Modifier.fillMaxSize()) {
-                    // The bar draws no divider by default; a page that asks for one gets one.
-                    WorkspaceDetailTopBar(
-                        title = "Settings",
-                        modifier = Modifier.testTag("settings_top_bar"),
-                        onBack = {},
-                        showDivider = true,
-                    )
-                    SettingsPage(rememberScrollState()) {
-                        Text("Account", Modifier.testTag("settings_body"))
-                    }
+        compose.setOkouContent {
+            Column(Modifier.fillMaxSize()) {
+                // The bar draws no divider by default; a page that asks for one gets one.
+                WorkspaceDetailTopBar(
+                    title = "Settings",
+                    modifier = Modifier.testTag("settings_top_bar"),
+                    onBack = {},
+                    showDivider = true,
+                )
+                SettingsPage(rememberScrollState()) {
+                    Text("Account", Modifier.testTag("settings_body"))
                 }
             }
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val barBounds = compose.onNodeWithTag("settings_top_bar").getUnclippedBoundsInRoot()
+        val barBounds = tag("settings_top_bar").getUnclippedBoundsInRoot()
         val pixels = compose.onRoot().captureToImage().toPixelMap()
         val sampleX = pixels.width / 2
         val barBottomY = with(compose.density) { barBounds.bottom.roundToPx() }
@@ -674,8 +667,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             },
         ) {
             compose.waitUntilExactlyOneExists(hasText("Origin chat") and hasClickAction(), 8_000)
-            val backTouch =
-                compose.onNodeWithContentDescription("Back").fetchSemanticsNode().touchBoundsInRoot
+            val backTouch = desc("Back").fetchSemanticsNode().touchBoundsInRoot
             assertEquals(28.dp, with(compose.density) { backTouch.left.toDp() })
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             val row = compose.onNode(hasText("Origin chat") and hasClickAction())
@@ -688,7 +680,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                     0 until rowPixels.height,
                     rowPixels[2, rowPixels.height / 2].toArgb(),
                 )
-            val placeholder = compose.onNodeWithTag("artifact_row_skeleton")
+            val placeholder = tag("artifact_row_skeleton")
             val placeholderPixels = placeholder.captureToImage().toPixelMap()
             // The skeleton block shimmers (never to the full page colour), so find it as the run
             // of pixels unlike the card's fill across its middle row and down its middle column,
@@ -712,15 +704,12 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
 
     @Test
     fun workflowDirectorySkeletonStartsAtZeroTopOffset() {
-        compose.setContent {
-            OkouTheme(false) {
-                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    Box(Modifier.testTag("workflow_skeleton_host")) { WorkflowDirectorySkeleton() }
-                }
+        compose.setOkouContent {
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                Box(Modifier.testTag("workflow_skeleton_host")) { WorkflowDirectorySkeleton() }
             }
         }
-        val workflowPixels =
-            compose.onNodeWithTag("workflow_skeleton_host").captureToImage().toPixelMap()
+        val workflowPixels = tag("workflow_skeleton_host").captureToImage().toPixelMap()
         val cardCenterX = workflowPixels.width / 2
         // The card's own fill, from its first row of pixels.
         assertEquals(OkouLightColors.cardFill.toArgb(), workflowPixels[cardCenterX, 1].toArgb())
@@ -882,41 +871,39 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
 
     @Test
     fun everyStartupFallbackPaintsItsOwnGround() {
-        compose.setContent {
-            OkouTheme(false) {
-                Column(Modifier.background(StartupFallbackBackdrop)) {
-                    StartupFallbackArtifactDetailHost(
-                        "image_startup_host",
-                        "img-1",
-                        ArtifactPreviewMode.Image,
-                    )
-                    StartupFallbackArtifactDetailHost(
-                        "video_startup_host",
-                        "vid-1",
-                        ArtifactPreviewMode.Video,
-                    )
-                    StartupFallbackArtifactDetailHost(
-                        "doc_startup_host",
-                        "doc-1",
-                        ArtifactPreviewMode.Standard,
-                    )
-                }
+        compose.setOkouContent {
+            Column(Modifier.background(StartupFallbackBackdrop)) {
+                StartupFallbackArtifactDetailHost(
+                    "image_startup_host",
+                    "img-1",
+                    ArtifactPreviewMode.Image,
+                )
+                StartupFallbackArtifactDetailHost(
+                    "video_startup_host",
+                    "vid-1",
+                    ArtifactPreviewMode.Video,
+                )
+                StartupFallbackArtifactDetailHost(
+                    "doc_startup_host",
+                    "doc-1",
+                    ArtifactPreviewMode.Standard,
+                )
             }
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         assertNotEquals(colors.surface.toArgb(), StartupFallbackBackdrop.toArgb())
-        val imagePixels = compose.onNodeWithTag("image_startup_host").captureToImage().toPixelMap()
+        val imagePixels = tag("image_startup_host").captureToImage().toPixelMap()
         assertEquals(colors.surface.toArgb(), imagePixels[imagePixels.width - 4, 4].toArgb())
         assertEquals(
             colors.surface.toArgb(),
             imagePixels[imagePixels.width / 2, imagePixels.height - 4].toArgb(),
         )
-        val videoPixels = compose.onNodeWithTag("video_startup_host").captureToImage().toPixelMap()
+        val videoPixels = tag("video_startup_host").captureToImage().toPixelMap()
         assertEquals(
             colors.surface.toArgb(),
             videoPixels[videoPixels.width / 2, videoPixels.height - 4].toArgb(),
         )
-        val docPixels = compose.onNodeWithTag("doc_startup_host").captureToImage().toPixelMap()
+        val docPixels = tag("doc_startup_host").captureToImage().toPixelMap()
         assertEquals(
             colors.surface.toArgb(),
             docPixels[docPixels.width / 2, docPixels.height - 4].toArgb(),

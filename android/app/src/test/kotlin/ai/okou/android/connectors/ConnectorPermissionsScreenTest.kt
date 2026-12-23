@@ -67,13 +67,13 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             click(choice)
             compose.onNode(hasText(CAL_READ) and hasText(choice)).assertIsDisplayed()
             text("Apply").assertIsEnabled()
-            val page = compose.onNodeWithTag("connector-permissions-screen", useUnmergedTree = true)
+            val page = unmergedTag("connector-permissions-screen")
             val initial = page.bounds()
             click("Cancel")
             compose.waitText("Discard unsaved changes?")
             compose.runWithManualClock {
                 click("Discard")
-                compose.mainClock.advanceTimeBy(200)
+                advance(200)
                 assertTrue(model.uiState.value.permissionDraft.edits.isEmpty())
                 assertMissing("Apply")
                 if (animationScale == 0f) {
@@ -81,7 +81,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                 } else {
                     val left = page.bounds().left
                     assertTrue(left > initial.left && left < initial.right)
-                    compose.onNodeWithText(choice, useUnmergedTree = true).assertExists()
+                    unmergedText(choice).assertExists()
                     compose
                         .onNode(
                             hasClickAction() and hasAnyDescendant(hasText("Apply")),

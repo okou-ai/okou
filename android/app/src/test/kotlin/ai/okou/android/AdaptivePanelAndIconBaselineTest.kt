@@ -138,7 +138,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         assertEquals(bar.right, divider.right)
         text("App updates").assertIsDisplayed()
         // The facts are a card's rows: 16 dp inside the card, which sits 16 dp inside the sheet.
-        val installed = unmergedText("Installed").assertIsDisplayed().bounds()
+        val installed = unmergedText("Installed").displayedBounds()
         assertEquals(32f, (installed.left - sheet.left).value, 1f)
         assertUpdateSheetActions(sheet, bottomInset = 12f)
         unmergedText("Available").assertIsDisplayed()
@@ -281,7 +281,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         assertRowGeometry(entryRow.bounds(), entryLabel.bounds(), 56f, 60f, 44f)
         assertTextStyle(entryLabel, body.fontSize, body.lineHeight, FontWeight.Medium)
         assertTextStyle(unmergedText("A"), size = 16.sp)
-        val betaRow = text("Beta Workspace").assertIsDisplayed().bounds()
+        val betaRow = text("Beta Workspace").displayedBounds()
         assertEquals(12f, (betaRow.top - entryRow.bounds().bottom).value, 1f)
         val entryPixels = entryRow.pixels()
         assertEquals(
@@ -318,7 +318,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
                     AccountAvatar(account, 48.dp)
                 }
             }
-            val placeholder = tag("workspace_name_placeholder").assertIsDisplayed().bounds()
+            val placeholder = tag("workspace_name_placeholder").displayedBounds()
             assertEquals(112f, (placeholder.right - placeholder.left).value, 1f)
             compose.waitUntil(10_000) {
                 compose
@@ -654,7 +654,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
             OkouTypography.bodyMedium.fontSize,
             OkouTypography.bodyMedium.lineHeight,
         )
-        val skeleton = tag("artifact_row_skeleton").assertIsDisplayed().bounds()
+        val skeleton = tag("artifact_row_skeleton").displayedBounds()
         assertTrue(
             "Large-font skeleton height was ${skeleton.bottom - skeleton.top}",
             skeleton.bottom - skeleton.top > 80.dp,

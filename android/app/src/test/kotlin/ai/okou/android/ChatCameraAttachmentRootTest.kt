@@ -13,12 +13,11 @@ import ai.okou.android.chat.ChatCameraCapture
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.DraftChatAttachment
-import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.cameraCapturesRoot
 import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.chat.rememberChatAttachmentPicker
 import ai.okou.android.chat.rememberChatCameraCapture
+import ai.okou.android.chat.stubAttachmentService
 import ai.okou.android.core.ui.R as UiR
 import android.Manifest
 import android.app.Activity
@@ -55,7 +54,6 @@ import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -763,31 +761,22 @@ internal fun ComposerRootApplication.enableAttachmentFixture(
     val delegate = composerService
     val suffix = extension?.let { ".$it" }.orEmpty()
     val uploads =
-        object : ChatAttachmentService {
-            override suspend fun uploadChatAttachment(
-                file: File,
-                attachment: DraftChatAttachment,
-                progress: (Long) -> Unit,
-            ): ChatAttachmentReference {
+        stubAttachmentService(
+            upload = { file, attachment ->
                 uploadedNames += attachment.filename
                 uploadedTypes += attachment.contentType
-                return ChatAttachmentReference(
+                ChatAttachmentReference(
                     attachment.key,
                     attachment.filename,
                     attachment.contentType,
                     file.length(),
                     "/artifacts/${attachment.key.replace("-", "")}$suffix",
                 )
-            }
-
-            override suspend fun saveAttachmentDraft(
-                target: ServerDraftTarget,
-                text: String,
-                attachments: List<ChatAttachmentReference>,
-            ) {
+            },
+            save = { _, text, attachments ->
                 fixture.drafts["/api/chat-drafts/composer"] = plainDraftDocument(text, attachments)
-            }
-        }
+            },
+        )
     composerService =
         object : ChatComposerService by delegate {
             override val attachmentService: ChatAttachmentService = uploads

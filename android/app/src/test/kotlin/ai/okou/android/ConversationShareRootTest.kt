@@ -70,14 +70,14 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         val selector = hasTestTag("composer-model")
         tag("message_input").performClick()
         waitExists(selector and isEnabled())
-        compose.onNode(selector).assertIsDisplayed()
+        node(selector).assertIsDisplayed()
         startShareSelection()
-        compose.onNode(selector).assertDoesNotExist()
+        node(selector).assertDoesNotExist()
         text("0 selected").assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         tag("message_input").performClick()
         waitExists(selector and isEnabled())
-        compose.onNode(selector).performClick()
+        node(selector).performClick()
         waitExists(hasTestTag("model-picker"))
     }
 
@@ -168,7 +168,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             "Use Skill /review",
         )
         listOf("internal/SKILL.md", "hidden").forEach {
-            text(it, substring = true).assertDoesNotExist()
+            partialText(it).assertDoesNotExist()
         }
         panelBack().performClick()
         startShareSelection()
@@ -245,7 +245,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         tag("conversation_share_choice_${card.id}").assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         awaitText("Keep this draft")
-        assertEquals(before, title.assertIsDisplayed().bounds())
+        assertEquals(before, title.displayedBounds())
     }
 
     @Test
@@ -352,21 +352,21 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                     updateAndSettle { Settings.Global.putFloat(resolver, setting, scale) }
                     compose.runWithManualClock {
                         linkRow.performScrollTo().performClick()
-                        compose.mainClock.advanceTimeBy(48)
+                        advance(48)
                         assertMissing("Copy link")
                         val enteringLeft = currentAccess.bounds().left
-                        compose.mainClock.advanceTimeBy(300)
+                        advance(300)
                         val settledLeft = currentAccess.bounds().left
                         if (scale == 0f) assertEquals(settledLeft, enteringLeft)
                         else assertTrue(enteringLeft > settledLeft)
                         text("Only me").assertIsFocused()
                         back.performClick()
-                        compose.mainClock.advanceTimeBy(48)
+                        advance(48)
                         currentAccess.assertDoesNotExist()
                         val popLeft = linkRow.bounds().left
                         if (scale == 0f) assertEquals(linkBounds.left, popLeft)
                         else assertTrue(popLeft < linkBounds.left)
-                        compose.mainClock.advanceTimeBy(300)
+                        advance(300)
                         assertEquals(linkBounds, linkRow.bounds())
                         back.assertIsFocused()
                     }

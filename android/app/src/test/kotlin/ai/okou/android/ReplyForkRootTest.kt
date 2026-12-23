@@ -70,8 +70,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun settingsBackPreviewsTheForkActionWithoutExposingItToInput() {
         app.readDrafts.countDown()
-        waitExists(hasText("Personal chat"))
-        text("Personal chat").performClick()
+        awaitLabel("Personal chat").performClick()
         val fork = hasContentDescription("More reply actions")
         waitExists(fork)
         val actions = hasContentDescription("Chat actions")
@@ -83,7 +82,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         desc("Copy reply", useUnmergedTree = true).assertExists()
         unmergedNode(fork).assertExists()
         node(fork).assertDoesNotExist()
-        node(actions, useUnmergedTree = true).assertExists()
+        unmergedNode(actions).assertExists()
         node(actions).assertDoesNotExist()
         back.cancel()
         settings.assertIsDisplayed()
@@ -116,8 +115,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
     @Test
     fun forkVoiceDraftCanBePlayedInTheSheet() {
         app.readDrafts.countDown()
-        waitExists(hasText("Personal chat"))
-        text("Personal chat").performClick()
+        awaitLabel("Personal chat").performClick()
         val fork = hasContentDescription("More reply actions")
         waitExists(fork)
         node(fork).performClick()
@@ -205,8 +203,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
     @Test
     fun phoneChatExitRetainsTopBarChromeAndReplyForkIcon() {
         app.readDrafts.countDown()
-        waitExists(hasText("Personal chat"))
-        text("Personal chat").performClick()
+        awaitLabel("Personal chat").performClick()
         val fork = hasContentDescription("More reply actions")
         val actions = hasContentDescription("Chat actions")
         waitExists(fork)
@@ -217,8 +214,8 @@ internal class ReplyForkRootTest : MainActivityFixture() {
             advanceAndSettle(32)
             // Keep top-bar chrome and reply fork action visually intact during exit,
             // while removing them from merged semantics so the exiting page stays inert.
-            node(actions, useUnmergedTree = true).assertExists()
-            node(fork, useUnmergedTree = true).assertExists()
+            unmergedNode(actions).assertExists()
+            unmergedNode(fork).assertExists()
             node(actions).assertDoesNotExist()
             node(fork).assertDoesNotExist()
             advanceAndSettle(300)
@@ -230,8 +227,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
     @Test
     fun outsideTapInForkSheetDismissesMentionSuggestionPopup() {
         app.readDrafts.countDown()
-        waitExists(hasText("Personal chat"))
-        text("Personal chat").performClick()
+        awaitLabel("Personal chat").performClick()
         val fork = hasContentDescription("More reply actions")
         waitExists(fork)
         node(fork).performClick()

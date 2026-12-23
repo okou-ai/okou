@@ -64,7 +64,6 @@ import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInputSelection
@@ -322,7 +321,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                 compose
                     .onNodeWithTag("connector-account-$CONNECTOR_CALENDAR_PRIMARY")
                     .getUnclippedBoundsInRoot()
-            val permissions = compose.onNodeWithText("Permissions")
+            val permissions = text("Permissions")
             val permissionsBounds = permissions.getUnclippedBoundsInRoot()
             // The hero card's actions share one row inside its 20dp padding, at equal widths 8dp
             // apart, above the accounts card, which spans the same width as the hero card.
@@ -598,7 +597,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             val failure = "Couldn’t load"
             val label = compose.awaitNode(hasText(failure)).assertIsDisplayed()
             val illustration =
-                tag("content-read-failure-illustration", useUnmergedTree = true)
+                unmergedTag("content-read-failure-illustration")
                     .assertWidthIsEqualTo(OkouControl.emptyStateMark)
             assertEquals(16.dp, label.bounds().top - illustration.bounds().bottom)
             desc("Back").assertIsEnabled().performClick()

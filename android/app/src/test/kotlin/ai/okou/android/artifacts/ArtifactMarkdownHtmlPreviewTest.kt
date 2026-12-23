@@ -10,6 +10,7 @@ import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.InlineImageFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
+import ai.okou.android.assertDisplayed
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ConversationCodeActions
@@ -329,8 +330,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         compose.runOnIdle { enabled.value = false }
         waitTagCount("conversation_code_card", 4)
         assertNoHtmlPreviews()
-        partialText("<p>Metric</p>").assertIsDisplayed()
-        partialText("<p>Quoted</p>").assertIsDisplayed()
+        assertDisplayed(partialText("<p>Metric</p>"), partialText("<p>Quoted</p>"))
         // Re-enabling restores the static HTML previews without re-parsing.
         compose.runOnIdle { enabled.value = true }
         waitTagCount("conversation_html_preview", 2)

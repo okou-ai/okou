@@ -49,7 +49,6 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -177,8 +176,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         fun roundTrip() =
             repeat(2) {
                 toggle.performClick()
-                advance(480)
-                compose.waitForIdle()
+                advanceAndSettle(480)
             }
         text("Count 0").performClick()
         compose.runWithManualClock {
@@ -268,25 +266,22 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
     @Test
     fun aPreviewRisesOverItsSourceAndAnInterruptedOneLeavesDownward() {
         val preview = mutableStateOf(false)
-        compose.setContent {
-            OkouTheme(false) {
-                OkouNavDisplay(
-                    backStack = if (preview.value) listOf(false, true) else listOf(false),
-                    modifier = Modifier.size(240.dp).testTag("viewport"),
-                    transition = { _, opening, _ ->
-                        artifactPreviewTransition(
-                            if (opening) WorkspacePageDirection.Push
-                            else WorkspacePageDirection.Pop,
-                        )
-                    },
-                ) { opened ->
-                    Box(
-                        Modifier.fillMaxSize()
-                            .background(if (opened) Color.Blue else Color.Red)
-                            .testTag(if (opened) "viewer" else "source")
-                            .clickable {},
+        compose.setOkouContent {
+            OkouNavDisplay(
+                backStack = if (preview.value) listOf(false, true) else listOf(false),
+                modifier = Modifier.size(240.dp).testTag("viewport"),
+                transition = { _, opening, _ ->
+                    artifactPreviewTransition(
+                        if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
                     )
-                }
+                },
+            ) { opened ->
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(if (opened) Color.Blue else Color.Red)
+                        .testTag(if (opened) "viewer" else "source")
+                        .clickable {},
+                )
             }
         }
         compose.runWithManualClock {
@@ -297,15 +292,15 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             assertEquals(0f, opening[opening.width / 2, 0].blue)
             assertEquals(Color.Blue, opening[0, opening.height - 1])
             assertEquals(Color.Blue, opening[opening.width - 1, opening.height - 1])
-            compose.onNodeWithTag("source").assertDoesNotExist()
+            tag("source").assertDoesNotExist()
             compose.runOnIdle { preview.value = false }
-            compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithTag("viewer").assertDoesNotExist()
-            compose.mainClock.advanceTimeBy(48)
+            advanceFrame()
+            tag("viewer").assertDoesNotExist()
+            advance(48)
             val leaving = pixels("viewport")
             assertEquals(0f, leaving[leaving.width / 2, 0].blue)
             assertEquals(Color.Blue, leaving[leaving.width / 2, leaving.height - 1])
-            compose.mainClock.advanceTimeBy(480)
+            advance(480)
             assertEquals(Color.Red, pixels("viewport").center())
         }
     }

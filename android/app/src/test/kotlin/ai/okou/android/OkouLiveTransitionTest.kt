@@ -856,8 +856,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
         compose.runWithManualClock {
             setDetailAndAdvance(true, 80)
             compose.runOnIdle(midTransition)
-            advance(480)
-            compose.waitForIdle()
+            advanceAndSettle(480)
             compose.runOnIdle(afterDispose)
         }
 

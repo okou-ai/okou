@@ -61,8 +61,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -219,8 +217,8 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             unmergedText("Sharing").performTouchInput { click() }
             advance(300)
         }
-        text("Sharing", useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithTag("computer-sharing-sheet").assertDoesNotExist()
+        unmergedText("Sharing").assertDoesNotExist()
+        tag("computer-sharing-sheet").assertDoesNotExist()
     }
 
     @Test
@@ -336,46 +334,40 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                         },
                     ),
                 )
-            compose.setContent {
-                OkouTheme(false) {
-                    WorkspaceHubStandalone(
-                        initialType = WorkspaceSearchType.Computers,
-                        computers = model,
-                        initialComputerId = "dev-owned",
-                        currentUserId = "user-1",
-                    )
-                }
+            compose.setOkouContent {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    initialComputerId = "dev-owned",
+                    currentUserId = "user-1",
+                )
             }
             compose.waitForIdle()
-            compose.onNodeWithTag("computer-manage").performClick()
-            compose.onNodeWithText("Rename computer").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithTag("computer-rename-input").performTextClearance()
-            compose.onNodeWithTag("computer-rename-input").performTextInput("Studio Pro")
-            compose.onNodeWithText("Save").performClick()
-            compose.waitForIdle()
+            tag("computer-manage").performClick()
+            text("Rename computer").clickAndSettle()
+            tag("computer-rename-input").performTextClearance()
+            tag("computer-rename-input").performTextInput("Studio Pro")
+            text("Save").clickAndSettle()
             // Failure keeps the dialog open with inline supporting text, cleared on next edit.
-            compose.onNodeWithTag("computer-rename-input").assertIsDisplayed()
-            compose.onNodeWithText("Couldn’t save. Your changes are kept.").assertIsDisplayed()
-            compose.onNodeWithTag("computer-rename-input").performTextInput(" 2")
+            tag("computer-rename-input").assertIsDisplayed()
+            text("Couldn’t save. Your changes are kept.").assertIsDisplayed()
+            tag("computer-rename-input").performTextInput(" 2")
             compose.waitForIdle()
-            compose.onNodeWithText("Couldn’t save. Your changes are kept.").assertDoesNotExist()
+            text("Couldn’t save. Your changes are kept.").assertDoesNotExist()
             // Start a second save, edit the field while it is in flight, and verify the dialog
             // stays
             // open with the newer edit preserved when the save succeeds.
-            compose.onNodeWithText("Save").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithTag("computer-rename-input").performTextInput(" Draft")
+            text("Save").clickAndSettle()
+            tag("computer-rename-input").performTextInput(" Draft")
             compose.waitForIdle()
             secondRenameGate.complete("Studio Pro 2")
             compose.waitForIdle()
-            compose.onNodeWithTag("computer-rename-input").assertIsDisplayed()
-            compose.onNodeWithTag("computer-rename-input").assertTextContains("Studio Pro 2 Draft")
+            tag("computer-rename-input").assertIsDisplayed()
+            tag("computer-rename-input").assertTextContains("Studio Pro 2 Draft")
             // Saving the final edit closes the dialog and restores focus to the menu it came from.
-            compose.onNodeWithText("Save").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithTag("computer-rename-input").assertDoesNotExist()
-            compose.onNodeWithTag("computer-manage").assertIsFocused()
+            text("Save").clickAndSettle()
+            tag("computer-rename-input").assertDoesNotExist()
+            tag("computer-manage").assertIsFocused()
         }
 
     private fun attachDetail(model: RemoteDeviceDirectoryModel) {
@@ -401,7 +393,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             )
         attachDetail(model)
         tag("computer-manage").performClick()
-        compose.onNodeWithText("Rename computer").performClick()
+        text("Rename computer").performClick()
         val input = tag("computer-rename-input")
         input.performTextReplacement("New Mac")
         input.performImeAction()
@@ -514,10 +506,8 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             }
             compose.waitForIdle()
             tag("computer-manage").performClick()
-            compose.onNodeWithText("Delete computer").performClick()
-            compose.waitForIdle()
-            node(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
-            compose.waitForIdle()
+            text("Delete computer").clickAndSettle()
+            node(hasText("Delete") and hasAnyAncestor(isDialog())).clickAndSettle()
             node(hasText("Delete Mac Studio?") and hasAnyAncestor(isDialog())).assertIsDisplayed()
             node(
                     hasText("Still closing previous access. Try again shortly.") and
@@ -756,14 +746,10 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             setPendingEntry(WorkspaceAppEntry(request, inbox))
             compose.waitForIdle()
             setPendingEntry(null)
-            desc("Back").performClick()
-            compose.waitForIdle()
-            tag("workspace_search_entry").assertIsDisplayed().performClick()
-            compose.waitForIdle()
-            tag("search_type_Computers").performScrollTo().performClick()
+            clickBack()
             compose.waitForIdle()
             tag("workspace_search_entry").assertIsDisplayed().clickAndSettle()
-            tag("search_directory_Computers").clickAndSettle()
+            tag("search_type_Computers").performScrollTo().clickAndSettle()
             tag(activeCloudChatRowKey(CHAT_PERSONAL)).assertIsDisplayed().assertIsNotFocused()
         }
 

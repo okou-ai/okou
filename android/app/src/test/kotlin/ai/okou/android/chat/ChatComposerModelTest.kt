@@ -44,7 +44,9 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.pm.ProviderInfo
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -168,6 +170,52 @@ internal open class StubContentProvider : ContentProvider() {
         selectionArgs: Array<out String>?,
     ) = 0
 }
+
+internal class AttachmentMetadataProvider(
+    private val type: String?,
+    private val displayName: String?,
+    private val size: Long?,
+    private val streamTypes: Array<String>? = null,
+    private val failure: RuntimeException? = null,
+) : StubContentProvider() {
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor {
+        failure?.let { throw it }
+        return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
+            addRow(arrayOf<Any?>(displayName, size))
+        }
+    }
+
+    override fun getType(uri: Uri): String? {
+        failure?.let { throw it }
+        return type
+    }
+
+    override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? = streamTypes
+}
+
+internal fun stubAttachmentService(
+    upload: suspend (File, DraftChatAttachment) -> ChatAttachmentReference,
+    save: suspend (ServerDraftTarget, String, List<ChatAttachmentReference>) -> Unit,
+): ChatAttachmentService =
+    object : ChatAttachmentService {
+        override suspend fun uploadChatAttachment(
+            file: File,
+            attachment: DraftChatAttachment,
+            progress: (Long) -> Unit,
+        ) = upload(file, attachment)
+
+        override suspend fun saveAttachmentDraft(
+            target: ServerDraftTarget,
+            text: String,
+            attachments: List<ChatAttachmentReference>,
+        ) = save(target, text, attachments)
+    }
 
 internal fun failingInputStream(message: String = "The file is unreadable"): InputStream =
     object : InputStream() {
@@ -362,20 +410,7 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
                     drafts[target] = plainDraftDocument(text, attachments)
                 },
         ) {
-            attachmentService =
-                object : ChatAttachmentService {
-                    override suspend fun uploadChatAttachment(
-                        file: File,
-                        attachment: DraftChatAttachment,
-                        progress: (Long) -> Unit,
-                    ) = upload(file, attachment)
-
-                    override suspend fun saveAttachmentDraft(
-                        target: ServerDraftTarget,
-                        text: String,
-                        attachments: List<ChatAttachmentReference>,
-                    ) = save(target, text, attachments)
-                }
+            attachmentService = stubAttachmentService(upload, save)
         }
 
         fun draftText(target: ServerDraftTarget = ServerDraftTarget(CHAT_PERSONAL)) =

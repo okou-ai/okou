@@ -202,7 +202,7 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixt
     internal fun leaveArtifactsHub() {
         val back =
             compose.onNode(
-                hasContentDescription("Back") and hasAnyAncestor(hasTestTag("chat_search")),
+                hasContentDescription("Back") and inTag("chat_search"),
             )
         back.performClick()
         tag("search_type_All").assertIsSelected()
@@ -804,16 +804,14 @@ internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
 @Config(qualifiers = "en-rUS-w1180dp-h820dp")
 internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() {
     /** The heading of the artifacts among all results, which carries their count. */
-    private val artifactsHeading =
-        hasText("Artifacts") and hasAnyAncestor(hasTestTag("chat_search_results"))
+    private val artifactsHeading = hasText("Artifacts") and inTag("chat_search_results")
 
     private fun findSummary(): ArtifactApiFixture {
         val fixture = installAndOpen()
         openWorkspaceSearch("summary")
         awaitText(fixture.summary.title)
         waitExists(
-            artifactsHeading and
-                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Results: 1"),
+            artifactsHeading and stateDesc("Results: 1"),
         )
         return fixture
     }
@@ -876,7 +874,7 @@ internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() 
         val category = selectTab("Artifacts").assertIsSelected()
         recreate()
         category.assertIsDisplayed().assertIsSelected()
-        val back = node(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("chat_search")))
+        val back = node(hasContentDescription("Back") and inTag("chat_search"))
         back.performClick()
         tag("search_type_All").assertIsSelected().assertIsFocused()
         back.performClick()
@@ -1010,7 +1008,7 @@ internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() 
         node(deepRow).assertIsDisplayed()
         clickBack()
         tag("search_type_All").assertIsSelected()
-        desc("Back").performClick()
+        clickBack()
         tag("chat_search").assertDoesNotExist()
         openArtifactsHub()
         awaitText(fixture.checklist.title)

@@ -259,8 +259,7 @@ internal abstract class WorkflowRootTestFixture : MainActivityFixture() {
                     SemanticsProperties.ContentDescription,
                     listOf(label),
                 ) and hasAnyAncestor(isDialog())
-            awaitAny(mark)
-            node(mark).performSemanticsAction(SemanticsActions.OnClick)
+            awaitAnyMatch(mark).performSemanticsAction(SemanticsActions.OnClick)
         }
         node(hasText("Select") and hasAnyAncestor(isDialog())).assertIsEnabled().performClick()
         node(isDialog()).assertDoesNotExist()
@@ -1208,8 +1207,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val fieldsBounds = fields.bounds()
         val cancel = text("Cancel")
         val cancelBounds = cancel.bounds()
-        for (label in listOf("Save", "Cancel")) text(label, useUnmergedTree = true)
-            .assertButtonLabel()
+        for (label in listOf("Save", "Cancel")) unmergedText(label).assertButtonLabel()
         save.focus().assertIsFocused()
         val selection = instruction.selectionRange()
         text(error).assertDoesNotExist()
@@ -1292,7 +1290,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         for (label in listOf("Instructions", "Automations")) {
             unmergedText(label).assertLabelLarge()
         }
-        text("Use in chat", useUnmergedTree = true).assertButtonLabel()
+        unmergedText("Use in chat").assertButtonLabel()
         instructions.focus().assertIsFocused()
         instructions.press(Key.DirectionRight)
         automations.assertIsSelected().assertIsFocused()
@@ -1985,8 +1983,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
                     SemanticsProperties.ContentDescription,
                     listOf(label),
                 ) and hasAnyAncestor(isDialog())
-            awaitAny(mark)
-            node(mark).performSemanticsAction(SemanticsActions.OnClick)
+            awaitAnyMatch(mark).performSemanticsAction(SemanticsActions.OnClick)
         }
         node(hasText("Select") and hasAnyAncestor(isDialog())).assertIsEnabled().performClick()
         node(isDialog()).assertDoesNotExist()
@@ -2473,9 +2470,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
 
     private fun confirmChatDeletion() {
         desc("Chat actions").performClick()
-        text("Manage chat").performClick()
-        text("Delete chat").performClick()
-        text("Delete").performClick()
+        clickThrough("Manage chat", "Delete chat", "Delete")
     }
 
     @Test
@@ -2845,9 +2840,9 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         tag("workflow_row_$WORKFLOW_RELEASE").assertDoesNotExist()
         selectTab("Workflows")
         waitForTag("workflow_row_$WORKFLOW_RELEASE")
-        desc("Back").performClick()
+        clickBack()
         tag("search_type_All").assertIsDisplayed().assertIsSelected()
-        desc("Back").performClick()
+        clickBack()
         tag("workspace_search_entry").assertIsDisplayed()
     }
 
@@ -2926,9 +2921,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
 
     private fun openArtifactSource() {
         val source = hasText("View source conversation")
-        val menu =
-            hasContentDescription("More actions") and
-                hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
+        val menu = hasContentDescription("More actions") and inTag("artifact_image_toolbar")
         waitExists(menu)
         node(menu).performClick()
         waitExists(source)

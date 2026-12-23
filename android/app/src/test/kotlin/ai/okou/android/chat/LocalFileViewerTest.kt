@@ -21,6 +21,7 @@ import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.artifacts.normalizeExportMediaType
 import ai.okou.android.assertDisplayed
+import ai.okou.android.assertExists
 import ai.okou.android.assertMissing
 import ai.okou.android.clipboardManager
 import ai.okou.android.core.media.R as MediaR
@@ -286,8 +287,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
                     text("Open with"),
                     partialText("\uFFFC"),
                 )
-                partialText("val line16 = 16").assertExists()
-                partialText("diagram.png").assertExists()
+                assertExists(partialText("val line16 = 16"), partialText("diagram.png"))
                 // Share stands in the bar; the menu holds Open with and Save file.
                 desc(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
                 desc(str(UiR.string.chat_more_actions)).performClick()

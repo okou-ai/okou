@@ -232,7 +232,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                 assertEquals(JsonNull, fixture.writes.single()["selectedModel"])
                 assertEquals(JsonNull, fixture.writes.single()["serviceTier"])
                 row.assertTextContains("Okou").assertIsFocused()
-                desc("Back").performClick()
+                clickBack()
                 entry.assertDoesNotExist()
                 text("Subscriptions").assertIsFocused()
             }

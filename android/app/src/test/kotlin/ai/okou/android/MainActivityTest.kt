@@ -17,7 +17,6 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -66,12 +65,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
         val destructive = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
         assertEquals(
             destructive,
-            compose
-                .onNodeWithText("Sign out", useUnmergedTree = true)
-                .textLayoutResult()
-                .layoutInput
-                .style
-                .color,
+            unmergedText("Sign out").textLayoutResult().layoutInput.style.color,
         )
         signOut.performClick()
         text("Sign out of Okou?").assertIsDisplayed()

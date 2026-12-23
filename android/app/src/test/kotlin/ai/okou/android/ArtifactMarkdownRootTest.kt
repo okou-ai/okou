@@ -433,7 +433,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         tag("conversation_markdown_divider").assertExists()
         partialText("<script>literal</script>").assertExists()
         partialText("| Task |").assertDoesNotExist()
-        val table = compose.onNode(hasTableCopy).performScrollTo()
+        val table = node(hasTableCopy).performScrollTo()
         compose.runOnIdle { table.copyTable() }
         assertClipboard("Task\tOwner\nProofread\tSam")
     }
@@ -472,9 +472,9 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         openDocument(markdown = MERMAID_LR)
         val diagram = hasTestTag("conversation_mermaid_preview")
         waitExists(diagram)
-        compose.onNode(diagramSource).performClick()
+        node(diagramSource).performClick()
         partialText("flowchart LR").assertExists()
-        compose.onNode(openDiagramSource).performClick()
+        node(openDiagramSource).performClick()
         partialText("flowchart LR").assertDoesNotExist()
         node(diagram).performClick()
         waitTag("artifact_image_transform")
@@ -548,8 +548,8 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             assertMissing(text("View source conversation"), text("View full code"))
             awaitTagNode("conversation_mermaid_preview").performScrollTo().clickAndSettle()
             tag("artifact_image_transform").assertDoesNotExist()
-            compose.onNode(diagramSource).performScrollTo().performClick()
-            compose.onNode(openDiagramSource).assertExists()
+            node(diagramSource).performScrollTo().performClick()
+            node(openDiagramSource).assertExists()
             partialText("Overlay chat").performScrollTo().performFirstLinkClick()
             assertConversationUnavailable()
             assertNull(artifactModel.previewStore.documentReturn)
@@ -571,7 +571,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             awaitText("Discussion", partial = true)
             waitTag("conversation_mermaid_preview")
             assertEquals(original, link.bounds())
-            assertExists(node(openDiagramSource), text("flowchart TD", substring = true))
+            assertExists(node(openDiagramSource), partialText("flowchart TD"))
         }
 
     @Test
@@ -707,7 +707,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
 
     private fun expandMermaidSource() {
         waitExists(diagramSource)
-        compose.onNode(diagramSource).performScrollTo().performClick()
+        node(diagramSource).performScrollTo().performClick()
         waitExists(openDiagramSource)
     }
 

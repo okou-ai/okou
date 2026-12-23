@@ -272,8 +272,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
             }
         startList()
         chatRow().focusAndPress(Key.Menu)
-        text("Manage chat").performClick()
-        text("Status").performClick()
+        clickThrough("Manage chat", "Status")
         val urgent = text("Urgent")
         val choiceBounds = urgent.bounds()
         val failure = str(R.string.chat_status_failed)
@@ -2194,7 +2193,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             assertEquals(expected, unmergedText("Research").textStyle().fontWeight)
         // As on iOS, a project's name stays regular: the folded folder's badge and the row's
         // state carry its unread chats.
-        val unreadBadge = tag("project_unread_badge", useUnmergedTree = true)
+        val unreadBadge = unmergedTag("project_unread_badge")
         scrollListTo(hasText("Research"))
         text("Research").assert(projectUnreadCount)
         unreadBadge.assertIsDisplayed()
@@ -2401,11 +2400,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             )
             assertEquals(
                 15.sp,
-                text(loadFailure, useUnmergedTree = true)
-                    .textLayoutResult()
-                    .layoutInput
-                    .style
-                    .fontSize,
+                unmergedText(loadFailure).textLayoutResult().layoutInput.style.fontSize,
             )
             assertEquals(toolbarBounds, filter.bounds())
             app.fixture.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
@@ -2782,7 +2777,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
             closeSearch()
             advance(48)
             assertMissing(query, category, tag("chat_search"))
-            tag("chat_search_query", useUnmergedTree = true).assertTextContains("project")
+            unmergedTag("chat_search_query").assertTextContains("project")
             tag("search_type_$type", useUnmergedTree = true).assertIsSelected()
             assertTrue(
                 "Expected the header's search field to still be contracting at 48ms",
@@ -4002,8 +3997,6 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
     private fun confirmChatDelete() {
         clickThrough("Manage chat", "Delete chat")
         assertDisplayed("Delete chat?")
-        text("Delete chat").performClick()
-        text("Delete chat?").assertIsDisplayed()
         text(UiR.string.okou_action_delete).performClick()
     }
 
@@ -4513,19 +4506,18 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         }
         // As iOS words it: a quiet footnote under the project's name.
         waitText("No chats yet")
-        val emptyProjectStyle = text("No chats yet", useUnmergedTree = true).textStyle()
+        val emptyProjectStyle = unmergedText("No chats yet").textStyle()
         assertEquals(OkouTypography.bodySmall.fontSize, emptyProjectStyle.fontSize)
         openFilter("Archived")
         waitText("No archived chats")
         // One quiet line under For You, with no illustration, then the way back.
-        val emptyBounds = archiveEmpty.assertIsDisplayed().bounds()
+        val emptyBounds = archiveEmpty.displayedBounds()
         val showAll = text("Show all chats")
         tag("content-empty-illustration").assertDoesNotExist()
         assertTrue(emptyBounds.top >= tag("for_you_entry").bounds().bottom)
         assertMinTouchTarget(showAll.bounds())
         assertTrue(emptyBounds.bottom <= showAll.bounds().top)
-        val emptyStyle =
-            text("No archived chats", useUnmergedTree = true).textLayoutResult().layoutInput.style
+        val emptyStyle = unmergedText("No archived chats").textLayoutResult().layoutInput.style
         assertEquals(OkouTypography.bodyMedium.fontSize, emptyStyle.fontSize)
         showAll.performClick()
         waitText("No chats yet")

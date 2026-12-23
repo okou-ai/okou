@@ -51,7 +51,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
@@ -146,12 +145,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         for (expected in
             listOf(linksLine, artifactsLine, contactLine, imagesLine, unsupportedLine)) {
             val text =
-                compose
-                    .onNodeWithText(expected, useUnmergedTree = true)
-                    .assertIsDisplayed()
-                    .textLayoutResult()
-                    .layoutInput
-                    .text
+                unmergedText(expected).assertIsDisplayed().textLayoutResult().layoutInput.text
             assertTrue(
                 "Expected no link annotations on read-only share text: $expected",
                 text.getLinkAnnotations(0, text.length).isEmpty(),
@@ -166,12 +160,10 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             )
         }
         for (label in listOf("Spec", "Flow", "Note", "Nested")) {
-            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            unmergedText(label).assertIsDisplayed()
         }
-        compose.onNode(hasTableCopy, useUnmergedTree = true).assertDoesNotExist()
-        compose
-            .onNodeWithTag("conversation_markdown_quote", useUnmergedTree = true)
-            .assertIsDisplayed()
+        unmergedNode(hasTableCopy).assertDoesNotExist()
+        unmergedTag("conversation_markdown_quote").assertIsDisplayed()
         assertSubstringsAbsent(
             "(https://example.org/",
             "[https://example.org/",
@@ -183,12 +175,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
             assertEquals(
                 palette.onSurface,
-                compose
-                    .onNodeWithText(linksLine, useUnmergedTree = true)
-                    .textLayoutResult()
-                    .layoutInput
-                    .style
-                    .color,
+                unmergedText(linksLine).textLayoutResult().layoutInput.style.color,
             )
         }
         assertAssistantForeground(isDark = false)
@@ -301,13 +288,13 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                     text("After").assertHasNoClickAction().getUnclippedBoundsInRoot().top,
             )
             text("<p>Code</p>").assertIsDisplayed()
-            text(html, substring = true).assertDoesNotExist()
+            partialText(html).assertDoesNotExist()
             compose.runOnIdle { host = null }
             text(html).assertIsDisplayed()
             tag(preview).assertDoesNotExist()
             compose.runOnIdle { host = MarkdownHtmlPreviewHost { CompletableDeferred(false) } }
             waitTag("conversation_code_card")
-            text(html, substring = true).assertIsDisplayed()
+            partialText(html).assertIsDisplayed()
             tag(preview).assertDoesNotExist()
         }
     }
@@ -364,7 +351,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 runId = "run-2",
                 sourceSeqId = 4L,
             )
-        compose.setContent { OkouTheme(dark = false) { ConversationShareMessage(message) } }
+        compose.setOkouContent { ConversationShareMessage(message) }
         val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         assertDisplayed("First update.", "Second update.")
         assertStyledText("summary.pdf", type.bodyMedium.fontSize, palette.onSurfaceVariant)
@@ -414,30 +401,24 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 runId = "run-5",
                 sourceSeqId = 7L,
             )
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Column {
-                    ConversationShareMessage(inlineMessage)
-                    ConversationShareMessage(triggerMessage)
-                    ConversationShareMessage(attachmentOnlyMessage)
-                }
+        compose.setOkouContent {
+            Column {
+                ConversationShareMessage(inlineMessage)
+                ConversationShareMessage(triggerMessage)
+                ConversationShareMessage(attachmentOnlyMessage)
             }
         }
         val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        compose.onNodeWithText("Review Artifact spec.md before release").assertIsDisplayed()
-        compose.onNodeWithText("spec.md").assertDoesNotExist()
+        text("Review Artifact spec.md before release").assertIsDisplayed()
+        text("spec.md").assertDoesNotExist()
         assertStyledText("Reference", type.bodySmall.fontSize, palette.onSurfaceVariant)
         assertStyledText("brief.pdf", type.bodyMedium.fontSize, palette.onSurfaceVariant)
         assertEquals(
             1,
-            compose
-                .onNodeWithText("Scheduled run started.")
-                .assertIsDisplayed()
-                .textLayoutResult()
-                .lineCount,
+            text("Scheduled run started.").assertIsDisplayed().textLayoutResult().lineCount,
         )
-        compose.onNodeWithText(HistoryTriggerTemplate.Scheduled.wireText).assertDoesNotExist()
-        compose.onNodeWithText("deck.pptx").assertIsDisplayed()
+        text(HistoryTriggerTemplate.Scheduled.wireText).assertDoesNotExist()
+        text("deck.pptx").assertIsDisplayed()
     }
 
     @Test
@@ -492,9 +473,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 palette.onSurface,
                 useUnmergedTree = true,
             )
-            compose
-                .onNodeWithText("Assign to Computer Mac", useUnmergedTree = true)
-                .assertIsDisplayed()
+            unmergedText("Assign to Computer Mac").assertIsDisplayed()
         }
         assertHierarchyAndColors(isDark = false)
         compose.runOnIdle { dark = true }
@@ -524,7 +503,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         compose.setContent { OkouTheme { ConversationShareMessage(message) } }
         for (label in
             listOf("Review plan\nBefore publishing", "Skill /review", "plan.v2.annotated.png")) {
-            text(label, useUnmergedTree = true).assertIsDisplayed().assertHasNoClickAction()
+            unmergedText(label).assertIsDisplayed().assertHasNoClickAction()
         }
         assertSubstringsAbsent(
             "Original quote",
@@ -563,7 +542,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 }
             }
         }
-        val text = compose.onNodeWithText(subject, useUnmergedTree = true).assertIsDisplayed()
+        val text = unmergedText(subject).assertIsDisplayed()
         val layout = text.assertHasNoClickAction().textLayoutResult()
         assertTrue(layout.lineCount > 1)
         assertFalse(layout.hasVisualOverflow)
@@ -643,7 +622,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         }
         val expectedAssistant =
             "Reviewed quarterly rollout milestone documentation and launch architecture overview."
-        val container = compose.onNodeWithTag("compact_share_container").getUnclippedBoundsInRoot()
+        val container = tag("compact_share_container").getUnclippedBoundsInRoot()
         for (label in
             listOf(
                 "Quoted from your reply",
@@ -652,7 +631,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 "release-notes.pdf",
                 expectedAssistant,
             )) {
-            val node = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            val node = unmergedText(label).assertIsDisplayed()
             assertFalse("$label overflowed vertically", node.textLayoutResult().didOverflowHeight)
             val bounds = node.getUnclippedBoundsInRoot()
             assertTrue(
@@ -712,7 +691,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             }
         }
         val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val row = compose.onNodeWithTag("conversation_share_choice_focus-choice")
+        val row = tag("conversation_share_choice_focus-choice")
         val outlineY = with(compose.density) { 2.dp.roundToPx() }
         fun assertOutlineColor(expected: Color) {
             val pixels = row.captureToImage().toPixelMap()

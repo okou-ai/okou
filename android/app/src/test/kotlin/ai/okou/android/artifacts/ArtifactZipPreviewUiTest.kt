@@ -18,8 +18,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -202,7 +200,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
         mountZipArtifact(zipBytes, title = "mixed.zip") { _, _ ->
             openEntry("a-note.txt")
             waitText("First note body")
-            compose.onNodeWithTag("artifact_preview_title").assertTextEquals("a-note.txt")
+            tag("artifact_preview_title").assertTextEquals("a-note.txt")
             // Swipe left to encrypted entry.
             swipePreview()
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
@@ -288,9 +286,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             // Start on encrypted entry ("locked.txt" sorts before "open.txt") -> export hidden.
             openEntry("locked.txt")
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
-            compose
-                .onNodeWithContentDescription(str(MediaR.string.artifact_share_file))
-                .assertDoesNotExist()
+            desc(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
             toolbarMore().assertDoesNotExist()
             // Swipe left to plain entry ("open.txt") -> Share in the bar, Save in the menu, never
             // Copy link.
@@ -298,9 +294,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             waitText("Readable")
             toolbarMore().assertIsDisplayed().performClick()
             waitText(str(MediaR.string.artifact_save))
-            compose
-                .onNodeWithContentDescription(str(MediaR.string.artifact_share_file))
-                .assertIsDisplayed()
+            desc(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
             text(str(UiR.string.okou_copy_link)).assertDoesNotExist()
         }
     }
@@ -313,11 +307,9 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             waitTag("artifact_zip_all_encrypted_notice", 5_000)
             openEntry("locked.docx")
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
-            compose
-                .onNodeWithContentDescription(str(MediaR.string.artifact_share_file))
-                .assertDoesNotExist()
+            desc(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
             toolbarMore().assertDoesNotExist()
-            compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+            tag("artifact_open_with_button").assertDoesNotExist()
         }
     }
 
@@ -330,9 +322,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             indexed.file.writeBytes(archive)
             openEntry("locked.txt")
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
-            compose
-                .onNodeWithContentDescription(str(MediaR.string.artifact_share_file))
-                .assertDoesNotExist()
+            desc(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
             toolbarMore().assertDoesNotExist()
         }
     }
@@ -485,9 +475,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             tag("artifact_open_with_button").assertIsDisplayed()
             toolbarMore().performClick()
             waitText(str(MediaR.string.artifact_save))
-            compose
-                .onNodeWithContentDescription(str(MediaR.string.artifact_share_file))
-                .assertIsDisplayed()
+            desc(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
             val overflowOpenWith = node(hasText(openWithLabel) and hasAnyAncestor(isPopup()))
             overflowOpenWith.assertIsDisplayed()
             val cache = File(compose.activity.cacheDir, "artifact-shares")
