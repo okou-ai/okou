@@ -395,7 +395,8 @@ per type filling unused slots up to 6 total, Projects before Chats per tier) in
 the shared popup (`20dp` icon and up to two lines of `bodyLarge` for chat and
 Project titles, full-screen sheet fallback when tight).
 
-In a Project with a connected folder, append up to eight file and folder
+For a Project, title the popup and sheet `Mention an item`. When the
+Project has a connected folder, append up to eight file and folder
 matches in the computer’s search order. Use the current chat’s Project or
 the selected `Send to` destination. Show the localized type, a `20dp` file
 or open-folder icon and the complete relative path in `bodyLarge`, wrapping

@@ -1819,6 +1819,7 @@ internal fun ChatComposerField(
                             mentionOpen && mentionSource != null && mentionPosition != null ->
                                 ActiveComposerSuggestion.Mention(
                                     heightLimit = mentionHeight,
+                                    includePaths = workspaceProject != null,
                                     source = mentionSource,
                                     candidates = mentionCandidates,
                                     position = mentionPosition,
@@ -2081,8 +2082,11 @@ private fun suggestionPanelTitle(suggestion: ActiveComposerSuggestion): String =
                 if (suggestion.token.query.isEmpty()) R.string.composer_workflow_search
                 else R.string.composer_workflow_title
             is ActiveComposerSuggestion.Mention ->
-                if (suggestion.token.query.isEmpty()) R.string.composer_mention_search
-                else R.string.composer_mention_title
+                when {
+                    suggestion.includePaths -> R.string.composer_paths_title
+                    suggestion.token.query.isEmpty() -> R.string.composer_mention_search
+                    else -> R.string.composer_mention_title
+                }
         },
     )
 
@@ -2103,6 +2107,7 @@ private sealed interface ActiveComposerSuggestion {
 
     data class Mention(
         override val heightLimit: Int,
+        val includePaths: Boolean,
         val source: ComposerMentionSource,
         val candidates: List<MentionCandidate>,
         val position: LazyListState,

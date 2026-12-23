@@ -211,6 +211,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             input.performClick().performTextInput("@notes")
             advance(300)
             waitDesc("File, ${file.path}")
+            waitExists(hasText("Mention an item"))
             desc("Folder, ${folder.path}").assertIsDisplayed()
             input.performKeyInput {
                 pressKey(Key.DirectionDown)
