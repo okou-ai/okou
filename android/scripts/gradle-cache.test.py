@@ -54,17 +54,24 @@ class CacheTest(unittest.TestCase):
         aws.chmod(0o755)
         self.wrapper = self.root / "android/gradle/wrapper/gradle-wrapper.properties"
         self.wrapper.parent.mkdir(parents=True)
-        self.wrapper.write_text("gradle-9.9.3")
+        self.wrapper.write_text("distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.3-bin.zip\n")
         self.home = self.root / "seed"
+        self.cache = Path("caches/9.9.3")
+        self.transform = self.cache / "transforms" / ("a" * 32)
         self.binary = Path("wrapper/dists/gradle/bin/gradle")
         self.library = Path("caches/modules-2/files-2.1/lib.jar")
         self.metadata = Path("caches/modules-2/metadata-2.107/cache.bin")
-        for path in [self.binary, self.library, self.metadata, self.library.with_suffix(".lock"),
-                     self.binary.with_suffix(".lck"), self.metadata.with_name("gc.properties"),
-                     Path("gradle.properties"), Path("caches/build-cache-1/output")]:
-            (self.home / path).parent.mkdir(parents=True, exist_ok=True)
-            (self.home / path).write_text("seed")
+        self.write_files(self.home, [
+            self.binary, self.library, self.metadata, self.library.with_suffix(".lock"),
+            self.binary.with_suffix(".lck"), self.metadata.with_name("gc.properties"),
+            Path("gradle.properties"), Path("caches/build-cache-1/output"),
+        ])
         (self.home / self.binary).chmod(0o755)
+
+    def write_files(self, home, paths):
+        for path in paths:
+            (home / path).parent.mkdir(parents=True, exist_ok=True)
+            (home / path).write_text("seed")
 
     def run_cli(self, action, home, *, status=0, **extra):
         output = self.root / "outputs"
@@ -93,7 +100,7 @@ class CacheTest(unittest.TestCase):
 
     def seed_path(self):
         wrapper = hashlib.sha256(self.wrapper.read_bytes()).hexdigest()
-        return (self.root / "store/dependencies-dev/android-gradle-dependencies/dependencies-v1/Linux-X64"
+        return (self.root / "store/dependencies-dev/android-gradle-dependencies/dependencies-v2/Linux-X64"
                 / f"{wrapper}.tar.zst")
 
     def seed(self):
@@ -101,6 +108,58 @@ class CacheTest(unittest.TestCase):
         blob = self.seed_path()
         self.assertTrue(blob.is_file())
         return blob
+
+    def test_initialization_outputs_are_scoped_to_wrapper_and_classpath(self):
+        included = {
+            self.cache / "kotlin-dsl/scripts/key/classes/Script.class",
+            self.cache / "kotlin-dsl/accessors/key/classes/Accessor.class",
+            self.transform / "metadata.bin",
+            self.transform / "results.bin",
+            self.transform / "transformed/.gradle-instrumented-classpath.marker",
+            self.transform / "transformed/instrumented/plugin.jar",
+        }
+        self.write_files(self.home, included | {
+            self.cache / "kotlin-dsl/scripts/.internal/locks/cache.lock",
+            self.cache / "fileHashes/fileHashes.bin",
+            self.cache / "transforms" / ("b" * 32) / "transformed/snapshot.bin",
+            Path("caches/9.8.0/kotlin-dsl/scripts/old/Script.class"),
+        })
+        self.seed()
+        for event, inputs, refresh in [("push", "base", ""), ("merge_group", "next", "true")]:
+            target = self.root / event
+            self.assertEqual(self.invoke("restore", target, GITHUB_EVENT_NAME=event, GRADLE_INPUTS=inputs), refresh)
+            self.assertEqual({p.relative_to(target) for p in target.rglob("*") if p.is_file()},
+                             included | {self.binary, self.library, self.metadata})
+
+        occupied = self.root / "occupied"
+        self.write_files(occupied, [self.cache / "local.bin"])
+        self.assertFalse(self.invoke("restore", occupied))
+        self.assertEqual((occupied / self.cache / "local.bin").read_text(), "seed")
+        self.assertFalse((occupied / self.transform).exists())
+        self.assertTrue((occupied / self.library).exists())
+
+    def test_refresh_rebuilds_initialization_outputs_without_stale_transforms(self):
+        files = ["metadata.bin", "results.bin", "transformed/.gradle-instrumented-classpath.marker"]
+        self.write_files(self.home, [self.transform / file for file in files])
+        blob = self.seed()
+        writer = self.root / "writer"
+        self.assertEqual(self.invoke("restore", writer, GRADLE_INPUTS="next"), "true")
+        self.assertTrue((writer / self.library).is_file())
+        self.assertFalse((writer / self.cache).exists())
+
+        blob.with_suffix(".json").write_text(json.dumps({"Metadata": {"inputs": "base"}}))
+        aging = self.root / "aging"
+        self.assertEqual(self.invoke("restore", aging), "true")
+        self.assertTrue((aging / self.library).is_file())
+        self.assertFalse((aging / self.cache).exists())
+
+        fresh = self.cache / "transforms" / ("c" * 32)
+        self.write_files(writer, [fresh / file for file in files])
+        self.assertTrue(self.invoke("publish", writer, GRADLE_INPUTS="next"))
+        reader = self.root / "reader"
+        self.assertFalse(self.invoke("restore", reader, GRADLE_INPUTS="next"))
+        self.assertTrue((reader / fresh / "results.bin").is_file())
+        self.assertFalse((reader / self.transform).exists())
 
     def test_reuse_refresh_and_wrapper_scoping(self):
         outputs, stdout, _ = self.run_cli("restore", self.root / "first")
@@ -288,6 +347,10 @@ class CacheTest(unittest.TestCase):
         link.symlink_to(self.library.name)
         self.assertFalse(self.invoke("publish", self.home))
         link.unlink()
+        marker = self.transform / "transformed/.gradle-instrumented-classpath.marker"
+        self.write_files(self.home, [marker])
+        self.assertFalse(self.invoke("publish", self.home))
+        (self.home / marker).unlink()
         # Only excluded gc.properties remains in the metadata directory.
         (self.home / self.metadata).unlink()
         self.assertFalse(self.invoke("publish", self.home))
@@ -297,7 +360,8 @@ class CacheTest(unittest.TestCase):
 
     def test_unavailable_cache_and_untrusted_writers(self):
         self.assertFalse(self.invoke("restore", self.root / "cold", DENY="1"))
-        for settings in (dict(GITHUB_EVENT_NAME="pull_request"), dict(SHARD_INDEX="1"),
+        for settings in (dict(GITHUB_EVENT_NAME="pull_request"), dict(GITHUB_EVENT_NAME="merge_group"),
+                         dict(SHARD_INDEX="1"),
                          dict(GITHUB_REF="refs/heads/feature"), dict(DENY="1")):
             self.assertFalse(self.invoke("publish", self.home, **settings))
         self.assertFalse((self.root / "store").exists())
@@ -310,9 +374,12 @@ class CacheTest(unittest.TestCase):
         self.assertFalse((self.root / "aws-called").exists())
         self.assertEqual((self.home / self.library).read_text(), "seed")
 
-        for entry in ("gradle.properties", "wrapper/dists/link"):
-            if entry.endswith("link"):
-                (self.home / entry).symlink_to(self.root)
+        (self.home / "wrapper/dists/link").symlink_to(self.root)
+        self.write_files(self.home, [self.transform / "metadata.bin", self.transform / "results.bin",
+                                     self.cache / "fileHashes/fileHashes.bin",
+                                     Path("caches/9.8.0/kotlin-dsl/scripts/old/Script.class")])
+        for entry in ("gradle.properties", "wrapper/dists/link", str(self.transform),
+                      "caches/9.9.3/fileHashes", "caches/9.8.0/kotlin-dsl"):
             bad_archive = self.root / "bad.tar.zst"
             subprocess.run(["tar", "--zstd", "-cf", bad_archive, self.library, self.metadata, self.binary, entry],
                            cwd=self.home, check=True)

@@ -989,10 +989,17 @@ Android CI, capture runs and signed APK builds use the same private R2 bucket
 as Rust sccache. Cache steps use the existing repository variables
 `R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
 `R2_SECRET_ACCESS_KEY`. Gradle dependency archives are stored at
-`android-gradle-dependencies/dependencies-v1/<os>-<arch>/<wrapper-hash>.tar.zst`,
+`android-gradle-dependencies/dependencies-v2/<os>-<arch>/<wrapper-hash>.tar.zst`,
 and the bucket expires objects under `android-gradle-dependencies/` after 14
 days via an R2 Object Lifecycle Rule. Gradle resolves additional dependencies
 online when build scripts change.
+
+The archive includes the Wrapper, Maven files and metadata. To speed up Gradle
+initialization it also includes the pinned Gradle version's Kotlin DSL scripts
+and accessors, plus plugin classpath transforms marked with
+`transformed/.gradle-instrumented-classpath.marker`. Check this internal layout
+when upgrading Gradle. Gradle generates missing entries normally. Other
+transforms, incremental state and local task outputs stay out of the archive.
 
 Both APK workflows run `resolve-r2-cache-credentials` outside `production`
 to read the repository settings before the environment overrides them.
@@ -1001,8 +1008,8 @@ outputs. Release Please shares this job with Runner image builds. The
 Android restore step decrypts and masks both keys before starting the cache
 client. Signing and update publication keep their own credentials.
 
-Only instrumentation shard 0 on a successful main push refreshes the Wrapper,
-Maven files and metadata. Publication reuses the restore-time `GRADLE_INPUTS`
+Only instrumentation shard 0 on a successful main push refreshes the archive.
+Publication reuses the restore-time `GRADLE_INPUTS`
 fingerprint passed through `steps.gradle-r2.outputs.inputs`, so generated build
 files (such as `android/.gradle/`) cannot trigger redundant refreshes. It
 validates the archive with the same checks as readers before uploading it with
@@ -1014,7 +1021,12 @@ tar entry and zstd frame before unpacking into `~/.gradle`. When a seed's
 unpacks the compatible warm seed and schedules a refresh on main. When a seed is
 at least 7 days old (half of the 14-day lifecycle TTL) or its `LastModified`
 timestamp is unavailable, restore unpacks the warm seed and schedules a refresh
-so active seeds renew before expiration. Restore and publish steps log numeric
+so active seeds renew before expiration. On either refresh path the publishing
+shard restores only the Wrapper and Maven dependencies. Its build regenerates
+initialization outputs so obsolete plugin versions do not accumulate. Other
+readers reuse the initialization outputs if the version directory is absent.
+
+Restore and publish steps log numeric
 per-phase timing diagnostics (`helper_ms` on CI and capture runs, `transfer_ms`,
 `extract_ms`, `archive_ms`, `validate_ms`, `upload_ms`, `total_ms`, `bytes`, and
 `files`) without exposing object URLs, keys or credentials. If no seed exists,
@@ -1049,7 +1061,7 @@ cache pushes (`OKOU_GRADLE_REMOTE_CACHE_PUSH=false`, appended after
 `start-gradle-proxy`; the proxy itself stays unchanged). Both the proxy and
 `gmd-avd-v1` snapshot authorization start only when `commit_sha` is verified as
 an ancestor of `main` or the head of a non-Dependabot repository branch
-(unverified/fork targets fall back to pre-target read-only `dependencies-v1` and
+(unverified/fork targets fall back to pre-target read-only `dependencies-v2` and
 `node-jni-v1` restores that exit before target code executes, plus a cold managed
 device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
