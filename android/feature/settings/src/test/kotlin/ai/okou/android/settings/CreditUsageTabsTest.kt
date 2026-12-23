@@ -9,12 +9,19 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.width
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 
@@ -48,17 +55,16 @@ internal class CreditUsageTabsTest : SettingsLayoutFixture() {
                 compose.runOnIdle { direction.value = layout }
                 mine.performSemanticsAction(SemanticsActions.RequestFocus)
                 mine.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
-                team.assertIsSelected().assertIsFocused().assertIsDisplayed()
+                assertSelectedTabVisible("Team usage")
                 mine.assertIsNotSelected()
                 text("Billing period").assertIsSelected()
                 team.performKeyInput { pressKey(Key.DirectionRight) }
-                mine.assertIsSelected().assertIsFocused().assertIsDisplayed()
+                assertSelectedTabVisible("My usage")
                 mine.performKeyInput { pressKey(Key.MoveEnd) }
                 team.assertIsSelected().assertIsFocused()
                 team.performKeyInput { pressKey(Key.MoveHome) }
                 mine.assertIsSelected().assertIsFocused()
             }
-            compose.assertNoVisualOverflow("My usage", "Team usage")
             team.performClick().assertIsSelected()
             compose.runOnIdle { admin.value = false }
             mine.assertDoesNotExist()
@@ -68,5 +74,17 @@ internal class CreditUsageTabsTest : SettingsLayoutFixture() {
         } finally {
             instrumentation.resetInTouchMode()
         }
+    }
+
+    private fun assertSelectedTabVisible(label: String) {
+        val tab = text(label).assertIsSelected().assertIsFocused().assertIsDisplayed()
+        assertEquals(tab.getUnclippedBoundsInRoot().width, tab.getBoundsInRoot().width)
+        val layouts = mutableListOf<TextLayoutResult>()
+        text(label, useUnmergedTree = true).performSemanticsAction(
+            SemanticsActions.GetTextLayoutResult,
+        ) {
+            assertTrue(it(layouts))
+        }
+        assertFalse(label, layouts.single().hasVisualOverflow)
     }
 }

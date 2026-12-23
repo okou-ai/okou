@@ -3,7 +3,7 @@ package ai.okou.android
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.requiredWidthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -46,7 +46,10 @@ fun EqualWidthTabs(
         // A fresh viewport lets the Material row reveal the current selection after a resize.
         val scroll = remember(viewport, widthPx) { ScrollState(0) }
         content(width, scroll) { index ->
-            Modifier.widthIn(max = width).focusRequester(focus[index]).onPreviewKeyEvent { event ->
+            // Material asks for intrinsic height at infinite width. Constrain that query too so
+            // the row reserves enough height for wrapped text.
+            Modifier.requiredWidthIn(max = width).focusRequester(focus[index]).onPreviewKeyEvent {
+                event ->
                 val next =
                     when (event.key) {
                         Key.DirectionLeft -> (index - stepRight + count) % count
@@ -71,7 +74,7 @@ fun measureTabLabels(
     labels: List<String>,
     maxTabWidth: Int = Constraints.Infinity,
 ): List<IntSize> {
-    val style = MaterialTheme.typography.labelLarge
+    val style = MaterialTheme.typography.titleSmall
     val measurer = rememberTextMeasurer(cacheSize = labels.size)
     val padding = with(LocalDensity.current) { 2 * 16.dp.roundToPx() }
     val constraints = Constraints(maxWidth = maxTabWidth).offset(horizontal = -padding)
