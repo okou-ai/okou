@@ -34,17 +34,12 @@ export const resolveDiagram$ = command(
     }
     const dataKey = { kind: "chat-event", threadId } as const;
     for (const consistency of ["cache-only", "catch-up"] as const) {
-      const rows = await set(
+      const [row] = await set(
         queryChatEventDatabase$,
-        consistency === "cache-only"
-          ? { dataKey, consistency, runFromEventId: eventId }
-          : { dataKey, consistency, afterSeqId: null },
+        { dataKey, consistency, eventId },
         signal,
       );
       signal.throwIfAborted();
-      const row = rows.find((item) => {
-        return item.id === eventId;
-      });
       if (!row) {
         continue;
       }

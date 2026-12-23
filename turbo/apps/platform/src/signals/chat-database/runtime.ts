@@ -599,14 +599,19 @@ export class ChatDatabaseRuntime {
     if (query.consistency === "cache-only") {
       return await this.readChatEventCache(query.dataKey, query, signal);
     }
-    const { dataKey, afterSeqId, syncThroughSeqId } = query;
-    this.recordChatEventSyncTarget(dataKey.threadId, syncThroughSeqId);
+    const { dataKey } = query;
+    this.recordChatEventSyncTarget(
+      dataKey.threadId,
+      "syncThroughSeqId" in query ? query.syncThroughSeqId : undefined,
+    );
     // Readers can leave independently. The database owns the shared sync.
     const remoteRows = await syncChatEvents(dataKey, this.rootSignal);
     signal.throwIfAborted();
     const cached = await this.readChatEventCache(dataKey, query, signal);
     const requestedRemoteRows = remoteRows.filter((row) => {
-      return afterSeqId === null || row.seqId > afterSeqId;
+      return "eventId" in query
+        ? row.id === query.eventId
+        : query.afterSeqId === null || row.seqId > query.afterSeqId;
     });
     return mergeChatEventRows([cached, requestedRemoteRows]);
   }

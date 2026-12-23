@@ -42,10 +42,7 @@ function createEventImageNavigation(
       return {};
     }
     const group = get(groups$).find((candidate) => {
-      return (
-        (candidate.events[0]?.inputOriginId ?? candidate.beginEventId) ===
-        selection.groupId
-      );
+      return candidate.beginEventId === selection.groupId;
     });
     if (!group) {
       return {};
@@ -101,8 +98,9 @@ export function createThreadImageNavigationSignals(
 ): ThreadImageNavigationSignals {
   return {
     openGroupForImage$: command(({ set }, eventId) => {
-      const found = set(groupForEvent$, eventId);
-      return found?.events[0]?.inputOriginId ?? found?.beginEventId;
+      // A queued input can predate the previous run's terminal event.
+      // Start the snapshot at the delivered event, not its render key.
+      return set(groupForEvent$, eventId)?.beginEventId;
     }),
     lightbox: createEventImageNavigation(
       groups$,

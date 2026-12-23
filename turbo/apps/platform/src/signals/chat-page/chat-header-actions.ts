@@ -7,5 +7,5 @@ import { currentChatThreadId$ } from "../chat-thread-list.ts";
 export const secondaryHeaderThreadId$ = computed((get) => {
   const primary = get(currentChatThreadId$);
   const secondary = get(sideChatId$);
-  return primary === null || secondary === primary ? null : secondary;
+  return secondary === primary ? null : secondary;
 });

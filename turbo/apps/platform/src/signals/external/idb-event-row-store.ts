@@ -28,6 +28,7 @@ const TRANSACTION_TEMPLATES = {
     "chat_event_rows.get_all_keys_by_order+delete_many+chat_event_cursor.delete",
   readCursor: "chat_event_cursor.get",
   readCursors: "chat_event_cursor.get_many",
+  readEvent: "chat_event_cursor.get+chat_event_rows.get",
   readRun: "chat_event_cursor.get+chat_event_rows.get+scan_to_run_end",
   readRowsAfter: "chat_event_cursor.get+chat_event_rows.get_all_by_order",
   replaceRowsAndCursor:
@@ -36,8 +37,19 @@ const TRANSACTION_TEMPLATES = {
   upsertRowsAndCursors: "chat_event_rows.put_many+chat_event_cursor.put_many",
 } as const;
 
+type EventLookup =
+  { readonly eventId: string } | { readonly runFromEventId: string };
 export type ChatEventRowRange =
-  { readonly afterSeqId: number | null } | { readonly runFromEventId: string };
+  { readonly afterSeqId: number | null } | EventLookup;
+
+function readTemplate(range: ChatEventRowRange) {
+  if ("afterSeqId" in range) {
+    return TRANSACTION_TEMPLATES.readRowsAfter;
+  }
+  return "eventId" in range
+    ? TRANSACTION_TEMPLATES.readEvent
+    : TRANSACTION_TEMPLATES.readRun;
+}
 
 interface ChatEventRowReadStore {
   readCursors(
@@ -126,13 +138,14 @@ function threadRowRange(
 
 // Use the primary key for the anchor and the ordered index for its successors.
 // Keep both reads in the same snapshot and stop before reading another run.
-async function readRunFromEvent(
+async function readFromEvent(
   store: IDBPObjectStore,
   trackRequest: TrackIndexedDbRequest,
   threadId: string,
-  eventId: string,
+  lookup: EventLookup,
   signal?: AbortSignal,
 ): Promise<ChatEventRow[]> {
+  const eventId = "eventId" in lookup ? lookup.eventId : lookup.runFromEventId;
   const raw = await trackRequest(store.get(eventId));
   signal?.throwIfAborted();
   if (raw === undefined) {
@@ -141,6 +154,9 @@ async function readRunFromEvent(
   const first = storedChatEventRow(raw);
   if (first.chatThreadId !== threadId) {
     return [];
+  }
+  if ("eventId" in lookup) {
+    return [first];
   }
   const rows = [first];
   const index = store.index(CHAT_EVENT_ROWS_ORDER_INDEX);
@@ -225,10 +241,7 @@ function createRowReadStore(
       return await runIndexedDbTransaction(
         {
           database: "chat",
-          template:
-            "runFromEventId" in range
-              ? TRANSACTION_TEMPLATES.readRun
-              : TRANSACTION_TEMPLATES.readRowsAfter,
+          template: readTemplate(range),
           transaction_mode: "readonly",
         },
         () => {
@@ -247,12 +260,12 @@ function createRowReadStore(
           // row stream.
           storedChatEventCursor(rawCursor);
           const store = tx.objectStore(storeName);
-          if ("runFromEventId" in range) {
-            return await readRunFromEvent(
+          if (!("afterSeqId" in range)) {
+            return await readFromEvent(
               store,
               trackRequest,
               threadId,
-              range.runFromEventId,
+              range,
               signal,
             );
           }

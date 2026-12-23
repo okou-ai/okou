@@ -102,6 +102,26 @@ function header(title: string) {
     return el!;
   });
 }
+test("a side chat over Artifacts allows sharing and closing without a primary chat", async () => {
+  mailbox();
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  await setupPage({
+    context,
+    path: "/artifacts?panel=chat&threadId=" + RUN_THREAD_ID,
+  });
+  const side = await header(firstTitle);
+  expect(queryButton("Share messages", side)).not.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  click(queryButton("Close", side)!);
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/artifacts");
+  });
+});
+
 test.each([
   ["browser", "Cloud browser", "Browser not live"],
   ["mails", "Emails", "No emails yet"],

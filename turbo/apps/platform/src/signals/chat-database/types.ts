@@ -42,6 +42,11 @@ export type ChatDatabaseQuery<TKey extends ChatDatabaseDataKey> =
       readonly consistency: "cache-only";
       /** Inclusive through the next terminal event or the cached tail. */
       readonly runFromEventId: string;
+    }
+  | {
+      readonly dataKey: TKey & ChatEventDataKey;
+      readonly consistency: ChatDatabaseConsistency;
+      readonly eventId: string;
     };
 
 // IndexedDB holds materialized thread data, never a URL that expires

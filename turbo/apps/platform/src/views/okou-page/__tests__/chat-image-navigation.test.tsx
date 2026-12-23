@@ -150,7 +150,7 @@ test("the selected upload reopens on the artifact library from a fresh runtime w
   expect(location.search).toBe("");
 });
 
-test("the gallery link keeps the original input identity when a run claims the upload", async () => {
+test("a queued upload and the next image share a gallery after the previous run ends", async () => {
   const original = {
     role: "user" as const,
     content: "Inspect the station",
@@ -166,21 +166,45 @@ test("the gallery link keeps the original input identity when a run claims the u
       },
     ],
   };
+  const claimedId = crypto.randomUUID();
   mockAttachmentChat(context, {
     chatEvents: [
       original,
       {
+        role: "assistant",
+        runId: crypto.randomUUID(),
+        content: null,
+        runLifecycleEvent: "completed",
+        createdAt: "2026-03-10T01:00:01Z",
+      },
+      {
         ...original,
-        id: crypto.randomUUID(),
+        id: claimedId,
         runId: ATTACHMENT_RUN_ID,
         revokesEventId: original.id,
-        createdAt: "2026-03-10T01:00:01Z",
+        createdAt: "2026-03-10T01:00:02Z",
+      },
+      {
+        role: "user",
+        runId: ATTACHMENT_RUN_ID,
+        content: "Compare with this one",
+        createdAt: "2026-03-10T01:00:03Z",
+        fileParts: [
+          {
+            type: "file",
+            filenameSnapshot: "harbor.png",
+            fileId: "harbor.png",
+            contentType: "image/png",
+          },
+        ],
       },
     ],
   });
   const gallery = await openFirstPhoto();
   await within(gallery).findByRole("group", { name: "quay.png preview" });
-  expect(new URLSearchParams(location.search).get("groupId")).toBe(original.id);
+  expect(new URLSearchParams(location.search).get("groupId")).toBe(claimedId);
+  click(await findNamedButton("Next image artifact", gallery));
+  await within(gallery).findByRole("group", { name: "harbor.png preview" });
 });
 
 test("an open gallery keeps its turn snapshot until reopened after a new reply image arrives", async () => {
