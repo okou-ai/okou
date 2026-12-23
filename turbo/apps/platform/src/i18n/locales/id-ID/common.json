@@ -5785,8 +5785,15 @@
       "description": "Alat-alat ini menggunakan kredit bawaan, dan Okou menggunakannya secara otomatis saat mengerjakan tugas Anda. Matikan alat agar Okou tidak menggunakannya.",
       "disabledForCreation": "{{tool}} nonaktif untuk Anda",
       "imageModel": {
+        "flux": "Foto produk dan detail tekstur",
+        "gptImage": "Tata letak rumit dan instruksi terperinci",
         "label": "Model",
-        "saveError": "Model gambar Anda tidak tersimpan."
+        "nanoBanana": "Beberapa gambar acuan dan edit sebagian",
+        "qwen": "Teks Mandarin, poster, dan grafis",
+        "recommended": "Disarankan",
+        "recraft": "Ikon dan ilustrasi SVG yang bisa diedit",
+        "saveError": "Model gambar Anda tidak tersimpan.",
+        "seedream": "Potret realistis dan cahaya alami"
       },
       "loadError": "Pengaturan alat tidak dapat dimuat.",
       "loading": "Memuat pengaturan alat…",

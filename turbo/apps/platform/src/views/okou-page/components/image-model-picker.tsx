@@ -1,6 +1,7 @@
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 import { Check, ChevronDown, PowerOff } from "lucide-react";
-import { cn, PopoverItem } from "@okouai/ui";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { Badge, cn, PopoverItem } from "@okouai/ui";
 import { ComposerImageDrawer } from "../composer-image-drawer.tsx";
 import type { Select as SelectPrimitive } from "@base-ui/react/select";
 import {
@@ -28,8 +29,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui/components/ui/select";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import { featureSwitches$ } from "../../../signals/external/feature-switch.ts";
 import { billingStatusAsync$ } from "../../../signals/okou-page/billing.ts";
 import type { ImageModelUpgradeDialogSignals } from "../../../signals/okou-page/image-model-picker.ts";
 import {
@@ -39,10 +41,7 @@ import {
 import { isOrgAdmin$ } from "../../../signals/org.ts";
 import { pageSignal$ } from "../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../signals/utils.ts";
-import {
-  ImageModelLogo,
-  type ImageModelLogoVendor,
-} from "./image-model-logo.tsx";
+import { ImageModelLogo } from "./image-model-logo.tsx";
 import { ProBadge } from "./model-provider-picker.tsx";
 import { getMediaModelPriceTierLabel } from "./settings/provider-ui-config.ts";
 
@@ -85,19 +84,56 @@ function ImageModelUpgradeDialog({
   );
 }
 
+function useImageModelOptions(current: ImageModel | null) {
+  const { t } = useTranslation();
+  const features = useLastResolved(featureSwitches$);
+  const enabled = features?.[FeatureSwitchKey.ImageModelGuidance];
+  const descriptions: Partial<Record<ImageModel, string>> = enabled
+    ? {
+        "openai/gpt-image-2.6-sunburst": t(($) => {
+          return $.settings.paidTools.imageModel.gptImage;
+        }),
+        "google/gemini-nano-banana-3": t(($) => {
+          return $.settings.paidTools.imageModel.nanoBanana;
+        }),
+        "bytedance-seed/seedream-5-5": t(($) => {
+          return $.settings.paidTools.imageModel.seedream;
+        }),
+        "recraft/recraft-v4.1-vector": t(($) => {
+          return $.settings.paidTools.imageModel.recraft;
+        }),
+        "alibaba/qwen-image-3/text-to-image": t(($) => {
+          return $.settings.paidTools.imageModel.qwen;
+        }),
+        "black-forest-labs/flux-3-1-image": t(($) => {
+          return $.settings.paidTools.imageModel.flux;
+        }),
+      }
+    : {};
+  return imageModelPickerOptions(current).map((option) => {
+    return {
+      ...option,
+      description: descriptions[option.value],
+      recommendation:
+        enabled && option.value === "google/gemini-nano-banana-3"
+          ? t(($) => {
+              return $.settings.paidTools.imageModel.recommended;
+            })
+          : undefined,
+    };
+  });
+}
+
 function ImageModelOption({
-  model,
-  label,
-  vendor,
+  option,
   restricted,
   drawer,
 }: {
-  readonly model: ImageModel;
-  readonly label: string;
-  readonly vendor: ImageModelLogoVendor;
+  readonly option: ReturnType<typeof useImageModelOptions>[number];
   readonly restricted: boolean;
   readonly drawer?: { selected: boolean; choose: () => void };
 }) {
+  const { value: model, label, vendor, description, recommendation } = option;
   const tier = IMAGE_MODEL_PRICE_TIER[model];
 
   const content = (
@@ -107,7 +143,17 @@ function ImageModelOption({
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate">{label}</span>
           {restricted && <ProBadge />}
+          {recommendation && (
+            <Badge className="shrink-0 text-xs text-muted-foreground">
+              {recommendation}
+            </Badge>
+          )}
         </span>
+        {description && (
+          <span className="block whitespace-normal text-xs text-muted-foreground">
+            {description}
+          </span>
+        )}
       </span>
       <span
         className="ml-auto shrink-0 pl-4 text-xs font-medium text-muted-foreground"
@@ -165,6 +211,7 @@ function useImageModelUpgrade(
 function ImageModelDrawer({
   label,
   offLabel,
+  options,
   current,
   off,
   unavailable,
@@ -173,13 +220,13 @@ function ImageModelDrawer({
 }: {
   readonly label: string;
   readonly offLabel: string;
+  readonly options: ReturnType<typeof useImageModelOptions>;
   readonly current: ImageModel | null;
   readonly off: boolean;
   readonly unavailable: boolean;
   readonly isRestricted: (model: ImageModel) => boolean;
   readonly onSelect: (value: ImageModel | "off") => void;
 }) {
-  const options = imageModelPickerOptions(current);
   const valueLabel = off ? offLabel : current && imageModelLabel(current);
   const vendor = options.find((option) => {
     return option.value === current;
@@ -213,18 +260,16 @@ function ImageModelDrawer({
       }
     >
       <div className="min-h-0 overflow-y-auto">
-        {options.map(({ value, label: modelLabel, vendor }) => {
+        {options.map((option) => {
           return (
             <ImageModelOption
-              key={value}
-              model={value}
-              label={modelLabel}
-              vendor={vendor}
-              restricted={isRestricted(value)}
+              key={option.value}
+              option={option}
+              restricted={isRestricted(option.value)}
               drawer={{
-                selected: !off && value === current,
+                selected: !off && option.value === current,
                 choose: () => {
-                  onSelect(value);
+                  onSelect(option.value);
                 },
               }}
             />
@@ -321,12 +366,14 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
     return $.remoteDevices.off;
   });
   const upgrading = useGet(upgrade.open$);
+  const options = useImageModelOptions(current);
   if (composer?.mobile) {
     return (
       <>
         <ImageModelDrawer
           label={label}
           offLabel={offLabel}
+          options={options}
           current={current}
           off={composer.off}
           unavailable={unavailable}
@@ -340,7 +387,6 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
   const valueLabel = composer?.off
     ? offLabel
     : current && imageModelLabel(current);
-  const options = imageModelPickerOptions(current);
   return (
     <>
       <Select
@@ -383,14 +429,12 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
             side={composer ? "top" : "bottom"}
             align={composer ? "start" : "center"}
           >
-            {options.map(({ value, label: modelLabel, vendor }) => {
+            {options.map((option) => {
               return (
                 <ImageModelOption
-                  key={value}
-                  model={value}
-                  label={modelLabel}
-                  vendor={vendor}
-                  restricted={isRestricted(value)}
+                  key={option.value}
+                  option={option}
+                  restricted={isRestricted(option.value)}
                 />
               );
             })}

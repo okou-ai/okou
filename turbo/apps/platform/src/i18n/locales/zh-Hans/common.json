@@ -5785,8 +5785,15 @@
       "description": "这些工具会消耗内置积分，Okou 在执行任务时会按需自动使用。关闭后，Okou 在执行过程中就不会再使用该工具。",
       "disabledForCreation": "{{tool}}已在你的内置工具设置中关闭。",
       "imageModel": {
+        "flux": "产品摄影、材质细节与商业视觉",
+        "gptImage": "复杂构图、精细排版与指令还原",
         "label": "模型",
-        "saveError": "图片模型没有保存成功。"
+        "nanoBanana": "日常创作、多图参考与局部修改",
+        "qwen": "中文文字、海报与图文设计",
+        "recommended": "推荐",
+        "recraft": "生成可编辑的 SVG 图标和矢量插画",
+        "saveError": "图片模型没有保存成功。",
+        "seedream": "写实人像、自然光影与生活摄影"
       },
       "loadError": "无法加载你的工具设置。",
       "loading": "正在加载你的工具设置…",

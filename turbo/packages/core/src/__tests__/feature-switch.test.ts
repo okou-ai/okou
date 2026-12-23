@@ -34,6 +34,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.TemplateUsage,
+    FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.IosComposerComputers,
     FeatureSwitchKey.DesktopComputers,

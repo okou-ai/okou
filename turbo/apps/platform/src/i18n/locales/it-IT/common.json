@@ -5872,8 +5872,15 @@
       "description": "Questi strumenti consumano crediti integrati e Okou li usa automaticamente mentre lavora alle tue attività. Se disattivi uno strumento, Okou non lo userà.",
       "disabledForCreation": "{{tool}} è disattivato per te",
       "imageModel": {
+        "flux": "Foto di prodotti e texture dettagliate",
+        "gptImage": "Impaginazioni complesse e istruzioni precise",
         "label": "Modello",
-        "saveError": "Il modello di immagine non è stato salvato."
+        "nanoBanana": "Immagini di riferimento e ritocchi mirati",
+        "qwen": "Testi in cinese, poster e grafica",
+        "recommended": "Consigliato",
+        "recraft": "Icone e illustrazioni SVG modificabili",
+        "saveError": "Il modello di immagine non è stato salvato.",
+        "seedream": "Ritratti realistici e luce naturale"
       },
       "loadError": "Impossibile caricare le impostazioni.",
       "loading": "Caricamento delle impostazioni…",

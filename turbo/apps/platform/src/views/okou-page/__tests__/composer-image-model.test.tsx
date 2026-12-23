@@ -5,6 +5,7 @@ import {
   type UserModelPreferenceResponse,
   userModelPreferenceContract,
 } from "@okouai/api-contracts/contracts/user-model-preference";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -109,6 +110,37 @@ test("The composer lists available image models by vendor priority", async () =>
       options[index]?.querySelector('[data-slot="image-model-logo"]'),
     ).toHaveAttribute("data-vendor", vendor);
   }
+});
+
+test("Image model guidance recommends Nano Banana without changing the user's selection", async () => {
+  configureChatModel();
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.ImageModelGuidance]: true },
+  });
+  click(await findFastControl("button", "Image"));
+  const picker = await imageModelPicker();
+  await waitFor(() => {
+    expect(picker).toBeEnabled();
+  });
+  click(picker);
+  const list = within(await screen.findByRole("listbox"));
+  const recommended = await list.findByRole("option", {
+    name: /Nano Banana 3 Recommended/u,
+  });
+  expect(recommended).toHaveTextContent(
+    "Everyday images, references and local edits",
+  );
+  click(list.getByText("Chinese text, posters and graphics"));
+  await waitFor(() => {
+    expect(picker).toHaveTextContent("Qwen Image 3");
+  });
+  click(picker);
+  await expect(
+    screen.findByRole("option", { name: /Qwen Image 3/u, selected: true }),
+  ).resolves.toBeInTheDocument();
+  await expect(screen.findByText("Recommended")).resolves.toBeInTheDocument();
 });
 
 async function selectImageModelDuringSave(outcome: "saved" | "rejected") {

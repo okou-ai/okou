@@ -5815,8 +5815,15 @@
       "description": "Diese Tools verbrauchen integrierte Credits, und Okou nutzt sie automatisch bei der Bearbeitung deiner Aufgaben. Wenn du ein Tool deaktivierst, verwendet Okou es nicht.",
       "disabledForCreation": "{{tool}} ist für dich deaktiviert",
       "imageModel": {
+        "flux": "Produktfotos und feine Texturen",
+        "gptImage": "Komplexe Layouts und genaue Vorgaben",
         "label": "Modell",
-        "saveError": "Dein Bildmodell wurde nicht gespeichert."
+        "nanoBanana": "Referenzbilder und gezielte Änderungen",
+        "qwen": "Chinesischer Text, Poster und Grafiken",
+        "recommended": "Empfohlen",
+        "recraft": "Bearbeitbare SVG-Icons und Illustrationen",
+        "saveError": "Dein Bildmodell wurde nicht gespeichert.",
+        "seedream": "Realistische Porträts und natürliches Licht"
       },
       "loadError": "Deine Tool-Einstellungen konnten nicht geladen werden.",
       "loading": "Deine Tool-Einstellungen werden geladen…",
