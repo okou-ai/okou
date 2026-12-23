@@ -18,12 +18,14 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
     expect(FeatureSwitchKey.IosComposerComputers).toBe("iosComposerComputers");
     expect(FeatureSwitchKey.DesktopComputers).toBe("desktopComputers");
+    expect(FeatureSwitchKey.OkouChromeExtension).toBe("okouChromeExtension");
   });
 });
 
 describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.ChromeWebStoreOAuth,
+    FeatureSwitchKey.OkouChromeExtension,
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
@@ -54,12 +56,10 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([
-    [FeatureSwitchKey.OkouChromeExtension, "okouChromeExtension"],
-    [FeatureSwitchKey.HolidayTemplates, "holidayTemplates"],
-  ] as const)("requires opt-in for %s even for staff", (key, name) => {
+  it("requires opt-in for holiday templates even for staff", () => {
+    const key = FeatureSwitchKey.HolidayTemplates;
     const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-    expect(key).toBe(name);
+    expect(key).toBe("holidayTemplates");
     expect(isFeatureEnabled(key, {})).toBe(false);
     expect(isFeatureEnabled(key, { orgId })).toBe(false);
     const overrides = filterFeatureSwitchOverrides({ [key]: true });
@@ -311,6 +311,9 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
+    expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
+      "beta",
+    );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.IosComposerComputers].rolloutStage).toBe(
       "beta",
