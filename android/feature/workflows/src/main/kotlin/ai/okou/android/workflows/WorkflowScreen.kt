@@ -226,7 +226,7 @@ fun WorkflowDetailHost(
     val connectionNotice = if (connectionReadApplies) state.connectionReadNotice() else null
     val detailNotices =
         if (detail == null) emptyList() else listOfNotNull(state.detailFailure.notice())
-    val detailSnackbar = remember(workflowId, detailReadAnnouncements) { SnackbarHostState() }
+    val detailSnackbar = remember(workflowId) { SnackbarHostState() }
     if (workflowId != null) {
         key(workflowId) {
             detailReadAnnouncements.RetireOnExit(detailNotices.map { it.order })

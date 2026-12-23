@@ -46,6 +46,8 @@ highlights the target run, and returns to that workspace's list on Back.
   [error Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) in the
   active pane. Give an open conversation or draft precedence over the adjacent
   list. Keep the composer clear and leave the other pane's feedback alone.
+  If workspace access is confirmed while the same page or panel stays open,
+  keep the message and its remaining display time.
   Use the session Snackbar only on the initial workspace chooser.
   If the chat list read fails, return to Inbox with its load-failure Snackbar.
   If the target run is absent from confirmed history, keep the chat open with

@@ -500,13 +500,16 @@ internal fun WorkspaceWorkflowFeedback(
     readErrors: List<PaneFeedbackError>,
     snackbar: SnackbarHostState,
 ) {
-    if (chats == null || workflowId == null) {
-        PaneFeedback(readErrors, snackbar)
-        return
-    }
-    val error =
-        listState.value.rowActionFailures.firstOrNull { it.feedbackWorkflowId == workflowId }
-    PaneFeedback(readErrors + chatRowFailureError(chats, error, snackbar), snackbar)
+    val errors =
+        if (chats == null || workflowId == null) readErrors
+        else {
+            val error =
+                listState.value.rowActionFailures.firstOrNull {
+                    it.feedbackWorkflowId == workflowId
+                }
+            readErrors + chatRowFailureError(chats, error, snackbar)
+        }
+    PaneFeedback(errors, snackbar)
 }
 
 internal fun chatRowFailureError(

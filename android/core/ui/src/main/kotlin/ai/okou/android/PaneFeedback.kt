@@ -83,7 +83,8 @@ fun rememberPaneReadFeedback(
     extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
 ): SnackbarHostState {
     val interactive = rememberDestinationResumed()
-    val snackbar = remember(announcements) { SnackbarHostState() }
+    // A pane can receive its model's read announcements after a switch error is already visible.
+    val snackbar = remember { SnackbarHostState() }
     if (retainOrders != null) {
         SideEffect { if (interactive) announcements.retain(retainOrders) }
     }
