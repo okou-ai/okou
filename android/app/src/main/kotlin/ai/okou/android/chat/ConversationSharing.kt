@@ -282,11 +282,12 @@ internal constructor(
         return true
     }
 
-    internal fun close(visit: ConversationShareVisit) {
-        if (mutableVisit.value !== visit) return
+    internal fun close(visit: ConversationShareVisit): Boolean {
+        if (mutableVisit.value !== visit) return false
         selectionJob?.cancel()
         visit.close()
         mutableVisit.value = null
+        return true
     }
 
     override fun onCleared() {

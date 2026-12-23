@@ -19,6 +19,7 @@ import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.chat.ConversationShareVisit
 import ai.okou.android.chat.HistoryMessage
 import ai.okou.android.chat.ProjectMoveFocus
 import ai.okou.android.chat.ProvisionalChat
@@ -1233,13 +1234,12 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
     }
 
-    fun finishShare() {
-        val visit = platform.activeShare ?: return
+    fun finishShare(visit: ConversationShareVisit?) {
+        if (visit == null || models.sharing?.close(visit) != true) return
         if (visit.replyId == null) {
             chrome.restoreConversationActionsFocus = chrome.restoreShareFocus
             chrome.restoreShareFocus = false
         }
-        models.sharing?.close(visit)
     }
 
     fun isProjectDraftTargetActive(draft: ComposerTarget): Boolean =

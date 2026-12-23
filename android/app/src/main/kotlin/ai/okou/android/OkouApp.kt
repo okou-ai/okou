@@ -278,7 +278,6 @@ private fun WorkspaceContentHost(
     )
 
     val session = rememberWorkspaceConversationSession(state)
-    state.platform.activeShare = session.activeShare
     host.conversationDebugVisibility(session.visibleConversationId != null)
 
     WorkspaceHubVisibilityEffects(state)

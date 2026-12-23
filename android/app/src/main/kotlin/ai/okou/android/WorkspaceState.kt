@@ -26,7 +26,6 @@ import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationMermaidRenderer
-import ai.okou.android.chat.ConversationShareVisit
 import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.ProjectExpansionModel
@@ -195,9 +194,7 @@ internal class WorkspacePlatform(
     var strings: WorkspaceActionStrings,
     var dismissHostOverlays: () -> Unit,
     var cancelNotificationRouting: () -> Unit,
-) {
-    var activeShare: ConversationShareVisit? = null
-}
+)
 
 @Stable
 internal class WorkspaceChatScopedState {

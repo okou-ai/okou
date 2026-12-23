@@ -135,9 +135,15 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         val created = sharing.creates.single()
         assertEquals(listOf(SHARE_QUESTION_ID, SHARE_ANSWER_ID), created.eventIds)
         assertEquals(CreateConversationShareRequestAudience.PRIVATE, created.audience)
+        val previousDone =
+            checkNotNull(
+                panelAction("Done").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+            )
         closeToDraft()
         assertEquals(bounds, reply.bounds())
         startShareSelection()
+        compose.runOnIdle { assertTrue(previousDone()) }
+        text("Selected: 0").assertIsDisplayed()
         listOf("Share reply", "Copy reply", "Good response", "Bad response").forEach {
             desc(it).assertDoesNotExist()
         }

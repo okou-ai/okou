@@ -1452,7 +1452,7 @@ internal fun WorkspaceBackHandlers(
     }
     LiveDestinationBackHandler(
         enabled = session.shareVisit != null,
-        onBack = state.actions::finishShare,
+        onBack = { state.actions.finishShare(session.shareVisit) },
     )
 }
 

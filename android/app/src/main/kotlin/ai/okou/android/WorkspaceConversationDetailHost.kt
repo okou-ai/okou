@@ -543,8 +543,9 @@ internal fun WorkspaceDetailBarHost(
                 if (conversationTitle) detailBarMetrics.conversationTitleStyle
                 else MaterialTheme.typography.titleLarge,
             onBack =
-                if (sharing) actions::finishShare
-                else if (showsBack) {
+                if (sharing) {
+                    { actions.finishShare(visit) }
+                } else if (showsBack) {
                     {
                         platform.focus.clearFocus()
                         platform.keyboard?.hide()
@@ -988,7 +989,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 pageReplyShare,
                 models.workspaceName,
                 chatFormsEnabled = models.chatFormsEnabled,
-                onDone = state.actions::finishShare,
+                onDone = { state.actions.finishShare(pageReplyShare) },
             )
         }
         WorkspaceConversationBottomBar(
@@ -1410,7 +1411,7 @@ private fun WorkspaceConversationBottomBar(
                     visit,
                     models.workspaceName,
                     chatFormsEnabled = models.chatFormsEnabled,
-                    onDone = actions::finishShare,
+                    onDone = { actions.finishShare(visit) },
                 )
             }
         } else if (pageContext.hasComposer && composer != null && composerTarget != null) {
