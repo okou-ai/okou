@@ -281,6 +281,25 @@ final class ComputerDesktopTests: XCTestCase {
     XCTAssertEqual(fit.point(end), CGPoint(x: 0.75, y: 0.25))
   }
 
+  func testTrackpadPreservesThePinchFocusUntilThePointerCrossesAnEdge() throws {
+    let bounds = CGRect(x: 0, y: 0, width: 360, height: 225)
+    let fit = DesktopGeometry(fitted: bounds, scale: 1, anchor: .zero)
+    let focus = CGPoint(x: 270, y: 112)
+    let target = try XCTUnwrap(fit.point(focus))
+    let zoom = fit.placing(target, at: focus, magnification: 2)
+    let small = CGPoint(x: 3, y: 0)
+    let cursor = try XCTUnwrap(zoom.point(CGPoint(x: 93, y: 112)))
+    let still = zoom.following(cursor, delta: small, in: bounds)
+    XCTAssertEqual(still.point(focus), target)
+
+    let edge = try XCTUnwrap(still.point(CGPoint(x: 370, y: 112)))
+    let moved = still.following(edge, delta: CGPoint(x: 40, y: 0), in: bounds)
+    XCTAssertTrue(bounds.contains(moved.location(of: edge)))
+    XCTAssertEqual(try XCTUnwrap(moved.point(focus)).y, target.y, accuracy: 0.00001)
+    XCTAssertGreaterThan(try XCTUnwrap(moved.point(focus)).x, target.x)
+    XCTAssertTrue(bounds.contains(moved.location(of: moved.visiblePointer(.zero, in: bounds))))
+  }
+
   func testDoubleTapReusesTheFirstPixelAndSecondaryTapTargetsItsOwnPoint() async {
     let peer = DesktopPeer()
     let desktop = input(peer)
@@ -617,6 +636,67 @@ extension ComputerDesktopTests {
     let click = Data([3, 1, 0, 0, 0, 0]) + move
     let bytes = await peer.received
     XCTAssertEqual(bytes, move + scroll + down(0xffeb) + click + up(0xffeb) + click)
+  }
+
+  func testHoldingShiftWhilePointingAndClickingDoesNotArmTheNextClick() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    let keys = ComputerKeyInput(desktop: desktop, isMac: true) { true }
+    keys.press(.shift)
+    desktop.move(to: .zero)
+    desktop.click(secondary: false)
+    desktop.click(secondary: true)
+    keys.lift(.shift, inside: true)
+    desktop.click(secondary: false)
+    await desktop.flush()
+
+    let move = Data([3, 0, 0, 0, 0, 0])
+    let left = Data([3, 1, 0, 0, 0, 0]) + move
+    let right = Data([3, 4, 0, 0, 0, 0]) + move
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, down(0xffe1) + move + left + right + up(0xffe1) + left)
+  }
+
+  func testOneShotShiftSpansTheDragAndLeavesLockedCommandDown() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    desktop.lock(.command)
+    desktop.tap(.shift)
+    desktop.beginDrag(at: .zero)
+    desktop.move(to: CGPoint(x: 0.5, y: 0.5))
+    desktop.endDrag()
+    desktop.click(secondary: false)
+    desktop.releaseModifiers()
+    await desktop.flush()
+
+    let start = Data([3, 0, 0, 0, 0, 0]) + down(0xffeb) + down(0xffe1)
+    let drag = Data([3, 1, 0, 0, 0, 0, 3, 1, 3, 192, 2, 28])
+    let release = Data([3, 0, 3, 192, 2, 28])
+    let click = Data([3, 1, 3, 192, 2, 28]) + release
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, start + drag + release + up(0xffe1) + click + up(0xffeb))
+  }
+
+  func testLosingControlReleasesAPhysicalPressAndIgnoresItsLaterLift() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    let keys = ComputerKeyInput(desktop: desktop, isMac: true) { true }
+    keys.press(.shift)
+    desktop.move(to: .zero)
+    await desktop.flush()
+    desktop.control(false)
+    desktop.control(true)
+    keys.lift(.shift, inside: true)
+    desktop.click(secondary: false)
+    await desktop.flush()
+
+    let move = Data([3, 0, 0, 0, 0, 0])
+    let click = Data([3, 1, 0, 0, 0, 0]) + move
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, down(0xffe1) + move + up(0xffe1) + click)
   }
 
   func testLateTapCancelsAndCommittedTextNeverBecomesAShortcut() async {

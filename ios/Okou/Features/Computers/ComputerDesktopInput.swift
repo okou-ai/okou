@@ -70,7 +70,14 @@ final class ComputerDesktopInput {
   private var closed = false
   @ObservationIgnored private var dragging = false
   private var modifierState = ComputerModifiers()
-  var modifiers: [DesktopModifier: DesktopModifier.Hold] { modifierState.values }
+  private var presses: [DesktopModifier: ContinuousClock.Instant] = [:]
+  @ObservationIgnored private var usedPresses: Set<DesktopModifier> = []
+  @ObservationIgnored private var dragKeys: [DesktopModifier] = []
+  var modifiers: [DesktopModifier: DesktopModifier.Hold] {
+    var values = modifierState.values
+    for key in presses.keys where values[key] == nil { values[key] = .once }
+    return values
+  }
   @ObservationIgnored private var held: [DesktopModifier] = []
   @ObservationIgnored private var remainder = CGSize.zero
   private(set) var controlling: Bool
@@ -159,6 +166,9 @@ final class ComputerDesktopInput {
     controlling = false
     // The host releases held input when the stream ends.
     modifierState = ComputerModifiers()
+    presses.removeAll()
+    usedPresses.removeAll()
+    dragKeys.removeAll()
     held.removeAll()
     queue.removeAll()
     sending?.cancel()
@@ -220,20 +230,29 @@ final class ComputerDesktopInput {
     guard point.x.isFinite, point.y.isFinite else { return }
     previousTouch = nil
     position = CGPoint(x: min(1, max(0, point.x)), y: min(1, max(0, point.y)))
-    if controlling { enqueue(.move(pointer(dragging ? 1 : 0))) }
+    if controlling {
+      activatePresses()
+      enqueue(.move(pointer(dragging ? 1 : 0)))
+    }
   }
 
   func beginDrag(at point: CGPoint) {
-    guard controlling else { return }
+    guard controlling, !dragging else { return }
     move(to: point)
     dragging = true
-    enqueue(.input(pointer(1)))
+    // A one-shot chord spans the whole drag, including its mouse-up packet.
+    dragKeys = DesktopModifier.allCases.filter { modifierState.values[$0] == .once }
+    perform(pointer(1))
   }
 
   func endDrag() {
     guard dragging else { return }
     dragging = false
     enqueue(.release(pointer(0)))
+    for key in dragKeys.reversed() where presses[key] == nil && modifiers[key] != .locked {
+      enqueue(.unlock(key))
+    }
+    dragKeys.removeAll()
   }
 
   func tap(at point: CGPoint, secondary: Bool, repeated: Bool) {
@@ -259,12 +278,36 @@ final class ComputerDesktopInput {
     let dy = Int(y)
     remainder = CGSize(width: x - CGFloat(dx), height: y - CGFloat(dy))
     guard dx != 0 || dy != 0 else { return }
+    activatePresses()
     if format.pixelScroll {
       enqueue(.scroll(pixels, dx, dy))
     } else {
       let vertical: UInt8 = dy < 0 ? 8 : (dy > 0 ? 16 : 0)
       let horizontal: UInt8 = dx < 0 ? 32 : (dx > 0 ? 64 : 0)
       enqueue(.input(pointer(vertical | horizontal) + pointer(0)))
+    }
+  }
+
+  // Defer key-down until another input uses the press. A short tap alone
+  // only arms the accessory and must not send a stray shortcut to the host.
+  func press(_ key: DesktopModifier) {
+    guard controlling else { return }
+    presses[key] = .now
+  }
+
+  func lift(_ key: DesktopModifier, inside: Bool) {
+    guard let start = presses.removeValue(forKey: key) else { return }
+    if usedPresses.remove(key) != nil {
+      if modifiers[key] != .locked && !dragKeys.contains(key) { enqueue(.unlock(key)) }
+    } else if inside, ContinuousClock.now - start < .milliseconds(500) {
+      tap(key)
+    }
+  }
+
+  private func activatePresses() {
+    guard !presses.isEmpty else { return }
+    for key in DesktopModifier.allCases where presses[key] != nil {
+      if usedPresses.insert(key).inserted { enqueue(.chord(Data(), [key: .locked])) }
     }
   }
 
@@ -281,18 +324,27 @@ final class ComputerDesktopInput {
   }
 
   func releaseModifiers() {
-    guard !modifiers.isEmpty else { return }
-    let locked = modifiers.values.contains(.locked)
+    guard !modifiers.isEmpty || !dragKeys.isEmpty else { return }
+    let heldKeys = !usedPresses.isEmpty || modifiers.values.contains(.locked) || !dragKeys.isEmpty
     modifierState = ComputerModifiers()
-    if locked { enqueue(.unlock(nil)) }
+    presses.removeAll()
+    usedPresses.removeAll()
+    dragKeys.removeAll()
+    if heldKeys { enqueue(.unlock(nil)) }
   }
 
   private func perform(_ action: Data) {
-    guard !modifiers.isEmpty else {
+    var chord = modifiers
+    guard !chord.isEmpty else {
       enqueue(.input(action))
       return
     }
-    enqueue(.chord(action, modifiers))
+    for key in presses.keys {
+      usedPresses.insert(key)
+      chord[key] = .locked
+    }
+    for key in dragKeys { chord[key] = .locked }
+    enqueue(.chord(action, chord))
     modifierState.consume()
   }
 

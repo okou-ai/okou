@@ -19,6 +19,7 @@ struct ComputerSessionView: View {
   @State private var stream: ComputerStream
   private var input: ComputerInput { stream.input }
   private var sessionState: ComputerFrame { stream.frame }
+  @SceneStorage("okou.computer.trackpad") private var trackpad = false
   @State private var keyboard = false
   private var showsKeyboard: Bool { mode == .desktop && keyboard && sessionState.canType }
   private var zoom: Bool { stream.zoomed }
@@ -64,13 +65,6 @@ struct ComputerSessionView: View {
         screen
         if mode == .desktop && !wide && sessionState.failure == nil {
           desktopTools
-          ComputerTrackpad(
-            viewport: stream.viewport, controlling: sessionState.canType && stream.hasVideo
-          )
-          .id(stream.displays?.epoch)
-          .disabled(!stream.hasVideo)
-          .frame(height: max(100, min(232, proxy.size.height * 0.28)))
-          .padding(.horizontal, OkouSpace.lg)
         }
       }
       .overlay(alignment: .topTrailing) {
@@ -78,6 +72,7 @@ struct ComputerSessionView: View {
           HStack(spacing: OkouSpace.xs) {
             displayMenu
             if stream.hasVideo && sessionState.failure == nil {
+              pointerMode
               icon("keyboard", computerText("Keyboard")) { keyboard.toggle() }
                 .disabled(!sessionState.canType)
               icon(controlSymbol, controlTitle, action: toggleControl)
@@ -162,6 +157,7 @@ struct ComputerSessionView: View {
       }
       Spacer(minLength: 0)
       displayMenu
+      if mode == .desktop, stream.hasVideo, sessionState.failure == nil { pointerMode }
       pictureButton
       if mode == .terminal, sessionState.phase == "ready" {
         Button {
@@ -213,6 +209,37 @@ struct ComputerSessionView: View {
     }
   }
 
+  private var pointerMode: some View {
+    let title = trackpad ? computerText("Trackpad") : computerText("Direct touch")
+    let symbol = Image(systemName: trackpad ? "cursorarrow" : "hand.tap")
+    return Button {
+      trackpad.toggle()
+    } label: {
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: OkouSpace.xs) {
+          symbol
+          Text(title)
+        }
+        .fixedSize()
+        symbol
+      }
+      .font(.okou(.subheadline))
+      .foregroundStyle(trackpad ? OkouColor.primaryForeground : OkouColor.foreground)
+      .padding(.horizontal, OkouSpace.md)
+      .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.inlineActionHeight)
+      .background(trackpad ? OkouColor.primary : OkouColor.nestedFill, in: Capsule())
+      .frame(minHeight: OkouControl.minimumTarget)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(title)
+    .accessibilityHint(
+      trackpad ? computerText("Switch to direct touch") : computerText("Switch to trackpad")
+    )
+    .accessibilityIdentifier("computer-pointer-mode")
+    .disabled(!sessionState.canType)
+  }
+
   @ViewBuilder private var pictureButton: some View {
     if mode == .desktop, stream.hasVideo, sessionState.failure == nil, stream.pip.available {
       Button {
@@ -239,7 +266,7 @@ struct ComputerSessionView: View {
     ZStack {
       OkouMediaColor.scrim
       if stream.session != nil, sessionState.failure == nil {
-        ComputerSurface(stream: stream, keyboard: showsKeyboard)
+        ComputerSurface(stream: stream, keyboard: showsKeyboard, trackpad: trackpad)
           .id(stream.id)
       }
       if let error = sessionState.failure {

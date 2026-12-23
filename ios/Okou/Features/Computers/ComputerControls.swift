@@ -1,42 +1,6 @@
 import SwiftUI
 import UIKit
 
-struct ComputerTrackpad: View {
-  let viewport: ComputerViewport?
-  let controlling: Bool
-
-  var body: some View {
-    VStack(spacing: OkouSpace.sm) {
-      OkouIcon("monitor", size: OkouIconSize.large)
-      Text(computerText("Trackpad")).font(.okou(.subheadline))
-      Text(
-        controlling
-          ? computerText(
-            "Slide to move, tap to click. With two fingers, slide to scroll or tap to right-click.")
-          : computerText("View only")
-      )
-      .font(.okou(.footnote)).multilineTextAlignment(.center)
-    }
-    .foregroundStyle(OkouColor.mutedForeground)
-    .padding(OkouSpace.md)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(OkouColor.nestedFill, in: RoundedRectangle(cornerRadius: OkouRadius.card))
-    .overlay {
-      if let viewport {
-        Surface(viewport: viewport).id(ObjectIdentifier(viewport))
-      }
-    }
-    .accessibilityElement(children: .combine)
-  }
-
-  private struct Surface: UIViewRepresentable {
-    let viewport: ComputerViewport
-
-    func makeUIView(context: Context) -> UIView { viewport.makeTrackpad() }
-    func updateUIView(_ uiView: UIView, context: Context) {}
-  }
-}
-
 /// Keyboard events and the accessory belong to the same focus period.
 @MainActor @Observable
 final class ComputerKeyInput: ComputerKeyActions {
@@ -67,6 +31,16 @@ final class ComputerKeyInput: ComputerKeyActions {
   func tap(_ key: DesktopModifier) {
     guard isMac, active?() == true else { return }
     desktop.tap(key)
+  }
+
+  func press(_ key: DesktopModifier) {
+    guard isMac, active?() == true else { return }
+    desktop.press(key)
+  }
+
+  func lift(_ key: DesktopModifier, inside: Bool) {
+    guard isMac, active?() == true else { return }
+    desktop.lift(key, inside: inside)
   }
 
   func lock(_ key: DesktopModifier) {

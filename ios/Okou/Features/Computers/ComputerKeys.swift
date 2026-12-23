@@ -152,11 +152,21 @@ private struct ComputerKeys: View {
     let state = keys.modifiers[key]
     let locked = state == .locked
     let value = locked ? computerText("Locked") : state == .once ? computerText("Next key") : ""
-    return Button {
-      keys.tap(key)
-    } label: {
-      symbol(key.name.lowercased())
-        .keycap(width, selected: locked, armed: state == .once)
+    let cap = symbol(key.name.lowercased())
+      .keycap(width, selected: locked, armed: state == .once)
+    return Group {
+      if let desktop = keys as? ComputerKeyInput {
+        cap.overlay { ModifierTouch(keys: desktop, key: key) }
+          .accessibilityElement(children: .ignore)
+          .accessibilityAddTraits(.isButton)
+          .accessibilityAction { keys.tap(key) }
+      } else {
+        Button {
+          keys.tap(key)
+        } label: {
+          cap
+        }
+      }
     }
     .overlay(alignment: .top) {
       if locked {
@@ -179,6 +189,24 @@ private struct ComputerKeys: View {
       }
     }
   }
+}
+
+/// Track the physical finger independently of gestures in the desktop window.
+/// A SwiftUI Button alone only fires after the modifier finger lifts.
+private struct ModifierTouch: UIViewRepresentable {
+  let keys: ComputerKeyInput
+  let key: DesktopModifier
+
+  func makeUIView(context: Context) -> UIControl {
+    let control = UIControl()
+    control.addAction(UIAction { _ in keys.press(key) }, for: .touchDown)
+    control.addAction(UIAction { _ in keys.lift(key, inside: true) }, for: .touchUpInside)
+    control.addAction(
+      UIAction { _ in keys.lift(key, inside: false) }, for: [.touchUpOutside, .touchCancel])
+    return control
+  }
+
+  func updateUIView(_ view: UIControl, context: Context) {}
 }
 
 extension View {
