@@ -717,6 +717,69 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
 internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
     private val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
 
+    private suspend fun Fixture.sendDuringFollowUpPatch(rejected: Boolean, patchFirst: Boolean) {
+        api.drafts[path] = plainDraftDocument("First")
+        val model = open()
+        model.awaitSync()
+        holdSend(model)
+        val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
+        val mention = ComposerInlineMention(0, artifact.title.length, artifact)
+        model.edit(target, ComposerInlineContent(artifact.title, listOf(mention)))
+        val saving = CompletableDeferred<Unit>()
+        val releasePatch = CountDownLatch(1)
+        val releaseSecond = CountDownLatch(1)
+        api.beforeDraftWrite = {
+            saving.complete(Unit)
+            check(releasePatch.await(15, TimeUnit.SECONDS))
+        }
+        releaseSend.countDown()
+        try {
+            saving.await()
+            model.uiState.first { it.canSend(target) }
+            api.rejectSend = rejected
+            api.beforeSendReturn = { check(releaseSecond.await(15, TimeUnit.SECONDS)) }
+            model.send(target)
+            if (patchFirst) {
+                releasePatch.countDown()
+                assertNotNull(model.awaitSync().entry(target).pending)
+            }
+            releaseSecond.countDown()
+            val settled = model.uiState.first { it.entry(target).receipt != null }
+            val expected = if (rejected) TextDisposition.Rejected else TextDisposition.Accepted
+            assertEquals(expected, settled.entry(target).receipt?.disposition)
+        } finally {
+            releasePatch.countDown()
+            releaseSecond.countDown()
+        }
+        model.awaitSync(durable = true)
+        val patches = api.requests.filter { it.method == "PATCH" }.map { it.jsonBody() }
+        val followUp = plainDraftDocument(artifact.title, mentions = listOf(mention))
+        assertEquals(followUp, patches.first())
+        if (rejected) {
+            assertEquals(1, patches.size)
+            reopen()
+            assertEquals(listOf(mention), open().awaitSync().mentions(target))
+        } else {
+            assertEquals(2, patches.size)
+            assertEquals(JsonNull, patches.last()["draftUserMessage"])
+        }
+    }
+
+    @Test
+    fun rejectedFollowUpSurvivesItsLatePatchReceipt() = check { f ->
+        f.sendDuringFollowUpPatch(rejected = true, patchFirst = false)
+    }
+
+    @Test
+    fun rejectedFollowUpSurvivesAPatchCompletedWhileSending() = check { f ->
+        f.sendDuringFollowUpPatch(rejected = true, patchFirst = true)
+    }
+
+    @Test
+    fun acceptedFollowUpStillClearsAfterItsLatePatchReceipt() = check { f ->
+        f.sendDuringFollowUpPatch(rejected = false, patchFirst = false)
+    }
+
     @Test
     fun unversionedDraftIsClearedOnlyAfterRetrySucceeds() = check { f ->
         f.api.drafts[path] = plainDraftDocument("Original")

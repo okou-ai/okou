@@ -1419,7 +1419,10 @@ Retrying the same input can still clear the original signed version after a
 refresh, but a local edit or a different remote version detaches it. Without
 a signed version, Android compares the message parts and uploaded files with
 the last successful read or PATCH in memory. A changed document cancels
-the old clear. Identical unversioned writes cannot be distinguished.
+the old clear. A PATCH that saves a follow-up also replaces the previous
+message's draft. Its receipt completes that earlier clear, even if the
+follow-up is already being sent. Only a later acceptance can clear the
+replacement. Identical unversioned writes cannot be distinguished.
 If the server draft contains forwarded runs, annotations or other parts the
 ordinary composer cannot edit, Android pauses sync for that draft to avoid
 a partial overwrite.

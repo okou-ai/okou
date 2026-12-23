@@ -110,7 +110,7 @@ internal class ServerDraftSynchronizer(
     ): Boolean {
         val service = connection.service
         val receipt =
-            if (write == DraftSyncSession.Write.Patch) {
+            if (write is DraftSyncSession.Write.Patch) {
                 when {
                     draft.structuredParts != null ||
                         draft.mentions.isNotEmpty() ||
@@ -145,7 +145,7 @@ internal class ServerDraftSynchronizer(
         val journal = state.value.journal ?: return false
         val latest = journal.drafts[target.key] ?: return false
         val snapshot = receipt?.let { Json.encodeToJsonElement(it.sync).jsonObject }
-        val updated = session(target.key).saved(latest, draft, snapshot)
+        val updated = session(target.key).saved(latest, draft, write, snapshot)
         if (updated != latest)
             replace(journal.copy(drafts = journal.drafts + (target.key to updated)))
         if (receipt?.refresh == true) refresh = true
@@ -218,7 +218,7 @@ internal class ServerDraftSynchronizer(
                         // Web flushes explicit clears immediately; ordinary edits use its 500ms
                         // debounce.
                         if (
-                            write == DraftSyncSession.Write.Patch &&
+                            write is DraftSyncSession.Write.Patch &&
                                 (draft.text.isNotEmpty() || draft.hasContent) &&
                                 withTimeoutOrNull(500) {
                                     state.first { it.journal?.drafts?.get(target.key) != draft }

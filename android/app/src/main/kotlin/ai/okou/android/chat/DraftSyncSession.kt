@@ -9,6 +9,7 @@ internal class DraftSyncSession {
 
     private var submission: Submission? = null
     private var patchBase: ComposerDraft? = null
+    private var lastAcceptedEventId: String? = null
     var readable = false
 
     fun loaded(document: ComposerDraft) {
@@ -100,13 +101,17 @@ internal class DraftSyncSession {
         if (original.eventId != eventId) return remaining
         val edited = original.localRevision != draft.revision
         if (accepted || edited) submission = null
-        return if (accepted) remaining.copy(resetAfterSend = true) else remaining
+        if (!accepted) return remaining
+        lastAcceptedEventId = eventId
+        return remaining.copy(resetAfterSend = true)
     }
 
-    enum class Write {
-        Patch,
-        Save,
-        Reset,
+    sealed interface Write {
+        data class Patch(val lastAcceptedEventId: String?) : Write
+
+        data object Save : Write
+
+        data object Reset : Write
     }
 
     fun write(draft: EditableComposerDraft, sending: Boolean): Write? {
@@ -115,7 +120,7 @@ internal class DraftSyncSession {
         if (sending) return null
         return when (protocol(draft)) {
             Protocol.Unread -> null
-            Protocol.Patch -> Write.Patch
+            Protocol.Patch -> Write.Patch(lastAcceptedEventId)
             Protocol.Signed -> Write.Save
         }
     }
@@ -125,16 +130,22 @@ internal class DraftSyncSession {
     fun saved(
         current: EditableComposerDraft,
         sent: EditableComposerDraft,
+        write: Write,
         snapshot: JsonObject?,
     ): EditableComposerDraft {
-        if (snapshot == null) {
-            patchBase = sent.draftDocument()
-            return if (current == sent) current.copy(dirty = false, resetAfterSend = false)
-            else current
-        }
         val edited = current.revision != sent.revision
+        if (write is Write.Patch) {
+            patchBase = sent.draftDocument()
+            // PATCH replaces the whole draft, including the previous send's clear. Only a
+            // message accepted after this PATCH started can require another clear.
+            return current.copy(
+                dirty = current.dirty && edited,
+                resetAfterSend =
+                    current.resetAfterSend && write.lastAcceptedEventId != lastAcceptedEventId,
+            )
+        }
         return current.copy(
-            sync = snapshot,
+            sync = checkNotNull(snapshot),
             resetAfterSend = current.resetAfterSend && !sent.resetAfterSend,
             dirty = current.dirty && (edited || (sent.resetAfterSend && current.hasContent)),
         )

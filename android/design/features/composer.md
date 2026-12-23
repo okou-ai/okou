@@ -365,6 +365,8 @@ rejected, access-lost, or process exit.
   it. Keep any local edits and any newer draft from another device, even when
   its text matches the original. For drafts without version information,
   compare the full message, including reference identities and attachments.
+  If saving the next draft replaces a sent message's draft, keep that
+  replacement until its own send succeeds or the user changes it.
   If a newer refresh is pending, check it before clearing or saving.
   A failed or unfinished attachment on the next message delays saving that
   message while the previous signed draft can still be cleared.
