@@ -3,6 +3,7 @@ import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { mockMonotonicNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
@@ -19,6 +20,8 @@ async function finishCapabilities({
   admin = false,
   enabled = true,
   policyError = false,
+  policyDelay = Promise.resolve(),
+  stall = false,
   existing = false,
   supported = true,
   webAuthn = true,
@@ -32,14 +35,21 @@ async function finishCapabilities({
     needsOnboarding: true,
     onboardingComplete: false,
   });
-  context.mocks.api(orgContract.reverification, ({ respond }) => {
-    if (policyError) {
-      return respond(403, {
-        error: { code: "FORBIDDEN", message: "Policy unavailable" },
-      });
-    }
-    return respond(200, { enabled, required: false });
-  });
+  context.mocks.api(
+    orgContract.reverification,
+    async ({ withSignal, respond }) => {
+      if (stall) {
+        mockMonotonicNow(1500, context.signal);
+        await withSignal(policyDelay);
+      }
+      if (policyError) {
+        return respond(403, {
+          error: { code: "FORBIDDEN", message: "Policy unavailable" },
+        });
+      }
+      return respond(200, { enabled, required: false });
+    },
+  );
   // Happy DOM reports automation, which Clerk treats as unsupported.
   vi.spyOn(navigator, "webdriver", "get").mockReturnValue(false);
   vi.stubGlobal(
@@ -65,10 +75,23 @@ async function finishCapabilities({
     },
   });
   await waitFor(() => {
-    expect(getAction("button", "Continue")).toBeEnabled();
+    expect(getAction("button", "Continue")).not.toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
   });
   click(getAction("button", "Continue"));
 }
+
+test("a stalled optional policy check cannot block the first task", async () => {
+  mockMonotonicNow(0, context.signal);
+  const policy = context.mocks.deferred<void>();
+  await finishCapabilities({ policyDelay: policy.promise, stall: true });
+  policy.resolve();
+  await expect(
+    screen.findByRole("heading", { name: ready }),
+  ).resolves.toBeInTheDocument();
+});
 
 test.each([
   ["verification is off", { enabled: false }],
@@ -141,12 +164,16 @@ test("Clerk starts on a member click and only confirmed setup advances to the fi
     screen.queryByRole("heading", { name: "Passkey added" }),
   ).not.toBeInTheDocument();
   native.resolve({ id: "registered" });
-  await screen.findByRole("heading", { name: "Passkey added" });
-  expect(
-    screen.queryByRole("heading", { name: "Verify with a passkey" }),
-  ).not.toBeInTheDocument();
-  expect(screen.getByRole("status")).toHaveTextContent("Passkey added");
-  await screen.findByRole("heading", { name: ready }, { timeout: 4000 });
+  await waitFor(() => {
+    expect(screen.getByRole("status")).toHaveTextContent("Passkey added");
+    expect(
+      screen.getByRole("heading", { name: "Passkey added" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Verify with a passkey" }),
+    ).not.toBeInTheDocument();
+  });
+  await screen.findByRole("heading", { name: ready });
 });
 
 test("dismissing the native prompt allows retry and a failed retry still allows skipping", async () => {
