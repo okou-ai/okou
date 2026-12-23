@@ -2018,6 +2018,31 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
         }
 
     @Test
+    fun recoveringAProjectDraftDoesNotReopenAnEarlierAcceptedChat() =
+        checkOpened(homeTarget) { service, store, model ->
+            editAndSend(model, homeTarget, "First chat")
+            val first = service.firstInputs.single()
+            val thread = ComposerTarget(first.clientThreadId)
+            model.edit(homeTarget, "Follow-up for the first chat")
+            model.beginNew(CHAT_PROJECT)
+            model.open(projectTarget)
+            runCurrent()
+            model.edit(projectTarget, "Unsent project draft")
+            assertEquals(first.clientThreadId, model.entry(homeTarget).createdThreadId)
+
+            assertTrue(model.recoverDeletedProjectDraft(projectTarget) { it == CHAT_PROJECT })
+            assertEquals("Unsent project draft", model.entry(homeTarget).text)
+            assertTrue(model.canSend(homeTarget))
+            assertEquals("Follow-up for the first chat", model.entry(thread).text)
+            assertEquals(first.clientEventId, model.entry(thread).receipt?.eventId)
+            advanceUntilIdle()
+            val saved = store.journal()
+            assertEquals("Unsent project draft", saved.drafts.getValue(homeTarget.key).text)
+            assertEquals("Follow-up for the first chat", saved.drafts.getValue(thread.key).text)
+            assertNull(saved.entries[homeTarget.key]?.createdThreadId)
+        }
+
+    @Test
     fun deletingTheDestinationDuringSendKeepsTheFirstInputAndItsFollowUpTogether() =
         checkOpened(projectTarget) { service, _, model ->
             val receipt = service.holdFirstInput()

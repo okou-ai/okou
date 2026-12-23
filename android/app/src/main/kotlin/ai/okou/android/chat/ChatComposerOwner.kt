@@ -1434,14 +1434,14 @@ internal class ChatComposerOwner(
                     selected.takeIf { it.projectId != null || it.projectName != null }
                 else -> return false
             }
-        var updated = journal
+        // Home can still point to an earlier accepted chat while its list row catches up.
+        var updated = journal.beginNew(workspaceKey)
         if (target.key != workspaceKey && current.sendDestination != null) {
             updated = updated.withEntry(target.key, current.copy(sendDestination = null))
         }
         val workspaceEntry = updated.entries[workspaceKey] ?: ComposerEntry()
         if (
             workspaceEntry.pending == null &&
-                workspaceEntry.createdThreadId == null &&
                 !workspaceEntry.destinationUnavailable &&
                 workspaceEntry.sendDestination != migratedDestination
         ) {
