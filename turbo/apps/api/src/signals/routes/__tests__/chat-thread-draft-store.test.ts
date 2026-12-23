@@ -175,11 +175,12 @@ describe("thread drafts", () => {
     );
     const request = { headers: sessionHeaders, params: { id } };
     const text = "@" + "a".repeat(119) + "🚀";
+    const profile = { profileId: randomUUID(), name: "Work 🚀" };
     const span = {
       type: "text" as const,
       text,
       remoteDeviceId: randomUUID(),
-      chromeProfiles: [{ profileId: randomUUID(), name: "Work" }],
+      chromeProfiles: [profile],
     };
     const body: input<typeof projectChatContract.saveDraft.body> = {
       draftUserMessage: {
@@ -204,19 +205,25 @@ describe("thread drafts", () => {
       body,
     );
 
-    await accept(
-      project.saveDraft({
-        ...request,
-        body: {
-          ...body,
-          draftUserMessage: {
-            version: 1,
-            parts: [{ ...span, text: text + "x" }],
-          },
-        },
-      }),
-      [400],
-    );
+    for (const part of [
+      { ...span, text: text + "x" },
+      { ...span, text: "@Mac\0" },
+      {
+        type: "feedback" as const,
+        quote: "Review",
+        note: [
+          { ...span, chromeProfiles: [{ ...profile, name: "Work\uD800" }] },
+        ],
+      },
+    ]) {
+      await accept(
+        project.saveDraft({
+          ...request,
+          body: { ...body, draftUserMessage: { version: 1, parts: [part] } },
+        }),
+        [400],
+      );
+    }
     expect((await accept(readDraft(owner, id), [200])).body).toStrictEqual(
       body,
     );

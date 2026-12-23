@@ -343,14 +343,21 @@ export const artifactMentionSchema = object({
   titleSnapshot: string().min(1),
 }).strict();
 
+// PostgreSQL JSONB cannot store NUL or unpaired UTF-16 surrogates.
+const computerReferenceName = string()
+  .min(1)
+  .refine((name) => {
+    return !name.includes("\0") && !/\p{Surrogate}/u.test(name);
+  }, "Computer and Chrome profile names must be valid Unicode without NUL");
+
 const selectedChromeProfiles = array(
-  object({ profileId: uuid(), name: string().min(1).max(80) }).strict(),
+  object({ profileId: uuid(), name: computerReferenceName.max(80) }).strict(),
 )
   .min(1)
   .max(32)
   .optional();
 
-const remoteDeviceNameSchema = string().min(1).max(120);
+const remoteDeviceNameSchema = computerReferenceName.max(120);
 
 export const remoteDeviceMentionSchema = object({
   chromeProfiles: selectedChromeProfiles,
