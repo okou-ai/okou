@@ -43,6 +43,63 @@ function upgrade() {
 
 const updateDialog = { name: "Update required" } as const;
 
+const accountReadPaths: readonly string[] = [
+  billingStatusContract.get.path,
+  modelsV2Contract.list.path,
+];
+
+test("a signed-out connector redirect starts no billing or model reads", async () => {
+  const requests: string[] = [];
+  for (const path of accountReadPaths) {
+    context.mocks.http.get("*" + path, () => {
+      requests.push(path);
+      return HttpResponse.error();
+    });
+  }
+  await setupPage({
+    context,
+    auth: null,
+    host: "app.okou.ai",
+    path: "/connectors/google-drive/redirecting?label=Google+Drive",
+  });
+  expect(
+    screen.getByRole("heading", { name: "Redirecting to Google Drive…" }),
+  ).toBeInTheDocument();
+  expect(requests).toStrictEqual([]);
+});
+
+function holdAccountReads(disconnect: Promise<void>) {
+  // Navigation can break both connections without an HTTP response.
+  return accountReadPaths.map((path) => {
+    const started = context.mocks.deferred<AbortSignal>();
+    context.mocks.http.get("*" + path, async ({ request }) => {
+      started.resolve(request.signal);
+      await disconnect;
+      return HttpResponse.error();
+    });
+    return started.promise;
+  });
+}
+
+test("disposing an app cancels the billing and model refreshes while the document stays open", async () => {
+  const app = createTestRuntime(context);
+  mockChatLifecycle(app, { threadId: RUN_THREAD_ID });
+  await setupPage({ context: app, path: RUN_PATH, host: "app.okou.ai" });
+
+  const disconnect = context.mocks.deferred<void>();
+  const pending = holdAccountReads(disconnect.promise);
+  context.mocks.ably.trigger("billing:changed", {});
+  const [billing, models] = await Promise.all(pending);
+  expect(billing.aborted).toBeFalsy();
+  expect(models.aborted).toBeFalsy();
+
+  app.dispose();
+  disconnect.resolve();
+  expect(window._okou?.rootSignal).toMatchObject({ aborted: false });
+  expect(billing.aborted).toBeTruthy();
+  expect(models.aborted).toBeTruthy();
+});
+
 test("An organization 426 cancels pending billing and model reads before reloading a chat", async () => {
   const sentry = context.mocks.sentry();
   initSentry();
@@ -55,18 +112,7 @@ test("An organization 426 cancels pending billing and model reads before reloadi
   const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {
     disconnect.resolve();
   });
-  // Navigation can break both connections without an HTTP response.
-  const pending = [billingStatusContract.get, modelsV2Contract.list].map(
-    ({ path }) => {
-      const started = context.mocks.deferred<AbortSignal>();
-      context.mocks.http.get("*" + path, async ({ request }) => {
-        started.resolve(request.signal);
-        await disconnect.promise;
-        return HttpResponse.error();
-      });
-      return started.promise;
-    },
-  );
+  const pending = holdAccountReads(disconnect.promise);
   context.mocks.http.get("*" + orgContract.get.path, async () => {
     await reply.promise;
     return upgrade();

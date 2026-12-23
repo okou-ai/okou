@@ -1,5 +1,5 @@
 import type { BrowserClerk, UserResource } from "@clerk/shared/types";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import {
   derivePlatformServiceOrigin,
   isOkouProductionHostname,
@@ -453,11 +453,22 @@ export const ensureClerkUiLoaded$ = command(
  * authentication state listeners.
  */
 export const setupClerk$ = command(
-  async ({ set, get }, signal: AbortSignal) => {
+  async (
+    { set, get },
+    onSessionChanged$: Command<void, []>,
+    signal: AbortSignal,
+  ) => {
     const clerk = await get(clerk$);
     signal.throwIfAborted();
 
-    set(internalAuthenticatedSessionKey$, authenticatedSessionKey(clerk));
+    const publishSession = () => {
+      const key = authenticatedSessionKey(clerk);
+      if (get(internalAuthenticatedSessionKey$) !== key) {
+        set(internalAuthenticatedSessionKey$, key);
+        set(onSessionChanged$);
+      }
+    };
+    publishSession();
 
     // Set initial Sentry user context
     if (clerk.user) {
@@ -485,7 +496,7 @@ export const setupClerk$ = command(
           clerk.organization !== undefined &&
           clerk.session !== undefined)
       ) {
-        set(internalAuthenticatedSessionKey$, authenticatedSessionKey(clerk));
+        publishSession();
       }
       if (clerk.user === undefined) {
         // Clerk's transitive state while `setActive()` navigates: the identity

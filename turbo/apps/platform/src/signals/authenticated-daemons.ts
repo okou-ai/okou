@@ -3,7 +3,10 @@ import { clerk$, clerkUser$, setupClerk$ } from "./auth.ts";
 import { setupChatDatabaseRealtime$ } from "./chat-database/realtime.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
 import { initializeChatThreadEventSource$ } from "./chat-page/chat-thread-event-sourcing.ts";
-import { setupUserModelsRealtime$ } from "./external/user-models.ts";
+import {
+  invalidateUserModels$,
+  setupUserModelsRealtime$,
+} from "./external/user-models.ts";
 import { setupBillingRealtime$ } from "./okou-page/billing.ts";
 import { subscribeAgentPhoneChanged$ } from "./okou-page/agentphone.ts";
 import { subscribeCustomTemplatesChanged$ } from "./okou-page/custom-template-library.ts";
@@ -44,7 +47,7 @@ const runAppRealtimeDaemons$ = command(
 const initializeAuthenticatedRealtime$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
     const [, user] = await Promise.all([
-      set(setupClerk$, signal),
+      set(setupClerk$, invalidateUserModels$, signal),
       get(clerkUser$),
     ]);
     signal.throwIfAborted();
