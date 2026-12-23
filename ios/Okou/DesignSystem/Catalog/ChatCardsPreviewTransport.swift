@@ -34,6 +34,9 @@
       let parts = url.path.split(separator: "/").map(String.init)
       guard parts.first == "api" else { return "{}" }
       let segments = Array(parts.dropFirst())
+      if segments == ["chat", "search"] { return searchResponse(url) }
+      if segments == ["workflows"] { return "[]" }
+      if segments == ["artifacts", "catalog"] { return #"{"artifacts":[]}"# }
       if segments.count == 5, segments[0] == "chat-threads", segments[1] == Self.threadID,
         segments[2] == "inputs", UUID(uuidString: segments[3]) != nil, segments[4] == "status"
       {
@@ -53,6 +56,47 @@
       }
       if let remote = remoteAccessResponseJSON(segments: segments, host: host) { return remote }
       return accountAndArtifactResponseJSON(segments: segments, host: host)
+    }
+
+    /// Mirror the search API's UTF-16 hits on raw messages, including hidden card fields.
+    private func searchResponse(_ url: URL) -> String {
+      guard
+        let keyword = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+          .queryItems?.first(where: { $0.name == "keyword" })?.value, !keyword.isEmpty
+      else { return #"{"results":[]}"# }
+      let messages = [
+        """
+        ```workflow-recap
+        {"version":1,"workflowId":"75000000-0000-4000-8000-000000000801","name":"daily","displayName":"🗞️ 晨间简报","recap":{"steps":[{"title":"汇总简报","description":"Review overnight updates"}],"outputs":["Summary"],"mermaid":"flowchart LR; A[HiddenChart]-->B"}}
+        ```
+        """,
+        """
+        ```okou-options
+        {"title":"📋 Choose a plan","options":[{"id":"Brief","label":"Brief","preview":"HiddenDraft"},{"id":"two","label":"Detailed","preview":"Internal sample"}],"actions":[{"type":"confirm","label":"Use it"}],"note":"Review today"}
+        ```
+        """,
+        """
+        ```json
+        {"name":"SampleJSON","value":"Visible example"}
+        ```
+        """
+      ]
+      let term = Regex<Substring>(verbatim: keyword).ignoresCase()
+      var results: [String] = []
+      for (index, message) in messages.enumerated() {
+        let ranges = message.ranges(of: term).map { match in
+          let range = NSRange(match, in: message)
+          return #"{"start":\#(range.location),"end":\#(NSMaxRange(range))}"#
+        }
+        guard !ranges.isEmpty, let data = try? JSONEncoder().encode(message) else { continue }
+        results.append(
+          """
+          {"chatThreadId":"\(Self.threadID)","matchedMessage":{"chatThreadId":"\(Self.threadID)",
+          "seqId":\(index + 1),"role":"assistant","createdAt":"2026-12-01T08:00:00Z",
+          "content":\(String(decoding: data, as: UTF8.self))},"matchedRanges":[\(ranges.joined(separator: ","))]}
+          """)
+      }
+      return #"{"results":[\#(results.joined(separator: ","))]}"#
     }
 
     private func computerAuthorizationResponseJSON(segments: [String], host: String) -> String? {
