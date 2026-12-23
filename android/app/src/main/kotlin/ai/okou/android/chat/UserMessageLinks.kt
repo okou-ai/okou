@@ -78,9 +78,11 @@ internal class UserMessageLinks(
 
     fun note(index: Int) = UserMessageLinks(actions, targets, selection, "$prefix/$index")
 
+    val selecting: Boolean
+        get() = selection.selectedTexts.isNotEmpty()
+
     fun open(target: UserMessageLink) {
-        // A long press selects text before the link receives the final pointer up.
-        if (selection.selectedTexts.isEmpty()) actions.open(target)
+        if (!selecting) actions.open(target)
     }
 }
 

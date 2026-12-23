@@ -147,7 +147,7 @@ class CaptureScenario {
                         device.waitForIdle()
                         ScreenCapture.takeScreenshot("$name-$tag.png")
                     }
-                    text(R.string.chat_new_message).click()
+                    text(ai.okou.android.R.string.chat_new_message).click()
                     check(
                         device.waitCondition {
                             findObject(editText(true))?.text?.contains("Project") == true
@@ -342,6 +342,13 @@ class CaptureScenario {
                             LayoutDirection.Ltr,
                             "Quarterly planning",
                             """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Quarterly planning"}""",
+                        )
+                    } else if (dark) {
+                        rows(
+                            "longpress",
+                            LayoutDirection.Ltr,
+                            "https://okou.ai",
+                            """{"type":"text","text":"https://okou.ai"}""",
                         )
                     }
                 }

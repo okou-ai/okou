@@ -523,7 +523,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                         "Weekly 周报",
                         inlineReference = HistoryInlineReference.Chat(CHAT_PERSONAL),
                     ),
-                    HistoryBlock(HistoryBlockKind.Text, " before launch."),
+                    HistoryBlock(HistoryBlockKind.Text, " before launch at https://okou.ai."),
                 ),
             )
         val opened = mutableListOf<ConversationLink>()
@@ -539,7 +539,9 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             renderWithContextMenu(testInputModeManager({ InputMode.Touch })) {
                 ConversationMessageRow(ConversationMessage(message), userActions = actions)
             }
-        val paragraph = text("Check Chat Weekly 周报 before launch.")
+        val paragraph = text("Check Chat Weekly 周报 before launch at https://okou.ai.")
+        val linkColor = resolvePalette(OkouColorPalette.DEFAULT, dark = false).tertiary
+        assertTrue(paragraph.captureToImage().toPixelMap().containsColor(linkColor, .06f))
         val layout = paragraph.textLayoutResult()
         val point = layout.getBoundingBox(layout.layoutInput.text.text.indexOf("Weekly")).center
         paragraph.performTouchInput { longClick(point) }
@@ -548,9 +550,10 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val items = readMenuItems(provider)
         assertNativeOnlyMenu(items)
         val (_, expanded) = selectAll(provider, items, TextContextMenuKeys.SelectAllKey)
+        assertFalse(paragraph.captureToImage().toPixelMap().containsColor(linkColor, .06f))
         resetClipboard()
         invokeMenuItem(provider, expanded.item(TextContextMenuKeys.CopyKey))
-        assertEquals("Check Weekly 周报 before launch.", awaitClipboardUpdate())
+        assertEquals("Check Weekly 周报 before launch at https://okou.ai.", awaitClipboardUpdate())
     }
 
     @Test
