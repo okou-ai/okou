@@ -31,6 +31,7 @@ import {
   loadOwnedMailDraftBatch$,
   mailDraftBatchSummary,
   getMailDraft$,
+  gmailBounceAccess$,
   linkMailDraft$,
   listThreadMail$,
   sendMailDraft$,
@@ -440,6 +441,29 @@ const sendDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     : mutationResponse(result);
 });
 
+const bounceParams$ = pathParamsOf(mailContract.gmailBounceAccess);
+const bounceBody$ = bodyResultOf(mailContract.gmailBounceAccess);
+const gmailBounceAccessInner$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const { orgId, userId } = get(organizationAuthContext$);
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const body = await get(bounceBody$);
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const access = await set(
+      gmailBounceAccess$,
+      { orgId, userId, ...get(bounceParams$), ...body.data },
+      signal,
+    );
+    signal.throwIfAborted();
+    return access
+      ? { status: 200 as const, body: access }
+      : notFound("Gmail bounce check unavailable");
+  },
+);
+
 const sendDraftsBody$ = bodyResultOf(mailContract.sendDrafts);
 const sendDraftsInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
@@ -485,6 +509,10 @@ export const mailRoutes: readonly RouteEntry[] = [
   {
     route: mailContract.linkDraft,
     handler: authRoute(mailDraftLinkAuth, linkDraftInner$),
+  },
+  {
+    route: mailContract.gmailBounceAccess,
+    handler: authRoute(mailDraftHumanAuth, gmailBounceAccessInner$),
   },
   {
     route: mailContract.sendDrafts,

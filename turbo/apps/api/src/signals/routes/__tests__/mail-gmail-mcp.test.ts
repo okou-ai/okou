@@ -306,6 +306,14 @@ test("bounce checks follow the mailbox owner's remediation setting at each sched
   const calls = mockGmailMcp();
   const { mailDraftId } = (await accept(linkFrom(mcp.connectionId), [200]))
     .body;
+  const grant = (authorizedConnectionId?: string) => {
+    return mail.gmailBounceAccess({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: { sentMessageId: "sent", authorizedConnectionId },
+    });
+  };
+  await accept(grant(), [404]);
   await accept(
     mail.sendReviewedDraft({
       headers: as(actor),
@@ -318,6 +326,35 @@ test("bounce checks follow the mailbox owner's remediation setting at each sched
     tool: "send_message",
     token: "Bearer " + mcp.token,
   });
+  const callsBeforeGrant = calls.length;
+  expect((await accept(grant(), [200])).body).toStrictEqual({
+    kind: "connect",
+    email: "sender@example.com",
+    account: { intent: "add" },
+  });
+  await accept(
+    mail.gmailBounceAccess({
+      headers: as(bdd.user()),
+      params: { mailDraftId },
+      body: { sentMessageId: "sent" },
+    }),
+    [404],
+  );
+  await accept(
+    mail.gmailBounceAccess({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: { sentMessageId: "different" },
+    }),
+    [404],
+  );
+  const different = await connectGmail(actor, {
+    subject: "other",
+    email: "other@example.com",
+  });
+  await accept(grant(different.connectionId), [404]);
+  expect((await accept(grant(), [200])).body.kind).toBe("connect");
+  expect(calls).toHaveLength(callsBeforeGrant);
   const tokens: (string | null)[] = [];
   const threadId = draftId + "-thread";
   const { threadMessage } = gmailBounceThread(threadId);
@@ -346,16 +383,75 @@ test("bounce checks follow the mailbox owner's remediation setting at each sched
     _googleOAuthRemediation: false,
     _gmailMcpConnector: true,
   });
+  await accept(grant(), [404]);
   await expect(check()).resolves.toStrictEqual(checked({ due: 1, checked: 1 }));
   expect(tokens.splice(0)).toStrictEqual(["Bearer " + mcp.token]);
-  mockNow(start + 24 * 60 * 60_000);
+  mockNow(start + 60 * 60_000);
   await connectors.updateFeatureSwitches(actor, {
     _googleOAuthRemediation: true,
     _gmailMcpConnector: false,
   });
-  const oauth = await connectGmail(actor);
+  const refreshed = "gmail-oauth-refresh-" + randomUUID();
+  const oauth = await connectGmail(actor, { expiringRefreshTo: refreshed });
+  expect((await accept(grant(oauth.connectionId), [200])).body).toStrictEqual({
+    kind: "ready",
+  });
+  await accept(grant(different.connectionId), [404]);
+  expect((await accept(grant(), [200])).body.kind).toBe("ready");
+  expect(tokens).toStrictEqual([]);
   await expect(check()).resolves.toStrictEqual(checked({ due: 1, checked: 1 }));
-  expect(tokens).toStrictEqual(["Bearer " + oauth.token]);
+  expect(tokens).toStrictEqual(["Bearer " + refreshed]);
+  mockNow(start + 24 * 60 * 60_000);
+  await accept(grant(), [404]);
+  await expect(check()).resolves.toStrictEqual(checked({ due: 1, checked: 1 }));
+  expect(tokens).toStrictEqual(["Bearer " + refreshed, "Bearer " + refreshed]);
+  expect(
+    calls.filter((call) => {
+      return call.tool === "send_message";
+    }),
+  ).toHaveLength(1);
+});
+
+test("bounce setup asks to reconnect an insufficient Gmail grant and never bypasses denied mailbox access", async () => {
+  const { actor, mcp, linkFrom } = await mcpMember();
+  const calls = mockGmailMcp();
+  const { mailDraftId } = (await accept(linkFrom(mcp.connectionId), [200]))
+    .body;
+  await accept(
+    mail.sendReviewedDraft({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: { messageId },
+    }),
+    [200],
+  );
+  const oauth = await connectGmail(actor, { grantedScope: "" });
+  const grant = () => {
+    return mail.gmailBounceAccess({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: { sentMessageId: "sent" },
+    });
+  };
+  expect((await accept(grant(), [200])).body).toStrictEqual({
+    kind: "connect",
+    email: "sender@example.com",
+    account: { intent: "reconnect", connectionId: oauth.connectionId },
+  });
+  await access.setPolicy(
+    actor,
+    {
+      target: { kind: "builtin", connectorSlug: "gmail" },
+      connectionId: oauth.connectionId,
+    },
+    false,
+  );
+  await accept(grant(), [404]);
+  expect(
+    calls.filter((call) => {
+      return call.tool === "send_message";
+    }),
+  ).toHaveLength(1);
 });
 
 test("requires the exact Chat connection when Gmail IDs collide across accounts and never probes another grant", async () => {

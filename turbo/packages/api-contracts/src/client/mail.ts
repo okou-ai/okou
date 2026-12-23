@@ -145,6 +145,17 @@ export const mailContract: ClientDescriptor<typeof OriginalMailContract> = {
       409: true,
     },
   },
+  gmailBounceAccess: {
+    method: "POST",
+    path: "/api/mail/drafts/:mailDraftId/gmail-bounce-access",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   sendDrafts: {
     method: "POST",
     path: "/api/mail/drafts/send",

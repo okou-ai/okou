@@ -23,6 +23,7 @@ import {
   mailProviderSchema,
   type ReviewedSend,
   type MailBounce,
+  type GmailBounceAccess,
   type MailDraft,
   type MailDraftStatus,
   type MailAttachment,
@@ -58,6 +59,7 @@ import {
   eq,
   exists,
   inArray,
+  isNotNull,
   lte,
   sql,
   type QueryPromise,
@@ -677,6 +679,7 @@ const loadOwnedMailDraft$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly mailDraftId: string;
+      readonly pendingBounceMessageId?: string;
     },
   ): Promise<MailDraftRow | null> => {
     const db = set(writeDb$);
@@ -686,6 +689,14 @@ const loadOwnedMailDraft$ = command(
       .innerJoin(chatThreads, eq(chatThreads.id, mailDrafts.chatThreadId))
       .where(
         and(
+          args.pendingBounceMessageId === undefined
+            ? undefined
+            : and(
+                eq(mailDrafts.provider, "gmail"),
+                eq(mailDrafts.status, "sent"),
+                eq(mailDrafts.sentGmailMessageId, args.pendingBounceMessageId),
+                isNotNull(mailDrafts.bounceCheckAt),
+              ),
           eq(mailDrafts.id, args.mailDraftId),
           eq(chatThreads.userId, args.userId),
           eq(chatThreads.orgId, args.orgId),
@@ -5158,6 +5169,78 @@ const claimMailBounceCheck$ = command(
       return null;
     }
     return { row: claimed.hasThread ? mailDraftRow(claimed) : null };
+  },
+);
+
+// Checking the grant never reads a thread, claims a check, or resends mail.
+// The existing scheduler remains the only consumer of bounce-check access.
+export const gmailBounceAccess$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly mailDraftId: string;
+      readonly sentMessageId: string;
+      readonly authorizedConnectionId?: string;
+    },
+    signal: AbortSignal,
+  ): Promise<GmailBounceAccess | null> => {
+    const {
+      orgId,
+      userId,
+      mailDraftId,
+      sentMessageId,
+      authorizedConnectionId,
+    } = args;
+    const policy = await set(gmailReviewPolicy$, { orgId, userId }, signal);
+    signal.throwIfAborted();
+    if (!policy.reviewed) {
+      return null;
+    }
+    const row = await set(loadOwnedMailDraft$, {
+      orgId,
+      userId,
+      mailDraftId,
+      pendingBounceMessageId: sentMessageId,
+    });
+    signal.throwIfAborted();
+    if (
+      !row?.connectorId ||
+      !row.sentAt ||
+      row.bounces?.length ||
+      !nextMailBounceCheckAt(row.sentAt, nowDate())
+    ) {
+      return null;
+    }
+    const snapshot = await set(loadMailCatalog$, "gmail");
+    signal.throwIfAborted();
+    const source = await set(connectionForRow$, {
+      orgId,
+      userId,
+      snapshot,
+      row,
+    });
+    signal.throwIfAborted();
+    if (!source) {
+      return null;
+    }
+    const result = await set(
+      gmailRestAccount$,
+      { orgId, userId, snapshot, source, purpose: "bounce" },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result.kind === "ok") {
+      if (
+        authorizedConnectionId &&
+        result.connection.connectorId !== authorizedConnectionId
+      ) {
+        return null;
+      }
+      return { kind: "ready" } as const;
+    }
+    return result.kind === "connect" && !authorizedConnectionId ? result : null;
   },
 );
 

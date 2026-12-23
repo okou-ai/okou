@@ -1,3 +1,4 @@
+import { GmailBounceAccessCard } from "./gmail-bounce-access.tsx";
 import { MailDraftTimeout } from "./mail-draft-timeout.tsx";
 import { GmailSendReview } from "./gmail-send-review.tsx";
 import { useGoogleRemediation } from "./google-approval.tsx";
@@ -1242,6 +1243,7 @@ export function MailDraftDetails({
           compactHeader ? undefined : "min-h-0 flex-1 overflow-y-auto px-5 pb-5"
         }
       >
+        <GmailBounceAccessCard signals={signals} />
         <div className={compactHeader ? "py-2" : "py-5"}>
           <MailDraftMessage
             htmlBody={htmlBody}
@@ -1607,7 +1609,12 @@ export function MailDraftPanel({
               })
         }
         action={
-          needsApproval ? <GmailReadApproval signals={signals} /> : undefined
+          needsApproval ? (
+            <>
+              <GmailReadApproval signals={signals} />
+              <GmailBounceAccessCard signals={signals} />
+            </>
+          ) : undefined
         }
       />
     );

@@ -2129,6 +2129,14 @@
         "unknownDescription": "Check the provider before trying again. This email will not be sent again automatically."
       },
       "bcc": "bcc",
+      "bounceAccess": {
+        "account": "{{email}} will stay connected to Okou after you allow access.",
+        "description": "Email sent. I can’t check whether it bounces yet. Can I access Gmail to watch for a delivery failure?",
+        "enable": "Enable bounce checks",
+        "enabled": "I’ll check for delivery failures at the next scheduled check.",
+        "later": "Not now",
+        "unconfirmed": "I couldn’t confirm access to {{email}}. Your email has already been sent."
+      },
       "bounceAll_one": "{{count}} recipient bounced",
       "bounceAll_other": "All {{count}} recipients bounced",
       "bounceMore_one": "{{count}} more bounced address",

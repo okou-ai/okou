@@ -2156,6 +2156,14 @@
         "unknownDescription": "Confira o status no provedor antes de tentar novamente. Este e-mail não será reenviado automaticamente."
       },
       "bcc": "cco",
+      "bounceAccess": {
+        "account": "Após a autorização, {{email}} continuará conectado ao Okou.",
+        "description": "E-mail enviado. Posso acessar o Gmail para verificar se esta mensagem foi devolvida?",
+        "enable": "Detectar devoluções",
+        "enabled": "Vou verificar as devoluções a partir da próxima checagem agendada.",
+        "later": "Agora não",
+        "unconfirmed": "Não consegui confirmar o acesso a {{email}}. Seu e-mail já foi enviado."
+      },
       "bounceAll_one": "Devolvido por {{count}} destinatário",
       "bounceAll_many": "Devolvido por todos os {{count}} destinatários",
       "bounceAll_other": "Devolvido por todos os {{count}} destinatários",

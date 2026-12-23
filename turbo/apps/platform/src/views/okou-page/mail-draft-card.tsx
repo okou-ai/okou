@@ -1,3 +1,4 @@
+import { GmailBounceAccessCard } from "./gmail-bounce-access.tsx";
 import { MailDraftTimeout } from "./mail-draft-timeout.tsx";
 import { AlertCircle, ChevronRight } from "lucide-react";
 import type {
@@ -376,9 +377,13 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
 }
 
 export function MailDraftCard({ signals }: MailDraftCardProps) {
+  const selected = useGet(activeSidebarMailDraftId$) === signals.mailDraftId;
   return (
-    <MailDraftCardShell>
-      <MailDraftCardState signals={signals} />
-    </MailDraftCardShell>
+    <>
+      <MailDraftCardShell>
+        <MailDraftCardState signals={signals} />
+      </MailDraftCardShell>
+      {!selected ? <GmailBounceAccessCard signals={signals} /> : null}
+    </>
   );
 }
