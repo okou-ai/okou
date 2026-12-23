@@ -236,13 +236,13 @@ final class ChatComposerMentionTests: XCTestCase {
     try await waitForBusinessResult { composer.editor.mentionSuggestions.first?.kind == .project }
     // Local projects are available before UIKit mounts the menu.
     let projectRow = "mention-project-\(project.id)"
-    let showsProjectRow: @MainActor () -> Bool = {
+    let hasProjectRow: @MainActor () -> Bool = {
       nativeViews(in: host.view).contains {
         $0.window === window && $0.accessibilityIdentifier == projectRow
       }
     }
     try await eventually(
-      timeout: .seconds(executionTimeAllowance), message: mentionInputStatus(input), showsProjectRow)
+      timeout: .seconds(executionTimeAllowance), message: mentionInputStatus(input), hasProjectRow)
     input.insertText("\n")
     try await waitForBusinessResult(watching: composer) {
       composer.document.parts.first?["projectId"]?.string == project.id
@@ -253,7 +253,7 @@ final class ChatComposerMentionTests: XCTestCase {
       timeout: .seconds(executionTimeAllowance), message: mentionInputStatus(input)
     ) {
       input.isFirstResponder && input.selectedRange == NSRange(location: 2, length: 0)
-        && (input.undoManager?.groupingLevel ?? 0) == 0 && !showsProjectRow()
+        && (input.undoManager?.groupingLevel ?? 0) == 0 && !hasProjectRow()
     }
     input.insertText("@plan")
     await fulfillment(of: [plansRequested], timeout: 3)
