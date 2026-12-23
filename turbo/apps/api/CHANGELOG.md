@@ -11,6 +11,14 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.106.1](https://github.com/okou-ai/okou/compare/api-v3.106.0...api-v3.106.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **api:** restore wechat attachment uploads on cloudflare workers ([#58728](https://github.com/okou-ai/okou/issues/58728)) ([5047786](https://github.com/okou-ai/okou/commit/50477867701f055e3845d7a089b5877dcc6ff38d))
+* **deps:** resolve production pnpm audit findings for domutils, axios and hono ([#58760](https://github.com/okou-ai/okou/issues/58760)) ([5c79606](https://github.com/okou-ai/okou/commit/5c79606f7eff2087375e2b06cc0475b2dba5af75))
+
 ## [3.106.0](https://github.com/okou-ai/okou/compare/api-v3.105.0...api-v3.106.0) (2026-12-22)
 
 

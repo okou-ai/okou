@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.198.1](https://github.com/okou-ai/okou/compare/android-v0.198.0...android-v0.198.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **android:** use readable html preview text in copy reply and conversation find ([#58662](https://github.com/okou-ai/okou/issues/58662)) ([dac39f0](https://github.com/okou-ai/okou/commit/dac39f03ef0309d9caa33147d3ebeb446fad0411))
+
+
+### Performance Improvements
+
+* **android:** look up android ci r2 caches directly ([#58707](https://github.com/okou-ai/okou/issues/58707)) ([db73391](https://github.com/okou-ai/okou/commit/db73391ef748cba6c275a841c5693fe747885518))
+
 ## [0.198.0](https://github.com/okou-ai/okou/compare/android-v0.197.1...android-v0.198.0) (2026-12-22)
 
 
