@@ -58,7 +58,7 @@ Use the surrounding role throughout the sentence, normally `bodyLarge`
 (`16/24sp`), including in comments on quotes. Preserve smaller roles in compact
 previews. Center a decorative outlined symbol at 1.125 times the actual scaled
 local font size (`18dp` at default `16sp`) within the existing line. At default
-size leave about `4dp` on each side of the symbol and `6dp` on each side of
+size leave about `3dp` on each side of the symbol and `6dp` on each side of
 the short `1dp` vertical rule between type and name. Center both in their
 respective gaps. Above `1.3×` font scale, use the natural width of the enlarged
 spaces without extra padding so short labels still fit with punctuation.

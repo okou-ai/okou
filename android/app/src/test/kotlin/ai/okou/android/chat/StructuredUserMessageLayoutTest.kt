@@ -294,7 +294,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val iconWidth = note.getBoundingBox(typeStart).left - note.getLineLeft(0)
         val dividerWidth = note.getBoundingBox(nameStart).left - note.getBoundingBox(typeEnd).right
         with(note.layoutInput.density) {
-            assertEquals(26.dp.toPx(), iconWidth, 2.dp.toPx())
+            assertEquals(24.dp.toPx(), iconWidth, 1.5.dp.toPx())
             assertEquals(12.dp.toPx(), dividerWidth, 2.dp.toPx())
         }
 

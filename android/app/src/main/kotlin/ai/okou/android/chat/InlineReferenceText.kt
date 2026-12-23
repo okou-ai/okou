@@ -82,11 +82,12 @@ private const val ReferenceEnd = "\u2009\u2069"
 private const val Decoration = "reference-decoration"
 
 internal class ReferenceMark(val type: String, val painter: Painter, largeText: Boolean) {
-    // One extra nonbreaking space widens each slot by about 4dp at 16sp. At large
-    // sizes the spaces already scale with the type and punctuation needs the room.
-    private val extra = if (largeText) "" else "\u00a0"
-    val iconSlot = "$ReferenceStart\u202f\u2007\u2007$extra"
-    val dividerSlot = "\u00a0$extra\u00a0"
+    // At 16sp, three nonbreaking spaces measure about 12dp in Geist. Reserve
+    // twice that for the icon. Use tighter slots when the text is enlarged.
+    val dividerSlot = "\u00a0".repeat(if (largeText) 2 else 3)
+    val iconSlot =
+        if (largeText) "$ReferenceStart\u202f\u2007\u2007"
+        else "$ReferenceStart$dividerSlot$dividerSlot"
     val prefix = iconSlot + type.keepTogether() + dividerSlot
 
     fun display(name: String): String {
