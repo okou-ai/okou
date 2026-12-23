@@ -347,6 +347,7 @@ fun WorkspaceSettingsFeedback(
             else -> null
         }
     PaneFeedback(
+        snackbar = snackbar,
         errors =
             listOf(
                 refreshError,

@@ -15,6 +15,7 @@ import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectMoveFocus
 import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.chat.WorkspaceRenameTarget
+import ai.okou.android.push.NotificationDestination
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
@@ -278,6 +279,21 @@ internal abstract class EmptyComposeFixture : ComposeRuleFixture {
 }
 
 internal fun MainActivityComposeFixture.recreate() = compose.activityRule.scenario.recreate()
+
+internal fun MainActivityComposeFixture.tapUnavailableWorkspaceNotification() {
+    val app = compose.activity.application as TestOkouApplication
+    compose.runOnIdle {
+        app.notificationTaps.submit(
+            NotificationDestination(
+                userId = "user-a",
+                workspaceId = "org-unauthorized",
+                threadId = CHAT_PERSONAL,
+                runId = HISTORY_RUN,
+                notificationId = "unavailable-workspace",
+            ),
+        )
+    }
+}
 
 internal fun MainActivityComposeFixture.str(@StringRes id: Int, vararg args: Any) =
     compose.activity.getString(id, *args)

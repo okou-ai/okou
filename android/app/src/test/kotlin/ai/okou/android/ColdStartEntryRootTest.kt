@@ -18,6 +18,7 @@ import ai.okou.android.settings.ConfirmedSetting
 import ai.okou.android.settings.UsagePackCredits
 import ai.okou.android.settings.testAccountProfile
 import android.os.Looper
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -25,6 +26,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -276,6 +279,38 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         text(failure).assertIsDisplayed()
         desc(str(R.string.chat_search_loading)).assertDoesNotExist()
         query.assertTextContains("quarterly")
+    }
+
+    @Test
+    @Config(application = UnscopedSettingsColdStartApplication::class)
+    fun emailUpdatesKeepsTheSwitchFailureDeadlineWhenTheSettingsModelArrives() {
+        desc("Settings").performClick()
+        text(str(SettingsR.string.settings_email_updates)).performScrollTo().performClick()
+        val scope = hasText(str(SettingsR.string.settings_email_scope))
+        waitExists(scope)
+        assertSwitchFailureSurvivesAuthorization(hasAnyAncestor(hasAnyDescendant(scope)))
+    }
+
+    @Test
+    @Config(application = UnscopedSettingsColdStartApplication::class)
+    fun workflowDirectoryKeepsTheSwitchFailureDeadlineWhenTheCatalogAttaches() {
+        tag("workspace_search_entry").performClick()
+        tag("search_type_Workflows").performScrollTo().performClick()
+        waitTag("workflow_directory")
+        assertSwitchFailureSurvivesAuthorization(hasAnyAncestor(hasTestTag("workflow_directory")))
+    }
+
+    private fun assertSwitchFailureSurvivesAuthorization(inPane: SemanticsMatcher) {
+        tapUnavailableWorkspaceNotification()
+        val failure = hasText(str(R.string.auth_switch_workspace_failed))
+        waitExists(failure and inPane)
+        node(failure).assertIsDisplayed()
+        advance(2_000)
+        completeWorkspace()
+        advance(1_000)
+        node(failure and inPane).assertIsDisplayed()
+        advance(2_500)
+        node(failure).assertDoesNotExist()
     }
 
     @Test

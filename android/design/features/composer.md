@@ -412,7 +412,9 @@ Show `Queue` (`24dp` icon + upper-end `Primary`/`OnPrimary` numeric `Badge`,
 `99+` cap with exact TalkBack count) beside More (`4dp` gap) whenever
 automation triggers are queued. Opens the shared adaptive Queue panel (fixed
 height across edits, `schedule` icon, up to two-line summary, trailing `close`
-skip button (`Skip this automation`), `No queued items` when empty). Skipping a trigger removes it
+skip button (`Skip this automation`), `No queued items` when empty). While Queue
+is open, show the conversation Snackbar in the panel. Opening or closing Queue
+preserves the current message and its remaining time. Skipping a trigger removes it
 optimistically (`Couldn’t skip the automation.` on failure); stopping a run
 hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
 

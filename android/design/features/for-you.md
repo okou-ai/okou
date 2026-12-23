@@ -112,6 +112,8 @@ panel open and places the Snackbar between reasons and pinned `Cancel`
 `Later` and `Dismiss this reminder` update the deck on confirmation. Automation
 pause cards name the paused rule and reason with a filled `Re-enable` button
 (showing one success Snackbar on confirmation) and `TextButton` dismissal.
+When an error interrupts a confirmation, retire the interrupted notice. Keep
+any newer notice eligible for display.
 
 ## Purchased credit expiration
 

@@ -977,6 +977,38 @@ internal class ForYouRootTest : ForYouRootFixture() {
     }
 
     @Test
+    fun switchFailureConsumesTheInterruptedConfirmationAndKeepsANewerNotice() {
+        openFeed()
+        repeat(2) { desc(str(R.string.for_you_next)).performClick() }
+        awaitText(str(R.string.for_you_automation_paused, "Interview summary"))
+        val chats = feed.composer.chats
+        val automation =
+            WorkflowApiFixture(chats = chats).schedule(PAUSED_AUTOMATION, enabled = true)
+        chats.interceptCommandPath("/api/workflow-automations/$PAUSED_AUTOMATION") {
+            jsonResponse(automation)
+        }
+        text(str(R.string.for_you_enable)).performScrollTo().performClick()
+        val confirmation = str(R.string.for_you_automation_enabled)
+        awaitText(confirmation)
+        val interrupted = compose.runOnIdle { checkNotNull(forYouModel().state.value.notice) }
+
+        tapUnavailableWorkspaceNotification()
+        awaitText(str(R.string.auth_switch_workspace_failed))
+        text(confirmation).assertDoesNotExist()
+        compose.runOnIdle {
+            val model = forYouModel()
+            assertNull(model.state.value.notice)
+            model.chatUnavailable()
+            model.dismissNotice(interrupted)
+        }
+        val newer = str(R.string.for_you_chat_failed)
+        text(newer).assertDoesNotExist()
+        advance(5_300)
+        text(newer).assertIsDisplayed()
+        text(confirmation).assertDoesNotExist()
+    }
+
+    @Test
     fun failedFeedbackRestartsTheRefreshInterruptedByTheAction() {
         openFeed()
         val fixture = feed

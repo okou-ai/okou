@@ -1344,6 +1344,32 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w540dp-h320dp")
+    fun switchFailureUsesTheFullScreenQueueAndKeepsItsDeadlineAfterBack() {
+        val id = UUID.randomUUID().toString()
+        val queued = userEvent(id, 1, "input.automation", """{"type":"text","text":"Brief"}""")
+        rootApp.fixture.chats.interceptPersonalRows { historyPage(listOf(queued), it, id) }
+        openPersonalChat(capture = false)
+        waitExists(hasTestTag("open_conversation_queue"))
+        tag("open_conversation_queue").performClick()
+        waitExists(hasTestTag("conversation_queue"))
+
+        tapUnavailableWorkspaceNotification()
+        val failure = hasText(str(R.string.auth_switch_workspace_failed))
+        val inQueue = failure and inTag("queue_control_feedback")
+        waitExists(inQueue)
+        node(inQueue).shown()
+        compose.onAllNodes(failure).assertCountEquals(1)
+
+        advance(2_000)
+        clickQueueBack()
+        node(failure and inTag("conversation_feedback")).shown()
+        compose.onAllNodes(failure).assertCountEquals(1)
+        advance(3_500)
+        node(failure).gone()
+    }
+
+    @Test
     fun recoveredSkipFailureTakesPriorityAndMovesWithTheQueueSheet() {
         val app = rootApp
         val api = app.fixture.chats

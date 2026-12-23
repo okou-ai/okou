@@ -43,6 +43,7 @@ import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -409,7 +410,10 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
                     runId = RUN_B,
                 ),
             )
-            waitMainText(switchFailure)
+            waitMainNode(
+                hasText(switchFailure) and hasAnyAncestor(hasTestTag("conversation_feedback")),
+            )
+            text(switchFailure).assertIsDisplayed()
             assertNull(app.notificationTaps.pending.value)
             assertEquals("org-a", activity.readyWorkspaceId())
 

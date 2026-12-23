@@ -253,14 +253,9 @@ internal fun rememberWorkspaceConversationSession(
     val modelVisible = visibleConversationId != null || (detailPaneVisible && newTarget != null)
     // The original draft owns feedback even while its provisional transcript is displayed.
     val firstSendFeedbackTarget = newTarget?.key?.takeIf { detailPaneVisible && createdId == null }
+    // The workspace outlives the startup chat and composer models that authorization replaces.
     val conversationSnackbar =
-        remember(
-            chats,
-            firstSendFeedbackTarget,
-            composer.takeIf { firstSendFeedbackTarget != null },
-        ) {
-            SnackbarHostState()
-        }
+        remember(models.snackbar, firstSendFeedbackTarget) { SnackbarHostState() }
     val draftsLoaded by
         remember(composerInput) {
             derivedStateOf(structuralEqualityPolicy()) { composerInput?.value?.journal != null }
