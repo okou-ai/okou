@@ -14,6 +14,39 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1351.0](https://github.com/okou-ai/okou/compare/app-v0.1350.0...app-v0.1351.0) (2026-12-23)
+
+
+### Features
+
+* review local project git changes over the node filesystem ([#58816](https://github.com/okou-ai/okou/issues/58816)) ([b3c9e6a](https://github.com/okou-ai/okou/commit/b3c9e6a4d6cef3a53cfcd215710d1a8f9fc3bbf3))
+
+
+### Bug Fixes
+
+* **app:** allow sending in image mode when image generation is off ([#58996](https://github.com/okou-ai/okou/issues/58996)) ([f30202f](https://github.com/okou-ai/okou/commit/f30202f65d73defd87e40da68d50f8087e1cbe43))
+* **app:** own model changes and composer draft actions in commands ([#58958](https://github.com/okou-ai/okou/issues/58958)) ([b8a26e0](https://github.com/okou-ai/okou/commit/b8a26e07212a93c38d79b7918f4beaa921c8077f))
+* **app:** preserve pending settings edits and scope dialog cleanup to each session ([#58951](https://github.com/okou-ai/okou/issues/58951)) ([bb39c6a](https://github.com/okou-ai/okou/commit/bb39c6a08cc7942bc85fc00977e93489530565d9))
+
+
+### Refactoring
+
+* **chat:** remove composer image annotation ([#58964](https://github.com/okou-ai/okou/issues/58964)) ([1f729c5](https://github.com/okou-ai/okou/commit/1f729c59278a9bb25692cf4e91a583c41b36e720))
+
+
+### Performance Improvements
+
+* **platform:** isolate chat reply content from run status and usage updates ([#58873](https://github.com/okou-ai/okou/issues/58873)) ([31a28de](https://github.com/okou-ai/okou/commit/31a28de1e061322e7a87f9111fae789108e83e6a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.105.0
+    * @okouai/core bumped to 8.1029.0
+    * @okouai/ui bumped to 1.34.0
+
 ## [0.1350.0](https://github.com/okou-ai/okou/compare/app-v0.1349.0...app-v0.1350.0) (2026-12-23)
 
 

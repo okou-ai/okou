@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.112.0](https://github.com/okou-ai/okou/compare/api-v3.111.0...api-v3.112.0) (2026-12-23)
+
+
+### Features
+
+* review local project git changes over the node filesystem ([#58816](https://github.com/okou-ai/okou/issues/58816)) ([b3c9e6a](https://github.com/okou-ai/okou/commit/b3c9e6a4d6cef3a53cfcd215710d1a8f9fc3bbf3))
+
+
+### Refactoring
+
+* **api:** retire five legacy remote device routes ([#58937](https://github.com/okou-ai/okou/issues/58937)) ([0a9efb9](https://github.com/okou-ai/okou/commit/0a9efb93828282bc914e37834f66e908f325c044))
+* **api:** share subscription usage by provider account ([#58967](https://github.com/okou-ai/okou/issues/58967)) ([e80b03a](https://github.com/okou-ai/okou/commit/e80b03a117aea5fad92f157b3f8cf2bff61e0686))
+* **chat:** remove composer image annotation ([#58964](https://github.com/okou-ai/okou/issues/58964)) ([1f729c5](https://github.com/okou-ai/okou/commit/1f729c59278a9bb25692cf4e91a583c41b36e720))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.105.0
+    * @okouai/core bumped to 8.1029.0
+    * @okouai/db bumped to 3.52.9
+    * @okouai/pi-agent-runtime bumped to 1.59.44
+
 ## [3.111.0](https://github.com/okou-ai/okou/compare/api-v3.110.1...api-v3.111.0) (2026-12-23)
 
 

@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.205.0](https://github.com/okou-ai/okou/compare/android-v0.204.0...android-v0.205.0) (2026-12-23)
+
+
+### Features
+
+* **android:** import desktop skills into the workflow catalog ([#58993](https://github.com/okou-ai/okou/issues/58993)) ([5fab1da](https://github.com/okou-ai/okou/commit/5fab1dad862ceaa5dd7a010ed1fc690cd845a014))
+
+
+### Bug Fixes
+
+* **android:** show notification switch failures in the active pane ([#58908](https://github.com/okou-ai/okou/issues/58908)) ([d787f1b](https://github.com/okou-ai/okou/commit/d787f1b147a17536408dfc1235dbf951b1ec3a59))
+
+
+### Refactoring
+
+* **chat:** remove composer image annotation ([#58964](https://github.com/okou-ai/okou/issues/58964)) ([1f729c5](https://github.com/okou-ai/okou/commit/1f729c59278a9bb25692cf4e91a583c41b36e720))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.204.0](https://github.com/okou-ai/okou/compare/android-v0.203.1...android-v0.204.0) (2026-12-23)
 
 
