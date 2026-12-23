@@ -185,26 +185,6 @@
       "zoomIn": "放大",
       "zoomOut": "缩小"
     },
-    "annotation": {
-      "attach": "添加标注",
-      "draftOnly": "标注只留在草稿里，发送前都可以改",
-      "inkLabel": "{{color}}墨迹",
-      "notePlaceholder": "想改哪里？",
-      "open": "标注",
-      "preparingCopy": "正在生成 {{filename}} 的标注副本",
-      "redo": "重做",
-      "removeMark": "删除标注",
-      "retryCopy": "重新生成 {{filename}} 的标注副本",
-      "subtitle_other": "{{count}} 处标注",
-      "textPlaceholder": "在这里输入",
-      "tools": {
-        "arrow": "箭头",
-        "box": "方框",
-        "pen": "画笔",
-        "text": "文字"
-      },
-      "undo": "撤销"
-    },
     "attachments": {
       "cancelUpload": "取消上传 {{filename}}",
       "download": "下载 {{filename}}",

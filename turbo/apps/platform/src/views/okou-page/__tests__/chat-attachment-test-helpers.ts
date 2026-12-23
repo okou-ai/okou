@@ -8,7 +8,6 @@ import {
   chatThreadEventsContract,
   chatThreadsContract,
   type ChatThreadArtifactFile,
-  type ImageAnnotation,
   type PersistedAttachment,
   type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -32,11 +31,6 @@ type ChatThreadDraft = zInfer<typeof composerDraftSchema>;
 type MockChatLifecycleOptions = NonNullable<
   Parameters<typeof mockChatLifecycle>[1]
 >;
-
-type AnnotatedPersistedAttachment = PersistedAttachment & {
-  readonly annotatedFileId?: string;
-  readonly annotations?: ImageAnnotation;
-};
 
 export const ATTACHMENT_THREAD_ID = "b0000000-0000-4000-a000-000000000081";
 export const SECOND_ATTACHMENT_THREAD_ID =
@@ -175,8 +169,8 @@ export function mockMessageArtifactDetails(
 
 export function draftAttachment(
   filename: string,
-  overrides: Partial<AnnotatedPersistedAttachment> = {},
-): AnnotatedPersistedAttachment {
+  overrides: Partial<PersistedAttachment> = {},
+): PersistedAttachment {
   return {
     id: `draft-${filename}`,
     filename,
@@ -187,70 +181,22 @@ export function draftAttachment(
   };
 }
 
-export function boxAnnotation(
-  marks: readonly {
-    readonly id: string;
-    readonly ordinal: number;
-    readonly note?: string;
-  }[],
-): ImageAnnotation {
-  return {
-    marks: marks.map((mark, index) => {
-      return {
-        id: mark.id,
-        ordinal: mark.ordinal,
-        shape: "box" as const,
-        rect: {
-          x: 0.08 + index * 0.12,
-          y: 0.1 + index * 0.1,
-          width: 0.2,
-          height: 0.16,
-        },
-        ink: "#F04438",
-        ...(mark.note === undefined ? {} : { note: mark.note }),
-      };
-    }),
-  };
-}
-
-/** One freehand stroke, as a short diagonal run of points. */
-export function penAnnotation(id: string): ImageAnnotation {
-  return {
-    marks: [
-      {
-        id,
-        ordinal: 1,
-        shape: "pen" as const,
-        points: [
-          { x: 0.2, y: 0.25 },
-          { x: 0.35, y: 0.4 },
-          { x: 0.5, y: 0.45 },
-        ],
-        ink: "#5E6AD2",
-      },
-    ],
-  };
-}
-
 export function draftForAttachment(
-  attachment: AnnotatedPersistedAttachment,
+  attachment: PersistedAttachment,
   text = "Draft message",
 ): ChatThreadDraft {
-  const { annotatedFileId, annotations, ...storedAttachment } = attachment;
   const filePart = {
     type: "file" as const,
     fileId: attachment.id,
     filenameSnapshot: attachment.filename,
     contentType: attachment.contentType,
-    ...(annotatedFileId ? { annotatedFileId } : {}),
-    ...(annotations ? { annotations } : {}),
   };
   return {
     draftUserMessage: {
       version: 1,
       parts: text ? [filePart, { type: "text", text }] : [filePart],
     },
-    draftAttachments: [storedAttachment],
+    draftAttachments: [attachment],
   };
 }
 

@@ -1,4 +1,3 @@
-import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
 import { instructions } from "@okouai/db/schema/instructions";
 import { command } from "ccstate";
 import {
@@ -218,8 +217,8 @@ function threadSourceStep<T extends { readonly id: string }>(
       `chat-threads/${thread.id}.json`,
       {
         ...thread,
-        draftUserMessage: readStoredDraftMessage(draftValues.draftUserMessage),
-        draftAttachments: draftValues.draftAttachments,
+        // Archive the owner's saved source independently of the current composer schema.
+        ...draftValues,
       },
       {
         sourceKind: "chat-thread",
@@ -305,7 +304,12 @@ const collectThread$ = command(
         draftAttachments: chatThreadDrafts.draftAttachments,
       })
       .from(chatThreadDrafts)
-      .where(eq(chatThreadDrafts.chatThreadId, threadRoot.id))
+      .where(
+        and(
+          eq(chatThreadDrafts.chatThreadId, threadRoot.id),
+          eq(chatThreadDrafts.userId, args.userId),
+        ),
+      )
       .limit(1)
       .as("export_draft");
     const head = db

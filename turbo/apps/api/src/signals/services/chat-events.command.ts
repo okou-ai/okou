@@ -177,7 +177,7 @@ import {
   hasChatRunSourceAnnotation,
   projectUserMessage,
   repairUserMessageText,
-  userMessagePhysicalFiles,
+  userMessageFileParts,
   withChatRunSourceAnnotation,
   type ChatRunSourceAnnotation,
   withServerSourceAnnotation,
@@ -694,11 +694,11 @@ interface AttachmentObject {
   readonly owned: PrivateAttachmentRecord | null;
 }
 interface AttachmentLookup {
-  readonly file: ReturnType<typeof userMessagePhysicalFiles>[number];
+  readonly file: ReturnType<typeof userMessageFileParts>[number];
   result?: Awaited<ReturnType<typeof settleIncludingAbort<AttachmentObject>>>;
 }
 interface IncomingAttachmentRecords {
-  readonly files: ReturnType<typeof userMessagePhysicalFiles>;
+  readonly files: ReturnType<typeof userMessageFileParts>;
   readonly voiceIds: readonly string[];
   readonly rows: ReturnType<
     typeof settleIncludingAbort<Map<string, AttachmentRecord>>
@@ -712,7 +712,7 @@ const startIncomingAttachmentRecords$ = command(
     owner: { readonly orgId: string; readonly userId: string },
     signal: AbortSignal,
   ): IncomingAttachmentRecords | undefined => {
-    const files = userMessagePhysicalFiles(userMessage);
+    const files = userMessageFileParts(userMessage);
     const voiceIds = userMessage.parts.flatMap((part) => {
       return part.type === "voice"
         ? part.clips.map((clip) => {

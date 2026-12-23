@@ -105,7 +105,7 @@ public actor ChatCommands {
     _ attachment: ChatMessageAttachment, thumbnail: Bool = false
   ) async throws -> ChatAttachmentFile? {
     let artifact = ChatArtifact(
-      source: .file(attachment.downloadID), filename: attachment.filename,
+      source: .file(attachment.id), filename: attachment.filename,
       contentType: attachment.contentType, size: attachment.size)
     if thumbnail { return try await artifacts.thumbnail(artifact, webURL: client.baseURL).1 }
     return try await artifacts.download(artifact).1

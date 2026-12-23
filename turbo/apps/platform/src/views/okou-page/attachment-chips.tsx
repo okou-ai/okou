@@ -24,9 +24,7 @@ import {
   Loader2,
   Maximize2,
   Minimize2,
-  Pencil,
   Play,
-  RotateCw,
   Video,
   X,
 } from "lucide-react";
@@ -43,28 +41,20 @@ import {
   currentLeftThread$,
   currentRightThread$,
 } from "../../signals/chat-page/chat-thread-panes.ts";
-import { detach, isAbortError, Reason } from "../../signals/utils.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 import type { ImageLoadSignals } from "../../signals/image-load.ts";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
 import {
   attachmentLightboxImageCanvasSignals,
   lightboxUrl$,
-  annotateLightboxImage$,
   lightboxDialogFullscreen$,
   openAttachmentLightbox$,
   openLightboxInSplitView$,
   toggleLightboxDialogFullscreen$,
-  type AttachmentAnnotationTarget,
   type AttachmentLightboxState,
 } from "../../signals/okou-page/attachment-chips.ts";
-import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { FilePreviewIcon } from "./file-preview-icon.tsx";
 import { attachmentFilenameFromUrl } from "./attachment-url.ts";
-import { AnnotationMarkLayer } from "./image-annotation-marks.tsx";
-import {
-  annotationMarkCount,
-  DEFAULT_ANNOTATION_INK,
-} from "../../signals/okou-page/image-annotation.ts";
 import {
   ArtifactActionSeparator,
   ArtifactDownloadMenu,
@@ -252,11 +242,6 @@ function DialogPreview({
       focusHtmlOnMount={focusHtmlOnMount}
       imageCanvasSignals={imageCanvasSignals}
       imageNavigation={imageNavigation}
-      overlay={
-        preview.kind === "image" && preview.annotationTarget ? (
-          <DraftAnnotationMarks target={preview.annotationTarget} />
-        ) : undefined
-      }
       text$={"text$" in preview ? preview.text$ : undefined}
       markdownTree$={
         preview.kind === "markdown" ? preview.markdownTree$ : undefined
@@ -347,9 +332,6 @@ function ArtifactPreviewDialogActions({
   const filename = artifact?.filename ?? artifactDialogFilename(preview);
   const showShare = preview.shareAvailable !== false;
   const showSplitView = preview.splitViewAvailable !== false;
-  const annotateLightboxImage = useSet(annotateLightboxImage$);
-  const annotationTarget =
-    preview.kind === "image" ? preview.annotationTarget : undefined;
   const openInSplitView = () => {
     openLightboxInSplitView(preview, rootSignal);
   };
@@ -365,23 +347,6 @@ function ArtifactPreviewDialogActions({
         surface="dialog"
         url={preview.url}
       >
-        {annotationTarget && (
-          <Button
-            showTooltip
-            type="button"
-            variant="quiet"
-            size="icon-sm"
-            data-testid="artifact-dialog-annotate"
-            aria-label={t(($) => {
-              return $.artifacts.annotation.open;
-            })}
-            onClick={() => {
-              annotateLightboxImage();
-            }}
-          >
-            <Pencil size={18} />
-          </Button>
-        )}
         {showShare && (
           <ArtifactShareButton
             surface="dialog"
@@ -768,7 +733,6 @@ function ComposerMediaPreviewButton({
   kind,
   filename,
   load,
-  markCount,
   openPreview,
   url,
   uploading,
@@ -777,7 +741,6 @@ function ComposerMediaPreviewButton({
   kind: "image" | "video";
   filename: string;
   load: ImageLoadSignals;
-  markCount: number;
   openPreview: (url: string, preview: AttachmentPreviewSignals) => void;
   url: string | undefined;
   uploading: boolean;
@@ -859,25 +822,11 @@ function ComposerMediaPreviewButton({
           />
         )}
       </span>
-      {markCount > 0 && (
-        <span
-          data-testid="composer-attachment-mark-count"
-          style={{ background: DEFAULT_ANNOTATION_INK }}
-          className="absolute -bottom-0.5 -left-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full border-(length:--border-width-emphasis) border-background px-1 text-[9px] font-bold leading-none text-white"
-        >
-          {markCount}
-        </span>
-      )}
     </button>
   );
 }
 
-type AttachmentPreviewHost = Pick<
-  ComposerSignals,
-  "openAttachmentPreview$" | "retryAnnotatedCopy$"
->;
-
-/** The original's upload progress, in the chip's top-left corner. */
+/** Upload progress, in the chip's top-left corner. */
 function UploadProgressRing({
   filename,
   percent,
@@ -900,84 +849,11 @@ function UploadProgressRing({
   );
 }
 
-/**
- * The marked-up copy the agent reads, made after the editor has closed.
- *
- * Send stays disabled until it exists, so the chip says why while it is being
- * made, and offers the retry that pressing "Attach marks" again used to be when
- * the editor waited on it. A cancelled copy is not a failure: it was replaced
- * by newer marks or its attachment is going away.
- */
-function AnnotatedCopyStatus({
-  attachment,
-  previewHost,
-}: {
-  attachment: ChatAttachment;
-  previewHost: AttachmentPreviewHost;
-}) {
-  const { t } = useTranslation();
-  const copy = useLoadable(attachment.annotatedCopy$);
-  const retry = useSet(previewHost.retryAnnotatedCopy$);
-  const viewSignal = useViewSignal();
-  if (copy.state === "loading") {
-    return (
-      <span
-        role="progressbar"
-        aria-label={t(
-          ($) => {
-            return $.artifacts.annotation.preparingCopy;
-          },
-          { filename: attachment.filename },
-        )}
-        className="absolute -top-1 -left-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-background"
-      >
-        <Loader2
-          size={10}
-          className="animate-spin text-muted-foreground"
-          aria-hidden
-        />
-      </span>
-    );
-  }
-  if (copy.state === "hasError" && !isAbortError(copy.error)) {
-    return (
-      <IconTooltipButton
-        type="button"
-        onClick={() => {
-          detach(retry(attachment, viewSignal), Reason.DomCallback);
-        }}
-        className="absolute -top-1 -left-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-destructive text-destructive-foreground"
-        aria-label={t(
-          ($) => {
-            return $.artifacts.annotation.retryCopy;
-          },
-          { filename: attachment.filename },
-        )}
-      >
-        <RotateCw size={9} aria-hidden />
-      </IconTooltipButton>
-    );
-  }
-  return null;
-}
-
-/** Draws the draft's current marks over its previewed image. */
-function DraftAnnotationMarks({
-  target,
-}: {
-  target: AttachmentAnnotationTarget;
-}) {
-  const annotation = useGet(target.attachment.annotations$);
-  return annotation ? <AnnotationMarkLayer annotation={annotation} /> : null;
-}
-
 function AttachmentChip({
   attachment,
-  previewHost,
   onRemove,
 }: {
   attachment: ChatAttachment;
-  previewHost: AttachmentPreviewHost;
   onRemove: () => void;
 }) {
   const viewSignal = useViewSignal();
@@ -987,8 +863,7 @@ function AttachmentChip({
   const preview = useLastResolved(attachment.preview$) ?? null;
   const uploading = infoLoadable.state === "loading";
   const url = preview?.url;
-  const openAttachmentPreview = useSet(previewHost.openAttachmentPreview$);
-  const annotations = useGet(attachment.annotations$);
+  const openAttachmentPreview = useSet(openAttachmentLightbox$);
   const isImage = attachment.contentType.startsWith("image/");
   const isVideo = attachment.contentType.startsWith("video/");
   if (
@@ -1007,14 +882,19 @@ function AttachmentChip({
           kind={isVideo ? "video" : "image"}
           filename={attachment.filename}
           load={attachment.imageLoad}
-          markCount={annotationMarkCount(annotations)}
           openPreview={(previewUrl, mediaPreview) => {
+            const input = {
+              url: previewUrl,
+              preview: mediaPreview,
+              filename: attachment.filename,
+              contentType: attachment.contentType,
+              shareAvailable: false,
+              splitViewAvailable: false,
+            };
             openAttachmentPreview(
-              attachment,
-              {
-                url: previewUrl,
-                preview: mediaPreview,
-              },
+              isVideo
+                ? { ...input, kind: "video" }
+                : { ...input, kind: "image" },
               viewSignal,
             );
           }}
@@ -1034,14 +914,6 @@ function AttachmentChip({
         <UploadProgressRing
           filename={attachment.filename}
           percent={uploadPercent}
-        />
-      )}
-      {/* The copy waits on the original, so the upload ring keeps this corner
-          until the original has finished. */}
-      {!uploading && isImage && (
-        <AnnotatedCopyStatus
-          attachment={attachment}
-          previewHost={previewHost}
         />
       )}
       <IconTooltipButton
@@ -1080,11 +952,9 @@ function AttachmentChip({
 
 export function AttachmentChips({
   attachments,
-  previewHost,
   onRemove,
 }: {
   attachments: ChatAttachment[];
-  previewHost: AttachmentPreviewHost;
   onRemove: (attachment: ChatAttachment) => void;
 }) {
   return (
@@ -1095,7 +965,6 @@ export function AttachmentChips({
           <AttachmentChip
             key={a.key}
             attachment={a}
-            previewHost={previewHost}
             onRemove={() => {
               return onRemove(a);
             }}

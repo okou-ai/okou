@@ -185,26 +185,6 @@
       "zoomIn": "Zoom 内",
       "zoomOut": "Zoom アウト"
     },
-    "annotation": {
-      "attach": "マークを添付",
-      "draftOnly": "マークは下書きに残ります。送信するまで変更できます",
-      "inkLabel": "色 {{color}}",
-      "notePlaceholder": "何を変えますか？",
-      "open": "注釈",
-      "preparingCopy": "{{filename}} のマーク付きコピーを準備しています",
-      "redo": "やり直す",
-      "removeMark": "マークを削除",
-      "retryCopy": "{{filename}} のマーク付きコピーを再試行",
-      "subtitle_other": "{{count}} 件のマーク",
-      "textPlaceholder": "ここに入力",
-      "tools": {
-        "arrow": "矢印",
-        "box": "矩形",
-        "pen": "手描き",
-        "text": "テキスト"
-      },
-      "undo": "元に戻す"
-    },
     "attachments": {
       "cancelUpload": "アップロードをキャンセル {{filename}}",
       "download": "{{filename}} をダウンロード",

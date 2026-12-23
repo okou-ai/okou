@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
-import {
-  annotatedImageFilename,
-  type UserMessageDocument,
-  type UserMessagePart,
+import type {
+  UserMessageDocument,
+  UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { CURRENT_LINK_LAYOUT } from "@okouai/api-contracts/contracts/link-layout";
 import type { SharedMessageAttachment } from "@okouai/api-contracts/contracts/shared-threads";
@@ -36,7 +35,7 @@ const prepareSharedThreadAttachment$ = command(
     },
     signal: AbortSignal,
   ): Promise<SharedThreadAttachmentCopy> => {
-    const fileId = args.part.annotatedFileId ?? args.part.fileId;
+    const fileId = args.part.fileId;
     const resolved = await set(
       resolveStoredUpload$,
       {
@@ -54,9 +53,7 @@ const prepareSharedThreadAttachment$ = command(
       );
     }
     const { object, privateRecord } = resolved;
-    const filename = args.part.annotatedFileId
-      ? annotatedImageFilename(args.part.filenameSnapshot)
-      : args.part.filenameSnapshot;
+    const filename = args.part.filenameSnapshot;
     const key = `artifacts/shared-threads/${args.shareId}/${randomUUID()}-${sanitizeArtifactFilename(filename)}`;
     return {
       privateRecord,
@@ -96,7 +93,7 @@ export const prepareSharedThreadMessageAttachments$ = command(
       if (part.type !== "file") {
         continue;
       }
-      const fileId = part.annotatedFileId ?? part.fileId;
+      const { fileId } = part;
       let copy = args.copies.get(fileId);
       if (!copy) {
         copy = await set(
