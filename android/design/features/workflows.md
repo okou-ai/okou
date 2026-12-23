@@ -64,6 +64,82 @@ visible and manageable with its existing permissions.
   is available. If the command disappears or another ID takes it over, disable
   the button and explain why. Keep the accessible detail and unsaved edits.
 
+## Sharing and workflow deletion
+
+The owner opens the detail overflow and selects `Sharing`. Present one
+choice among `Only me`, workspace viewers and workspace editors. Explain
+that unsharing removes other members’ access. Keep the selection when the
+role refreshes and disable Save until the current role is known and the
+selection differs. If the save response is lost, keep the choice and wait for
+a fresh confirmation before allowing another change. The previous visibility
+alone cannot confirm that the workflow is still private.
+Confirmed sharing updates the detail and catalog together.
+A successful role read keeps the workflow visible if an earlier catalog
+omitted it. It cannot restore an absent chat command or overwrite a newer
+title, command or purpose.
+
+Viewers may read instructions and files, run the workflow and maintain their
+own automations. Editors may also change workflow content. Confirm this
+permission on shared detail, including when the catalog first reveals
+sharing. Closing a detail releases file contents and the shared role. Opening
+the same workflow again from chat can show cached metadata while checking
+the role, but must wait for confirmation before enabling shared edits.
+An open file follows the current role. Show selectable text while waiting
+for permission or viewing a file. Enable editing in place when access arrives.
+If an editor becomes a viewer, keep an unchanged file open for reading.
+After an edit is forbidden, disable submission while checking the
+role. If the workflow is still visible, retain unsaved changes in the editor
+and explain why editing is unavailable. Resume when access returns or allow
+discard. Remove inaccessible content when the workflow is no longer visible.
+If the detail read before saving or deleting a file is denied, immediately
+remove the workflow, its draft and its command without waiting for a retry.
+
+Only the owner sees `Delete workflow`. Name the workflow and explain that
+deleting it permanently removes its files and every member’s automations.
+Keep chats and started runs. Disable actions during submission. After
+confirmation, remove the workflow from the catalog, command suggestions and
+rules, then return to the originating catalog or chat. Keep the historical
+trigger readable without a link. A rejected deletion keeps the workflow
+available and shows an error.
+
+## Supporting files
+
+List relative paths under `Instructions`. Open a file to read or edit its
+text. `Add file` offers a blank document or the system file picker. Only
+new files and imports have a path field. Match the single-line field when
+checking and saving a new name. Ignore carriage returns, treat line feeds
+as spaces and trim surrounding whitespace. Preserve an existing file’s
+exact path when a refresh requires confirmation or the original disappears.
+
+Accept UTF-8 text and relative paths of 1–256 characters. Keep Save disabled if a
+path or file contains a NUL or an incomplete Unicode character. Encoding it
+could change the text or make the path match another file. Reject empty or dot
+segments, `..`, backslashes, the generated root `SKILL.md`, file and
+directory conflicts, and names over 255 UTF-8 bytes. Limit the resulting set
+to 500 files and 5 MiB of content. A replacement frees the previous file’s
+slot and bytes. Explain a failed import beside `Add file`, including when no
+system picker is available.
+
+Confirm replacement or deletion against the reviewed path and text. Show
+the existing path and selectable text before replacement. Canceling returns
+to the draft. A change to that text invalidates confirmation even at the
+same byte count. Keep modified text as an addition if its original disappears.
+An addition matching an existing path and text needs neither Save nor a
+discard prompt.
+
+For all file changes, read the full set again, stop on missing or inconsistent
+contents or a changed target, and preserve the latest siblings. When a
+complete read reveals a conflict, show that version and keep the draft.
+Refresh the shared role separately. Read the detail again if the response
+was incomplete or the server rejected the write with a conflict. The API
+replaces the entire set without a client revision precondition. Another
+write between the final read and the start of the update can still be lost.
+
+Omit files from unrelated edits. Show confirmed metadata immediately after
+saving. Refresh missing bodies and keep file actions disabled until the
+current text arrives. Keep the saved metadata visible on a read failure.
+Only the open detail retains text in memory.
+
 ## Workflow editor
 
 `New` starts a chat where the user describes repeated work and confirms saving
@@ -167,6 +243,15 @@ and the preset or stored spelling of the same cron keep Save disabled. Keep
 the member’s enabled state on edits.
 
 ## Verification
+
+- Change sharing among all three roles. Downgrade and restore an editor
+  with unsaved changes. Verify owner actions stay unavailable to non-owners.
+- Open files as viewer and editor. Check narrow screens and large text,
+  picker cancellation, invalid text, reserved paths, byte limits, same-size
+  changes and incomplete reads. Confirm that editing instructions leaves
+  files intact and editing one file preserves newly edited siblings.
+- Reject and confirm owner deletion from the catalog and a chat trigger.
+  Check the original chat, command list and personal rules after navigation.
 
 - Verify `Only me` above `Workspace shared` grouping, fixed `New` slot across
   loading/empty/search states, command badge contrast, and `Use in chat`

@@ -2220,6 +2220,44 @@ data class UpdateWorkflowRequest(
 )
 
 @Serializable
+enum class WorkflowAccessVisibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+}
+
+@Serializable
+enum class WorkflowAccessOrganizationRole {
+    @SerialName("viewer") VIEWER,
+    @SerialName("editor") EDITOR,
+}
+
+@Serializable
+data class WorkflowAccess(
+    val `visibility`: WorkflowAccessVisibility,
+    val `organizationRole`: WorkflowAccessOrganizationRole,
+    val `canEdit`: Boolean,
+    val `canManage`: Boolean,
+)
+
+@Serializable
+enum class UpdateWorkflowAccessRequestVisibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+}
+
+@Serializable
+enum class UpdateWorkflowAccessRequestOrganizationRole {
+    @SerialName("viewer") VIEWER,
+    @SerialName("editor") EDITOR,
+}
+
+@Serializable
+data class UpdateWorkflowAccessRequest(
+    val `visibility`: UpdateWorkflowAccessRequestVisibility,
+    val `organizationRole`: UpdateWorkflowAccessRequestOrganizationRole,
+)
+
+@Serializable
 data class WorkspaceWorkflowAutomationsItem(
     val `workflow`: WorkflowSummary,
     val `automation`: WorkflowAutomation,
