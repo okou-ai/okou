@@ -107,7 +107,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         awaitConversation { receipt(target) == TextDisposition.Rejected }
         val retry =
             node(
-                hasContentDescription(str(R.string.composer_retry)) and hasClickAction(),
+                hasText(str(R.string.conversation_delivery_retry)) and hasClickAction(),
                 useUnmergedTree = true,
             )
         fixture.rejectSend = false
