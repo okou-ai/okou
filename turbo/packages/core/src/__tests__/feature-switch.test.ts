@@ -34,7 +34,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
-    FeatureSwitchKey.TemplateUsage,
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.DesktopComputers,
@@ -75,8 +74,10 @@ describe("isFeatureEnabled", () => {
     );
   });
 
-  it("enables artifact timing for everyone and honors overrides", () => {
-    const key = FeatureSwitchKey.ArtifactThreePointTiming;
+  it.each([
+    FeatureSwitchKey.ArtifactThreePointTiming,
+    FeatureSwitchKey.TemplateUsage,
+  ])("enables %s for everyone and honors overrides", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
     for (const identity of [
       {},
