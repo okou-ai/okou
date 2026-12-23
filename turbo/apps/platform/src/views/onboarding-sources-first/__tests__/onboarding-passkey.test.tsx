@@ -97,6 +97,9 @@ test("a newly verified member can go back or skip without opening Clerk", async 
   });
   await finishCapabilities({ createPasskey });
   await screen.findByRole("heading", { name: "Verify with a passkey" });
+  expect(
+    screen.getByText(/^Your admin requires you to verify your identity/u),
+  ).toBeInTheDocument();
   expect(screen.getAllByLabelText("Step 6 of 7").length).toBeGreaterThan(0);
   click(getAction("button", "Back"));
   click(await findAction("button", "Continue"));
@@ -112,6 +115,19 @@ test("a newly verified member can go back or skip without opening Clerk", async 
   expect(createPasskey).not.toHaveBeenCalled();
 });
 
+test("on a phone the administrator's verification policy still leaves passkey setup optional", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query === "(width < 640px)";
+  });
+  await finishCapabilities();
+  await screen.findByText(
+    /^Your admin requires verification for sensitive actions/u,
+  );
+  expect(getAction("button", setup)).toBeEnabled();
+  click(getAction("button", "Maybe later"));
+  await screen.findByRole("heading", { name: "Start your first task" });
+});
+
 test("Clerk starts on a member click and only confirmed setup advances to the first task", async () => {
   const native = createDeferredPromise<{ id: string }>(context.signal);
   const createPasskey = vi.fn<CreatePasskey>(() => {
@@ -125,8 +141,15 @@ test("Clerk starts on a member click and only confirmed setup advances to the fi
     expect(createPasskey).toHaveBeenCalledOnce();
   });
   expect(getAction("button", "Maybe later")).toBeDisabled();
+  expect(
+    screen.queryByRole("heading", { name: "Passkey added" }),
+  ).not.toBeInTheDocument();
   native.resolve({ id: "registered" });
   await screen.findByRole("heading", { name: "Passkey added" });
+  expect(
+    screen.queryByRole("heading", { name: "Verify with a passkey" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("Passkey added");
   await screen.findByRole("heading", { name: ready }, { timeout: 4000 });
 });
 

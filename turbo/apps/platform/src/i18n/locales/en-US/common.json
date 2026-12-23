@@ -4745,11 +4745,11 @@
       },
       "passkey": {
         "added": "Passkey added",
-        "addedCopy": "Use it to confirm sensitive actions.",
-        "copy": "Your organization requires verification for sensitive actions like granting access. With a passkey, you can use Face ID, your fingerprint, or your device PIN.",
+        "addedCopy": "You can use it next time you’re asked to verify your identity.",
+        "copy": "Your admin requires you to verify your identity before sensitive actions like granting access. With a passkey, you can use Face ID, your fingerprint, or your device PIN.",
         "error": "We couldn’t set up your passkey. Try again or choose Maybe later.",
         "later": "Maybe later",
-        "mobileCopy": "Use Face ID, your fingerprint, or your device PIN to verify sensitive actions like granting access.",
+        "mobileCopy": "Your admin requires verification for sensitive actions. A passkey lets you use Face ID, your fingerprint, or your PIN.",
         "privacy": "Your biometric data stays on your device.",
         "setup": "Set up a passkey",
         "title": "Verify with a passkey"

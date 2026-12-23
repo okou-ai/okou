@@ -4745,11 +4745,11 @@
       },
       "passkey": {
         "added": "Passkey hinzugefügt",
-        "addedCopy": "Damit kannst du sensible Aktionen bestätigen.",
-        "copy": "Deine Organisation verlangt für sensible Aktionen wie die Vergabe von Zugriffsrechten eine Bestätigung deiner Identität. Mit einem Passkey kannst du dafür Face ID, deinen Fingerabdruck oder deine Geräte-PIN verwenden.",
+        "addedCopy": "Bei der nächsten Identitätsprüfung kannst du deinen Passkey verwenden.",
+        "copy": "Dein Admin verlangt eine Identitätsprüfung vor sensiblen Aktionen wie der Vergabe von Zugriffsrechten. Mit einem Passkey kannst du dafür Face ID, deinen Fingerabdruck oder deine Geräte-PIN verwenden.",
         "error": "Der Passkey konnte nicht eingerichtet werden. Versuche es erneut oder wähle „Vielleicht später“.",
         "later": "Vielleicht später",
-        "mobileCopy": "Bestätige sensible Aktionen wie die Vergabe von Zugriffsrechten mit Face ID, deinem Fingerabdruck oder deiner Geräte-PIN.",
+        "mobileCopy": "Dein Admin verlangt eine Identitätsprüfung vor sensiblen Aktionen. Mit einem Passkey kannst du Face ID, deinen Fingerabdruck oder deine PIN nutzen.",
         "privacy": "Deine biometrischen Daten bleiben auf deinem Gerät.",
         "setup": "Passkey einrichten",
         "title": "Mit Passkey bestätigen"

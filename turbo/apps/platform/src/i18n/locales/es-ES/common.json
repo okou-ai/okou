@@ -4795,11 +4795,11 @@
       },
       "passkey": {
         "added": "Clave de acceso añadida",
-        "addedCopy": "Úsala para confirmar acciones sensibles.",
-        "copy": "Tu organización exige verificar tu identidad para realizar acciones sensibles, como conceder acceso. Con una clave de acceso puedes usar Face ID, tu huella digital o el PIN del dispositivo.",
+        "addedCopy": "La próxima vez que tengas que verificar tu identidad, podrás usar esta clave.",
+        "copy": "Tu administrador exige que verifiques tu identidad antes de realizar acciones sensibles como conceder acceso. Con una clave de acceso puedes usar Face ID, tu huella digital o el PIN del dispositivo.",
         "error": "No se pudo configurar la clave de acceso. Inténtalo de nuevo o elige «Más tarde».",
         "later": "Más tarde",
-        "mobileCopy": "Usa Face ID, tu huella digital o el PIN del dispositivo para confirmar acciones sensibles como conceder acceso.",
+        "mobileCopy": "Tu administrador exige verificar tu identidad para acciones sensibles. Con una clave de acceso puedes usar Face ID, tu huella digital o tu PIN.",
         "privacy": "Tus datos biométricos se quedan en tu dispositivo.",
         "setup": "Configurar clave de acceso",
         "title": "Verifica tu identidad con una clave de acceso"
