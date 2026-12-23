@@ -6,6 +6,7 @@ import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.chat.ComposerInlineContent
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.SearchArtifactHit
 import ai.okou.android.chat.SearchMessageHit
@@ -731,12 +732,10 @@ class SavedUiStateTest {
                         Button(
                             onClick = {
                                 val inserted =
-                                    insertConversationFollowup(
-                                        editor.text,
-                                        "Review the release.",
-                                    )
-                                editor.replace(inserted.text, inserted.selection)
-                                journal = inserted.text
+                                    ComposerInlineContent(editor.text)
+                                        .insertConversationFollowup("Review the release.")
+                                editor.replace(inserted.content.text, inserted.selection)
+                                journal = inserted.content.text
                             },
                         ) {
                             Text("Use suggestion")

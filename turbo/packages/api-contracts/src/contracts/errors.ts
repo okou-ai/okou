@@ -115,7 +115,7 @@ export const PLAN_UPGRADE_RUN_GUIDANCE =
 export const PLAN_UPGRADE_CLI_HINT = "okou upgrade pro";
 
 export const COMPUTER_USE_REMOTE_DEVICE_GUIDANCE =
-  'Find the Desktop connection with okou remote list --json. If access is needed, use okou remote request-access <connection-id> --reason <purpose> --callback-prompt "<next step>". Pass the Desktop connection ID as --connection-id to okou remote commands.';
+  'Find the target in okou remote list --json. The kind is "desktop" for Okou Desktop and "standalone" for Okou Node. Pass the exact connection ID as --connection-id to okou remote commands. If access is needed, use okou remote request-access <connection-id> --reason <purpose> --callback-prompt "<next step>".';
 
 /**
  * Centralized guidance registry for run error codes.

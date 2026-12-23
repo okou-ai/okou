@@ -1820,6 +1820,67 @@ test("devices only request resource tickets when selected, including when the en
   expect(tickets).toStrictEqual([deviceId]);
 });
 
+async function openConnectionDetails(
+  hostKind: "standalone" | "android",
+  linkKind: string,
+) {
+  const displayName = hostKind === "android" ? "Pixel" : "Build node";
+  const connectionName = hostKind === "android" ? "Pixel 8" : "Linux server";
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: deviceId,
+              displayName: connectionName,
+              kind: "desktop",
+              hostKind,
+              sshDependencyIds: [],
+              lastSeenAt: "2026-12-08T14:45:00Z",
+            },
+          ],
+        },
+      ],
+    });
+  });
+  await setupPage({
+    context,
+    path: `/computers?scope=remote-control&remoteDevice=${deviceId}&remoteResource=${linkKind}:${deviceId}`,
+  });
+  return screen.findByRole("dialog", { name: connectionName });
+}
+
+test.each(["desktop", "standalone"])(
+  "closing a standalone Node's %s link returns to its settings",
+  async (kind) => {
+    const detail = await openConnectionDetails("standalone", kind);
+    expect(detail).toHaveTextContent("Build node · Computer use");
+    expect(within(detail).getByText(/Last seen/)).toBeVisible();
+    click(await findFastControl("button", "Close", detail));
+    await expect(
+      screen.findByRole("textbox", { name: "Device name" }),
+    ).resolves.toHaveValue("Build node");
+  },
+);
+
+test.each(["desktop", "android"])(
+  "closing a phone's %s link returns directly to the directory",
+  async (kind) => {
+    const detail = await openConnectionDetails("android", kind);
+    expect(detail).toHaveTextContent("Pixel · Android phone");
+    click(await findFastControl("button", "Close", detail));
+    await waitFor(() => {
+      expect(location.search).toBe("?scope=remote-control");
+      expect(detail).not.toBeInTheDocument();
+    });
+  },
+);
+
 test("Add node provides a direct Mac download and copies the Linux installer verbatim", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();
   await setupPage({

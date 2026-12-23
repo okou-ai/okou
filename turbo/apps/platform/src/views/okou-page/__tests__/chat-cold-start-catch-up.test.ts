@@ -99,7 +99,7 @@ test("Cold-start catch-up recovers notFoundThreads sequentially and caches each 
     chatEventRows: [activeOpeningRow],
   });
 
-  let catchUpTriggered = false;
+  let notifyActive = false;
   let inFlightRecoveries = 0;
   let maxInFlightRecoveries = 0;
   const warmRowsSinceSeqIds = new Map<string, number[]>();
@@ -145,7 +145,7 @@ test("Cold-start catch-up recovers notFoundThreads sequentially and caches each 
           lastSeqId: warm.snapshotRow.seqId,
         });
       }
-      if (params.threadId === active.id && catchUpTriggered) {
+      if (params.threadId === active.id && notifyActive) {
         inFlightRecoveries += 1;
         maxInFlightRecoveries = Math.max(
           maxInFlightRecoveries,
@@ -205,7 +205,7 @@ test("Cold-start catch-up recovers notFoundThreads sequentially and caches each 
         });
       }
       if (params.threadId === active.id) {
-        if (!catchUpTriggered) {
+        if (!notifyActive) {
           return respond(200, {
             rows:
               query.sinceSeqId < activeOpeningRow.seqId
@@ -264,7 +264,8 @@ test("Cold-start catch-up recovers notFoundThreads sequentially and caches each 
     screen.findByText("Dispatch opened"),
   ).resolves.toBeInTheDocument();
 
-  catchUpTriggered = true;
+  await warm1.started.promise;
+  notifyActive = true;
   const { auth } = ws.pageOptions;
   context.mocks.ably.triggerOnChannel(
     `user-org:${auth.user.id}:${auth.organization?.activeOrg?.id}`,
@@ -272,7 +273,7 @@ test("Cold-start catch-up recovers notFoundThreads sequentially and caches each 
     { threadId: active.id },
   );
 
-  await Promise.all([activeDirectSyncDone.promise, warm1.started.promise]);
+  await activeDirectSyncDone.promise;
   expect(maxInFlightRecoveries).toBe(1);
   expect(warm2.started.settled()).toBeFalsy();
   expect(warm3.started.settled()).toBeFalsy();

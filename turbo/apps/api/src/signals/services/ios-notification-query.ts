@@ -1,44 +1,37 @@
-import { and, eq, exists, gte, isNull, or, sql } from "drizzle-orm";
-import { QueryBuilder } from "drizzle-orm/pg-core";
+import { and, count, eq, gte, isNull, or, sql } from "drizzle-orm";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import {
-  chatEvents,
-  chatEventTerminalPredicate,
-} from "@okouai/db/schema/chat-event";
+import { pgIntegerDecoder } from "../../lib/db-structured-result";
+import { unreadWindowStart } from "./chat-thread-unread";
 
-/** Exact, user-owned unread reminders, independent of the sidebar's display limits. */
-export function unreadIosNotificationThreadCondition(
-  userId: string,
-  badgeClearedAt: Date | null = null,
-) {
-  const unreadTerminal = new QueryBuilder()
-    .select({ id: chatEvents.id })
-    .from(chatEvents)
-    .where(
-      and(
-        eq(chatEvents.chatThreadId, chatThreads.id),
-        chatEventTerminalPredicate(chatEvents.eventType),
-        badgeClearedAt === null
-          ? undefined
-          : gte(
-              chatEvents.createdAt,
-              sql`date_trunc('milliseconds', ${badgeClearedAt.toISOString()}::timestamp) + interval '1 millisecond'`,
-            ),
-        // Read cursors are published through JavaScript Dates, at millisecond precision.
-        or(
-          isNull(chatThreads.lastReadAt),
-          gte(
-            chatEvents.createdAt,
-            sql`date_trunc('milliseconds', ${chatThreads.lastReadAt}) + interval '1 millisecond'`,
-          ),
-        ),
-      ),
-    );
+/** Count every eligible thread in the indicator window across all workspaces. */
+export function unreadIosNotificationThreadCondition(userId: string) {
   return and(
     eq(chatThreads.userId, userId),
     eq(chatThreads.hidden, false),
     eq(chatThreads.muted, false),
     eq(chatThreads.archived, false),
-    exists(unreadTerminal),
+    gte(chatThreads.lastTerminalAt, unreadWindowStart()),
+    // Read cursors are published through JavaScript Dates, at millisecond precision.
+    or(
+      isNull(chatThreads.lastReadAt),
+      gte(
+        chatThreads.lastTerminalAt,
+        sql`date_trunc('milliseconds', ${chatThreads.lastReadAt}) + interval '1 millisecond'`,
+      ),
+    ),
+  );
+}
+
+/** Apply only the device-specific cutoff to the shared unread rows. */
+export function iosBadgeCount(badgeClearedAt: Date | null) {
+  if (badgeClearedAt === null) {
+    return count();
+  }
+  const afterClear = gte(
+    chatThreads.lastTerminalAt,
+    new Date(badgeClearedAt.getTime() + 1),
+  );
+  return sql`${count()} filter (where ${afterClear})::int`.mapWith(
+    pgIntegerDecoder,
   );
 }
