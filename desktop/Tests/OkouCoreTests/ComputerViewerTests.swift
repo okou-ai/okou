@@ -276,3 +276,124 @@ final class ComputerViewerTests: XCTestCase {
       ])
   }
 }
+extension ComputerViewerTests {
+  func testRetinaZoomKeepsCursorAnchoredAndClampsDragRelease() throws {
+    var viewport = DesktopViewport()
+    func layout() -> DesktopViewport.Layout {
+      viewport.layout(in: CGSize(width: 800, height: 600),
+                      pixels: CGSize(width: 2560, height: 1440), backing: 2)
+    }
+    let anchor = CGPoint(x: 300, y: 220)
+    let pixel = try XCTUnwrap(layout().hostPoint(anchor, dragging: false))
+    XCTAssertNil(layout().hostPoint(CGPoint(x: 200, y: 10), dragging: false))
+    viewport.set(.actual, in: layout(), anchor: anchor)
+    XCTAssertEqual(layout().frame.size, CGSize(width: 1280, height: 720))
+    let scaled = try XCTUnwrap(layout().hostPoint(anchor, dragging: false))
+    XCTAssertEqual(scaled.0, pixel.0)
+    XCTAssertEqual(scaled.1, pixel.1)
+    viewport.move(dx: -5000, dy: 5000, in: layout())
+    XCTAssertEqual(layout().frame.maxX, 800)
+    XCTAssertEqual(layout().frame.minY, 0)
+    let release = try XCTUnwrap(layout().hostPoint(CGPoint(x: 900, y: -1), dragging: true))
+    XCTAssertEqual(release.0, 2559)
+    XCTAssertEqual(release.1, 1439)
+    viewport.set(.fit, in: layout())
+    XCTAssertFalse(layout().cropped)
+    XCTAssertEqual(layout().frame.midX, 400)
+  }
+
+  func testQualityBitsAndNegotiatedDisplayCeiling() async throws {
+    for (quality, bits) in [(DesktopQuality.quadHD, UInt8(0x33)), (.ultraHD, 0x3b)] {
+      let wire = try Wire(ComputerChannel.packet(["type": "opened"]) + Data("OKS2".utf8))
+      try await wire.channel.open(.init(id: session, ticket: "screen"), displaySwitch: true,
+                                  quality: quality)
+      let sent = await wire.output
+      XCTAssertEqual(sent.last, Data([bits]))
+    }
+    let catalog = Data([0,0,0,1, 0,0,0,0, 0,0,0,1, 15,0,8,112, 0,0,0,1, 15,0,8,112,1])
+    XCTAssertThrowsError(try ComputerDisplays(catalog, quality: .quadHD))
+    let display = try ComputerDisplays(catalog, quality: .ultraHD)
+    XCTAssertEqual(display.width, 3840)
+    XCTAssertEqual(display.height, 2160)
+  }
+
+  func testClipboardBindsToDesktopAndInvalidatesStaleCopies() async throws {
+    let body = Data("hello".utf8)
+    let events = Data([9,0,0,0,0, 1,0,0,0,5]) + body + Data([8,0,0,0,0, 2,1,0,0,1])
+    let wire = try Wire(ComputerChannel.packet(["type": "opened"]) + events)
+    try await wire.channel.openClipboard(desktop: session)
+    let requests = await wire.output
+    let request = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(requests.first).dropFirst(4))
+    XCTAssertEqual(request["authorization"]["desktop"].string, session)
+    let link = ViewerClipboard(path: "", desktop: session)
+    for _ in 0..<2 {
+      let event = try await wire.channel.clipboardMessage()
+      try link.receive(event.0, event.1)
+    }
+    XCTAssertTrue(link.ready)
+    XCTAssertEqual(link.remote, .text("hello"))
+    let changed = try await wire.channel.clipboardMessage()
+    try link.receive(changed.0, changed.1)
+    XCTAssertNil(link.remote)
+    do {
+      _ = try await wire.channel.clipboardMessage()
+      XCTFail("Reject an oversized PNG before reading its body")
+    } catch ComputerFailure.unsupported {}
+    XCTAssertThrowsError(try link.receive(2, body))
+    let png = Data([137,80,78,71,13,10,26,10])
+    try link.receive(2, png)
+    XCTAssertEqual(link.remote, .image(png))
+    try link.receive(10, Data())
+    XCTAssertFalse(link.ready)
+    XCTAssertNil(link.remote)
+    let packet = Data(repeating: 42, count: 140_000)
+    try await wire.channel.send(packet)
+    let writes = await wire.output
+    XCTAssertTrue(writes.allSatisfy { $0.count <= 65536 })
+    XCTAssertEqual(writes.dropFirst().reduce(Data(), +), packet)
+  }
+
+  func testShellSwitchRevokesQueuedInputAndRestoresSnapshotBeforeControl() async throws {
+    let wire = try Wire(ComputerChannel.packet(["type": "opened"]))
+    try await wire.channel.open(.init(id: session, ticket: "shell"), operation: .terminal,
+                                displaySwitch: false)
+    let term = RemoteTerminal(channel: wire.channel, disconnected: {})
+    var screen = Data()
+    term.display = { event in
+      switch event {
+      case .snapshot(_, let data): screen = data
+      case .output(let data): screen.append(data)
+      case .clear: screen = Data()
+      default: break
+      }
+    }
+    func receive(_ json: String) throws { try term.receive(Data(json.utf8)) }
+    try receive(#"{"type":"list","ids":["\#(host)","\#(session)"]}"#)
+    term.attach(host)
+    try receive(#"{"type":"snapshot","id":"\#(host)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"output","data":"QQ=="}"#)
+    XCTAssertTrue(screen.isEmpty)
+    try receive(#"{"type":"control","control":true}"#)
+    XCTAssertEqual(screen, Data("A".utf8))
+    term.input(Data("stale".utf8))
+    term.attach(session)
+    try receive(#"{"type":"control","control":true}"#)
+    XCTAssertFalse(term.controlling)
+    try receive(#"{"type":"snapshot","id":"\#(session)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"control","control":false}"#)
+    term.input(Data("blocked".utf8))
+    term.takeControl()
+    try receive(#"{"type":"control","control":true}"#)
+    term.input(Data("new".utf8))
+    await term.flush()
+    term.close()
+    let writes = await wire.output
+    let commands = try writes.map { try JSONDecoder().decode(JSONValue.self, from: $0.dropFirst(4)) }
+    XCTAssertEqual(commands.first?["operation"].string, "terminal")
+    XCTAssertEqual(commands.dropFirst().compactMap { $0["type"].string },
+                   ["attach", "attach", "take", "input"])
+    XCTAssertEqual(commands.last?["id"].string, session)
+    XCTAssertEqual(commands.last?["data"].string, "new")
+    XCTAssertFalse(term.controlling)
+  }
+}
