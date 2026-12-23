@@ -8,7 +8,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { setupPage } from "../../../__tests__/page-helper.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import {
@@ -39,7 +39,7 @@ function feeds() {
 const notify = () => {
   return context.mocks.ably.trigger("chatIndicatorsChanged", {});
 };
-test("sidebar-controls-010 Finished runs catch up an unopened chat from its cached cursor while badges refresh independently", async () => {
+test("sidebar-controls-010 A finished chat opens from cache while badges refresh independently", async () => {
   const { thread, witness, start } = feeds();
   const rows = mockChatEventRows(
     normalizeMockChatEvents(
@@ -59,24 +59,32 @@ test("sidebar-controls-010 Finished runs catch up an unopened chat from its cach
   let running = false;
   const startup = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  const cursors: number[] = [];
+  const started = context.mocks.deferred<void>();
+  const nextFinish = context.mocks.deferred<void>();
   context.mocks.api(
     chatThreadEventsContract.catchUp,
     async ({ body, respond }) => {
+      const events = Object.fromEntries(
+        body.map(([id]) => {
+          return [id, []];
+        }),
+      );
       if (!startup.settled()) {
         startup.resolve();
-        return respond(200, {
-          events: { [thread.id]: [], [witness.id]: [] },
-          notFoundThreads: [],
-        });
+      } else if (Object.hasOwn(events, thread.id)) {
+        if (!started.settled()) {
+          started.resolve();
+          await release.promise;
+          return respond(200, {
+            events: { ...events, [thread.id]: rows },
+            notFoundThreads: [],
+          });
+        }
+        if (!nextFinish.settled()) {
+          nextFinish.resolve();
+        }
       }
-      const [[, cursor]] = body;
-      cursors.push(cursor);
-      await release.promise;
-      return respond(200, {
-        events: { [thread.id]: rows.slice(cursor) },
-        notFoundThreads: [],
-      });
+      return respond(200, { events, notFoundThreads: [] });
     },
   );
   context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
@@ -90,9 +98,7 @@ test("sidebar-controls-010 Finished runs catch up an unopened chat from its cach
   await startup.promise;
   try {
     context.mocks.ably.trigger("chatRunFinished", { threadId: thread.id });
-    await waitFor(() => {
-      expect(cursors).toStrictEqual([0]);
-    });
+    await started.promise;
     running = true;
     notify();
     await waitFor(() => {
@@ -104,9 +110,26 @@ test("sidebar-controls-010 Finished runs catch up an unopened chat from its cach
     release.resolve();
   }
   context.mocks.ably.trigger("chatRunFinished", { threadId: thread.id });
-  await waitFor(() => {
-    expect(cursors).toStrictEqual([0, 1]);
+  await nextFinish.promise;
+
+  // Withhold fresh history so only the background catch-up can supply the message.
+  const remote = context.mocks.deferred<void>();
+  context.mocks.api(chatThreadEventsContract.rows, async ({ respond }) => {
+    await remote.promise;
+    return respond(200, {
+      rows: [],
+      cursor: { lastEventId: rows[0].id, lastSeqId: rows[0].seqId },
+      hasMore: false,
+    });
   });
+  try {
+    click(threadLinkByTitle("Release review"));
+    await expect(
+      screen.findByText("Review the release"),
+    ).resolves.toBeInTheDocument();
+  } finally {
+    remote.resolve();
+  }
 });
 test("sidebar-controls-012 A burst received during an unsuccessful leading refresh still exposes the latest unread chat", async () => {
   const { thread, witness, start } = feeds();
