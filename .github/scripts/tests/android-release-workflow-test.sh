@@ -114,6 +114,23 @@ for output, suffix in [('android_version', 'version'), ('android_tag', 'tag_name
                        ('android_release_created', 'release_created')]:
     assert release['outputs'][output] == "${{ steps.release.outputs['android--" + suffix + "'] }}"
 assert 'publish-android' in jobs['update-rollback-dashboard']['needs']
+play_job = jobs['publish-android-play']
+assert play_job['if'] == job['if'] and set(play_job['needs']) == set(job['needs'])
+assert 'publish-android-play' not in jobs['update-rollback-dashboard']['needs']
+assert play_job['environment'] == 'production'
+assert play_job['permissions'] == {'contents': 'read', 'id-token': 'write'}
+assert play_job['env'] == job['env']
+play_steps = play_job['steps']
+assert checkout in play_steps and history in play_steps and release_download in play_steps
+assert 'OKOU_ANDROID_CI_VERSION_CODE' not in json.dumps(play_job)
+auth, = (s for s in play_steps if s.get('uses', '').startswith('google-github-actions/auth@'))
+assert auth['with']['workload_identity_provider'] == '${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER }}'
+assert auth['with']['service_account'] == '${{ vars.GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL }}'
+assert auth['with']['token_format'] == 'access_token'
+assert auth['with']['access_token_scopes'] == 'https://www.googleapis.com/auth/androidpublisher'
+assert auth['with']['create_credentials_file'] is auth['with']['export_environment_variables'] is False
+play_upload, = (s for s in play_steps if 'GOOGLE_PLAY_ACCESS_TOKEN' in s.get('env', {}))
+assert play_upload['env'] == {'GOOGLE_PLAY_ACCESS_TOKEN': '${{ steps.' + auth['id'] + '.outputs.access_token }}'}
 
 # A JNI-only fix has no android/ file for Release Please to match.
 config = json.loads((root / 'release-please-config.json').read_text())
@@ -2685,6 +2702,36 @@ esac
     (play / 'archived-map').write_bytes(gzip.compress(play_map.read_bytes()))
     uploaded = run_manual_upload(**play_env)
     assert uploaded.returncode == 0, uploaded.stderr
+
+    # Run the release steps with a push SHA different from the release target.
+    # Reuse the Gradle outputs, disposable key and Sentry boundary from the manual build.
+    release_env = play_env | {'ANDROID_RELEASE_SOURCE_SHA': build_env['GITHUB_SHA'],
+                              'TAG_SOURCE': build_env['GITHUB_SHA'], 'GITHUB_SHA': 'b' * 40}
+    play_build, = (s for s in play_steps if 'SENTRY_DSN_ANDROID' in s.get('env', {}))
+    play_sign, = (s for s in play_steps if 'ANDROID_RELEASE_KEYSTORE_BASE64' in s.get('env', {}))
+    play_mapping, = (s for s in play_steps if 'SENTRY_AUTH_TOKEN' in s.get('env', {}))
+    assert play_sign['env'] == sign['env']
+    sequence = [verify, play_build, play_sign, play_mapping, auth, play_upload]
+    assert [s for s in play_steps if s in sequence] == sequence
+    for overrides in [{'ANDROID_VERSION': '0.3.0'}, {'ANDROID_RELEASE_SOURCE_SHA': 'c' * 40}]:
+        assert subprocess.run(['bash', '-ec', play_build['run']], cwd=source,
+                              env=release_env | overrides).returncode != 0
+    for step in [verify, play_build, play_sign, play_mapping]:
+        step_env = signing | release_env if step is play_sign else release_env
+        subprocess.run(['bash', '-ec', step['run']], cwd=source, env=step_env, check=True)
+
+    # Stop at the Play command boundary. The publisher tests use a fake HTTP transport.
+    (source / '.github/scripts/release/upload-android-play.py').write_text('''
+import hashlib, sys
+from pathlib import Path
+print(hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest(), sys.argv[2])
+''')
+    args = subprocess.check_output(['bash', '-ec', play_upload['run']], cwd=source, env=release_env, text=True)
+    release_bundle = play / 'play.aab'
+    subprocess.run(['jarsigner', '-verify', '-strict', *store, str(release_bundle), 'fixture'],
+                   env=signing, check=True, capture_output=True)
+    assert args.split() == [hashlib.sha256(release_bundle.read_bytes()).hexdigest(), env['FIXTURE_VERSION_CODE']]
+
     shutil.copyfile(work / 'archived-map', signed.with_name('okou-android-0.2.0-mapping.txt.gz'))
     rejected = run_manual_upload(**play_env)
     assert rejected.returncode != 0 and 'identities do not match' in rejected.stderr
@@ -2708,6 +2755,7 @@ esac
 print('Android release selection, publication and failure propagation: ok')
 PY
 python3 "$root/.github/scripts/tests/android-update-publication.test.py"
+python3 "$root/.github/scripts/tests/android-play-upload.test.py"
 python3 "$root/android/scripts/gradle-cache.test.py"
 python3 -I "$root/android/scripts/r2-ci-cache.test.py"
 python3 "$root/android/scripts/release-avd.test.py"
