@@ -257,7 +257,6 @@ export function verifySandboxToken(token: string): SandboxAuth | null {
     runId: parsed.data.runId,
     orgId: parsed.data.orgId,
     threadId: parsed.data.threadId,
-    threadHidden: parsed.data.threadHidden,
     modelBillable: parsed.data.modelBillable,
     modelUsageProvider: parsed.data.modelUsageProvider,
   };

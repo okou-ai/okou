@@ -97,7 +97,6 @@ interface RunIdentity {
 }
 
 export interface SandboxAuth extends RunIdentity {
-  readonly threadHidden?: boolean;
   readonly scope: "sandbox";
   readonly threadId: string | null;
   readonly modelBillable: boolean;

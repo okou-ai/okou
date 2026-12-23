@@ -103,11 +103,6 @@ const runtimeServiceRouteBindings = [
     route: integrationsHeartbeatContract.send,
   },
   {
-    id: "webhooks.run.sessionOutput",
-    owner: "guest-agent",
-    route: runWebhookContract.sessionOutput,
-  },
-  {
     id: "webhooks.run.storages.prepare",
     owner: "guest-agent",
     route: runWebhookContract.storagePrepare,

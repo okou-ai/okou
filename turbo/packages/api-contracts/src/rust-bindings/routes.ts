@@ -122,11 +122,6 @@ export const rustRouteBindings = [
     rustConstName: "SEND",
   },
   {
-    route: runWebhookContract.sessionOutput,
-    rustModulePath: ["webhooks", "run", "session_output"],
-    rustConstName: "SEND",
-  },
-  {
     route: runWebhookContract.complete,
     rustModulePath: ["webhooks", "run", "complete"],
     rustConstName: "COMPLETE",

@@ -16,7 +16,6 @@ import type {
   webhookHeartbeatContract as OriginalWebhookHeartbeatContract,
   webhookMemoryArchiveContract as OriginalWebhookMemoryArchiveContract,
   webhookNotionContract as OriginalWebhookNotionContract,
-  webhookSessionOutputContract as OriginalWebhookSessionOutputContract,
   webhookStoragesCommitContract as OriginalWebhookStoragesCommitContract,
   webhookStoragesPrepareContract as OriginalWebhookStoragesPrepareContract,
   webhookStripeConnectContract as OriginalWebhookStripeConnectContract,
@@ -108,16 +107,6 @@ export const runWebhookContract: ClientDescriptor<
       409: true,
       413: true,
       500: true,
-    },
-  },
-  sessionOutput: {
-    method: "POST",
-    path: "/api/webhooks/run/session-output",
-    statuses: {
-      204: true,
-      400: true,
-      401: true,
-      503: true,
     },
   },
   storagePrepare: {
@@ -344,21 +333,6 @@ export const webhookNotionContract: ClientDescriptor<
     path: "/api/webhooks/notion",
     statuses: {
       200: true,
-      400: true,
-      401: true,
-      503: true,
-    },
-  },
-};
-
-export const webhookSessionOutputContract: ClientDescriptor<
-  typeof OriginalWebhookSessionOutputContract
-> = {
-  send: {
-    method: "POST",
-    path: "/api/webhooks/run/session-output",
-    statuses: {
-      204: true,
       400: true,
       401: true,
       503: true,

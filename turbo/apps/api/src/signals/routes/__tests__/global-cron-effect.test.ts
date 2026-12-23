@@ -47,7 +47,6 @@ import {
   webhookCompleteContract,
   webhookEventsContract,
   webhookNotionContract,
-  webhookSessionOutputContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import {
   MCP_ELICITATION_MAX_MESSAGE_LENGTH,
@@ -126,7 +125,6 @@ import { usageRecordRoutes } from "../usage-record";
 import { userExportRoutes } from "../user-export";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
-import { webhooksAgentSessionOutputRoutes } from "../webhooks-agent-session-output";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { webhooksNotionRoutes } from "../webhooks-notion";
@@ -5348,6 +5346,11 @@ describe("Morning Brief dispatch", () => {
 
       const brief = await runs.nextReceivedExecution(group);
       expect(brief.runId).not.toBe(visible.runId);
+      expect(visible.sessionOutputPublisher?.channel).toBe(
+        `run-output:${actor.userId}:${actor.orgId}:${visible.runId}`,
+      );
+      expect(visible.sessionOutputPublisher?.threadId).toBe(visibleThreadId);
+      expect(brief.featureFlags?.skipSuggestionHints).toBeTruthy();
       expect(brief.featureFlags?.skipSessionOutput).toBeTruthy();
       expect(brief.sessionOutputPublisher).toBeUndefined();
       const blocked = await chats.listThreadEvents(actor, waitingThreadId);
@@ -5376,10 +5379,6 @@ describe("Morning Brief dispatch", () => {
       if (!hidden) {
         throw new Error("Expected hidden Morning Brief");
       }
-      const session = setupApp({
-        context,
-        routes: webhooksAgentSessionOutputRoutes,
-      })(webhookSessionOutputContract);
       const events = setupApp({ context, routes: webhooksAgentEventsRoutes })(
         webhookEventsContract,
       );
@@ -5401,25 +5400,12 @@ describe("Morning Brief dispatch", () => {
           ? JSON.stringify({ kind: "none" })
           : "Status ready";
       });
-      for (const [run, threadId, text] of [
-        [visible, visibleThreadId, visibleText],
-        [brief, hidden.chatThreadId, briefText],
+      for (const [run, text] of [
+        [visible, visibleText],
+        [brief, briefText],
       ] as const) {
         const { runId, sandboxToken } = run;
         const auth = { authorization: `Bearer ${sandboxToken}` };
-        await accept(
-          session.send({
-            headers: auth,
-            body: {
-              runId,
-              threadId,
-              runEventId: randomUUID(),
-              chunkIndex: 0,
-              delta: text,
-            },
-          }),
-          [204],
-        );
         await accept(
           events.send({
             headers: auth,
@@ -5469,10 +5455,8 @@ describe("Morning Brief dispatch", () => {
       const topics = context.mocks.ably.publish.mock.calls.map(([topic]) => {
         return topic;
       });
-      expect(topics).toContain(visible.runId);
       expect(topics).toContain(`chatThreadMessageCreated:${visibleThreadId}`);
       expect(topics).toContain(`chatThreadUsageChanged:${visibleThreadId}`);
-      expect(topics).not.toContain(brief.runId);
       expect(topics).not.toContain(
         `chatThreadMessageCreated:${hidden.chatThreadId}`,
       );

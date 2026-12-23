@@ -243,7 +243,6 @@ import { webhooksAgentEventsRoutes } from "./routes/webhooks-agent-events";
 import { webhooksAgentGmailDraftUpdatedRoutes } from "./routes/webhooks-agent-gmail-draft-updated";
 import { webhooksAgentFirewallAuthRoutes } from "./routes/webhooks-agent-firewall-auth";
 import { webhooksAgentHealthUsageRoutes } from "./routes/webhooks-agent-health-usage";
-import { webhooksAgentSessionOutputRoutes } from "./routes/webhooks-agent-session-output";
 import { webhooksAgentStorageRoutes } from "./routes/webhooks-agent-storage";
 import { webhooksSubscriptionUsageRoutes } from "./routes/webhooks-subscription-usage";
 import { runnersStartupRoutes } from "./routes/runners-startup";
@@ -299,7 +298,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...dataRouterHistoryRoutes,
   ...webhooksAgentEventsRoutes,
   ...webhooksAgentGmailDraftUpdatedRoutes,
-  ...webhooksAgentSessionOutputRoutes,
   ...webhooksAgentFirewallAuthRoutes,
   ...webhooksAgentStorageRoutes,
   ...webhooksSubscriptionUsageRoutes,
