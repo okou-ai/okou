@@ -3,10 +3,10 @@ package ai.okou.android.artifacts
 import ai.okou.android.chat.ConversationMathAnnotation
 import ai.okou.android.chat.MarkdownFind
 import ai.okou.android.chat.MarkdownFindDecoration
+import ai.okou.android.designsystem.foundations.okouBrandColorScheme
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -155,7 +155,8 @@ internal fun rememberMarkdownFind(
 ): MarkdownFind? {
     if (controller == null) return null
     val session = remember(document, controller) { MarkdownFindSession() }
-    val colors = MaterialTheme.colorScheme
+    // The active match is the brand amber with an ink label, as the filled primary commit.
+    val colors = okouBrandColorScheme()
     LaunchedEffect(session, colors) {
         snapshotFlow { session.runs.toMap() }
             .collectLatest { runs ->

@@ -36,7 +36,7 @@ internal fun ImageDetailsAction(
 ) {
     val open = remember { mutableStateOf(false) }
     val title = stringResource(R.string.image_details_title)
-    ViewerAction(title, R.drawable.okou_ic_info, panelOpen = open) { open.value = true }
+    ViewerDetailsAction(title, panelOpen = open) { open.value = true }
     if (!open.value) return
 
     val context = LocalContext.current

@@ -8,6 +8,7 @@ import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.artifactProblem
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.designsystem.foundations.OkouMotion
 import android.content.Context
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
@@ -410,12 +411,12 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 }
             }
         }
-        compose.waitUntilAtLeastOneExists(hasText("Show source"), 10_000)
-        val card = tag("conversation_code_card")
+        compose.waitUntilAtLeastOneExists(hasText("Diagram source"), 10_000)
+        val card = tag("conversation_diagram")
         val collapsedHeight = card.bounds().height
 
         compose.runWithManualClock {
-            text("Show source").performClick()
+            text("Diagram source").performClick()
             advanceFrame()
             compose.waitForIdle()
             val snappedHeight = card.bounds().height
@@ -652,6 +653,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 RunOutputSignal.Delta(delta),
             )
         }
+        shadowOf(Looper.getMainLooper())
+            .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
         if (visibleText != null) {
             compose.waitUntil(5_000) {
                 advanceFrame()

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouMonoFontFamily
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +35,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.isSpecified
@@ -115,7 +115,7 @@ fun ConversationDisplayMath(
         Text(
             formula.raw,
             modifier.testTag("conversation_math_fallback"),
-            style = if (fenced) style.copy(fontFamily = FontFamily.Monospace) else style,
+            style = if (fenced) style.copy(fontFamily = OkouMonoFontFamily) else style,
         )
         return
     }

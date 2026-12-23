@@ -108,7 +108,7 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
             if (tooLarge || part.partId == null) null
             else localFilePreviewKind(resolvedType, part.filename)
         if (previewKind != null) {
-            ModalLocalFileViewerDialog(onBack = close) {
+            ModalLocalFileViewerDialog(onBack = close) { dismiss ->
                 LocalFileViewer(
                     item =
                         LocalFilePreviewItem(
@@ -122,7 +122,7 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
                         ),
                     wide = false,
                     handleSystemBack = false,
-                    onBack = close,
+                    onBack = dismiss,
                     scopeTitle = stringResource(R.string.chat_attachments),
                 )
             }

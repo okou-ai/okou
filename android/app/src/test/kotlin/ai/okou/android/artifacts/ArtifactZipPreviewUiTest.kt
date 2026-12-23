@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -365,9 +366,8 @@ class ArtifactZipPreviewUiTest {
         mountZipArtifact(zipBytes, title = "mixed.zip") { _, _ ->
             openEntry("a-note.txt")
 
-            // First page shows text body and scope title = archive name.
             waitText("First note body")
-            compose.onNodeWithText("mixed.zip").assertIsDisplayed()
+            compose.onNodeWithTag("artifact_preview_title").assertTextEquals("a-note.txt")
 
             // Swipe left to encrypted entry.
             compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
@@ -444,7 +444,7 @@ class ArtifactZipPreviewUiTest {
     @Test
     fun hidesExportWhenPreviewOnlyOrEncryptedAndNeverExposesParentLinks() {
         // previewOnly archive: open entry still exposes Find while hiding Save/Share/Open/Link;
-        // encrypted entry hides the overflow menu entirely.
+        // an encrypted entry has no menu at all.
         mountZipArtifact(openAndLockedZip(), title = "restricted.zip", downloadAllowed = false) {
             _,
             _ ->
@@ -453,7 +453,9 @@ class ArtifactZipPreviewUiTest {
             toolbarMore().assertIsDisplayed().performClick()
             waitText(str(MediaR.string.artifact_find))
             compose.onNodeWithText(str(MediaR.string.artifact_open_with)).assertDoesNotExist()
-            compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
+            compose
+                .onNodeWithContentDescription(str(MediaR.string.artifact_share_file))
+                .assertDoesNotExist()
             compose.onNodeWithText(str(MediaR.string.artifact_save)).assertDoesNotExist()
             compose.onNodeWithText(str(UiR.string.okou_copy_link)).assertDoesNotExist()
         }
@@ -464,19 +466,23 @@ class ArtifactZipPreviewUiTest {
         mountZipArtifact(openAndLockedZip(), title = "exportable.zip", downloadAllowed = true) {
             _,
             _ ->
-            // Start on encrypted entry ("locked.txt" sorts before "open.txt") -> More/Export
-            // hidden.
+            // Start on encrypted entry ("locked.txt" sorts before "open.txt") -> export hidden.
             openEntry("locked.txt")
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
+            compose
+                .onNodeWithContentDescription(str(MediaR.string.artifact_share_file))
+                .assertDoesNotExist()
             toolbarMore().assertDoesNotExist()
 
-            // Swipe left to plain entry ("open.txt") -> More menu exposes Save & Share, never Copy
-            // link.
+            // Swipe left to plain entry ("open.txt") -> Share in the bar, Save in the menu, never
+            // Copy link.
             compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
             waitText("Readable")
             toolbarMore().assertIsDisplayed().performClick()
             waitText(str(MediaR.string.artifact_save))
-            compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription(str(MediaR.string.artifact_share_file))
+                .assertIsDisplayed()
             compose.onNodeWithText(str(UiR.string.okou_copy_link)).assertDoesNotExist()
         }
     }
@@ -489,6 +495,9 @@ class ArtifactZipPreviewUiTest {
             waitTag("artifact_zip_all_encrypted_notice")
             openEntry("locked.docx")
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
+            compose
+                .onNodeWithContentDescription(str(MediaR.string.artifact_share_file))
+                .assertDoesNotExist()
             toolbarMore().assertDoesNotExist()
             compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
         }
@@ -503,6 +512,9 @@ class ArtifactZipPreviewUiTest {
             indexed.file.writeBytes(archive)
             openEntry("locked.txt")
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
+            compose
+                .onNodeWithContentDescription(str(MediaR.string.artifact_share_file))
+                .assertDoesNotExist()
             toolbarMore().assertDoesNotExist()
         }
     }
@@ -696,7 +708,9 @@ class ArtifactZipPreviewUiTest {
             compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed()
             toolbarMore().performClick()
             waitText(str(MediaR.string.artifact_save))
-            compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription(str(MediaR.string.artifact_share_file))
+                .assertIsDisplayed()
             val overflowOpenWith =
                 compose.onNode(hasText(openWithLabel) and hasAnyAncestor(isPopup()))
             overflowOpenWith.assertIsDisplayed()

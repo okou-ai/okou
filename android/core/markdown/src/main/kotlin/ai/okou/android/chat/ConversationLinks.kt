@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouRadius
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -22,13 +24,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.takeOrElse
@@ -49,11 +54,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import java.util.Locale
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -134,7 +140,8 @@ data class ConversationLinkActions(
 }
 
 private const val ChatLinkIcon = "chat-link-icon"
-private val LinkStyle = SpanStyle(fontWeight = FontWeight.SemiBold)
+// iOS sets content links in the `link` blue at the text weight, without an underline.
+private val LinkStyle = SpanStyle()
 
 private fun Density.chatLinkPlaceholder() =
     Placeholder(20.dp.toSp(), 16.dp.toSp(), PlaceholderVerticalAlign.TextCenter)
@@ -207,11 +214,22 @@ fun ConversationLinkText(
     modifier: Modifier = Modifier,
     alignment: TextAlign? = null,
     findPath: String? = null,
+    // Off where the label is already a reference chip, as in a message the user typed.
+    chatIcon: Boolean = true,
 ) {
     val formulas =
         remember(text) { text.getStringAnnotations(ConversationMathAnnotation, 0, text.length) }
     if (formulas.isEmpty()) {
-        ConversationFormattedText(text, style, key, actions, findPath, modifier, alignment)
+        ConversationFormattedText(
+            text,
+            style,
+            key,
+            actions,
+            findPath,
+            modifier,
+            alignment,
+            chatIcon = chatIcon,
+        )
         return
     }
     val ink = mathInk(style)
@@ -241,6 +259,7 @@ fun ConversationLinkText(
             findPath,
             alignment = alignment,
             math = inline,
+            chatIcon = chatIcon,
         )
     }
 }
@@ -317,6 +336,7 @@ private fun ConversationFormattedText(
     modifier: Modifier = Modifier,
     alignment: TextAlign? = null,
     math: Map<AnnotatedString.Range<String>, InlineTextContent> = emptyMap(),
+    chatIcon: Boolean = true,
 ) {
     val parsedLinks =
         remember(text, key, actions != null) {
@@ -362,18 +382,27 @@ private fun ConversationFormattedText(
                 }
             }
         }
+    val codeFill = LocalOkouColors.current.tokens.gray200
     if (links.isEmpty() && references.isEmpty() && colors.isEmpty() && math.isEmpty()) {
         val match = findPath?.let { LocalMarkdownFind.current?.decorate(it, styledText) }
+        val shown = match?.text ?: styledText
+        var plainLayout by remember(shown) { mutableStateOf<TextLayoutResult?>(null) }
         Text(
-            match?.text ?: styledText,
-            modifier.then(match?.modifier ?: Modifier),
+            shown,
+            modifier.then(match?.modifier ?: Modifier).inlineCodeChips(shown, style, codeFill) {
+                plainLayout
+            },
             style = style,
             textAlign = alignment,
-            onTextLayout = match?.onTextLayout ?: {},
+            onTextLayout = {
+                plainLayout = it
+                match?.onTextLayout?.invoke(it)
+            },
         )
         return
     }
     val onSurface = colorScheme.onSurface
+    val linkColor = colorScheme.tertiary
     val focusFill = onSurface.copy(alpha = 0.16f)
     val focus =
         if (links.isNotEmpty() || references.isNotEmpty()) remember { FocusRequester() } else null
@@ -382,7 +411,16 @@ private fun ConversationFormattedText(
     val latestActions = rememberUpdatedState(actions)
     val mathRanges = remember(math.keys) { math.keys.sortedBy { it.start } }
     val rendered =
-        remember(styledText, links, colors, mathRanges, onSurface, navigation) {
+        remember(
+            styledText,
+            links,
+            colors,
+            mathRanges,
+            onSurface,
+            navigation,
+            linkColor,
+            chatIcon,
+        ) {
             buildAnnotatedString {
                 var start = 0
                 var swatch = 0
@@ -390,10 +428,7 @@ private fun ConversationFormattedText(
                 fun appendSegments(end: Int, insideLink: Boolean = false) {
                     fun appendSlice(from: Int, to: Int) {
                         if (from == to) return
-                        append(
-                            if (insideLink) linkLabelWithCombinedDecorations(styledText, from, to)
-                            else styledText.subSequence(from, to),
-                        )
+                        append(styledText.subSequence(from, to))
                     }
                     while (start < end) {
                         val color =
@@ -433,16 +468,6 @@ private fun ConversationFormattedText(
                 ) {
                     appendSegments(range.start)
                     val chat = link is ConversationLink.Chat
-                    val struckThrough =
-                        styledText.spanStyles.any { span ->
-                            span.start <= range.start &&
-                                span.end >= range.end &&
-                                span.item.textDecoration?.contains(TextDecoration.LineThrough) ==
-                                    true
-                        }
-                    val linkDecoration =
-                        if (struckThrough) CombinedLinkStrikeDecoration
-                        else TextDecoration.Underline
                     withLink(
                         LinkAnnotation.Clickable(
                             when {
@@ -451,11 +476,7 @@ private fun ConversationFormattedText(
                                 else -> "web"
                             },
                             TextLinkStyles(
-                                style =
-                                    LinkStyle.copy(
-                                        color = if (chat) onSurface else Color.Unspecified,
-                                        textDecoration = linkDecoration,
-                                    ),
+                                style = LinkStyle.copy(color = if (chat) onSurface else linkColor),
                                 focusedStyle = SpanStyle(background = focusFill),
                             ),
                         ) {
@@ -468,7 +489,7 @@ private fun ConversationFormattedText(
                             }
                         },
                     ) {
-                        if (chat) appendInlineContent(ChatLinkIcon, "\u2060")
+                        if (chat && chatIcon) appendInlineContent(ChatLinkIcon, "\u2060")
                         appendSegments(range.end, insideLink = true)
                     }
                 }
@@ -519,19 +540,26 @@ private fun ConversationFormattedText(
             if (math.isEmpty()) icons else icons + math.mapKeys { mathInlineId(it.key) }
         }
     val match = findPath?.let { LocalMarkdownFind.current?.decorate(it, rendered) }
-    val finalModifier = modifier.then(match?.modifier ?: Modifier)
+    val shown = match?.text ?: rendered
+    var layout by remember(rendered) { mutableStateOf<TextLayoutResult?>(null) }
+    val finalModifier =
+        modifier.then(match?.modifier ?: Modifier).inlineCodeChips(shown, style, codeFill) {
+            layout
+        }
     if (focus == null || actions == null) {
         Text(
-            match?.text ?: rendered,
+            shown,
             finalModifier,
             style = style,
             textAlign = alignment,
             inlineContent = inlineContent,
-            onTextLayout = match?.onTextLayout ?: {},
+            onTextLayout = {
+                layout = it
+                match?.onTextLayout?.invoke(it)
+            },
         )
         return
     }
-    var layout by remember(rendered) { mutableStateOf<TextLayoutResult?>(null) }
     val inputMode = LocalInputModeManager.current
     val focusManager = LocalFocusManager.current
     fun focusLink(index: Int) {
@@ -572,7 +600,7 @@ private fun ConversationFormattedText(
             Modifier.bringIntoViewRequester(requester)
         } else Modifier
     Text(
-        match?.text ?: rendered,
+        shown,
         finalModifier
             .then(returnModifier)
             .focusRequester(focus)
@@ -621,35 +649,49 @@ private fun ConversationFormattedText(
 
 private fun mathInlineId(range: AnnotatedString.Range<String>): String = "math/" + range.start
 
-private val CombinedLinkStrikeDecoration =
-    TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
-
-private fun linkLabelWithCombinedDecorations(
+/**
+ * The web's inline code chip (`.wmde-markdown code`): `gray-200` behind each line of the span with
+ * a 4dp corner. It reaches only the code's ascent and descent, never the line box, so wrapped lines
+ * keep their spacing and neighbouring chips do not touch.
+ */
+private fun Modifier.inlineCodeChips(
     text: AnnotatedString,
-    start: Int,
-    end: Int,
-): AnnotatedString {
-    val slice = text.subSequence(start, end)
-    if (
-        slice.spanStyles.none {
-            it.item.textDecoration?.contains(TextDecoration.LineThrough) == true
+    style: TextStyle,
+    fill: Color,
+    layout: () -> TextLayoutResult?,
+): Modifier {
+    if (!text.hasStringAnnotations(ConversationInlineCodeAnnotation, 0, text.length)) return this
+    val ranges = text.getStringAnnotations(ConversationInlineCodeAnnotation, 0, text.length)
+    return drawBehind {
+        val measured = layout() ?: return@drawBehind
+        val length = measured.layoutInput.text.length
+        val body = if (style.fontSize.isSpecified) style.fontSize.toPx() else 16.sp.toPx()
+        val code = body * 0.85f
+        // The web pads 0.4em; the chip is drawn over the neighbouring space, so it stays tighter.
+        val padding = code * 0.3f
+        val corner = CornerRadius(OkouRadius.inline.toPx())
+        for (range in ranges) {
+            val end = minOf(range.end, length)
+            if (range.start >= end) continue
+            val first = measured.getLineForOffset(range.start)
+            val last = measured.getLineForOffset(end - 1)
+            for (line in first..last) {
+                val from = maxOf(range.start, measured.getLineStart(line))
+                val to = minOf(end, measured.getLineEnd(line, visibleEnd = true))
+                if (from >= to) continue
+                val head = measured.getBoundingBox(from)
+                val tail = measured.getBoundingBox(to - 1)
+                val left = minOf(head.left, tail.left) - padding
+                val right = maxOf(head.right, tail.right) + padding
+                val baseline = measured.getLineBaseline(line)
+                drawRoundRect(
+                    fill,
+                    topLeft = Offset(left, baseline - code * 0.95f),
+                    size = Size(right - left, code * 1.3f),
+                    cornerRadius = corner,
+                )
+            }
         }
-    ) {
-        return slice
-    }
-    // Preserve inline math ranges even while the formula is still displayed as source.
-    return slice.mapAnnotations { range ->
-        val style = range.item
-        if (
-            style is SpanStyle && style.textDecoration?.contains(TextDecoration.LineThrough) == true
-        ) {
-            AnnotatedString.Range(
-                style.copy(textDecoration = CombinedLinkStrikeDecoration),
-                range.start,
-                range.end,
-                range.tag,
-            )
-        } else range
     }
 }
 

@@ -10,13 +10,13 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
-import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.rememberLocalAnimatedImage
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.OkouPlayMark
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.foundation.Image
@@ -345,7 +345,7 @@ internal fun ChatAttachmentImage(
                     contentScale = ContentScale.Fit,
                 )
                 if (isVideo) {
-                    VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
+                    OkouPlayMark(Modifier.testTag("chat_attachment_video_play_badge"))
                 } else if (isAnimated) {
                     AnimatedImageBadge(
                         modifier =
@@ -368,7 +368,7 @@ internal fun ChatAttachmentImage(
                     onError = { localFailed = true },
                 )
                 if (isVideo) {
-                    VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
+                    OkouPlayMark(Modifier.testTag("chat_attachment_video_play_badge"))
                 } else if (isAnimated) {
                     AnimatedImageBadge(
                         modifier =
@@ -378,7 +378,7 @@ internal fun ChatAttachmentImage(
                     )
                 }
             } else if (isVideo) {
-                VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
+                OkouPlayMark(Modifier.testTag("chat_attachment_video_play_badge"))
             } else {
                 Icon(
                     painterResource(UiR.drawable.okou_ic_image),

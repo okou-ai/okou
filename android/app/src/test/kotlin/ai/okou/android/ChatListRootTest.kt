@@ -13,6 +13,7 @@ import ai.okou.android.chat.isUnread
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
+import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.push.NotificationDestination
 import ai.okou.android.settings.DefaultModelPreference
 import ai.okou.android.settings.UserModelCatalog
@@ -83,7 +84,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -2635,7 +2635,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
                 val linkStyle = checkNotNull(range.item.styles?.style)
                 val onSurface = resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurface
                 assertEquals(onSurface, linkStyle.color)
-                assertEquals(TextDecoration.Underline, linkStyle.textDecoration)
+                assertNull(linkStyle.textDecoration)
                 val editor = messageInput()
                 editor.performTextInput("Source draft")
                 val sourceBounds = source.bounds()
@@ -2899,14 +2899,16 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
         awaitInlineLink("Release notes")
         val linkNode = text("Release notes", substring = true)
         val layout = linkNode.textLayoutResult().layoutInput
-        assertEquals(17.sp, layout.style.fontSize)
-        assertEquals((17 * OkouLineHeightRatio).sp, layout.style.lineHeight)
+        assertEquals(OkouTypography.bodyLarge.fontSize, layout.style.fontSize)
+        assertEquals(OkouTypography.bodyLarge.lineHeight, layout.style.lineHeight)
         val linkStyle =
             checkNotNull(
                 layout.text.getLinkAnnotations(0, layout.text.length).single().item.styles?.style,
             )
-        assertEquals(FontWeight.SemiBold, linkStyle.fontWeight)
-        assertEquals(TextDecoration.Underline, linkStyle.textDecoration)
+        // As on iOS, a content link keeps the text's weight in the link blue, without an underline.
+        assertNull(linkStyle.fontWeight)
+        assertEquals(okouColors(dark = false).tokens.link, linkStyle.color)
+        assertNull(linkStyle.textDecoration)
         fun assertOpensUrl(node: SemanticsNodeInteraction, url: String) {
             node.performFirstLinkClick()
             val intent = shadowOf(compose.activity).nextStartedActivity
@@ -3459,10 +3461,12 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         val fixture = chatApp.fixture
         val query = "approval"
         val cellText = "Launch approval"
+        // Columns share the page while they fit; a long note takes the table past it.
+        val notes = "Checked on every supported device before the release. ".repeat(8).trim()
         val body =
             "| Phase | Build | Tests | Assets | Docs | Region | Owner |\n" +
                 "| --- | --- | --- | --- | --- | --- | --- |\n" +
-                "| Release | Ready | Passed | Ready | Sent | EU | $cellText |"
+                "| $notes | Ready | Passed | Ready | Sent | EU | $cellText |"
         val start = body.indexOf(query)
         fixture.historyReply = body
         fixture.searchMessages = { request ->
@@ -3483,9 +3487,10 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         val horizontal = SemanticsProperties.HorizontalScrollAxisRange
         val grid = node(keyDefined(horizontal) and hasAnyDescendant(match))
         assertTrue(grid.fetchSemanticsNode().config[horizontal].value() > 0f)
-        assertTrue(bounds.right - bounds.left in 64.dp..240.dp)
+        assertTrue(bounds.right - bounds.left in 24.dp..240.dp)
         assertTrue(bounds.left >= conversation.left + 24.dp)
-        assertTrue(bounds.right <= conversation.right - 24.dp)
+        // The last column ends on the page margin.
+        assertTrue("Cell $bounds in $conversation", bounds.right <= conversation.right - 16.dp)
     }
 
     @Test

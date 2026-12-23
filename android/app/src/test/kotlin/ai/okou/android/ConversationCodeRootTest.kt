@@ -6,8 +6,10 @@ import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouMotion
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
@@ -279,7 +281,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         val source = (1..13).joinToString("\n") { "entry $it" }
         startChat(settled(source.prependIndent("    ")))
         awaitText("Showing 12 / 13 lines")
-        text("Code").assertIsDisplayed()
+        // Without a language the header holds the copy button alone.
+        text("Code").assertDoesNotExist()
         desc("Copy code").performClick()
         assertClipboard(source)
         text("View full code").focus().assertIsFocused().press(Key.Enter)
@@ -341,8 +344,16 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
 
         realtime.emitCode(at, 1, "```")
         compose.waitUntilNodeCount(diagram, 2, 10_000)
-        val hide = text("Hide source").assertExists()
-        assertEquals(offset, preview.horizontalOffset(), 1f)
+        val hide =
+            compose
+                .onNode(
+                    hasText("Diagram source") and
+                        SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse),
+                )
+                .assertExists()
+        // The finished chart takes the source into its own frame at the same place.
+        val framed = horizontalCodeScroll("conversation_diagram")
+        assertEquals(offset, framed.horizontalOffset(), 1f)
 
         hide.performClick()
         tag("conversation_code_source").assertDoesNotExist()
@@ -354,8 +365,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = openSentImageConversation()
         desc(fixture.second).performClick()
         awaitSentImage(fixture.second)
-        val scope = tag("artifact_preview_scope_title")
-        scope.assertTextEquals("Message attachments")
+        val scope = tag("artifact_preview_title")
+        scope.assertTextEquals(fixture.second)
         waitUntilMainIdle(10_000) { fixture.originalReads.contains(fixture.second) }
         assertEquals(listOf(fixture.second), fixture.originalReads.toList())
 
@@ -363,7 +374,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         awaitSentImage(fixture.second)
         tag("artifact_image_transform").press(Key.DirectionLeft)
         awaitSentImage(fixture.first)
-        scope.assertTextEquals("Message attachments")
+        scope.assertTextEquals(fixture.first)
         try {
             waitIdle {
                 val preview = selectedAttachment()
@@ -463,11 +474,10 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
                 }
             compose.runOnIdle { assertTrue(zoom.action()) }
             waitExists(image and hasImageAction("Fit image"), 5_000)
-            waitDesc("Image actions")
-            desc("Image actions").performClick()
+            waitDesc("Share image")
 
             fixture.denied = fixture.first
-            text("Share image").performClick()
+            desc("Share image").performClick()
             awaitText("Couldn’t share this file.")
             awaitText("Image unavailable")
             assertMissing(tag("artifact_image_transform"), desc("Image actions"))
@@ -489,11 +499,10 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         releaseLatches(releaseOriginal) {
             desc(fixture.first).performClick()
             awaitSentImage(fixture.first)
-            waitDesc("Image actions")
-            desc("Image actions").performClick()
+            waitDesc("Share image")
 
             fixture.downloadDenied = fixture.first
-            text("Share image").performClick()
+            desc("Share image").performClick()
             awaitText("Couldn’t share this file.")
             waitGone(hasContentDescription("Image actions"))
         }
@@ -502,7 +511,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         awaitSentImage(fixture.first)
         waitDesc("Image actions")
         desc("Image actions").performClick()
-        assertMissing("Share image", "Save image", "Open with")
+        desc("Share image").assertDoesNotExist()
+        assertMissing("Save image", "Open with")
         text("Image details").performClick()
         awaitText("Original resolution")
         text("PNG").assertIsDisplayed()
@@ -536,7 +546,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             tag("artifact_image_transform").assertDoesNotExist()
             node(thumbnail).performClick()
             awaitSentImage(gallery.first)
-            tag("artifact_preview_scope_title").assertTextEquals("Unsent images")
+            tag("artifact_preview_title").assertTextEquals(gallery.first)
         }
 
     @Test
@@ -649,6 +659,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
                 ),
             ),
         )
+        shadowOf(Looper.getMainLooper())
+            .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
     }
 
     private fun horizontalCodeScroll(containerTag: String) =

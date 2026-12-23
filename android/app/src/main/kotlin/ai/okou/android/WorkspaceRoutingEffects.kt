@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
 import ai.okou.android.chat.ChatComposerModel
@@ -1178,13 +1177,6 @@ internal fun rememberWorkspaceBackNavigation(
         }
     val inlineArtifactStateKey =
         remember(navigation.chatArtifactLink) { navigation.inlineArtifactPageKey() }
-    val openingInlineImage =
-        remember(chatArtifacts, inlineArtifactVisit, inlineArtifactLink, inlineArtifactThreadId) {
-            inlineArtifactVisit?.opensImage
-                ?: (inlineArtifactLink?.let {
-                    chatArtifacts?.knownArtifactKind(it, inlineArtifactThreadId)
-                } == ArtifactKind.Image)
-        }
     fun mainPage(
         destination: WorkspaceTarget,
         draft: ComposerTarget? =
@@ -1211,7 +1203,6 @@ internal fun rememberWorkspaceBackNavigation(
             inlineArtifactLink = inlineArtifactLink,
             inlineArtifactThreadId = inlineArtifactThreadId,
             inlineArtifactVisit = inlineArtifactVisit,
-            openingInlineImage = openingInlineImage,
             draftPreviewVisit = draftPreviewVisit,
             conversationMissing = session.conversationMissing,
             resourcesId = resourcesId,
@@ -1249,9 +1240,6 @@ internal fun rememberWorkspaceBackNavigation(
                         chatArtifacts?.previewStore?.retainedExternalImageId()
                     },
                     activePreviewInitialLink = { chatArtifacts?.previewVisit?.initialLink },
-                    knownArtifactKind = { link, threadId ->
-                        chatArtifacts?.knownArtifactKind(link, threadId)
-                    },
                     mainPage = { mainPage(it) },
                 )
             },

@@ -69,7 +69,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -181,12 +180,7 @@ internal class ArtifactSelectionQuoteUiTest {
             source = ViewerMediaSource.Artifact(preview, model = null),
             position = rememberScrollState(),
             wide = false,
-            sourceChat = null,
-            restoreSourceFocus = false,
-            onSourceFocusRestored = {},
-            onSource = {},
             chrome = ViewerPageChrome(),
-            onBrowserLaunchFailure = null,
             documentActions = documentActions,
             textSelectionModifier = textSelectionModifier,
         )
@@ -1224,7 +1218,7 @@ internal class ArtifactSelectionQuoteUiTest {
         val provider =
             renderArtifactPreview({ preview }, target = { target }, documentActions = actions)
 
-        await { compose.onAllNodes(hasText("Show source")).fetchSemanticsNodes().isNotEmpty() }
+        await { compose.onAllNodes(hasText("Diagram source")).fetchSemanticsNodes().isNotEmpty() }
         await {
             compose
                 .onAllNodes(hasText("Couldn’t render this diagram"))
@@ -1235,10 +1229,9 @@ internal class ArtifactSelectionQuoteUiTest {
         val forbiddenLabels =
             listOf(
                 "Kotlin",
-                "Mermaid",
+                "Diagram",
                 "Table",
-                "Show source",
-                "Hide source",
+                "Diagram source",
                 "Couldn’t render this diagram",
                 "Showing 12 / 16 lines",
                 "View full code",
@@ -1275,7 +1268,6 @@ internal class ArtifactSelectionQuoteUiTest {
         for (controlText in
             listOf(
                 "Kotlin",
-                "Table",
                 "Couldn’t render this diagram",
                 "Showing 12 / 16 lines",
             )) {
@@ -1284,7 +1276,7 @@ internal class ArtifactSelectionQuoteUiTest {
             shadowOf(Looper.getMainLooper()).idle()
             assertNull("Expected no selection toolbar on '$controlText'", provider.dataProvider)
         }
-        compose.onAllNodesWithText("Mermaid")[0].performScrollTo().performTouchInput { longClick() }
+        compose.onAllNodesWithText("Diagram")[0].performScrollTo().performTouchInput { longClick() }
         compose.waitForIdle()
         shadowOf(Looper.getMainLooper()).idle()
         assertNull("Expected no selection toolbar on 'Mermaid'", provider.dataProvider)
@@ -1301,8 +1293,16 @@ internal class ArtifactSelectionQuoteUiTest {
         assertCleanText(quoted.last().quote)
 
         // Expand Mermaid source: Hide source stays excluded and expanded source stays copyable.
-        compose.onNodeWithText("Show source").performScrollTo().performClick()
-        await { compose.onAllNodes(hasText("Hide source")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Diagram source").performScrollTo().performClick()
+        await {
+            compose
+                .onAllNodes(
+                    hasTestTag("conversation_code_source") and
+                        hasText("flowchart LR", substring = true),
+                )
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
 
         resetClipboard()
         invokeMenuItem(provider, selectAllMenu().single { it.key == TextContextMenuKeys.CopyKey })
@@ -1344,16 +1344,12 @@ internal class ArtifactSelectionQuoteUiTest {
         compose.onAllNodesWithContentDescription("Copy code")[0].performScrollTo().performClick()
         assertEquals(kotlinSource, awaitClipboardUpdate())
 
-        resetClipboard()
-        compose.onNodeWithContentDescription("Copy table").performScrollTo().performClick()
-        assertEquals("Column\tStatus\nBuild\tGreen", awaitClipboardUpdate())
-
         compose.onNodeWithText("View full code").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(1, openedFullCode.size)
 
-        compose.onNodeWithText("Hide source").performScrollTo().performClick()
-        await { compose.onAllNodes(hasText("Show source")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Diagram source").performScrollTo().performClick()
+        await { compose.onAllNodes(hasText("Diagram source")).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

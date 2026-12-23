@@ -5,23 +5,32 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouHaptic
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.markdown.R
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.okouAnimateContentSize
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.pageBottomInset
+import ai.okou.android.pageInsets
+import ai.okou.android.rememberOkouHaptics
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberMermaidSourceExpansion
 import ai.okou.android.updateFocusOutline
-import androidx.compose.animation.core.snap
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +42,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
@@ -42,10 +53,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -73,22 +86,26 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.coerceIn
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -127,10 +144,9 @@ fun ConversationCodeCard(
     val reader = body?.reader
     val target = body?.let { ConversationCodeTarget(it.messageId, it.index, path) }
     val colors = MaterialTheme.colorScheme
-    val background = colors.surfaceContainerLow
-    val language =
-        source.language?.let(::codeLanguageName)
-            ?: stringResource(R.string.conversation_code_generic)
+    // Web `.wmde-markdown pre`: the neutral hover layer with a hairline at an 8dp corner.
+    val background = LocalOkouColors.current.fillHover
+    val language = source.language?.let(::codeLanguageName)
     val copy: (() -> Unit)? = reader?.let {
         val action = copyConversationCode(source.text, it.feedback)
         ({ if (latestInteractive) action() })
@@ -195,98 +211,89 @@ fun ConversationCodeCard(
             if (focus.restoreFocusIfKeyboard(inputMode)) reader.restored(returning)
         }
     }
-    Surface(
-        modifier.fillMaxWidth().conversationFrame().testTag("conversation_code_card"),
-        shape = MaterialTheme.shapes.medium,
-        color = background,
-        contentColor = colors.onSurface,
-        border = BorderStroke(1.dp, colors.outlineVariant),
-    ) {
-        Column {
-            ConversationBlockHeader(language, UiR.string.conversation_code_copy, copy)
-            if (diagram != null) {
-                ConversationMermaidPreview(
-                    diagram,
-                    checkNotNull(renderer),
-                    checkNotNull(request),
-                    checkNotNull(target),
-                    mermaidPreview,
-                )
-                val label =
-                    if (sourceExpanded) R.string.conversation_mermaid_hide_source
-                    else R.string.conversation_mermaid_show_source
-                HorizontalDivider(color = colors.outlineVariant)
-                DisableSelection {
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .padding(start = 12.dp, end = 4.dp),
-                        contentAlignment = Alignment.CenterEnd,
-                    ) {
-                        OkouActionButton(
-                            label = stringResource(label),
-                            onClick = {
-                                if (!latestInteractive) return@OkouActionButton
-                                beforeResize?.invoke()
-                                animateSource = true
-                                sourceExpansion?.value = !sourceExpanded
-                            },
-                            modifier =
-                                Modifier.focusProperties { if (!interactive) canFocus = false },
-                            treatment = OkouActionTreatment.Text,
-                        )
-                    }
+    // A chart being drawn already has its frame, so the reply does not move when it arrives.
+    val framed = result == null || diagram != null
+    if (renderer != null && request != null && target != null && framed) {
+        ConversationDiagram(
+            bitmap = diagram,
+            renderer = renderer,
+            request = request,
+            target = target,
+            preview = mermaidPreview,
+            onCopySource = copy,
+            sourceExpanded = sourceExpanded || returning != null,
+            onToggleSource = {
+                if (latestInteractive) {
+                    beforeResize?.invoke()
+                    animateSource = true
+                    sourceExpansion?.value = !sourceExpanded
+                }
+            },
+            animateSource = animateSource,
+            modifier = modifier,
+        ) {
+            CodeText(
+                if (openFullCode == null) source.text else source.preview,
+                source.language,
+                colors.surface,
+                Modifier.fillMaxWidth()
+                    .pagerAwareHorizontalScroll(horizontal)
+                    .padding(vertical = OkouSpace.sm),
+                enabled = interactive,
+                findPath = path,
+            )
+            if (openFullCode != null && expandable) {
+                CodePreviewFooter(source.lineCount, focus, onFocus = {}) {
+                    if (!latestInteractive) return@CodePreviewFooter
+                    sourceExpansion?.value = true
+                    openFullCode(target, horizontal.value)
                 }
             }
-            val retainSource = { if (diagram == null) sourceExpansion?.value = true }
-            Column(
-                // Start measuring the animation with the diagram's source padding. Even
-                // snap() otherwise reuses the unpadded loading height for one frame.
-                Modifier.okouAnimateContentSize(
-                    enabled = diagram != null,
-                    animationSpec = if (animateSource) OkouMotion.transition() else snap(),
-                ),
-            ) {
-                if (result != null && diagram == null) {
-                    DisableSelection {
-                        Text(
-                            stringResource(R.string.conversation_mermaid_unavailable),
-                            Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp).semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                            color = colors.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-                if (diagram == null || sourceExpanded || returning != null) {
-                    CodeText(
-                        if (openFullCode == null) source.text else source.preview,
-                        source.language,
-                        background,
-                        Modifier.fillMaxWidth()
-                            .padding(
-                                start = 12.dp,
-                                top = if (diagram == null) 0.dp else 8.dp,
-                                end = 12.dp,
-                                bottom = 12.dp,
+        }
+        return
+    }
+    val retainSource = { sourceExpansion?.value = true }
+    Surface(
+        modifier.fillMaxWidth().conversationFrame().testTag("conversation_code_card"),
+        shape = RoundedCornerShape(OkouRadius.small),
+        color = background,
+        contentColor = colors.onSurface,
+        border = BorderStroke(OkouSpace.hairline, colors.outlineVariant),
+    ) {
+        Column {
+            ConversationCodeHeader(language, UiR.string.conversation_code_copy, copy)
+            if (result != null) {
+                DisableSelection {
+                    Text(
+                        stringResource(R.string.conversation_mermaid_unavailable),
+                        Modifier.padding(
+                                start = OkouSpace.md,
+                                end = OkouSpace.md,
+                                bottom = OkouSpace.sm,
                             )
-                            .pagerAwareHorizontalScroll(horizontal),
-                        enabled = interactive,
-                        onFocus = retainSource,
-                        findPath = path,
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
                     )
-                    if (
-                        openFullCode != null &&
-                            source.lineCount > ConversationCodePreviewLines &&
-                            target != null
-                    ) {
-                        CodePreviewFooter(source.lineCount, focus, retainSource) {
-                            if (!latestInteractive) return@CodePreviewFooter
-                            sourceExpansion?.value = true
-                            openFullCode(target, horizontal.value)
-                        }
-                    }
+                }
+            }
+            // The inset belongs to the scrolled text, so a long line runs to the card's edge.
+            CodeText(
+                if (openFullCode == null) source.text else source.preview,
+                source.language,
+                background,
+                Modifier.fillMaxWidth()
+                    .pagerAwareHorizontalScroll(horizontal)
+                    .padding(start = OkouSpace.md, end = OkouSpace.md, bottom = OkouSpace.md),
+                enabled = interactive,
+                onFocus = retainSource,
+                findPath = path,
+            )
+            if (openFullCode != null && expandable && target != null) {
+                CodePreviewFooter(source.lineCount, focus, retainSource) {
+                    if (!latestInteractive) return@CodePreviewFooter
+                    sourceExpansion?.value = true
+                    openFullCode(target, horizontal.value)
                 }
             }
         }
@@ -427,7 +434,7 @@ fun FullCodePage(
     }
     LaunchedEffect(expanded) { state.afterMove() }
     Surface(Modifier.fillMaxSize().testTag("conversation_full_code"), color = colors.surface) {
-        Column {
+        Column(Modifier.pageInsets()) {
             WorkspaceDetailTopBar(
                 title = stringResource(R.string.conversation_code_full),
                 modifier = Modifier.testTag("conversation_code_toolbar"),
@@ -462,7 +469,7 @@ fun FullCodePage(
             )
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (source != null) {
-                    Box(Modifier.fillMaxSize().verticalScroll(state.vertical)) {
+                    Box(Modifier.fillMaxSize().verticalScroll(state.vertical).pageBottomInset()) {
                         val display = remember(source.text) { codeDisplayText(source.text) }
                         CodeText(
                             source.text,
@@ -481,7 +488,7 @@ fun FullCodePage(
                 }
                 WorkspaceFeedbackHost(
                     feedback,
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                    Modifier.align(Alignment.BottomCenter).pageBottomInset().padding(bottom = 8.dp),
                 )
             }
         }
@@ -616,10 +623,13 @@ private fun CodeText(
                         ),
                 enabled = enabled,
                 readOnly = true,
+                // Web code: 85 % of the body size at a 1.45 line height.
                 textStyle =
-                    MaterialTheme.typography.bodyMedium.copy(
+                    MaterialTheme.typography.bodyLarge.copy(
                         color = colors.onSurface,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = OkouMonoFontFamily,
+                        fontSize = MaterialTheme.typography.bodyLarge.fontSize * 0.85f,
+                        lineHeight = 1.45.em,
                         textDirection = TextDirection.Ltr,
                         textAlign = TextAlign.Start,
                     ),
@@ -640,16 +650,94 @@ private fun copyConversationCode(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val copyJob = rememberConversationCopyJob()
+    val haptics = rememberOkouHaptics()
     val currentFeedback by rememberUpdatedState(feedback)
     return {
         copyJob.launch(scope) {
-            clipboard
-                .copyPlainTextWithFeedback(
+            val notice =
+                clipboard.copyPlainTextWithFeedback(
                     source,
                     UiR.string.conversation_code_copied,
                     UiR.string.conversation_code_copy_failed,
                 )
-                ?.let(currentFeedback)
+            if (notice?.isError != true) haptics(OkouHaptic.Success)
+            notice?.let(currentFeedback)
         }
     }
 }
+
+/**
+ * iOS `OkouCodeBlockStyle` header: the language, when the reply names one, in medium caption and
+ * muted ink 12dp from the leading edge, and a 16dp gray-600 copy glyph in a 48 × 32 slot that turns
+ * into a check for a moment after copying. The header is 32dp tall; Compose extends the slot's
+ * touch area to the 48dp minimum.
+ */
+@Composable
+internal fun ConversationCodeHeader(
+    label: String?,
+    @StringRes copyLabel: Int,
+    onCopy: (() -> Unit)?,
+) {
+    val colors = MaterialTheme.colorScheme
+    DisableSelection {
+        Row(
+            Modifier.fillMaxWidth()
+                .heightIn(min = OkouControl.codeHeaderHeight)
+                .padding(start = OkouSpace.md),
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label.orEmpty(),
+                Modifier.weight(1f),
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+            )
+            if (onCopy != null) ConversationCodeCopyButton(copyLabel, onCopy)
+        }
+    }
+}
+
+@Composable
+internal fun ConversationCodeCopyButton(@StringRes label: Int, onCopy: () -> Unit) {
+    var copiedAt by remember { mutableStateOf<Long?>(null) }
+    copiedAt?.let { stamp ->
+        LaunchedEffect(stamp) {
+            delay(CodeCopyConfirmationMillis)
+            copiedAt = null
+        }
+    }
+    val glyph =
+        if (copiedAt != null) UiR.drawable.okou_ic_check else UiR.drawable.okou_ic_content_copy
+    val slot =
+        Modifier.size(width = OkouControl.minimumTarget, height = OkouControl.codeHeaderHeight)
+    val interactive = LocalDestinationInteractive.current
+    val description = stringResource(label)
+    Box(
+        if (interactive) {
+            slot
+                .clickable(
+                    interactionSource = null,
+                    indication = ripple(bounded = false, radius = OkouControl.codeHeaderHeight / 2),
+                    role = Role.Button,
+                ) {
+                    copiedAt = System.nanoTime()
+                    onCopy()
+                }
+                .semantics { contentDescription = description }
+        } else {
+            // Passive pages keep the glyph in its slot without exposing the action.
+            slot
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(glyph),
+            contentDescription = null,
+            modifier = Modifier.size(OkouIconSize.inline),
+            tint = LocalOkouColors.current.placeholder,
+        )
+    }
+}
+
+private const val CodeCopyConfirmationMillis = 1_500L

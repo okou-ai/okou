@@ -1,5 +1,7 @@
 package ai.okou.android
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
@@ -37,6 +39,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     private val motion = TestMotionDurationScale()
+
     override val composeConfig = ComposeUiTestConfig(motion)
 
     @Test
@@ -289,8 +292,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun wideArtifactSourceChatKeepsBackControlWhileExiting() {
         openHubSummary()
-        awaitSource()
-        tag("artifact_source_conversation").performClick()
+        openSource()
         val backToPreview = desc("Back to artifact preview").assertIsDisplayed()
 
         duringExit(trigger = { backToPreview.performClick() }) {
@@ -333,15 +335,16 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun phoneHubArtifactKeepsPreviewAndScopeTitleWhileExiting() {
+    fun phoneHubArtifactKeepsPreviewAndTitleWhileExiting() {
         val fixture = openHubSummary(filter = "Files")
         val body = fixture.summaryBody.lineSequence().first().substringAfter(". ")
         awaitText(body, partial = true)
-        tag("artifact_preview_scope_title").assertTextEquals("Files")
+        tag("artifact_preview_title").assertTextEquals(fixture.summary.title)
 
         duringExit(trigger = { desc("Back to artifacts").performClick() }) {
             text(body, substring = true, useUnmergedTree = true).assertExists()
-            tag("artifact_preview_scope_title", useUnmergedTree = true).assertTextEquals("Files")
+            tag("artifact_preview_title", useUnmergedTree = true)
+                .assertTextEquals(fixture.summary.title)
         }
         text(fixture.summary.title).assertIsDisplayed()
     }
@@ -370,7 +373,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         }
         awaitText("Section 1: launch readiness note", partial = true)
         val scroll =
-            node(
+            compose.onNode(
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
                     hasAnyDescendant(hasTestTag("artifact_preview_surface")),
             )
@@ -380,8 +383,8 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         val scrolledOffset = scrollOffset()
         assertTrue("Expected artifact preview to scroll, saw $scrolledOffset", scrolledOffset > 0f)
 
-        tag("artifact_source_conversation").performClick()
-        waitTag("conversation")
+        openSource()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
         desc("Back to artifact preview").performClick()
         awaitText("Section 1: launch readiness note", partial = true)
         assertEquals(scrolledOffset, scrollOffset(), 1f)

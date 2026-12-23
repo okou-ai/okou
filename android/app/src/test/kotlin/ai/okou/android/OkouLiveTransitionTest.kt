@@ -25,7 +25,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
@@ -177,7 +176,6 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     @Test
     fun inactiveArtifactReturnFocusDefersUntilLayerBecomesInteractive() {
         var toolbarRestored = 0
-        var previewRestored = 0
         val source = ArtifactSourceChat(id = "source-chat", title = "Source chat")
         val preview =
             ArtifactPreviewState("art-1", ArtifactItem("art-1", "Summary", ArtifactKind.File, null))
@@ -197,28 +195,15 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                     restoreSourceFocus = toolbarRestored == 0,
                     onSourceFocusRestored = { toolbarRestored++ },
                 )
-                ArtifactPreview(
-                    ViewerMediaSource.Artifact(preview, model = null),
-                    rememberScrollState(),
-                    wide = false,
-                    sourceChat = source,
-                    restoreSourceFocus = previewRestored == 0,
-                    onSourceFocusRestored = { previewRestored++ },
-                    onSource = {},
-                    chrome = ViewerPageChrome(),
-                    onBrowserLaunchFailure = null,
-                )
             }
         }
         drag()
         compose.runOnIdle {
             assertEquals(0, toolbarRestored)
-            assertEquals(0, previewRestored)
         }
         commitBack()
         compose.runOnIdle {
             assertEquals(1, toolbarRestored)
-            assertEquals(1, previewRestored)
         }
     }
 

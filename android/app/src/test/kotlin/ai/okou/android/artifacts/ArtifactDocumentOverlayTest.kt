@@ -325,12 +325,7 @@ class ArtifactDocumentOverlayTest {
                                 source = ViewerMediaSource.Artifact(preview, model = null),
                                 position = rememberScrollState(),
                                 wide = false,
-                                sourceChat = null,
-                                restoreSourceFocus = false,
-                                onSourceFocusRestored = {},
-                                onSource = {},
                                 chrome = ViewerPageChrome(),
-                                onBrowserLaunchFailure = null,
                                 active = interactive,
                                 documentActions = actions,
                             )

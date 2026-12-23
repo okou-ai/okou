@@ -769,7 +769,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                 for (tagName in
                     listOf(
                         "message_body_user-1",
-                        "markdown_table",
                         "inline_image_wrap",
                     )) {
                     tag(tagName).pixels().assertHasColor(containerHigh, tagName)

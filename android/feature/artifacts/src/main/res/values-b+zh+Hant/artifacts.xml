@@ -189,4 +189,10 @@
     <string name="artifact_table_sorted_ascending">已遞增排序</string>
     <string name="artifact_table_sorted_descending">已遞減排序</string>
     <string name="artifact_table_not_sorted">未排序</string>
+    <string name="artifact_details">詳細資料</string>
+    <string name="artifact_details_kind">類型</string>
+    <string name="artifact_details_created">建立時間</string>
+    <string name="artifact_details_access">存取權限</string>
+    <string name="artifact_details_source">來源對話</string>
+    <string name="artifact_website_no_cover">此網站沒有可用的預覽</string>
 </resources>

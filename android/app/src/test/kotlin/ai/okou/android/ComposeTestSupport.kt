@@ -50,6 +50,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -359,6 +360,22 @@ internal fun PixelMap.countColor(expected: Color, tolerance: Float = 0.02f): Int
         }
     }
     return matches
+}
+
+/** A table's copy is an accessibility action on the table itself, not a button of its own. */
+internal val hasTableCopy: SemanticsMatcher =
+    SemanticsMatcher("has the Copy table action") { node ->
+        node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any {
+            it.label == "Copy table"
+        }
+    }
+
+internal fun SemanticsNodeInteraction.copyTable() {
+    val action =
+        fetchSemanticsNode().config[SemanticsActions.CustomActions].single {
+            it.label == "Copy table"
+        }
+    check(action.action())
 }
 
 private const val FOCUS_OUTLINE_COLOR_TOLERANCE = 1.01f / 255f

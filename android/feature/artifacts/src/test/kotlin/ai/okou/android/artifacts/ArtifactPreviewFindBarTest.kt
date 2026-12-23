@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.resolvePalette
 import android.content.ClipboardManager
@@ -229,7 +230,7 @@ class ArtifactPreviewFindBarTest {
                                 onSave = null,
                                 onShare = null,
                                 onSource = null,
-                                scopeTitle = "Artifacts",
+                                title = "Artifacts",
                                 imageActions = false,
                                 onFind = onFind,
                             )
@@ -576,6 +577,7 @@ class ArtifactPreviewFindBarTest {
                 copyText = source,
             )
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val okou = okouColors(dark = false)
         val controller =
             renderTextFindPreview(
                 pageKey = "code-shared-find",
@@ -616,7 +618,7 @@ class ArtifactPreviewFindBarTest {
         )
         assertTrue(
             highlighted.any {
-                it.item.background == colors.primary && it.item.color == colors.onPrimary
+                it.item.background == okou.primaryAction && it.item.color == okou.onPrimaryAction
             },
         )
         assertTrue(
@@ -636,14 +638,14 @@ class ArtifactPreviewFindBarTest {
         val retargeted = textLayoutOf(codeNode).layoutInput.text
         val activeSpan =
             retargeted.spanStyles.single {
-                it.item.background == colors.primary && it.item.color == colors.onPrimary
+                it.item.background == okou.primaryAction && it.item.color == okou.onPrimaryAction
             }
         assertEquals("keepSyntax", retargeted.text.substring(activeSpan.start, activeSpan.end))
 
         compose.runOnIdle { controller.close() }
         compose.waitUntil(5_000) {
             textLayoutOf(codeNode).layoutInput.text.spanStyles.none {
-                it.item.background == colors.primary ||
+                it.item.background == okou.primaryAction ||
                     it.item.background == colors.secondaryContainer
             }
         }
@@ -668,7 +670,7 @@ class ArtifactPreviewFindBarTest {
                     (0 until 1_010).joinToString("\n") { "line $it bulk" } +
                     "\nbottomNeedle",
             )
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val okou = okouColors(dark = false)
         val controller =
             renderFindPreview(pageKey = "plain-shared-find") { find ->
                 scrollState = rememberScrollState()
@@ -700,7 +702,7 @@ class ArtifactPreviewFindBarTest {
         val textAfterReplace = textLayoutOf(plainNode).layoutInput.text
         val activeSpan =
             textAfterReplace.spanStyles.single {
-                it.item.background == colors.primary && it.item.color == colors.onPrimary
+                it.item.background == okou.primaryAction && it.item.color == okou.onPrimaryAction
             }
         assertEquals(
             "topNeedle",

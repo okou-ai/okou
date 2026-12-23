@@ -88,7 +88,6 @@
     <string name="chat_project_delete_rejected">Impossible de supprimer le projet.</string>
     <string name="chat_row_action_rejected_named">Impossible de terminer «\u00A0%1$s\u00A0».</string>
     <string name="chat_row_action_offline_named">Impossible de terminer «\u00A0%1$s\u00A0». Vérifiez votre connexion, puis réessayez.</string>
-    <string name="inline_image_loading_short">Chargement</string>
     <string name="inline_image_no_thumbnail">Miniature indisponible</string>
     <string name="inline_image_view_original">Voir l’original</string>
     <string name="inline_image_open_link">Ouvrir le lien</string>

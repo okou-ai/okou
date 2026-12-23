@@ -1,12 +1,12 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ContentReadFailure
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.api.retryAfter
 import ai.okou.android.core.media.R
 import ai.okou.android.openWebLink
+import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
@@ -184,7 +184,7 @@ fun PresentationViewerPage(
             Modifier.semantics { contentDescription = label }
         }
 
-    Box(modifier.fillMaxSize().then(pagingModifier)) {
+    Box(modifier.fillMaxSize().pageBottomInset().then(pagingModifier)) {
         BoxWithConstraints(
             Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface)
@@ -204,14 +204,22 @@ fun PresentationViewerPage(
                             skeletonAnimationScale = skeletonAnimationScale,
                             active = active && rememberDestinationResumed(),
                             onVisibilityChanged = { documentVisible = it },
+                            recovery = chrome.recovery,
                         )
                     }
                 problem != null ->
-                    ContentReadFailure(problem.previewLabel(), Modifier.fillMaxSize())
-                source.unsupported ->
-                    ContentReadFailure(
-                        R.string.artifact_preview_unsupported,
+                    ViewerReadFailure(
+                        problem.previewLabel(),
+                        chrome.recovery,
                         Modifier.fillMaxSize(),
+                        canRetry = problem.canRetry,
+                    )
+                source.unsupported ->
+                    ViewerReadFailure(
+                        R.string.artifact_preview_unsupported,
+                        chrome.recovery,
+                        Modifier.fillMaxSize(),
+                        canRetry = false,
                     )
                 showLoading ->
                     ViewerLoadingSkeleton(
@@ -242,6 +250,7 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
     skeletonAnimationScale: Float,
     active: Boolean,
     onVisibilityChanged: (Boolean) -> Unit,
+    recovery: ViewerRecovery,
 ) {
     var currentRead by remember { mutableStateOf(content) }
     var usedRetries by remember(currentRead) { mutableIntStateOf(0) }
@@ -334,7 +343,12 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
                 }
             }
             failure != null ->
-                ContentReadFailure(failure.problem.previewLabel(), Modifier.fillMaxSize())
+                ViewerReadFailure(
+                    failure.problem.previewLabel(),
+                    recovery,
+                    Modifier.fillMaxSize(),
+                    canRetry = failure.problem.canRetry,
+                )
         }
         if (failure == null || retryDelay != null) {
             when {
@@ -347,7 +361,12 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
                         tag = "artifact_preview_loading",
                     )
                 pendingProblem != null ->
-                    ContentReadFailure(pendingProblem.previewLabel(), Modifier.fillMaxSize())
+                    ViewerReadFailure(
+                        pendingProblem.previewLabel(),
+                        recovery,
+                        Modifier.fillMaxSize(),
+                        canRetry = pendingProblem.canRetry,
+                    )
             }
         }
     }

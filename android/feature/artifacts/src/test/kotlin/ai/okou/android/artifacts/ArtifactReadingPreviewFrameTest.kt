@@ -3,7 +3,6 @@ package ai.okou.android.artifacts
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.core.media.R as MediaR
-import ai.okou.android.core.ui.R as UiR
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.SnackbarHostState
@@ -52,12 +51,6 @@ class ArtifactReadingPreviewFrameTest {
             OkouTheme(dark = false) {
                 CompositionLocalProvider(LocalDestinationInteractive provides true) {
                     ArtifactReadingPreviewFrame(
-                        header =
-                            ArtifactReadingPreviewHeader(
-                                UiR.drawable.okou_ic_description,
-                                "Release Notes",
-                                "Document",
-                            ),
                         wide = false,
                         saveResult = saveResult.value,
                         sharing = sharing.value,

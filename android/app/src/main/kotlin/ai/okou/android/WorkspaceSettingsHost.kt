@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.ChatManagement
 import ai.okou.android.chat.ChatManagementPanel
@@ -242,9 +241,7 @@ internal fun WorkspaceTwoPaneHost(
                     (!hub.workspaceSearchOpen && frame.target != WorkspaceTarget.List) ||
                     (models.chats != null && listWidth != null),
             hubDetail = hub.phoneHubDetailVisible,
-            hubImagePreview =
-                hub.activeHubDetailKind == HubDetailKind.Artifact &&
-                    frame.openingHubMode == ArtifactPreviewMode.Image,
+            hubPreview = hub.activeHubDetailKind == HubDetailKind.Artifact,
             composerKey = session.activeComposerKey,
             showingFullCode = codeVisit != null,
             animateNavigation = frame.animateNavigation,

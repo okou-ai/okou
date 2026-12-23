@@ -2544,7 +2544,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
     fun openingAnotherArtifactSourceKeepsItsOwnPreviewReturn() {
         val fixture = openWorkflowDraftFromArtifactSource()
         openArtifactFromWorkspaceSearch("launch site", fixture.site.title)
-        awaitTag("artifact_source_conversation").performClick()
+        openArtifactSource()
         desc("Back to artifact preview").performClick()
         waitForArtifactPreview(fixture.site.title)
         desc("Back to artifacts").performClick()
@@ -2555,7 +2555,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         val fixture = ArtifactApiFixture(app.fixture.chats).also { it.install() }
         app.gate.countDown()
         openArtifactFromWorkspaceSearch("launch summary", fixture.summary.title)
-        awaitTag("artifact_source_conversation").performClick()
+        openArtifactSource()
         waitForWorkflowTrigger().performClick()
         val use = hasTestTag("workflow_use") and isEnabled()
         waitExists(use)
@@ -2570,6 +2570,17 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         tag("chat_search_query").performTextReplacement(query)
         awaitText(title).performClick()
         waitForArtifactPreview(title)
+    }
+
+    private fun openArtifactSource() {
+        val source = hasText("View source conversation")
+        val menu =
+            hasContentDescription("More actions") and
+                hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
+        waitExists(menu)
+        node(menu).performClick()
+        waitExists(source)
+        node(source).performClick()
     }
 
     private fun waitForArtifactPreview(title: String) =

@@ -33,6 +33,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -174,12 +175,42 @@ class ImageViewerPagerContainmentTest {
         val page1Bitmap = testBitmap()
         lateinit var latestSettlement: PagerSettlement
 
-        renderImagePager(pager, onSettlement = { latestSettlement = it }) { index ->
-            if (index == 0) page0Bitmap to "First image" else page1Bitmap to "Second image"
+        compose.setContent {
+            MaterialTheme {
+                val settlement = rememberPagerSettlement(pager)
+                latestSettlement = settlement
+                Box(Modifier.size(360.dp, 500.dp)) {
+                    ImageViewerGroup(
+                        pager = pager,
+                        wide = false,
+                        activeUnavailable = false,
+                        keepNeighbors = true,
+                        settlement = settlement,
+                        toolbar = { _, _ -> },
+                    ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
+                        val active = index == settlement.settledPage
+                        ImageViewerPage(
+                            source =
+                                MediaImageSource(
+                                    fallbackBitmap = if (index == 0) page0Bitmap else page1Bitmap,
+                                ),
+                            description = if (index == 0) "First image" else "Second image",
+                            zoom = zoom,
+                            viewer = viewer,
+                            modifier = modifier,
+                            animationScale = animationScale,
+                            pagingFocus =
+                                ViewerPagingFocus(actions = pagingActions, focusForPaging = active),
+                        )
+                    }
+                }
+            }
         }
 
         compose.waitForIdle()
-        withManualClock {
+        compose.onNodeWithTag("artifact_preview_count").assertTextEquals("1 / 2")
+        compose.mainClock.autoAdvance = false
+        try {
             compose.onNodeWithTag("image_viewer_pager").performTouchInput {
                 swipeLeft(startX = width * 0.85f, endX = width * 0.45f, durationMillis = 60L)
             }
@@ -189,7 +220,7 @@ class ImageViewerPagerContainmentTest {
             assertTrue("Expected pager to be mid-fling", pager.isScrollInProgress)
             assertTrue(
                 "Expected non-zero offset mid-fling",
-                abs(pager.currentPageOffsetFraction) > 0.01f,
+                kotlin.math.abs(pager.currentPageOffsetFraction) > 0.01f,
             )
             assertFalse(
                 "Expected settlement to stay unsettled mid-fling",
@@ -202,11 +233,14 @@ class ImageViewerPagerContainmentTest {
             page0Bitmap = testBitmap()
             compose.mainClock.advanceTimeByFrame()
             compose.mainClock.advanceTimeBy(16L)
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
         compose.waitForIdle()
 
         assertEquals(1, pager.currentPage)
         assertEquals(1, pager.settledPage)
+        compose.onNodeWithTag("artifact_preview_count").assertTextEquals("2 / 2")
         compose
             .onNode(
                 hasTestTag("artifact_image_transform") and hasContentDescription("Second image"),

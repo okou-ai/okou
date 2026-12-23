@@ -33,7 +33,6 @@ import ai.okou.android.chat.rememberComposerSuggestionPickerState
 import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorDirectorySkeleton
 import ai.okou.android.connectors.ConnectorUiState
-import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
@@ -166,7 +165,7 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
                         Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
                     }
                     IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
-                        Icon(painterResource(MediaR.drawable.okou_ic_more_vert), "Action two")
+                        Icon(painterResource(UiR.drawable.okou_ic_more_vert), "Action two")
                     }
                 },
             )

@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.chat.ChatChanges
@@ -436,18 +435,15 @@ internal class WorkspaceBackStackTransitionsTest {
             linkReturnPage(
                 external,
                 externalId = { "https://img.example/1.png" },
-                kind = { _, _ -> ArtifactKind.Image },
             )
                 as WorkspaceDetailPage.InlineArtifact
         assertEquals("https://img.example/1.png", resolvedExt.link)
-        assertTrue(resolvedExt.opensImage)
 
         val mermaid = linkReturn(artifact = MermaidChatImageSource)
         assertNull(
             linkReturnPage(
                 mermaid,
                 activeLink = { MermaidChatImageSource },
-                kind = { _, _ -> ArtifactKind.Image },
             ),
         )
         val visit =
@@ -528,7 +524,6 @@ internal class WorkspaceBackStackTransitionsTest {
                 if (inline) "artifact://1" else null,
                 if (inline) "chat-1" else null,
                 null,
-                false,
                 if (inline) draft else null,
                 missing,
                 resId,
@@ -862,7 +857,6 @@ internal class WorkspaceBackStackTransitionsTest {
         hasArtifacts: Boolean = true,
         externalId: () -> String? = { null },
         activeLink: () -> String? = { null },
-        kind: (String, String) -> ArtifactKind? = { _, _ -> null },
     ) =
         resolveLinkReturnPage(
             entry,
@@ -872,7 +866,6 @@ internal class WorkspaceBackStackTransitionsTest {
             true,
             externalId,
             activeLink,
-            kind,
             mainPage,
         )
 

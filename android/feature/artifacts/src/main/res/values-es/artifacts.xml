@@ -205,4 +205,10 @@
     <string name="artifact_table_sorted_ascending">Ordenado de forma ascendente</string>
     <string name="artifact_table_sorted_descending">Ordenado de forma descendente</string>
     <string name="artifact_table_not_sorted">Sin ordenar</string>
+    <string name="artifact_details">Detalles</string>
+    <string name="artifact_details_kind">Tipo</string>
+    <string name="artifact_details_created">Creado</string>
+    <string name="artifact_details_access">Acceso</string>
+    <string name="artifact_details_source">Conversación de origen</string>
+    <string name="artifact_website_no_cover">No hay vista previa disponible para este sitio web</string>
 </resources>

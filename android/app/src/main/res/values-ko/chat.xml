@@ -88,7 +88,6 @@
     <string name="chat_project_delete_rejected">프로젝트를 삭제할 수 없어요.</string>
     <string name="chat_row_action_rejected_named">‘%1$s’을 완료하지 못했습니다.</string>
     <string name="chat_row_action_offline_named">‘%1$s’을 완료하지 못했습니다. 연결을 확인한 후 다시 시도하세요.</string>
-    <string name="inline_image_loading_short">불러오는 중</string>
     <string name="inline_image_no_thumbnail">미리 보기 이미지를 사용할 수 없음</string>
     <string name="inline_image_view_original">원본 보기</string>
     <string name="inline_image_open_link">링크 열기</string>

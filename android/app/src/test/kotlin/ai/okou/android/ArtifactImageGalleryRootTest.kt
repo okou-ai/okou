@@ -279,15 +279,15 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         awaitText(fixture.image.title)
         text(fixture.galleryImages.first().title).assertDoesNotExist()
         text(fixture.image.title).performClick()
-        val heading = tag("artifact_preview_scope_title")
+        val heading = tag("artifact_preview_title")
         awaitImage(fixture.image.title)
-        heading.assertTextEquals("Images")
+        heading.assertTextEquals(fixture.image.title)
         pageTo(fixture.galleryImages.last().title)
-        heading.assertTextEquals("Images")
+        heading.assertTextEquals(fixture.galleryImages.last().title)
         openSourceFromImageActions()
         desc("Back to artifact preview").performClick()
         awaitImage(fixture.galleryImages.last().title)
-        heading.assertTextEquals("Images")
+        heading.assertTextEquals(fixture.galleryImages.last().title)
         desc("Image actions").assertIsNotFocused()
         desc("Back to artifacts").performClick()
         text(fixture.image.title).assertIsDisplayed()
@@ -347,7 +347,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = installGallery()
         val fileBackedImage = fixture.galleryImages.first()
         openHubItem(fileBackedImage.title, filter = "Files", awaitImg = true)
-        tag("artifact_preview_scope_title").assertTextEquals("Files")
+        tag("artifact_preview_title").assertTextEquals(fileBackedImage.title)
         desc("Back to artifacts").performClick()
         assertArtifactFilterSelected("Files")
         text(fileBackedImage.title).assertIsDisplayed()
@@ -358,10 +358,10 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = installGallery()
         val (first, last) = fixture.galleryImages
         openChatResources(fixture, first.title, awaitImg = true)
-        val heading = tag("artifact_preview_scope_title").assertTextEquals("Chat resources")
+        val heading = tag("artifact_preview_title").assertTextEquals(first.title)
         pageTo(fixture.slides.title, image = false)
         pageTo(last.title)
-        heading.assertTextEquals("Chat resources")
+        heading.assertTextEquals(last.title)
         backToResources()
         text(first.title).assertIsDisplayed().assertIsNotFocused()
     }
@@ -503,10 +503,10 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val first = fixture.galleryImages.first()
         clickAfter(first.title)
         awaitImage(first.title)
-        val heading = tag("artifact_preview_scope_title").assertTextEquals("Artifacts")
+        val heading = tag("artifact_preview_title").assertTextEquals(first.title)
         pageTo(fixture.slides.title, image = false)
         pageTo(fixture.image.title)
-        heading.assertTextEquals("Artifacts")
+        heading.assertTextEquals(fixture.image.title)
         desc("Back to artifacts").performClick()
         query.assertTextContains("Launch")
         scope.assertIsSelected()
@@ -534,7 +534,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             val current = hasContentDescription(fixture.checklist.title)
             waitExists(current)
             awaitText("Check the release notes", partial = true)
-            val heading = tag("artifact_preview_scope_title").assertTextEquals("Artifacts")
+            val heading = tag("artifact_preview_title").assertTextEquals(fixture.checklist.title)
             waitIdle { requests.size >= 2 }
             assertEquals(
                 setOf("/artifact-bytes/checklist", "/artifact-bytes/summary"),
@@ -547,7 +547,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 moveBy(Offset(-width * 0.35f, 0f))
             }
             compose.onNode(current).assertIsDisplayed()
-            heading.assertTextEquals("Artifacts")
+            // The bar belongs to the settled page too.
+            heading.assertTextEquals(fixture.checklist.title)
             releaseSummary.countDown()
             waitIdle {
                 model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text
@@ -568,6 +569,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             }
             assertSame(prepared, model.observePreview(fixture.summary.id).value?.content)
             desc("Copy code").assertIsDisplayed()
+            heading.assertTextEquals(fixture.summary.title)
             assertEquals(1, requests.count { it == "/artifact-bytes/summary" })
         }
     }

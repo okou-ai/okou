@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.SettingsSheet
 import ai.okou.android.chat.CodeIconButton
 import ai.okou.android.core.ui.R as UiR
@@ -49,7 +50,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -204,7 +204,7 @@ internal fun StructureRows(
         ) {
             val codeStyle =
                 MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = OkouMonoFontFamily,
                     textDirection = TextDirection.Ltr,
                 )
             Text(node.path, style = codeStyle)
@@ -307,7 +307,7 @@ private fun StructureRow(
             onTextLayout = { if (matchOffset != null) layout.value = it },
             style =
                 MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = OkouMonoFontFamily,
                     textDirection = TextDirection.Ltr,
                 ),
             maxLines = if (matchOffset != null) Int.MAX_VALUE else 3,

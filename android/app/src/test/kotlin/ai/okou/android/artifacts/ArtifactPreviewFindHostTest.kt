@@ -248,7 +248,7 @@ class ArtifactPreviewFindHostTest {
             )
             .performClick()
         waitText(str(MediaR.string.artifact_save))
-        compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(str(MediaR.string.artifact_share_file)).assertExists()
     }
 
     private fun assertArchiveExportWithoutOpen() {

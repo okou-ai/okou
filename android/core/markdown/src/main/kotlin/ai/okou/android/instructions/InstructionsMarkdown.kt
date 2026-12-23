@@ -1,5 +1,6 @@
 package ai.okou.android.instructions
 
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.chat.CachedCjkMarkdownParsers
 import ai.okou.android.chat.conversationMarkdownStrikethroughExtension
 import ai.okou.android.chat.conversationMarkdownTaskListExtension
@@ -12,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -68,7 +68,7 @@ fun styleInstructionsMarkdown(
     typography: Typography = defaultInstructionsTypography,
 ): AnnotatedString = buildAnnotatedString {
     append(source)
-    val code = SpanStyle(fontFamily = FontFamily.Monospace)
+    val code = SpanStyle(fontFamily = OkouMonoFontFamily)
     val emphasis = SpanStyle(fontStyle = FontStyle.Italic)
     val bold = SpanStyle(fontWeight = FontWeight.Bold)
     val strikethrough = SpanStyle(textDecoration = TextDecoration.LineThrough)

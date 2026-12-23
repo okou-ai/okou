@@ -11,12 +11,15 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -96,6 +99,9 @@ internal abstract class InlineImageRootTestFixture : ArtifactCatalogRootTestFixt
     protected fun currentThumbnail(source: String) = compose.runOnIdle {
         ready.chatArtifacts.inlineImages.thumbnail(CHAT_PERSONAL, source)
     }
+
+    protected fun awaitOne(matcher: SemanticsMatcher, timeoutMs: Long = 8_000) =
+        waitExists(matcher, timeoutMs)
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -146,16 +152,20 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun failedThumbnailDecodeShowsTheOriginalActionInsideTheSameFrame() {
+    fun failedThumbnailDecodeKeepsTheFrameAndOpensTheOriginal() {
         val fixture = installInlineImage(configure = { invalidReadyThumbnail = true })
         val fallback = noThumbnailImage(fixture.readyAlt)
-        waitExists(fallback)
-        val frame = node(fallback).bounds()
-        assertEquals(240.dp, frame.width)
-        assertEquals(216.dp, frame.height)
-        text("View original", useUnmergedTree = true).assertIsDisplayed()
-        node(fallback).performClick()
-        waitExists(viewerImage(fixture.readyAlt))
+        awaitOne(fallback)
+        val frame = compose.onNode(fallback).getUnclippedBoundsInRoot()
+        assertEquals(200.dp, frame.width)
+        assertEquals(180.dp, frame.height)
+        // The frame shows the picture glyph alone; its state and action are for TalkBack.
+        compose
+            .onNodeWithTag("inline_image_placeholder", useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.onNodeWithText("View original", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNode(fallback).performClick()
+        awaitOne(viewerImage(fixture.readyAlt))
         awaitOriginalRequest(fixture)
     }
 
@@ -196,8 +206,8 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val image = hasContentDescription(fixture.readyAlt)
         waitAny(loadedImage(fixture.readyAlt))
         val frame = node(image).bounds()
-        assertEquals(240.dp, frame.width)
-        assertEquals(216.dp, frame.height)
+        assertEquals(200.dp, frame.width)
+        assertEquals(180.dp, frame.height)
         assertEquals(listOf(fixture.readyReference), fixture.references.toList())
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
         assertTrue(fixture.originals.isEmpty())
@@ -210,7 +220,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
             node(image).assertIsDisplayed().performClick()
             waitExists(viewer)
             node(viewer).assertIsDisplayed()
-            tag("artifact_preview_scope_title").assertTextEquals("Reply content")
+            tag("artifact_preview_title").assertIsDisplayed()
             assertTrue(fixture.originals.isEmpty())
         }
         awaitOriginalRequest(fixture)
@@ -245,12 +255,12 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
                 .trimIndent()
         }
         val first = hasContentDescription("First chart") and hasClickAction()
-        waitExists(first)
-        node(first).performClick()
-        val pager = tag("image_viewer_pager")
+        awaitOne(first)
+        compose.onNode(first).performClick()
+        val pager = compose.onNodeWithTag("image_viewer_pager")
         fun awaitImage(name: String) {
-            waitExists(viewerImage(name))
-            tag("artifact_preview_scope_title").assertTextEquals("Reply content")
+            awaitOne(viewerImage(name))
+            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
         }
         awaitImage("First chart")
         pager.performTouchInput { swipeLeft() }
@@ -258,13 +268,14 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         pager.performTouchInput { swipeLeft() }
         awaitImage("Table chart")
         back()
-        waitExists(first and isFocused())
+        awaitOne(first and isFocused())
 
         val card = hasText("List chart") and hasClickAction()
-        node(card).performScrollTo().performClick()
+        compose.onNode(card).performScrollTo().performClick()
         awaitImage("List chart")
         val actions =
-            node(viewerImage("List chart"))
+            compose
+                .onNode(viewerImage("List chart"))
                 .fetchSemanticsNode()
                 .config[SemanticsActions.CustomActions]
         assertTrue(
@@ -274,13 +285,13 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         compose.runOnIdle { assertTrue(previousAction.action()) }
         awaitImage("First chart")
         back()
-        waitExists(card and isFocused())
+        awaitOne(card and isFocused())
 
         val last = hasContentDescription("Table chart") and hasClickAction()
-        node(last).performScrollTo().performClick()
+        compose.onNode(last).performScrollTo().performClick()
         awaitImage("Table chart")
         back()
-        waitExists(last and isFocused())
+        awaitOne(last and isFocused())
     }
 
     @Test
@@ -420,7 +431,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         fixture.deniedExternalFilename = filename
         node(loaded).performClick()
         waitExists(viewerImage(filename))
-        tag("artifact_preview_title").assertDoesNotExist()
+        tag("artifact_preview_title").assertTextEquals(filename)
         back()
         waitExists(loaded)
         assertEquals(frame, node(loaded).bounds())
@@ -431,6 +442,9 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     }
 
     @Test
+    // At phone width the table's image column stays narrower than the 200dp standalone tile, so
+    // the two placements request different thumbnail sizes.
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun differentExternalThumbnailSizesReuseTheSamePersistentBytes() {
         val filename = "shared-evidence.png"
         val url = app.fixture.server.url("/inline-thumbnail/$filename")
@@ -553,9 +567,12 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     @Config(qualifiers = "en-rUS-w360dp-h890dp")
     fun keepsLinkedImagesInsideTheirScrollableTableCell() {
         val fixture = installInlineImage {
+            // A long word holds its column at the widest floor, which takes the table past the
+            // page.
+            val source = "staging-baseline-".repeat(20)
             "| Evidence | Note | Source | Owner |\n| --- | --- | --- | --- |\n" +
                 "| [![$readyAlt](/artifacts/$readyReference)]" +
-                "(https://example.com/report) | Passed | Staging | Mei |"
+                "(https://example.com/report) | Passed | $source | Mei |"
         }
         val loaded = loadedImage(fixture.readyAlt)
         waitAny(loaded)

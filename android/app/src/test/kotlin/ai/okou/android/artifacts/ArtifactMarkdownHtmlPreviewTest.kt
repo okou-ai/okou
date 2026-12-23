@@ -7,7 +7,6 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.InlineImageFixture
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ArtifactMarkdownDocument
@@ -22,9 +21,9 @@ import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.startChatWebView
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.own
 import ai.okou.android.releaseLatches
-import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.textLayoutResult
@@ -142,12 +141,7 @@ class ArtifactMarkdownHtmlPreviewTest {
             source = ViewerMediaSource.Artifact(preview, model = null),
             position = position,
             wide = false,
-            sourceChat = null,
-            restoreSourceFocus = false,
-            onSourceFocusRestored = {},
-            onSource = {},
             chrome = ViewerPageChrome(),
-            onBrowserLaunchFailure = null,
             active = active,
             paging = paging,
         )
@@ -655,7 +649,6 @@ class ArtifactMarkdownHtmlPreviewTest {
                             wideDetailInset = false,
                         ) {}
                         ArtifactReadingPreviewFrame(
-                            header = null,
                             wide = false,
                             saveResult = null,
                             sharing = false,
@@ -683,13 +676,14 @@ class ArtifactMarkdownHtmlPreviewTest {
 
     private fun expectVisibleHit(counter: String, target: SemanticsNodeInteraction) {
         waitText(counter)
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
+        val colors = okouColors(dark = true)
         compose.waitUntil(5_000) {
             val layout = target.textLayoutResult()
             val text = layout.layoutInput.text
             val active =
                 text.spanStyles.lastOrNull {
-                    it.item.background == colors.primary && it.item.color == colors.onPrimary
+                    it.item.background == colors.primaryAction &&
+                        it.item.color == colors.onPrimaryAction
                 } ?: return@waitUntil false
             assertTrue(
                 text.text.substring(active.start, active.end).equals("hit", ignoreCase = true),

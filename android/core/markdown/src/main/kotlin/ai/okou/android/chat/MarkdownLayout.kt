@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -26,11 +27,17 @@ fun <Input, Layout> rememberCurrentMarkdownLayout(
 ): Pair<Layout, Boolean> {
     var rendered by remember { mutableStateOf(input to render(input)) }
     val onBeforeUpdate by rememberUpdatedState(beforeUpdate)
-    LaunchedEffect(input) {
-        if (rendered.first == input) return@LaunchedEffect
-        val layout = withContext(Dispatchers.Default) { render(input) }
-        onBeforeUpdate?.invoke()
-        rendered = input to layout
+    val latest by rememberUpdatedState(input to render)
+    LaunchedEffect(Unit) {
+        // A parse that has started always lands, then the newest input is next. Cancelling it for
+        // each streamed update would hold the reply still until the stream paused.
+        snapshotFlow { latest }
+            .collect { (next, renderNext) ->
+                if (rendered.first == next) return@collect
+                val layout = withContext(Dispatchers.Default) { renderNext(next) }
+                onBeforeUpdate?.invoke()
+                rendered = next to layout
+            }
     }
     return rendered.second to (rendered.first == input)
 }

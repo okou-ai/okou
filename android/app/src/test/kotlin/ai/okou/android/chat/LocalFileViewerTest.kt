@@ -41,6 +41,7 @@ import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -62,6 +63,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.waitUntilDoesNotExist
 import androidx.lifecycle.ViewModelStore
 import androidx.pdf.PdfPasswordException
 import androidx.test.core.app.ApplicationProvider
@@ -84,6 +86,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 internal fun withDraftComposer(
     context: Context,
@@ -272,7 +275,6 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
                 tapAttachment("voice-memo.m4a")
                 waitTag("artifact_audio_player")
                 tag("artifact_preview_title").assertIsDisplayed()
-                text("Audio", substring = true).assertIsDisplayed()
                 text("Open with").assertDoesNotExist()
 
                 desc("Play").performClick()
@@ -322,18 +324,17 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
             waitText("Release Notes")
             text("Body paragraph text.").assertIsDisplayed()
             text("# Release Notes").assertDoesNotExist()
-            tag("artifact_preview_scope_title").assertTextEquals(str(R.string.chat_attachments))
-            tag("artifact_preview_title").assertIsDisplayed()
+            tag("artifact_preview_title").assertTextEquals("brief.md")
             text("Open with").assertDoesNotExist()
             text("val line16 = 16", substring = true).assertExists()
             text("\uFFFC", substring = true).assertDoesNotExist()
             text("diagram.png", substring = true).assertExists()
 
-            // Overflow exposes Open with, Save file, and Share file.
+            // Share stands in the bar; the menu holds Open with and Save file.
+            desc(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
             desc(str(UiR.string.chat_more_actions)).performClick()
             text(str(MediaR.string.artifact_open_with)).assertIsDisplayed()
             text(str(MediaR.string.artifact_save)).assertIsDisplayed()
-            text(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
             closeDraftPreview(model)
 
             // JSON opens formatted reader card with Copy code and dismisses via toolbar Back.
@@ -613,7 +614,7 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
         ) { _, _ ->
             tapAttachment("nested/shot.png")
             compose.waitUntilExactlyOneExists(imageTransform("nested/shot.png"), 5_000)
-            tag("artifact_preview_scope_title").assertTextEquals("Unsent images")
+            tag("artifact_preview_title").assertTextEquals("nested/shot.png")
             tag("image_viewer_pager").assertExists()
 
             clickOverflowAction(
@@ -681,8 +682,7 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
         waitText("Share body")
 
         // Revoking access after the tap reports share-specific denial via snackbar.
-        desc(str(UiR.string.chat_more_actions)).performClick()
-        text(str(MediaR.string.artifact_share_file)).performSemanticsAction(
+        desc(str(MediaR.string.artifact_share_file)).performSemanticsAction(
             SemanticsActions.OnClick,
         ) { click ->
             assertTrue(click())
@@ -696,7 +696,7 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
         // Removing the backing file before copy reports share-specific failure via snackbar.
         compose.runOnIdle { allowed.value = true }
         assertTrue(docFile.delete())
-        clickOverflowAction(MediaR.string.artifact_share_file)
+        desc(str(MediaR.string.artifact_share_file)).performClick()
         waitText(shareFailed)
         tag("artifact_action_feedback").assertIsDisplayed()
         text(shareDenied).assertDoesNotExist()
@@ -727,8 +727,7 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
         val second = imageTransform("second-share.png")
 
         compose.waitUntilExactlyOneExists(first, 5_000)
-        desc(str(MediaR.string.artifact_image_actions)).performClick()
-        text(str(MediaR.string.artifact_share_image)).performSemanticsAction(
+        desc(str(MediaR.string.artifact_share_image)).performSemanticsAction(
             SemanticsActions.OnClick,
         ) { click ->
             assertTrue(click())
@@ -839,7 +838,13 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
             )
 
         waitText("Brief")
-        text(textSummary).assertIsDisplayed()
+        clickOverflowAction(ArtifactsR.string.artifact_details)
+        waitText(textSummary)
+        compose.runOnIdle {
+            val sheet = checkNotNull(ShadowDialog.getLatestDialog())
+            (sheet as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitUntilDoesNotExist(hasText(textSummary), 5_000)
         clickOverflowAction(MediaR.string.artifact_save)
         val mdLaunch = assertCreateDocumentLaunch("text/markdown", "brief.md")
         dispatchActivityResult(mdLaunch.requestCode, Activity.RESULT_CANCELED)

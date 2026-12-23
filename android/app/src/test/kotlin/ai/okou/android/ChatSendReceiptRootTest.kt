@@ -546,18 +546,23 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             val copy = desc("Copy reply")
             val clipboard = compose.runOnIdle { compose.activity.clipboardManager() }
             fun verifyCopy(
-                action: SemanticsNodeInteraction,
+                copyNow: () -> Unit,
                 expectedClip: String,
                 feedbackRes: Int,
             ) {
-                action.performClick()
+                copyNow()
                 waitIdle(5_000) {
                     clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expectedClip
                 }
                 waitExists(feedbackMatcher(str(feedbackRes)), 5_000)
             }
-            verifyCopy(desc("Copy table"), table, UiR.string.conversation_table_copied)
-            verifyCopy(copy, wholeReply, R.string.conversation_reply_copied)
+            val tableNode = node(hasTableCopy)
+            verifyCopy(
+                { compose.runOnIdle { tableNode.copyTable() } },
+                table,
+                UiR.string.conversation_table_copied,
+            )
+            verifyCopy({ copy.performClick() }, wholeReply, R.string.conversation_reply_copied)
             compose.runOnIdle {
                 Shadow.extract<ConversationClipboardShadow>(clipboard).rejection =
                     SecurityException("Clipboard blocked by fixture")

@@ -10,7 +10,9 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.WorkspaceChatFeedback
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
+import ai.okou.android.copyTable
 import ai.okou.android.desc
+import ai.okou.android.hasTableCopy
 import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
@@ -267,15 +269,20 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         }
         awaitOpen(model, thread)
         try {
-            waitDesc("Copy table", 5_000)
+            compose.waitUntilExactlyOneExists(hasTableCopy, 5_000)
             listOf("Copy reply", "Copy table", "Copy code").forEachIndexed { index, label ->
-                desc(label).performClick()
-                waitIdle(5_000) { clipboard.started == index + 1 }
+                if (label == "Copy table") {
+                    val table = compose.onNode(hasTableCopy)
+                    compose.runOnIdle { table.copyTable() }
+                } else {
+                    desc(label).performClick()
+                }
+                compose.waitUntil(5_000) { compose.runOnIdle { clipboard.started == index + 1 } }
             }
         } finally {
             release.complete(Unit)
         }
-        waitIdle(5_000) { clipboard.finished == 3 }
+        compose.waitUntil(5_000) { compose.runOnIdle { clipboard.finished == 3 } }
         assertEquals("ship", compose.runOnIdle { clipboard.entry?.clipData?.getItemAt(0)?.text })
     }
 

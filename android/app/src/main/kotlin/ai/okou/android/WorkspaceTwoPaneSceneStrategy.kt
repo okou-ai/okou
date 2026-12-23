@@ -36,7 +36,7 @@ internal enum class WorkspacePane(val start: Boolean) {
     Detail(false),
     HubDetail(false),
     ExpandedCode(false),
-    ImagePreview(false),
+    Preview(false),
 }
 
 internal class WorkspacePaneBack(val previous: WorkspacePane, val onBack: () -> Unit)
@@ -217,7 +217,7 @@ internal fun WorkspaceTwoPaneLayout(
     showDetail: Boolean,
     modifier: Modifier = Modifier,
     hubDetail: Boolean = false,
-    hubImagePreview: Boolean = false,
+    hubPreview: Boolean = false,
     composerKey: String? = null,
     showingFullCode: Boolean = false,
     animateNavigation: Boolean = true,
@@ -232,7 +232,7 @@ internal fun WorkspaceTwoPaneLayout(
         when {
             expandedCode -> WorkspacePane.ExpandedCode
             showList -> WorkspacePane.Start
-            hubDetail && hubImagePreview -> WorkspacePane.ImagePreview
+            hubDetail && hubPreview -> WorkspacePane.Preview
             hubDetail -> WorkspacePane.HubDetail
             else -> WorkspacePane.Detail
         }
@@ -357,8 +357,7 @@ internal fun workspacePhoneTransition(
     stackDirection: WorkspacePageDirection?,
 ): WorkspacePageTransition? {
     if (from.wide || to.wide || stackDirection == null) return null
-    return artifactPreviewTransition(
-        stackDirection,
-        from.pane == WorkspacePane.ImagePreview || to.pane == WorkspacePane.ImagePreview,
-    )
+    return if (from.pane == WorkspacePane.Preview || to.pane == WorkspacePane.Preview) {
+        artifactPreviewTransition(stackDirection)
+    } else WorkspacePageTransition(stackDirection)
 }

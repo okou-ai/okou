@@ -955,7 +955,7 @@ internal class ComposerFeedbackUiTest {
                 }
             }
         }
-        await { compose.onAllNodes(hasText("Show source")).fetchSemanticsNodes().isNotEmpty() }
+        await { compose.onAllNodes(hasText("Diagram source")).fetchSemanticsNodes().isNotEmpty() }
         await {
             compose
                 .onAllNodes(hasText("Couldn’t render this diagram"))
@@ -966,10 +966,9 @@ internal class ComposerFeedbackUiTest {
         val forbiddenLabels =
             listOf(
                 "Kotlin",
-                "Mermaid",
+                "Diagram",
                 "Table",
-                "Show source",
-                "Hide source",
+                "Diagram source",
                 "Couldn’t render this diagram",
                 "Showing 12 / 16 lines",
                 "View full code",
@@ -991,7 +990,6 @@ internal class ComposerFeedbackUiTest {
         for (controlText in
             listOf(
                 "Kotlin",
-                "Table",
                 "Couldn’t render this diagram",
                 "Showing 12 / 16 lines",
             )) {
@@ -1000,7 +998,7 @@ internal class ComposerFeedbackUiTest {
             shadowOf(Looper.getMainLooper()).idle()
             assertNull("Expected no selection toolbar on '$controlText'", provider.dataProvider)
         }
-        compose.onAllNodesWithText("Mermaid")[0].performScrollTo().performTouchInput { longClick() }
+        compose.onAllNodesWithText("Diagram")[0].performScrollTo().performTouchInput { longClick() }
         compose.waitForIdle()
         shadowOf(Looper.getMainLooper()).idle()
         assertNull("Expected no selection toolbar on 'Mermaid'", provider.dataProvider)
@@ -1019,8 +1017,16 @@ internal class ComposerFeedbackUiTest {
         assertCleanSelection(forked.last().quote)
 
         // Expand Mermaid source -> Hide source still excluded, expanded source directly copyable.
-        compose.onNodeWithText("Show source").performScrollTo().performClick()
-        await { compose.onAllNodes(hasText("Hide source")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Diagram source").performScrollTo().performClick()
+        await {
+            compose
+                .onAllNodes(
+                    hasTestTag("conversation_code_source") and
+                        hasText("flowchart LR", substring = true),
+                )
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
         assertCleanSelection(
             selectAllAndCopy(
                 provider,
@@ -1068,16 +1074,12 @@ internal class ComposerFeedbackUiTest {
         compose.onAllNodesWithContentDescription("Copy code")[0].performScrollTo().performClick()
         assertEquals(kotlinSource, awaitClipboardUpdate())
 
-        resetClipboard()
-        compose.onNodeWithContentDescription("Copy table").performScrollTo().performClick()
-        assertEquals("Metric\tValue\nLatency\t42ms", awaitClipboardUpdate())
-
         compose.onNodeWithText("View full code").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(1, openedFullCode.size)
 
-        compose.onNodeWithText("Hide source").performScrollTo().performClick()
-        await { compose.onAllNodes(hasText("Show source")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Diagram source").performScrollTo().performClick()
+        await { compose.onAllNodes(hasText("Diagram source")).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
