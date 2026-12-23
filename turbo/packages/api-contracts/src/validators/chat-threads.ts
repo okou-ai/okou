@@ -607,6 +607,37 @@ const draftDocument = userMessageInputDocumentSchema.extend({
   parts: array(draftPart).min(1).refine(validContextCount, contextCountError),
 });
 
+function restoreDraftReference(
+  part: zInfer<typeof draftNote>,
+): zInfer<typeof feedbackNotePartSchema> {
+  if (part.type !== "text" || !part.remoteDeviceId) {
+    return part;
+  }
+  return {
+    type: "remote_device",
+    deviceId: part.remoteDeviceId,
+    ...(part.chromeProfiles && { chromeProfiles: part.chromeProfiles }),
+    nameSnapshot: part.text.slice(1),
+  };
+}
+
+/** Restore the structured message before editing or saving a projected draft. */
+export function restoreDraftMessage(
+  document: zInfer<typeof draftDocument> | null,
+): zInfer<typeof userMessageInputDocumentSchema> | null {
+  if (!document) return null;
+  return {
+    ...document,
+    parts: document.parts.map((part) => {
+      if (part.type === "text") return restoreDraftReference(part);
+      if (part.type === "feedback") {
+        return { ...part, note: part.note.map(restoreDraftReference) };
+      }
+      return part;
+    }),
+  };
+}
+
 function draftReference(part: zInfer<typeof remoteDeviceMentionSchema>) {
   return {
     type: "text" as const,
