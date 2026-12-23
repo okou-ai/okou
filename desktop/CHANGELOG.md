@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.48.0](https://github.com/okou-ai/okou/compare/desktop-v1.47.0...desktop-v1.48.0) (2026-12-23)
+
+
+### Features
+
+* **node:** guide desktop and cli users from installation to first connection ([#58831](https://github.com/okou-ai/okou/issues/58831)) ([21cae42](https://github.com/okou-ai/okou/commit/21cae42691c4c88b4cec3d8f6dee9c489cc8c847))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.47.0](https://github.com/okou-ai/okou/compare/desktop-v1.46.2...desktop-v1.47.0) (2026-12-23)
 
 

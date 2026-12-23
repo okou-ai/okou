@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.202.0](https://github.com/okou-ai/okou/compare/android-v0.201.1...android-v0.202.0) (2026-12-23)
+
+
+### Features
+
+* **mobile:** review gmail attachments inline and resume chat once ([#58808](https://github.com/okou-ai/okou/issues/58808)) ([7c61351](https://github.com/okou-ai/okou/commit/7c61351e00337fbffa8de8263124e76e7fa8d3fb))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.201.1](https://github.com/okou-ai/okou/compare/android-v0.201.0...android-v0.201.1) (2026-12-23)
 
 
