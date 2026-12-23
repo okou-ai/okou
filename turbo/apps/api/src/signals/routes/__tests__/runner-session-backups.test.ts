@@ -17,7 +17,6 @@ import {
 import { env } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise } from "../../utils";
 import { runnerSessionBackupRoutes } from "../runner-session-backups";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -251,7 +250,6 @@ async function completedSession(entitled: EntitledChatActor) {
     { authorization: `Bearer ${sandboxToken}` },
     [200],
   );
-  await flushApiTasksForTest();
 
   const key = `session-backups/${orgId}/${actor.userId}/${threadId}.tar.zst`;
   const storage = sessionStorage(key);
@@ -331,7 +329,6 @@ async function completedSession(entitled: EntitledChatActor) {
       { authorization: `Bearer ${next.sandboxToken}` },
       [200],
     );
-    await flushApiTasksForTest();
     return {
       ...producer,
       sourceRunId: id,
@@ -353,7 +350,6 @@ async function completedSession(entitled: EntitledChatActor) {
     key,
     async remove() {
       await chat.chat.deleteThread(actor, threadId);
-      await flushApiTasksForTest();
     },
   };
 }

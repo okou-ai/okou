@@ -10,7 +10,6 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runModelsRoutes } from "../run-models";
@@ -239,7 +238,6 @@ describe("Chat template validation and personal subscription admission", () => {
       },
       [201],
     );
-    await flushApiTasksForTest();
 
     expect(sent.status).toBe(201);
     if (sent.status !== 201) {
@@ -314,7 +312,6 @@ describe("Chat template validation and personal subscription admission", () => {
       },
       [201],
     );
-    await flushApiTasksForTest();
 
     expect(sent.status).toBe(201);
     if (sent.status !== 201) {

@@ -8,6 +8,8 @@ import ai.okou.android.ConversationShareApiFixture
 import ai.okou.android.SHARE_ANSWER_ID
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.TestRealtimeService
+import ai.okou.android.WORKFLOW_RELEASE
+import ai.okou.android.WorkflowApiFixture
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.chat.ChatChanges
@@ -18,6 +20,7 @@ import ai.okou.android.chatEventWire
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.rowEventTail
+import ai.okou.android.setChatHistory
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,13 +31,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
     private val query = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
     private val targeted = ChatChanges(artifactThreads = setOf(CHAT_PERSONAL))
@@ -110,6 +108,75 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
         }
 
     @Test
+    fun workflowCreationRefreshesOnlyTheMatchingChatsExistingReferences() =
+        workspaceTest { session, api, fixture, _ ->
+            val workflows = WorkflowApiFixture(chats = api)
+            val ready = session.readyWorkspace()
+            val catalog = openCatalog(ready)
+            ready.chatArtifacts.relatedWorkflowIds(CHAT_PERSONAL, setOf(WORKFLOW_RELEASE))
+            catalog.first {
+                it.workflows.confirmed?.items?.singleOrNull()?.title == workflows.releaseTitle
+            }
+            workflows.releaseTitle = "Revised checklist"
+            val source = sources.single()
+            source.invalidate(ChatChanges(workflowThreads = setOf(CHAT_IN_PROJECT)))
+            runCurrent()
+            assertFalse(catalog.value.workflows.checking)
+            source.invalidate(ChatChanges(workflowThreads = setOf(CHAT_PERSONAL)))
+            catalog.first {
+                it.workflows.confirmed?.items?.singleOrNull()?.title == workflows.releaseTitle
+            }
+            assertEquals(
+                2,
+                workflows.requests.count { it.requestUrl?.encodedPath == "/api/workflows" },
+            )
+            assertEquals(1, fixture.catalogScopes.size)
+        }
+
+    @Test
+    fun workflowDirectoryAndConnectionsFollowOnlyTheActiveWorkspace() =
+        workspaceTest { session, api, _, _ ->
+            val server = WorkflowApiFixture(chats = api)
+            suspend fun openDirectory() =
+                session.readyWorkspace().run {
+                    startRealtime(this)
+                    val model = checkNotNull(workflows)
+                    jobs += model.viewModelScope.coroutineContext.job
+                    model.foregroundChanged(true)
+                    model.visibilityChanged(true)
+                    model.state.first { it.catalog != null && it.connections != null }
+                    model.state
+                }
+
+            val first = openDirectory()
+            val previous = sources.single()
+            server.gmailConnected.set(true)
+            previous.invalidate(ChatChanges(connectorSlugs = setOf("gmail")))
+            first.first { it.connections == setOf("gmail") }
+            server.gmailConnected.set(false)
+            previous.invalidate(ChatChanges(connectorAccountAccess = true))
+            first.first { it.connections?.isEmpty() == true }
+
+            session.chooseWorkspace("org-b", session.uiState.value.generation)
+            runCurrent()
+            val current = openDirectory()
+            server.releaseInCatalog = false
+            val created = ChatChanges(workflowThreads = setOf(CHAT_PERSONAL))
+            previous.invalidate(created)
+            runCurrent()
+            assertFalse(current.value.catalogRefreshing)
+            sources.last().invalidate(created)
+            current.first { it.catalog?.none { item -> item.id == WORKFLOW_RELEASE } == true }
+            server.releaseInCatalog = true
+            sources.last().invalidate()
+            current.first { it.catalog?.any { item -> item.id == WORKFLOW_RELEASE } == true }
+            assertEquals(
+                4,
+                server.requests.count { it.requestUrl?.encodedPath == "/api/workflows" },
+            )
+        }
+
+    @Test
     fun heldCatalogDoesNotBlockListHistoryOrRelatedChats() =
         workspaceTest { session, api, fixture, _ ->
             val ready = session.readyWorkspace()
@@ -141,7 +208,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 ) {
                     jsonResponse("""{"items":[]}""")
                 }
-                api.setHistoryEvents(CHAT_PERSONAL, listOf(historyEventWire(id, 42)))
+                api.setChatHistory(historyEventWire(id, 42))
                 source.invalidate(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
                 chats.history.uiState.first { it.confirmation?.cursor?.seqId == 42L }
                 catalog.first { it.relatedChats.confirmed?.rows()?.isEmpty() == true }
@@ -249,12 +316,13 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 ArtifactApiFixture,
                 ConversationShareApiFixture,
             ) -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api).apply { install() }
             val sharing = ConversationShareApiFixture(api)
             val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
             app.chatService = api.service
+            app.workflows = api.service.workflowService
             val factory = WorkspaceSessionFactory { identity, tokens ->
                 app.realtimeService = TestRealtimeService().also { sources += it }
                 app.createWorkspaceSession(identity, tokens)
@@ -264,5 +332,4 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 exercise(session, api, fixture, sharing)
             }
         }
-    }
 }

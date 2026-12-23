@@ -4,12 +4,13 @@ import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.httpError
 import ai.okou.android.chatEventWire
-import ai.okou.android.historyEventWire
+import ai.okou.android.testHistoryEvent
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -24,15 +25,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
-    private fun tooMany(retryAfter: Long? = null) = ApiFailure.Http(429, null, null, retryAfter)
+    private fun tooMany(retryAfter: Long? = null) = httpError(429, retryAfter = retryAfter)
 
     @Test
     fun rowAndReadOwnersWireChatWriteRetriesOnHttp429() = runTest {
@@ -95,7 +91,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
             runRowAction(model, ChatRowAction.Delete)
             assertEquals(1, deletes.size)
             assertAtBoundary(2_000, 1, 2) { deletes.size }
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(listOf(0L, 2_000L, 5_000L), deletes.map { it.first - started })
             assertEquals(1, deletes.map { it.second }.distinct().size)
             assertTrue(model.uiState.value.threads.isEmpty())
@@ -120,7 +116,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
                 chatEventWire("77777777-7777-4777-8777-777777777777", 18, kind = "deleted")
             model.refreshList()
             runCurrent()
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(1, concurrentDeletes.size)
             assertTrue(model.uiState.value.threads.isEmpty())
             assertTrue(model.uiState.value.rowActionFailures.isEmpty())
@@ -128,10 +124,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
     }
 
     private fun cachedCheckpoint(): HistoryCheckpoint {
-        val event =
-            HistoryEvent.decode(
-                historyEventWire(HISTORY_LAST_EVENT, 37, CHAT_IN_PROJECT, "run.completed"),
-            )
+        val event = testHistoryEvent(HISTORY_LAST_EVENT, 37, CHAT_IN_PROJECT, "run.completed")
         return HistoryCheckpoint(
             CHAT_IN_PROJECT,
             listOf(event),
@@ -229,9 +222,9 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
             confirm()
             assertReadState(1, unread = false)
             model.history.endVisit(visit)
-            scope.advance(3_000)
+            scope.advanceAndRun(3_000)
             assertReadState(2, unread = false)
-            scope.advance(3_000)
+            scope.advanceAndRun(3_000)
             assertReadState(3, unread = true)
             assertEquals(List(3) { HISTORY_LAST_EVENT }, service.readBoundaries)
             assertTrue(model.uiState.value.rowActionFailures.isEmpty())
@@ -286,7 +279,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
         cachedVisitTest(
             setup = {
                 mark = {
-                    if (submissions == 1) throw ApiFailure.Http(503, null, null, null)
+                    if (submissions == 1) throw httpError(503)
                     statusRead = { readIndicators }
                     ReadState(CHAT_DATE)
                 }
@@ -342,11 +335,10 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
             val synced = awaitSynced()
             assertTrue(unread())
             firstReceipt.completeExceptionally(
-                ApiFailure.Http(
+                httpError(
                     400,
                     "BAD_REQUEST",
-                    "Read boundary overlaps a later terminal event",
-                    null,
+                    message = "Read boundary overlaps a later terminal event",
                 ),
             )
             scope.runCurrent()
@@ -361,7 +353,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
             setup = {
                 beforeHistoryRows = {
                     syncGate.await()
-                    throw ApiFailure.Http(403, null, null, null)
+                    throw httpError(403)
                 }
                 mark = { missingReceipt.await() }
             },
@@ -373,7 +365,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
                 model.history.uiState.first { it.phase == HistoryPhase.Missing }.cachedConfirmation,
             )
             assertTrue(unread())
-            missingReceipt.completeExceptionally(ApiFailure.Http(403, null, null, null))
+            missingReceipt.completeExceptionally(httpError(403))
         }
     }
 

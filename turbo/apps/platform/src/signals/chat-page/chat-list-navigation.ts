@@ -1,3 +1,4 @@
+import { setThreeColumnSearchOpen$ } from "../okou-page/sidebar-state.ts";
 import { command } from "ccstate";
 import { currentChatThreadNavigationList$ } from "../chat-thread-list.ts";
 import { detachedNavigateTo$ } from "../route.ts";
@@ -14,6 +15,11 @@ import {
   threadRowKey,
 } from "./chat-thread-list-rows.ts";
 import { scrollToChatListRow$ } from "./sidebar-chat-thread-scroll.ts";
+
+export const openThreadFromSearch$ = command(({ set }, threadId: string) => {
+  set(setThreeColumnSearchOpen$, false);
+  set(detachedNavigateTo$, ROUTES.chat, { pathParams: { threadId } });
+});
 
 type ChatListNavigationDirection = "prev" | "next";
 

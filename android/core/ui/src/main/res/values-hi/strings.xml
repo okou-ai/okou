@@ -118,4 +118,5 @@
     <string name="updates_required_short">अपडेट ज़रूरी है</string>
     <string name="updates_required">जारी रखने के लिए Okou अपडेट करें</string>
     <string name="updates_required_description">यह वर्शन अब समर्थित नहीं है। काम जारी रखने के लिए अपडेट करें।</string>
+    <string name="okou_action_select">चुनें</string>
 </resources>

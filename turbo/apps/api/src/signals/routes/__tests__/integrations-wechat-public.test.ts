@@ -11,7 +11,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsWechatRoutes } from "../integrations-wechat";
 import { integrationsWechatMessagesRoutes } from "../integrations-wechat-messages";
 import { createBddApi } from "./helpers/api-bdd";
@@ -103,7 +102,6 @@ async function wechatMember(failFirstWelcome = false) {
       [200],
     );
     expect(confirmation.body.status).toBe("connected");
-    await flushApiTasksForTest();
     const available = await accept(messages.listChannels({ headers }), [200]);
     const channel = available.body.channels[0];
     if (!channel) {

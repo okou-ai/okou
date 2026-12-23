@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.releaseLatches
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -341,7 +342,7 @@ class ArtifactLinkAccessTest {
                 filePolicy(evictedSource.id, "private")
             }
             api.onVisibility(kept.id) { filePolicy(kept.id, "public") }
-            try {
+            releaseLatches(releaseRead) {
                 val first = model.linkEditor(evictedSource)
                 assertSame(first, model.linkEditor(evictedSource))
                 first.refresh()
@@ -365,8 +366,6 @@ class ArtifactLinkAccessTest {
                 assertEquals(ArtifactLinkPhase.Idle, keptEditor.state.value.phase)
                 assertNull(keptEditor.state.value.usable)
                 assertNotSame(keptEditor, model.linkEditor(kept))
-            } finally {
-                releaseRead.countDown()
             }
         }
 
@@ -447,7 +446,7 @@ class ArtifactLinkAccessTest {
                 } else filePolicy(firstId, "private")
             }
             val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {}, maxEntries = 1)
-            try {
+            releaseLatches(releaseSave) {
                 val first = ArtifactLinkSource.File(firstId)
                 val second = ArtifactLinkSource.File(secondId)
                 val firstEditor = cache.editor(first)
@@ -464,8 +463,6 @@ class ArtifactLinkAccessTest {
 
                 releaseSave.countDown()
                 firstEditor.state.first { it.phase == ArtifactLinkPhase.Ready }
-            } finally {
-                releaseSave.countDown()
             }
         }
     }
@@ -551,7 +548,7 @@ class ArtifactLinkAccessTest {
         onFinally: () -> Unit = {},
         visibility: (RecordedRequest) -> MockResponse,
         block: suspend (ArtifactLinkEditor) -> Unit,
-    ) {
+    ): Unit =
         ArtifactsTestApi().use { api ->
             api.onVisibility(id, visibility)
             try {
@@ -560,7 +557,6 @@ class ArtifactLinkAccessTest {
                 onFinally()
             }
         }
-    }
 
     private suspend fun ArtifactLinkEditor.refreshReady(): ArtifactLinkState {
         refresh()

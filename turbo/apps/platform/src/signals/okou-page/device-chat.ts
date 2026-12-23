@@ -1,5 +1,5 @@
 import { command, computed, state } from "ccstate";
-import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { pageVersion$ } from "../page-signal.ts";
 import { createFolderAccess } from "../remote-devices.ts";
 import { resetSignal } from "../utils.ts";
@@ -21,11 +21,7 @@ export const closeDeviceChat$ = command(({ set }) => {
   set(session$, null);
 });
 export const openDeviceChat$ = command(
-  async (
-    { get, set },
-    device: RemoteDeviceDirectoryItem,
-    parent: AbortSignal,
-  ) => {
+  async ({ get, set }, device: RemoteDirectoryDevice, parent: AbortSignal) => {
     const signal = set(reset$, parent);
     const composer = createComputerChatComposer();
     set(composer.setup$, signal);

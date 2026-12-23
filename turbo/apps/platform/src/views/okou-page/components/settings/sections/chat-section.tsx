@@ -12,7 +12,10 @@ import { updateSendMode$ } from "../../../../../signals/okou-page/settings/send-
 import { pageSignal$ } from "../../../../../signals/page-signal.ts";
 import { sendMode$ } from "../../../../../signals/send-mode.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
-import { ModelProviderPicker } from "../../model-provider-picker.tsx";
+import {
+  ModelProviderPicker,
+  useExplicitModelSelectionChange,
+} from "../../model-provider-picker.tsx";
 import { PreferenceCardRow } from "../preference-card-row.tsx";
 
 const SEND_OPTIONS: readonly SendMode[] = ["enter", "cmd-enter"];
@@ -20,16 +23,11 @@ const SEND_OPTIONS: readonly SendMode[] = ["enter", "cmd-enter"];
 function DefaultModelPreference() {
   const { t } = useTranslation();
   const models = useLastResolved(userModels$);
-  const [updateLoadable, updatePreference] = useLoadableSet(
-    updateDefaultModelPreference$,
-  );
-  const pageSignal = useGet(pageSignal$);
+  const { select: handleChange, selecting: mutating } =
+    useExplicitModelSelectionChange({
+      setModelSelection$: updateDefaultModelPreference$,
+    });
   const current = resolveModelFirstStoredUserSelection(models);
-  const mutating = updateLoadable.state === "loading";
-
-  const handleChange = (selection: Parameters<typeof updatePreference>[0]) => {
-    detach(updatePreference(selection, pageSignal), Reason.DomCallback);
-  };
 
   return (
     <PreferenceCardRow

@@ -95,6 +95,10 @@ bold H2–H6), emphasis, quotes, strikethrough, underlined links, and monospace
 code/task markers (`[x] `, `[ ] `) while preserving exact characters, offsets,
 and raw image syntax.
 
+While the panel is open, pick up changes saved on another device and catch
+up after reconnecting. Keep local edits and the current selection intact.
+Discarding an edit reveals the latest confirmed text.
+
 Follow [shared edit and discard rules](../shared/state-and-feedback.md#editing-and-saving):
 `Save` enables only on real difference (including clearing), shows `Saving…`
 retaining focus, restores editor focus/selection/scroll/keyboard on `Keep
@@ -126,6 +130,9 @@ and partners `handshake`, Social media `share`, Product research
 `shopping_bag`, Financial data `bar_chart`, Places and weather `location_on`,
 Other data tools `build`), and **Image generation** (`add_photo_alternate`).
 
+For built-in tool switches, use `Couldn’t save this change.` for a known
+failure and `Couldn’t confirm this change.` for an unknown outcome.
+
 In Image generation, place the `Image generation` switch above the
 `Image generation model` row (disabling the row when off while retaining the
 saved choice). Older GPT Image and Nano Banana choices resolve to the current
@@ -136,7 +143,9 @@ decorative `20dp` monochrome vendor brand marks (`OpenAI`, `Google Gemini`,
 the settings row itself on `memory`). Gate paid-plan choices with a `Pro` label
 when unconfirmed or ineligible (displaying `Nano Banana 3` while retaining the
 stored choice if the plan disallows it). Image model saves independently of
-text model settings.
+text model settings. While viewing Built-in tools, reflect changes made on
+another device and catch up after reconnecting. Keep a pending choice visible
+until its save settles.
 
 ## Account and security
 
@@ -150,10 +159,12 @@ is ready for edits and account switching. Clerk owns its toolbar, account
 details and security controls. Use the Settings page background behind the
 toolbar, avatar, actions and footer in both light and dark mode. Separate
 profile and session actions by a small gap (16dp). Leave extra room below
-the actions on tall screens. Keep the profile scrollable in short windows
-and at large font sizes. Available actions depend on the account and provider
-configuration. Back navigates within the profile first. Closing the profile
-returns to Settings and restores focus to the initiating row for keyboard users.
+the actions on tall screens. Let Security and Manage account use the full
+available height, even when the account overview is shorter. Keep the profile
+scrollable in short windows and at large font sizes. Available actions depend
+on the account and provider configuration. Back navigates within the profile
+first. Closing the profile returns to Settings and restores focus to the
+initiating row for keyboard users.
 The Settings overview's confirmed [Sign out](workspace.md#sign-out-and-reauthenticate)
 applies only to the current account on this device.
 
@@ -187,9 +198,15 @@ ID is absent).
 
 - Verify profile entry and focus restoration from both account rows, including
   Back during entry. Check that the email belongs to the current user.
-- Check profile colors and section spacing on a tall phone. With a wrapping
-  name and multiple accounts, reach the last action in short landscape and at
-  320dp with 200% text. Check scrolling, the keyboard and Back in nested forms.
+- On a tall phone, check profile colors and section spacing. Interrupt a Back
+  swipe on the account overview by pausing the app. Resume and open Security.
+  Scroll to the last active device, pause and resume again, then use system
+  Back to return to the account overview.
+  Check that both Security and Manage account extend to the bottom safe edge
+  and that returning restores the compact overview.
+- With a wrapping name and multiple accounts, reach the last action in short
+  landscape and at 320dp with 200% text. Check scrolling, the keyboard and
+  Back in nested forms.
 - Verify all 8 palettes in light/dark modes, live language switching without
   losing drafts/routes, and optimistic preference rollback Snackbars.
 - Verify Proactive services partial-Suggestions panel, independent source

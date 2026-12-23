@@ -17,8 +17,8 @@ import type {
 import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import { mailDraftBatchRefUrl } from "@okouai/core/mail-draft-batch";
 
-import { acceptRootRead } from "../../lib/accept.ts";
-import { apiClient$ } from "../api-client.ts";
+import { accept } from "../../lib/accept.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { rootVersion$ } from "../root-signal.ts";
 import { detach, onRef, Reason, resetSignal } from "../utils.ts";
@@ -48,6 +48,31 @@ import {
 } from "./thread-mail.ts";
 
 const MAIL_DRAFT_BATCH_PAGE_SIZE = 20;
+
+// Cards and panels share reads across routes. Bind only the app lifetime at
+// bootstrap so the current session's client is picked up on each lazy read.
+function createBatchReader(signal: AbortSignal) {
+  return async (client: ApiClientFactory, batchId: string) => {
+    signal.throwIfAborted();
+    const response = await accept(
+      client(mailContract).getBatch({
+        params: { batchId },
+        fetchOptions: { signal },
+      }),
+      [200, 404],
+      signal,
+    );
+    signal.throwIfAborted();
+    return response.status === 200 ? response.body : null;
+  };
+}
+
+const batchReader$ = state<ReturnType<typeof createBatchReader> | null>(null);
+export const setupMailBatchReader$ = command(({ set }, signal: AbortSignal) => {
+  set(batchReader$, () => {
+    return createBatchReader(signal);
+  });
+});
 
 // Bounded session-scoped presentation cache so switching back to a chat keeps
 // showing the previous batch card while `getBatch` revalidates in the background.
@@ -364,20 +389,15 @@ function createBatchSummarySignals(batchId: string) {
     get(rootVersion$);
     return state<ReadonlyMap<string, MailDraftStatus | null> | null>(null);
   });
-  const storedBatch$ = computed(
-    async (get): Promise<StoredMailDraftBatch | null> => {
-      get(batchReloadVersion$);
-      get(members$);
-      const client = get(apiClient$)(mailContract);
-      const response = await acceptRootRead(
-        ({ fetchOptions }) => {
-          return client.getBatch({ params: { batchId }, fetchOptions });
-        },
-        [200, 404],
-      );
-      return response.status === 200 ? response.body : null;
-    },
-  );
+  const storedBatch$ = computed((get): Promise<StoredMailDraftBatch | null> => {
+    get(batchReloadVersion$);
+    get(members$);
+    const read = get(batchReader$);
+    if (!read) {
+      throw new Error("Mail batch reads require application bootstrap");
+    }
+    return read(get(apiClient$), batchId);
+  });
   const cardSummary$ = computed(async (get) => {
     const batch = await get(storedBatch$);
     return batch ? mailDraftBatchCardPreview(batch.title, batch.drafts) : null;

@@ -51,7 +51,9 @@ insets, `titleLarge` card heading, `bodyMedium` reason, `12dp` section gaps,
 
 - **Existing-chat preset direction:** Verify access, populate the target chat's
   draft while preserving existing text, attachments, and references, confirm
-  the direction, and let the user send explicitly.
+  the direction, and let the user send explicitly. When both drafts have a
+  source, keep the target's source (including a forwarded chat or fork) and
+  retain the preset's source as additional context.
 - **New-chat preset direction:** Submit on tap using shared same-message
   deduplication; on confirmation remove the card and advance (serving as
   success feedback).
@@ -110,6 +112,8 @@ panel open and places the Snackbar between reasons and pinned `Cancel`
 `Later` and `Dismiss this reminder` update the deck on confirmation. Automation
 pause cards name the paused rule and reason with a filled `Re-enable` button
 (showing one success Snackbar on confirmation) and `TextButton` dismissal.
+When an error interrupts a confirmation, retire the interrupted notice. Keep
+any newer notice eligible for display.
 
 ## Purchased credit expiration
 

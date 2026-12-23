@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.0...desktop-browser-extension-v0.3.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **browser:** confirm chrome clicks across scrolling and navigation ([#58981](https://github.com/okou-ai/okou/issues/58981)) ([6381b2d](https://github.com/okou-ai/okou/commit/6381b2d6e86e553f23fb7d33603bab16dd2ee7e6))
+
 ## [0.3.0](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.2.3...desktop-browser-extension-v0.3.0) (2026-12-23)
 
 

@@ -1,19 +1,14 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitExists
-import ai.okou.android.waitIdle
 import ai.okou.android.withKeyboardInput
-import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,24 +22,18 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h1000dp")
-internal class ReplyPreviewTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ReplyPreviewTest : ActivityComposeFixture() {
 
     private var opened: Pair<ArtifactPreviewVisit, String>? = null
     private var replies by mutableStateOf(emptyList<HistoryMessage>())
@@ -314,12 +303,11 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
         latest: String,
         streaming: Boolean = false,
         block: () -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
             showReply(api, earlier, latest, streaming = streaming)
             block()
         }
-    }
 
     private fun assertRestoredLinkFocused(ancestor: SemanticsMatcher, index: Int) {
         val links =
@@ -331,13 +319,7 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
             .assertIsFocused()
     }
 
-    private fun reply(id: String, body: String) =
-        HistoryMessage(
-            id,
-            "run",
-            HistoryRole.Assistant,
-            listOf(HistoryBlock(HistoryBlockKind.Text, body)),
-        )
+    private fun reply(id: String, body: String) = testReply(body, id = id, runId = "run")
 
     private fun showReply(
         api: ChatListApiFixture,

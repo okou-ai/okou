@@ -15,6 +15,9 @@ import {
 } from "./authenticated-daemons.ts";
 import { initTheme$, syncThemePreferences$ } from "./theme.ts";
 import { initLocale$, syncLocalePreference$ } from "./locale.ts";
+import { prepareUserModels$ } from "./external/user-models.ts";
+import { prepareBillingStatus$ } from "./okou-page/billing.ts";
+import { setupMailBatchReader$ } from "./chat-page/mail-draft-batch.ts";
 import { setRootSignal$ } from "./root-signal.ts";
 import { setupChatDatabase$ } from "./chat-database/signals.ts";
 import {
@@ -691,6 +694,9 @@ export const bootstrap$ = command(
     // Claims `clerkUser$` in this synchronous pass. The daemons and route
     // setups below read it, and without an owner it never settles.
     const clerkIdentitySetup = set(setupClerkUser$, signal);
+    set(prepareBillingStatus$);
+    set(prepareUserModels$);
+    set(setupMailBatchReader$, signal);
     set(setupLoggers$);
 
     await set(captureFriendReferral$, signal);

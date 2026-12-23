@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateConversationShareRequestAudience
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.clearAndJoin
 import ai.okou.android.testConfirmedChat
 import androidx.lifecycle.ViewModelStore
@@ -98,7 +99,7 @@ class ConversationSharingTest {
     }
 
     @Test
-    fun inlineOptionsWarnOnlyForSelectedCardsAndKeepTheOriginalShareRequest() = runTest {
+    fun inlineOptionsKeepTheOriginalShareRequestForBothEntryPoints() = runTest {
         val prompt = message(1, HistoryRole.User, PlanOptionsFence)
         val text = "Before\n$PlanOptionsFence\nAfter\n$PlanOptionsFence"
         val reply = message(2, HistoryRole.Assistant, text)
@@ -108,42 +109,18 @@ class ConversationSharingTest {
         picker.prepare()
         val _ = picker.settled()
         picker.toggle(prompt.id)
-        assertFalse(picker.state.value.hasIncompletePreview(chatFormsEnabled = true))
         picker.toggle(reply.id)
         picker.review()
-        assertTrue(picker.state.value.hasIncompletePreview(chatFormsEnabled = true))
-        assertFalse(picker.state.value.hasIncompletePreview(chatFormsEnabled = false))
         picker.create()
         assertEquals(ConversationSharePanel.Link, picker.settled().panel)
         assertEquals(listOf(prompt.id, reply.id), service.attempts.single().eventIds)
 
         val direct = createVisit(service, replyId = reply.id) { history }
         direct.prepare()
-        assertTrue(direct.settled().hasIncompletePreview(chatFormsEnabled = true))
-    }
-
-    @Test
-    fun literalOptionsExamplesDoNotTriggerThePreviewWarning() = runTest {
-        val examples =
-            listOf(
-                "````markdown\n$PlanOptionsFence\n````",
-                PlanOptionsFence.prependIndent("> "),
-                "```okou-options\n{}\n```",
-                PlanOptionsFence.removeSuffix("```"),
-            )
-        val reply =
-            message(2, HistoryRole.Assistant)
-                .copy(
-                    blocks = examples.map { HistoryBlock(HistoryBlockKind.Text, it) },
-                )
-        val visit =
-            createVisit(ShareService(), replyId = reply.id) {
-                transcript(message(1, HistoryRole.User), reply)
-            }
-        visit.prepare()
-        val preview = visit.settled()
-        assertTrue(reply.id in preview.selected)
-        assertFalse(preview.hasIncompletePreview(chatFormsEnabled = true))
+        assertEquals(ConversationSharePanel.Review, direct.settled().panel)
+        direct.create()
+        assertEquals(ConversationSharePanel.Link, direct.settled().panel)
+        assertEquals(listOf(prompt.id, reply.id), service.attempts.last().eventIds)
     }
 
     @Test
@@ -522,7 +499,7 @@ class ConversationSharingTest {
         ): ConversationShareCreated {
             attempts += request
             if (failBeforeCreate) throw ApiFailure.Network(SocketTimeoutException())
-            if (rejectSize) throw ApiFailure.Http(413, "SHARED_THREAD_TOO_LARGE", null, null)
+            if (rejectSize) throw httpError(413, "SHARED_THREAD_TOO_LARGE")
             val id = checkNotNull(request.id)
             created =
                 ConversationShareVisibility(
@@ -541,7 +518,7 @@ class ConversationSharingTest {
 
         override suspend fun conversationShareVisibility(id: String): ConversationShareVisibility {
             reads += id
-            return created?.takeIf { it.id == id } ?: throw ApiFailure.Http(404, null, null, null)
+            return created?.takeIf { it.id == id } ?: throw httpError(404)
         }
 
         override suspend fun updateConversationShareVisibility(
@@ -549,7 +526,7 @@ class ConversationSharingTest {
             request: UpdateConversationShareVisibilityRequest,
         ): ConversationShareVisibility {
             updates += request
-            accessError?.let { throw ApiFailure.Http(it, null, null, null) }
+            accessError?.let { throw httpError(it) }
             val current = checkNotNull(created)
             assertEquals(current.id, id)
             val updated =

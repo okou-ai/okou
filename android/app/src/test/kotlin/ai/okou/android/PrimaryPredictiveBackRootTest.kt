@@ -32,13 +32,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() {
     @Test
@@ -133,7 +129,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         tag("chat_search_query").performTextReplacement("personal")
         recreate()
         val query = tag("chat_search_query")
-        waitUntilMainIdle(10_000) { hasAny(hasTestTag("chat_search_query")) }
+        waitMainIdle(10_000) { hasAny(hasTestTag("chat_search_query")) }
         query.assertTextContains("personal")
         val expanded = query.bounds()
         val back = PredictiveBackGesture(compose)
@@ -152,7 +148,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         text("Open source licenses").performScrollTo().performClick()
         val searchLabel = str(SettingsR.string.settings_licenses_search)
         val search = desc(searchLabel)
-        waitUntilMainIdle(10_000) { hasAny(hasContentDescription(searchLabel)) }
+        waitMainIdle(10_000) { hasAny(hasContentDescription(searchLabel)) }
         search.performTextReplacement("com.google.accompanist:accompanist-drawablepainter")
         text("Accompanist Drawable Painter library").performClick()
         text("License text").assertIsDisplayed()
@@ -401,7 +397,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
                 assertTrue(ready.chats.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
             }
             // The row is hidden optimistically. Commit Back during the confirmation read.
-            waitUntilMainIdle("Delete readback started", 10_000) { readbackStarted.count == 0L }
+            waitMainIdle("Delete readback started", 10_000) { readbackStarted.count == 0L }
 
             val bounds = conversation.assertIsDisplayed().bounds()
             val source = text("Project update", substring = true, useUnmergedTree = true)
@@ -415,7 +411,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
 
         // The missing-source fallback can return to the list once the readback completes.
         val list = tag("chat_list")
-        waitUntilMainIdle("Chat list displayed after Back", 10_000) { list.isDisplayed() }
+        waitMainIdle("Chat list displayed after Back", 10_000) { list.isDisplayed() }
         list.assertIsDisplayed()
         assertMissing(conversation, tag("chat_$CHAT_PERSONAL"))
     }
@@ -506,11 +502,9 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     private fun setPeerHistory(content: String) {
-        app.fixture.setHistoryEvents(
-            CHAT_IN_PROJECT,
-            listOf(
-                historyEventWire(thread = CHAT_IN_PROJECT, payload = """{"content":"$content"}"""),
-            ),
+        app.fixture.setChatHistory(
+            replyEventWire(text = content, thread = CHAT_IN_PROJECT),
+            thread = CHAT_IN_PROJECT,
         )
     }
 

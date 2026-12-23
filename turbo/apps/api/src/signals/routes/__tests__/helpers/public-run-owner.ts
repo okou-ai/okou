@@ -10,7 +10,6 @@ import {
   mockOptionalEnv,
   optionalEnv,
 } from "../../../../lib/env";
-import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../../utils";
 import type { ApiTestUser } from "./api-bdd";
 import { createRunsApi } from "./api-bdd-runs";
@@ -132,7 +131,6 @@ async function cleanupPublicRuns(
   priorErrors: readonly unknown[] = [],
 ) {
   context.mocks.ably.publish.mockResolvedValue(undefined);
-  const pendingWork = await settleIncludingAbort(flushApiTasksForTest);
   createRouteMocks(context).clerk.session(
     actor.userId,
     actor.orgId,
@@ -181,17 +179,10 @@ async function cleanupPublicRuns(
       });
     }
   });
-  const terminalWork = await settleIncludingAbort(flushApiTasksForTest);
   const afterRuns = await settleIncludingAbort(() => {
     return options.afterRuns?.() ?? Promise.resolve();
   });
-  const errors = [
-    pendingWork,
-    beforeRuns,
-    settledRuns,
-    terminalWork,
-    afterRuns,
-  ].flatMap((result) => {
+  const errors = [beforeRuns, settledRuns, afterRuns].flatMap((result) => {
     return result.ok ? [] : [result.error];
   });
   throwRunCleanupErrors(errors);

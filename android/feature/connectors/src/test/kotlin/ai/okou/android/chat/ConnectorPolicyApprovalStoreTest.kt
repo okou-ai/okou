@@ -3,7 +3,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice
 import ai.okou.android.connectors.PermissionDuration as Dur
@@ -38,7 +38,7 @@ internal class ConnectorTestContinuation(
         prompt: String,
         sortEventId: String,
     ): FollowupDelivery {
-        if (rejectSend) throw ApiFailure.Http(503, null, null, null)
+        if (rejectSend) throw httpError(503)
         accepted += actionId
         return FollowupDelivery.Sent
     }
@@ -214,7 +214,7 @@ class ConnectorPolicyApprovalStoreTest {
         }
 
     @Test
-    fun grantExpiringDuringAnotherWriteRequiresConfirmationBeforeFollowup() {
+    fun grantExpiringDuringAnotherWriteRequiresConfirmationBeforeFollowup() =
         withClockPolicy { fixture, continuation, policy, clock ->
             val expiry = clock.now() + 60.seconds
             fixture.authorizeGmail()
@@ -237,7 +237,6 @@ class ConnectorPolicyApprovalStoreTest {
             assertEquals(2, fixture.firewallWrites.size)
             assertEquals(listOf(id), continuation.accepted)
         }
-    }
 
     private suspend fun whileSavingFirstGroup(
         fixture: ConnectorApiFixture,
@@ -514,7 +513,7 @@ class ConnectorPolicyApprovalStoreTest {
     }
 
     @Test
-    fun openBatchReviewExpiresEachGrantWithoutPollingOrSending() {
+    fun openBatchReviewExpiresEachGrantWithoutPollingOrSending() =
         withClockPolicy { fixture, continuation, policy, clock ->
             val start = clock.now()
             fixture.authorizeGmail()
@@ -541,7 +540,6 @@ class ConnectorPolicyApprovalStoreTest {
             assertTrue(fixture.firewallWrites.isEmpty())
             assertTrue(continuation.accepted.isEmpty())
         }
-    }
 
     @Test
     fun deactivateCancelsInFlightReadAndRestoresPreviousPhase() {
@@ -601,7 +599,7 @@ class ConnectorPolicyApprovalStoreTest {
                 firstStarted.complete(Unit)
                 withContext(NonCancellable) {
                     releaseFirst.await()
-                    throw ApiFailure.Http(400, null, null, null)
+                    throw httpError(400)
                 }
             }
             runCurrent()

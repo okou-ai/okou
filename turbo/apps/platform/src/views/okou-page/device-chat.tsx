@@ -1,4 +1,4 @@
-import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@okouai/ui";
 import { Clock, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -54,14 +54,12 @@ function AccessRow({
   device,
   named,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly named: boolean;
 }) {
   const { t } = useTranslation();
   const time = now();
-  const connection = device.connections.find((item) => {
-    return item.kind === "desktop";
-  });
+  const connection = device.connections[0];
   if (!connection) {
     return null;
   }

@@ -139,7 +139,6 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule
                     initialType = initialType,
                     connectors = model,
                     listWidth = listWidth,
-                    onClose = {},
                     onPickCustomIcon = onPickCustomIcon,
                     normalizeCustomIcon = normalizeCustomIcon,
                 )
@@ -177,9 +176,7 @@ internal fun ComposeTestRule.selectPopupOption(
     popupItem(optionText).performClick()
 }
 
-internal fun ComposeTestRule.pauseAndResume(model: ConnectorModel) {
-    runOnIdle {
-        model.pause()
-        model.resume()
-    }
+internal fun ComposeTestRule.pauseAndResume(model: ConnectorModel): Unit = runOnIdle {
+    model.pause()
+    model.resume()
 }

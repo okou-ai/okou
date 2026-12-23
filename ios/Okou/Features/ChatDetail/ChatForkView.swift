@@ -9,7 +9,8 @@ struct ChatForkView: View {
   let flow: ChatForkStore
   let webURL: URL
   let threads: [ChatThread]
-  let project: ChatProject?
+  let projects: [ChatProject]
+  private var project: ChatProject? { projects.first { $0.id == flow.projectID } }
   let needsUpgrade: Bool
   let dismiss: () -> Void
   /// The attempt and model settings, read from the session graph.
@@ -24,13 +25,13 @@ struct ChatForkView: View {
   private static let keyboardClearHeight: CGFloat = 340
 
   init(
-    flow: ChatForkStore, webURL: URL, threads: [ChatThread], project: ChatProject?,
+    flow: ChatForkStore, webURL: URL, threads: [ChatThread], projects: [ChatProject],
     needsUpgrade: Bool, dismiss: @escaping () -> Void
   ) {
     self.flow = flow
     self.webURL = webURL
     self.threads = threads
-    self.project = project
+    self.projects = projects
     self.needsUpgrade = needsUpgrade
     self.dismiss = dismiss
     _forkState = LoadableValue(flow.presentation)
@@ -86,7 +87,8 @@ struct ChatForkView: View {
           submit: { await flow.send() }, refresh: nil,
           modelSelection: modelSelection,
           connectorSelection: modelSelection.connectors,
-          mentionSource: ComposerMentionSource(threads: threads),
+          mentionSource: ComposerMentionSource(
+            threads: threads, projects: projects, projectID: flow.projectID),
           workflowSource: flow.workflowSource,
           showsTrailingFeedbackInput: false, project: project
         )

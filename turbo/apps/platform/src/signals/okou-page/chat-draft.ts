@@ -22,7 +22,6 @@ import { accept } from "../../lib/accept.ts";
 import type {
   PersistedAttachment,
   UserMessageDocument,
-  ImageAnnotation,
   ChatThreadDraftRequest,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { uploadsContract } from "@okouai/api-contracts/client/uploads";
@@ -37,13 +36,11 @@ import {
   type RestoredDraftState,
 } from "./user-message-document-codec.ts";
 import { i18n } from "../../i18n/index.ts";
-import { flattenAnnotatedImage } from "./flatten-annotated-image.ts";
 import {
   createAttachmentPreviewSignals,
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
 import { canonicalUserMessageFileUrl } from "../chat-page/user-message-files.ts";
-import { isAnnotationMeaningful } from "./image-annotation.ts";
 import { createObjectUrlResource } from "../object-url-resource.ts";
 
 // ---------------------------------------------------------------------------
@@ -273,11 +270,6 @@ const prepareUpload$ = command(
 
 /**
  * Presigns, transfers and finalizes one file, returning its canonical info.
- *
- * Extracted from the draft attachment closure so the send path can push a
- * flattened annotated copy through exactly the same route rather than growing
- * a second, subtly different uploader. The file body never travels through the
- * app runtime in either case.
  */
 export const uploadFileToStorage$ = command(
   async (
@@ -414,148 +406,6 @@ export const uploadFileToStorage$ = command(
   },
 );
 
-function createUploadAnnotatedCopy(
-  args: {
-    readonly filename: string;
-    readonly fileInfo$: Computed<Promise<AttachmentFileInfo | null>>;
-  },
-  annotatedFileId$: State<string | null>,
-) {
-  return command(
-    async (
-      { get, set },
-      annotations: ImageAnnotation,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      const original = await get(args.fileInfo$);
-      signal.throwIfAborted();
-      if (!original) {
-        throw new Error("Original image is unavailable");
-      }
-      const preview = createAttachmentPreviewSignals(original.url);
-      const [resourceUrl, shareUrl] = await Promise.all([
-        get(preview.resourceUrl$),
-        get(preview.shareUrl$),
-      ]);
-      signal.throwIfAborted();
-      const flattened = await flattenAnnotatedImage(
-        shareUrl ?? resourceUrl,
-        annotations,
-        args.filename,
-        signal,
-      );
-      const uploaded = await set(
-        uploadFileToStorage$,
-        flattened,
-        undefined,
-        false,
-        signal,
-      );
-      // Replacement, removal and teardown must not install an older derivative.
-      signal.throwIfAborted();
-      set(annotatedFileId$, uploaded.id);
-    },
-  );
-}
-
-function createAttachmentAnnotationSignals(args: {
-  readonly filename: string;
-  readonly fileInfo$: Computed<Promise<AttachmentFileInfo | null>>;
-  readonly initialAnnotations?: ImageAnnotation;
-  readonly initialAnnotatedFileId?: string;
-}) {
-  const internalAnnotations$ = state<ImageAnnotation | null>(
-    args.initialAnnotations ?? null,
-  );
-  // A derivative is a fact about this exact annotation version, not a request
-  // status. Restored marks without a copy have no operation until reconciliation
-  // actually starts one.
-  const internalAnnotatedFileId$ = state<string | null>(
-    isAnnotationMeaningful(args.initialAnnotations ?? null)
-      ? (args.initialAnnotatedFileId ?? null)
-      : null,
-  );
-  const resetUploadSignal$ = resetSignal();
-  // The copy being produced for the current marks. The editor is closed while
-  // it runs, so the chip is the only place it can show — and the only place a
-  // failed one can be retried, since send stays blocked until it exists.
-  const internalAnnotatedCopy$ = state<Promise<void>>(Promise.resolve());
-
-  const annotations$ = computed((get) => {
-    return get(internalAnnotations$);
-  });
-  const annotatedCopy$ = computed((get) => {
-    return get(internalAnnotatedCopy$);
-  });
-  const annotatedFileId$ = computed((get) => {
-    return get(internalAnnotatedFileId$);
-  });
-  const annotationReady$ = computed((get): boolean => {
-    return (
-      !isAnnotationMeaningful(get(internalAnnotations$)) ||
-      get(internalAnnotatedFileId$) !== null
-    );
-  });
-
-  const uploadAnnotatedCopy$ = createUploadAnnotatedCopy(
-    args,
-    internalAnnotatedFileId$,
-  );
-
-  const setAnnotations$ = command(
-    (
-      { set },
-      annotations: ImageAnnotation | null,
-      parentSignal: AbortSignal,
-    ): Promise<void> => {
-      parentSignal.throwIfAborted();
-      const signal = set(resetUploadSignal$, parentSignal);
-      set(internalAnnotations$, annotations);
-      set(internalAnnotatedFileId$, null);
-      if (!annotations || !isAnnotationMeaningful(annotations)) {
-        set(internalAnnotatedCopy$, Promise.resolve());
-        return Promise.resolve();
-      }
-      const operation = set(uploadAnnotatedCopy$, annotations, signal);
-      set(internalAnnotatedCopy$, operation);
-      return operation;
-    },
-  );
-
-  const confirmAnnotations$ = command(
-    ({ set }, annotations: ImageAnnotation | null, signal: AbortSignal) => {
-      return set(setAnnotations$, annotations, signal);
-    },
-  );
-  const prepareAnnotatedCopy$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<void> => {
-      const annotations = get(internalAnnotations$);
-      if (
-        !annotations ||
-        !isAnnotationMeaningful(annotations) ||
-        get(internalAnnotatedFileId$) !== null
-      ) {
-        return;
-      }
-      await set(setAnnotations$, annotations, signal);
-    },
-  );
-
-  const cancelAnnotationUpload$ = command(({ set }) => {
-    set(resetUploadSignal$);
-  });
-
-  return {
-    annotations$,
-    annotatedFileId$,
-    annotatedCopy$,
-    annotationReady$,
-    confirmAnnotations$,
-    prepareAnnotatedCopy$,
-    cancelAnnotationUpload$,
-  };
-}
-
 interface ComposerAttachmentPreview extends AttachmentPreviewSignals {
   readonly url: string;
 }
@@ -575,20 +425,8 @@ export interface ChatAttachment {
   /** Null while the source bytes are being fetched. */
   uploadPercent$: Computed<number | null>;
   preview$: Computed<Promise<ComposerAttachmentPreview | null>>;
-  /** Whether the annotated derivative required by a send is available. */
-  annotationReady$: Computed<boolean>;
-  /** The latest attempt to produce that derivative; settled when none is due. */
-  annotatedCopy$: Computed<Promise<void>>;
-  /** Cancel the in-flight upload. Always safe to call (no-op if already completed). */
-  cancel$: Command<void, []>;
-  annotations$: Computed<ImageAnnotation | null>;
-  annotatedFileId$: Computed<string | null>;
-  confirmAnnotations$: Command<
-    Promise<void>,
-    [ImageAnnotation | null, AbortSignal]
-  >;
-  prepareAnnotatedCopy$: Command<Promise<void>, [AbortSignal]>;
-  cancelAnnotationUpload$: Command<void, []>;
+  /** Only local uploads can be cancelled. */
+  cancel$?: Command<void, []>;
 }
 
 // 3x target for the h-9 w-9 (36x36) composer media chip thumbnail.
@@ -620,13 +458,8 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
   const fileInfo$ = computed((get) => {
     return get(internalUpload$);
   });
-  const annotation = createAttachmentAnnotationSignals({
-    filename: name,
-    fileInfo$,
-  });
   const cancel$ = command(({ set }) => {
     set(resetSignal$);
-    set(annotation.cancelAnnotationUpload$);
   });
 
   const transfer$ = command(
@@ -706,7 +539,6 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
         : null;
     }),
     cancel$,
-    ...annotation,
   };
   return { attachment, upload$ };
 }
@@ -749,7 +581,6 @@ export interface DraftSignals {
   setEditorDocument$: Command<void, [EditorDocumentSnapshot | null]>;
   attachments$: Computed<ChatAttachment[]>;
   usableAttachments$: Computed<Promise<ChatAttachment[]>>;
-  attachmentUploadsReady$: Computed<Promise<boolean>>;
   uploadAttachment$: Command<
     Promise<void>,
     [AttachmentUploadSource, AbortSignal]
@@ -802,8 +633,6 @@ export interface DraftInputSyncTarget {
  */
 export type RestorableAttachment = Omit<PersistedAttachment, "url"> & {
   readonly url?: string;
-  readonly annotatedFileId?: string;
-  readonly annotations?: ImageAnnotation;
 };
 
 const noAttachmentUploadProgress$ = computed(() => {
@@ -859,20 +688,6 @@ export function createRestoredAttachment(
       return (await get(restored$))?.fileInfo ?? null;
     },
   );
-  const annotation = createAttachmentAnnotationSignals({
-    filename: persisted.filename,
-    fileInfo$,
-    ...(persisted.annotations
-      ? { initialAnnotations: persisted.annotations }
-      : {}),
-    ...(persisted.annotatedFileId
-      ? { initialAnnotatedFileId: persisted.annotatedFileId }
-      : {}),
-  });
-
-  const cancel$ = command(({ set }) => {
-    set(annotation.cancelAnnotationUpload$);
-  });
   return {
     key: crypto.randomUUID(),
     source: "restored",
@@ -891,8 +706,6 @@ export function createRestoredAttachment(
           }
         : null;
     }),
-    cancel$,
-    ...annotation,
   };
 }
 
@@ -1015,18 +828,10 @@ function createDraftDocumentSignals() {
 }
 
 /**
- * Makes restored attachments usable, in two passes.
- *
- * Drops the ones whose artifact no longer resolves for this account. Leaving
+ * Drops attachments whose artifact no longer resolves for this account. Leaving
  * them in place strands the composer: the chip waits on a file it can never
  * load and every send is rejected, so removing them and saying so is the only
  * state the user can act on.
- *
- * Then rebuilds any annotated copy the draft is missing. Both restore paths —
- * `seed$` on page load and `restoreAttachments$` on paste — end here, and an
- * attachment with meaningful marks but no copy is not sendable. The rebuild
- * starts a real operation rather than treating that missing resource fact as
- * an upload already in progress.
  */
 function createReconcileRestoredAttachments(
   internalAttachments$: State<ChatAttachment[]>,
@@ -1066,33 +871,6 @@ function createReconcileRestoredAttachments(
         );
       }
 
-      // The annotated copy is what the model reads, so a restored draft only
-      // still means what the user drew once it exists. Awaited rather than
-      // left running: both callers use the result solely to decide whether to
-      // re-save, and that save should land after the copy exists rather than
-      // persisting the same marks-without-copy shape again.
-      // Wait for every copy before the caller saves, even when one fails. A
-      // fail-fast aggregate would persist before successful siblings install
-      // their file IDs. Individual operation promises still retain rejection.
-      const rebuilt = await Promise.allSettled(
-        candidates
-          .filter((attachment) => {
-            return (
-              currentAttachments.includes(attachment) &&
-              !unavailable.includes(attachment) &&
-              get(attachment.annotatedFileId$) === null
-            );
-          })
-          .map((attachment) => {
-            return set(attachment.prepareAnnotatedCopy$, signal);
-          }),
-      );
-      signal.throwIfAborted();
-      for (const result of rebuilt) {
-        if (result.status === "rejected") {
-          throw result.reason;
-        }
-      }
       return unavailable.length > 0;
     },
   );
@@ -1122,7 +900,9 @@ function createDraftLifecycleSignals({
     set(draftDocument.setEditorDocument$, null);
     const attachments = get(internalAttachments$);
     for (const attachment of attachments) {
-      set(attachment.cancel$);
+      if (attachment.cancel$) {
+        set(attachment.cancel$);
+      }
     }
     if (attachments.length > 0) {
       set(internalAttachments$, []);
@@ -1442,13 +1222,10 @@ function createDraftAttachmentSignals() {
       return info?.status === "fulfilled" && info.value !== null;
     });
   });
-  const attachmentUploadsReady$ = computed(async (get): Promise<boolean> => {
-    return (await get(usableAttachments$)).every((attachment) => {
-      return get(attachment.annotationReady$);
-    });
-  });
   const removeAttachment$ = command(({ set }, attachment: ChatAttachment) => {
-    set(attachment.cancel$);
+    if (attachment.cancel$) {
+      set(attachment.cancel$);
+    }
     set(internalAttachments$, (prev) => {
       return prev.filter((a) => {
         return a !== attachment;
@@ -1501,7 +1278,6 @@ function createDraftAttachmentSignals() {
     signals: {
       attachments$,
       usableAttachments$,
-      attachmentUploadsReady$,
       uploadAttachment$,
       restoreAttachments$,
       removeAttachment$,

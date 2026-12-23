@@ -8,16 +8,12 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
+import ai.okou.android.bounds
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.isColorClose
-import ai.okou.android.node
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
-import ai.okou.android.tag
 import ai.okou.android.testInputModeManager
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -59,7 +55,6 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -131,8 +126,6 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         if (expectedRequests != null) assertEquals(expectedRequests, requests)
         if (expectedHides != null) assertEquals(expectedHides, hides)
     }
-
-    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
 
     private fun SemanticsNodeInteraction.touchDown() = performTouchInput { down(center) }
 

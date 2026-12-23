@@ -3,12 +3,15 @@ import type {
   WebhookSubscriptionUsageResponse,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
+import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
+import { modelProviderSubscriptionUsage as usage } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
 import {
   and,
   eq,
+  exists,
   getTableColumns,
+  notExists,
   inArray,
   isNull,
   lte,
@@ -16,6 +19,7 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { initialUsage, usageForBinding } from "./subscription-usage-storage";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
@@ -38,6 +42,7 @@ import { connectedPersonalAccounts } from "./model-provider-account.service";
 import {
   subscriptionCacheUpdate,
   type ObservedSubscription,
+  type SubscriptionAccount,
 } from "./subscription-usage-cache";
 
 const L = logger("runner-subscription-usage.service");
@@ -69,12 +74,20 @@ const ENDPOINT_PROVIDER_TYPES: Readonly<
 // distinguish account updates within the same millisecond.
 const accountFields = Object.freeze({
   ...getTableColumns(modelProviderAccounts),
+  subscriptionResetPeriod: usage.subscriptionResetPeriod,
+  subscriptionNextResetAt: usage.subscriptionNextResetAt,
+  usageId: usage.id,
+  invalidatedAt: usage.invalidatedAt,
+  sharedUsageCache: usage.subscriptionUsageCache,
+  subscriptionUsageCachedAt: usage.subscriptionUsageCachedAt,
   updatedAtText: sql`${modelProviderAccounts.updatedAt}::text`.mapWith(
     pgTextDecoder,
   ),
 });
 
-type AccountRow = typeof modelProviderAccounts.$inferSelect & {
+type AccountRow = SubscriptionAccount & {
+  readonly usageId: string | null;
+  readonly invalidatedAt: Date | null;
   readonly updatedAtText: string;
 };
 
@@ -100,31 +113,76 @@ export const claimRunSubscriptionUsage$ = command(
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
-    const cache = modelProviderAccounts.subscriptionUsageCache;
-    const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
+    const cache = usage.subscriptionUsageCache;
+    const cachedAt = usage.subscriptionUsageCachedAt;
     const cutoff = nowMs - GUEST_REFRESH_INTERVAL_MS;
+    const eligible = db.$with("eligible_binding").as(
+      db
+        .select({
+          id: modelProviderAccounts.id,
+          type: modelProviderAccounts.type,
+          externalAccountId: modelProviderAccounts.externalAccountId,
+        })
+        .from(modelProviderAccounts)
+        .where(
+          and(
+            connectedPersonalAccounts(scope, scope.accountId),
+            eq(modelProviderAccounts.type, scope.providerType),
+            eq(modelProviderAccounts.needsReconnect, false),
+            sql`coalesce((${modelProviderAccounts.subscriptionUsageCache}->>'usageAuthRetryAfterMs')::bigint, 0) <= ${nowMs}`,
+          ),
+        )
+        .for("no key update", { skipLocked: true }),
+    );
     const due = db
-      .select({ id: modelProviderAccounts.id })
-      .from(modelProviderAccounts)
+      .select({ id: usage.id })
+      .from(usage)
+      .innerJoin(eligible, usageForBinding(eligible))
       .where(
         and(
-          connectedPersonalAccounts(scope, scope.accountId),
-          eq(modelProviderAccounts.type, scope.providerType),
-          eq(modelProviderAccounts.needsReconnect, false),
           or(isNull(cachedAt), lte(cachedAt, new Date(cutoff))),
           sql`coalesce((${cache}->>'lastUsageRequestAtMs')::bigint, 0) <= ${cutoff}`,
           sql`coalesce((${cache}->>'usageRetryAfterMs')::bigint, 0) <= ${nowMs}`,
-          sql`coalesce((${cache}->>'usageAuthRetryAfterMs')::bigint, 0) <= ${nowMs}`,
         ),
       )
-      .for("no key update", { skipLocked: true });
+      .for("no key update", { of: usage, skipLocked: true });
+    const grant = { lastUsageRequestAtMs: nowMs };
+    const reserved = db.$with("reserved_usage").as(
+      db
+        .update(usage)
+        .set({
+          subscriptionUsageCache: sql`${cache} || ${sql.param(grant, cache)}::jsonb`,
+        })
+        .where(inArray(usage.id, due))
+        .returning({ id: usage.id }),
+    );
+    // The unique index arbitrates concurrent first heartbeats. A skipped
+    // busy row still exists, so it must not attempt a competing insert.
+    const missing = notExists(
+      db.select({ id: usage.id }).from(usage).where(usageForBinding(eligible)),
+    );
+    const created = db.$with("first_usage").as(
+      db
+        .insert(usage)
+        .select(
+          db
+            .select(initialUsage(eligible, { subscriptionUsageCache: grant }))
+            .from(eligible)
+            .where(missing),
+        )
+        .onConflictDoNothing()
+        .returning({ id: usage.id }),
+    );
     const [claimed] = await db
-      .update(modelProviderAccounts)
-      .set({
-        subscriptionUsageCache: sql`coalesce(${cache}, '{}'::jsonb) || ${sql.param({ lastUsageRequestAtMs: nowMs }, cache)}::jsonb`,
-      })
-      .where(inArray(modelProviderAccounts.id, due))
-      .returning({ id: modelProviderAccounts.id });
+      .with(eligible, reserved, created)
+      .select({ id: eligible.id })
+      .from(eligible)
+      .where(
+        or(
+          exists(db.select().from(reserved)),
+          exists(db.select().from(created)),
+        ),
+      );
     signal.throwIfAborted();
     return claimed !== undefined;
   },
@@ -358,6 +416,7 @@ const loadEligibleRunAccount$ = command(
         modelProviderAccounts,
         eq(modelProviderAccounts.id, activeAgentRuns.modelProviderId),
       )
+      .leftJoin(usage, usageForBinding())
       .where(
         and(
           eq(activeAgentRuns.runId, args.firewallAuth.runId),
@@ -400,6 +459,7 @@ const loadConnectedProviderAccount$ = command(
     const [account] = await get(db$)
       .select(accountFields)
       .from(modelProviderAccounts)
+      .leftJoin(usage, usageForBinding())
       .where(
         and(
           eq(modelProviderAccounts.id, scope.accountId),
@@ -432,13 +492,15 @@ function shouldIgnoreRunObservation(
   }
   if (parsed.kind === "published") {
     // Each part of a partial report competes only with its own observation.
-    return false;
+    return (
+      parsed.effectiveObservedAtMs < (account.invalidatedAt?.getTime() ?? 0)
+    );
   }
   // A profile-only Codex usage response also confirms the credential worked.
   const metadata = parsed.checkMetadata ? account.subscriptionUsageCache : null;
   const lastSuccess = Math.max(
-    account.subscriptionUsageCachedAt?.getTime() ?? 0,
-    metadata?.metadataObservedAtMs ?? 0,
+    account.subscriptionUsageCache?.quotaObservedAtMs ?? 0,
+    metadata?.creditObservedAtMs ?? 0,
     metadata?.profileObservedAtMs ?? 0,
   );
   return (
@@ -464,6 +526,32 @@ function notifyPersistedUsageObservation(args: {
   }
 }
 
+function unchangedBinding(scope: EligibleRunScope, account: AccountRow) {
+  return and(
+    connectedPersonalAccounts(scope, account.id),
+    eq(modelProviderAccounts.type, scope.providerType),
+    eq(modelProviderAccounts.needsReconnect, false),
+    eq(accountFields.updatedAtText, account.updatedAtText),
+    account.subscriptionUsageCache
+      ? eq(
+          modelProviderAccounts.subscriptionUsageCache,
+          account.subscriptionUsageCache,
+        )
+      : isNull(modelProviderAccounts.subscriptionUsageCache),
+  );
+}
+
+function unchangedUsageTimes(account: AccountRow) {
+  return and(
+    account.subscriptionUsageCachedAt
+      ? eq(usage.subscriptionUsageCachedAt, account.subscriptionUsageCachedAt)
+      : isNull(usage.subscriptionUsageCachedAt),
+    account.invalidatedAt
+      ? eq(usage.invalidatedAt, account.invalidatedAt)
+      : isNull(usage.invalidatedAt),
+  );
+}
+
 const persistUsageObservation$ = command(
   async (
     { set },
@@ -478,18 +566,24 @@ const persistUsageObservation$ = command(
     const { scope, initialAccount, parsed, nowMs } = args;
     const clearTokenExpiresAt =
       parsed.kind === "auth_rejected" && parsed.clearTokenExpiresAt === true;
-    const cache = modelProviderAccounts.subscriptionUsageCache;
-    const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
+    const db = set(writeDb$);
 
     for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt += 1) {
       const account =
         attempt === 0
           ? initialAccount
           : await set(loadConnectedProviderAccount$, scope, signal);
-      if (!account) {
+      if (
+        !account ||
+        account.externalAccountId !== initialAccount.externalAccountId
+      ) {
         return { status: "ignored" };
       }
-      const backoff = activeUsageBackoff(account.subscriptionUsageCache, nowMs);
+      const backoff = activeUsageBackoff(
+        account.sharedUsageCache,
+        account.subscriptionUsageCache,
+        nowMs,
+      );
       if (shouldIgnoreRunObservation(account, parsed, nowMs, backoff)) {
         return { status: "ignored" };
       }
@@ -508,44 +602,81 @@ const persistUsageObservation$ = command(
       if (!cacheUpdate) {
         return { status: "ignored" };
       }
-      const [updated] = await set(writeDb$)
+      const bindingMatches = unchangedBinding(scope, account);
+      // A rejected token only affects this binding. Do not contend with
+      // another member's observation or let its success mask the failure.
+      if (parsed.kind === "auth_rejected") {
+        const [rejected] = await db
+          .update(modelProviderAccounts)
+          .set({
+            ...cacheUpdate.binding,
+            ...(clearTokenExpiresAt && { tokenExpiresAt: null }),
+          })
+          .where(bindingMatches)
+          .returning({ id: modelProviderAccounts.id });
+        signal.throwIfAborted();
+        if (!rejected) {
+          continue;
+        }
+        notifyPersistedUsageObservation({
+          scope,
+          parsed,
+          accountId: account.id,
+        });
+        return { status: "auth_rejected" };
+      }
+
+      // Lock in binding -> quota order. Recheck both snapshots inside one
+      // statement, publishing local state only if the quota write wins.
+      const binding = db.$with("reporting_binding").as(
+        db
+          .select({
+            id: modelProviderAccounts.id,
+            type: modelProviderAccounts.type,
+            externalAccountId: modelProviderAccounts.externalAccountId,
+          })
+          .from(modelProviderAccounts)
+          .where(bindingMatches)
+          .for("no key update"),
+      );
+      const shared = cacheUpdate.shared;
+      const published = db.$with("published_usage").as(
+        account.usageId && account.sharedUsageCache
+          ? db
+              .update(usage)
+              .set(shared)
+              .where(
+                and(
+                  exists(db.select().from(binding)),
+                  eq(usage.id, account.usageId),
+                  eq(usage.subscriptionUsageCache, account.sharedUsageCache),
+                  unchangedUsageTimes(account),
+                ),
+              )
+              .returning({ id: usage.id })
+          : db
+              .insert(usage)
+              .select(db.select(initialUsage(binding, shared)).from(binding))
+              .onConflictDoNothing()
+              .returning({ id: usage.id }),
+      );
+      const [updated] = await db
+        .with(binding, published)
         .update(modelProviderAccounts)
-        .set(
-          clearTokenExpiresAt
-            ? { ...cacheUpdate, tokenExpiresAt: null }
-            : cacheUpdate,
-        )
+        .set(cacheUpdate.binding)
         .where(
           and(
             eq(modelProviderAccounts.id, account.id),
-            eq(modelProviderAccounts.orgId, scope.orgId),
-            eq(modelProviderAccounts.userId, scope.userId),
-            eq(modelProviderAccounts.type, scope.providerType),
-            isNull(modelProviderAccounts.disconnectedAt),
-            eq(modelProviderAccounts.needsReconnect, false),
-            eq(accountFields.updatedAtText, account.updatedAtText),
-            account.subscriptionUsageCache !== null
-              ? eq(cache, account.subscriptionUsageCache)
-              : isNull(cache),
-            account.subscriptionUsageCachedAt !== null
-              ? eq(cachedAt, account.subscriptionUsageCachedAt)
-              : isNull(cachedAt),
+            exists(db.select().from(published)),
           ),
         )
-        .returning();
+        .returning({ id: modelProviderAccounts.id });
       signal.throwIfAborted();
       if (!updated) {
         continue;
       }
 
-      notifyPersistedUsageObservation({
-        scope,
-        parsed,
-        accountId: account.id,
-      });
-      return {
-        status: parsed.kind === "auth_rejected" ? "auth_rejected" : "published",
-      };
+      return { status: "published" };
     }
 
     return { status: "ignored" };

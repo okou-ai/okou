@@ -67,12 +67,12 @@ class NativeTests(unittest.TestCase):
 set -euo pipefail
 touch "$RUNNER_TEMP/$stage"
 for i in {1..100}; do
-  if [[ -f "$RUNNER_TEMP/app" && -f "$RUNNER_TEMP/archive" && -f "$RUNNER_TEMP/pkg" && -f "$RUNNER_TEMP/lint" ]]; then
+  if [[ -f "$RUNNER_TEMP/app" && -f "$RUNNER_TEMP/pkg" && -f "$RUNNER_TEMP/lint" ]]; then
     break
   fi
   sleep .02
 done
-test -f "$RUNNER_TEMP/app" && test -f "$RUNNER_TEMP/archive" && test -f "$RUNNER_TEMP/pkg" && test -f "$RUNNER_TEMP/lint" || exit 9
+test -f "$RUNNER_TEMP/app" && test -f "$RUNNER_TEMP/pkg" && test -f "$RUNNER_TEMP/lint" || exit 9
 if [[ -n "${BLOCK:-}" ]]; then
   echo "$$" > "$RUNNER_TEMP/$stage.pid"
   exec sleep 20
@@ -101,10 +101,7 @@ mkdir "$build/DerivedData/Build"
             + 'exit "${BUILD_STATUS:-0}"\n'
         )
         (scripts / "build-archive.sh").write_text(
-            "stage=archive\nbuild=$IOS_ARCHIVE_DIR\n"
-            + rendezvous
-            + build
-            + 'exit "${ARCHIVE_STATUS:-0}"\n'
+            'touch "$RUNNER_TEMP/archive"\nexit 1\n'
         )
         (scripts / "ci-package-test.sh").write_text(
             "stage=pkg\n" + rendezvous + 'exit "${PACKAGE_STATUS:-0}"\n'
@@ -196,10 +193,11 @@ fi
         self.assertIn("restored: True", self.trial("first"))
         work = self.root / "first"
         self.assertFalse((work / "compiled").exists())
-        receipt = work / "okou-ios-promotion/inputs.json"
-        self.assertEqual(receipt.read_bytes(), (work / "lint-inputs.json").read_bytes())
+        self.assertFalse((work / "archive").exists())
+        self.assertFalse((work / "okou-ios-promotion").exists())
         self.assertEqual(
-            receipt.read_bytes(), (work / "package-inputs.json").read_bytes()
+            (work / "lint-inputs.json").read_bytes(),
+            (work / "package-inputs.json").read_bytes(),
         )
         self.assertIn("restored: False", self.trial("unmerged"))
         self.commit("new toolchain")
@@ -262,7 +260,7 @@ fi
                 self.assertFalse((self.root / failure / "lint-inputs.json").exists())
                 self.assertFalse(self.cache.exists())
                 self.assertFalse(self.lint_cache.exists())
-        for failure in ("PACKAGE_STATUS", "ARCHIVE_STATUS", "BUILD_STATUS"):
+        for failure in ("PACKAGE_STATUS", "BUILD_STATUS"):
             with self.subTest(failure=failure):
                 self.trial(failure, 1, SIM_STATUS="70", **{failure: "70"})
                 self.assertFalse(self.cache.exists())
@@ -280,13 +278,13 @@ fi
         try:
             for _ in range(100):
                 pids = list((self.root / "cancel").glob("*.pid"))
-                if len(pids) == 4:
+                if len(pids) == 3:
                     break
                 time.sleep(0.05)
         finally:
             proc.terminate()
             output, _ = proc.communicate(timeout=10)
-        self.assertEqual(len(pids), 4, output)
+        self.assertEqual(len(pids), 3, output)
         self.assertNotEqual(proc.returncode, 0)
         self.assertFalse(self.cache.exists())
         for pid in pids:

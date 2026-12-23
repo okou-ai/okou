@@ -12,7 +12,8 @@
     <string name="settings_tool_image_generation">Pembuatan gambar</string>
     <string name="settings_tool_image_model">Model pembuatan gambar</string>
     <string name="settings_tools_unavailable">Alat tidak tersedia untuk sementara.</string>
-    <string name="settings_tool_save_failed">Perubahan tidak dapat dikonfirmasi.</string>
+    <string name="settings_tool_save_failed">Perubahan ini tidak dapat disimpan.</string>
+    <string name="settings_tool_save_unconfirmed">Perubahan tidak dapat dikonfirmasi.</string>
     <string name="settings_tool_image_save_failed">Perubahan model pembuatan gambar tidak dapat dikonfirmasi.</string>
     <string name="settings_preferences_save_failed">Perubahan setelan tidak dapat dikonfirmasi.</string>
     <string name="settings_appearance_sync_failed">Tampilan tidak dapat disinkronkan. Tampilan diterapkan di perangkat ini.</string>

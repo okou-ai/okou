@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Shares a snapshot of selected messages, attachments, and linked artifacts. New messages aren’t included.</string>
-    <string name="conversation_share_incomplete">The link may include content you can’t preview.</string>
+    <string name="conversation_share_snapshot_hint">Shares a snapshot of selected messages, including all choices, attachments, and linked artifacts. New messages aren’t included.</string>
     <string name="conversation_share_title">Share conversation</string>
     <string name="conversation_share_all">Select all</string>
     <string name="conversation_share_clear">Deselect all</string>

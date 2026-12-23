@@ -61,6 +61,10 @@ class LicenseCatalogTest(unittest.TestCase):
         (self.bundled / "Material-Symbols-LICENSE.txt").write_text(
             "Apache terms.", encoding="utf-8"
         )
+        (self.bundled / "Lucide-LICENSE.txt").write_text(
+            "ISC License\n\nCopyright (c) 2026 Lucide Icons and Contributors\n\nISC terms.",
+            encoding="utf-8",
+        )
         (self.bundled / "Lobe-Icons-LICENSE.txt").write_text(
             "MIT License\n\nCopyright (c) 2023 LobeHub\n\nMIT terms.", encoding="utf-8"
         )

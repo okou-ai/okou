@@ -101,7 +101,7 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
     guard
       let device = directory.devices.first(where: { item in
         item.connections.contains {
-          $0.kind == .desktop && $0.hostKind != .android && $0.id == hostId
+          $0.isComputer && $0.id == hostId
         }
       })
     else { return nil }

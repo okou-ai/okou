@@ -9,6 +9,7 @@ command. [Artifact tools](../artifacts/) own build, fetch, verification and smok
 | Immutable App asset publication                | `publish-okou-app-assets.sh`                 |
 | Shared development R2 cache credentials        | `r2-cache-credentials.sh`                    |
 | Release PR gates                               | `pass-release-pr-ci-gates.sh`                |
+| Google Play internal testing release           | `upload-android-play.py`                     |
 | Browser extension publication                  | `publish-browser-extension.mjs`              |
 | API deployment extension selection             | `resolve-browser-extension.mjs`              |
 | Desktop version decision                       | `resolve-desktop-version-change.sh`          |
@@ -17,6 +18,12 @@ command. [Artifact tools](../artifacts/) own build, fetch, verification and smok
 | API Worker rollback                            | `rollback-api-worker-production.sh`          |
 | Rollback dashboard body                        | `update-rollback-dashboard-body.sh`          |
 | Presentation archive build, verify and publish | `publish-presentation-template-archives.mjs` |
+
+Run `python3 .github/scripts/release/upload-android-play.py SIGNED.aab VERSION_CODE`
+only from the approved Android release job with a short-lived
+`GOOGLE_PLAY_ACCESS_TOKEN`. The command verifies the uploaded version code and
+SHA-256 and publishes directly to internal testers. See
+[Play verification and recovery](../../../android/README.md#google-play-internal-testing).
 
 Presentation commands retain their modules in `presentation-template-release/`
 and load the sibling `presentation-template-release.json`. When copying the tool

@@ -1,10 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactDocumentFormat
 import ai.okou.android.artifacts.LocalFilePreviewKind
 import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.localFilePreviewKind
+import ai.okou.android.completeOnExit
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.graphics.Bitmap
@@ -26,15 +26,12 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(qualifiers = "en-rUS")
 internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
     @Test
     fun concreteGetTypeTakesPrecedenceOverStreamTypesClipHintAndExtension() {
@@ -358,7 +355,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
                 },
             )
 
-            try {
+            completeOnExit(releaseUploads) {
                 val composer = openIdle(model, ComposerTarget())
 
                 composer.addAttachments("new:", "new:", listOf(first, second))
@@ -388,8 +385,6 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
                     "staged-while-slots-busy",
                     composer.attachmentFile(thirdAttachment.key).readText(),
                 )
-            } finally {
-                releaseUploads.complete(Unit)
             }
         }
 

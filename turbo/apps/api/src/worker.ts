@@ -1,4 +1,4 @@
-import { tracing, WorkerEntrypoint } from "cloudflare:workers";
+import { tracing } from "cloudflare:workers";
 import type {
   ExecutionContext,
   Hyperdrive,
@@ -24,21 +24,11 @@ import {
 } from "./lib/request-runtime";
 import { nowDate } from "./lib/time";
 import { createProductionApp } from "./production-bootstrap";
-import { rpcSignalHandler } from "./signals/context/route";
-import { consumeWorkflowContinuation } from "./signals/services/api-continuation.service";
 import { getDatasetName } from "./signals/external/axiom";
-import {
-  admitQueueMonitor$,
-  runQueueMonitor$,
-  runWorkflowProgress$,
-} from "./signals/services/api-task.service";
 import { settleIncludingAbort } from "./signals/utils";
 
 interface WorkerBindings extends StorageBindings {
   readonly HYPERDRIVE: Hyperdrive;
-  readonly API_TASKS?: {
-    create(options: { params: { apiTask: string } }): Promise<unknown>;
-  };
   readonly APNS?: RequestRuntime["apns"];
   readonly GCP_MTLS?: RequestRuntime["gcpMtls"];
 }
@@ -72,7 +62,7 @@ function traceWorkerQuery(
 }
 
 // Share the compiled router across the isolate. Resolve the root signal only
-// for each invocation, including private Workflow service requests.
+// for each request.
 const app = createProductionApp(() => {
   const runtime = currentRequestRuntime();
   if (!runtime) {
@@ -112,13 +102,6 @@ function workerRuntime(
       }
       return database;
     },
-    ...(bindings.API_TASKS
-      ? {
-          wakeApiTask: async (apiTask: string) => {
-            await bindings.API_TASKS?.create({ params: { apiTask } });
-          },
-        }
-      : {}),
     traceQuery: traceWorkerQuery,
     observeHttp(method, route, status) {
       requestSpan.setAttributes({
@@ -134,82 +117,6 @@ function workerRuntime(
   };
   function activeClientError(error: Error): void {
     requestSpan.setAttribute("okou.db.connection_error", error.name);
-  }
-}
-
-const admitMonitor = rpcSignalHandler(admitQueueMonitor$);
-const consumeMonitor = rpcSignalHandler(runQueueMonitor$);
-const consumeProgress = rpcSignalHandler(runWorkflowProgress$);
-
-// Only the private Workflow service binding reaches this named entrypoint.
-// Every RPC owns its own graph, signal and Hyperdrive clients. No work or
-// connection may escape into a later Workflow step.
-export class ApiTaskRunner extends WorkerEntrypoint<WorkerBindings> {
-  // rpcSignalHandler forwards every argument after its signal to the command.
-  // Keeping the signal last here makes a direct handler reference a type error.
-  #invoke<T extends string>(
-    kind: string,
-    operation: (
-      wake: RequestRuntime["wakeApiTask"],
-      signal: AbortSignal,
-    ) => Promise<T>,
-    timeoutMs = 40_000,
-  ) {
-    return tracing.enterSpan("api.task", (span) => {
-      span.setAttribute("okou.api.commit_sha", env("GIT_COMMIT_SHA"));
-      span.setAttribute("okou.task.kind", kind);
-      const signal = AbortSignal.timeout(timeoutMs);
-      const runtime = workerRuntime(this.env, span, signal);
-      return withRequestRuntime(runtime, async () => {
-        // A failed RPC can become a persisted Workflow error. Keep SQL and
-        // driver diagnostics out of Workflow history.
-        const result = await settleIncludingAbort(() => {
-          return operation(runtime.wakeApiTask, signal);
-        });
-        if (!result.ok) {
-          span.setAttribute("okou.task.outcome", "error");
-          throw new Error("API task RPC failed");
-        }
-        span.setAttribute("okou.task.outcome", result.value);
-        return result.value;
-      });
-    });
-  }
-
-  async admitMonitor(scheduledTime: number, capabilities = false) {
-    const outcome = await this.#invoke(
-      "monitor-chat-event-queue",
-      (_wake, signal) => {
-        return admitMonitor(signal, scheduledTime);
-      },
-    );
-    // Older Workflows only know the admission outcome. An older API ignores
-    // the extra argument and makes the new Workflow skip the extra RPC.
-    return capabilities
-      ? { outcome, workflowProgress: true, continuations: true }
-      : outcome;
-  }
-
-  consumeContinuation(key?: string) {
-    return this.#invoke(
-      "continuation",
-      (wake, signal) => {
-        return consumeWorkflowContinuation(signal, key, wake);
-      },
-      90_000,
-    );
-  }
-
-  consumeWorkflowProgress() {
-    return this.#invoke("refresh-workflow-progress", (_wake, signal) => {
-      return consumeProgress(signal);
-    });
-  }
-
-  consumeMonitor(scheduledTime?: number) {
-    return this.#invoke("monitor-chat-event-queue", (_wake, signal) => {
-      return consumeMonitor(signal, scheduledTime);
-    });
   }
 }
 

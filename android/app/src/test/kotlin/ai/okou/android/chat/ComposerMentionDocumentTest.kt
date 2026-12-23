@@ -28,13 +28,13 @@ internal class ComposerMentionDocumentTest {
         current: List<ComposerInlineMention> = mentions,
         composition: TextRange? = null,
     ): List<ComposerInlineMention> {
-        var remaining = current
+        val input = ComposerInputEdit(ComposerInlineContent(text.toString(), current), 0)
         edit {
             replace(start, end, replacement)
             selection = TextRange(caret)
-            remaining = applyMentionInputTransform(this, composition, current)
+            input.transform(this, composition)
         }
-        return remaining
+        return input.content.mentions
     }
 
     private fun transform(
@@ -155,6 +155,30 @@ internal class ComposerMentionDocumentTest {
         assertEquals("cc@Research", state.text.toString())
         assertEquals(TextRange(0), state.selection)
         assertEquals(listOf(ComposerInlineMention(2, 11, project)), remaining)
+    }
+
+    @Test
+    fun backspacingTheFirstOfTwoIdenticalBindingsKeepsTheSecondAfterTheForwardedChat() {
+        val forwarded = buildJsonObject {
+            put("type", "chat_thread")
+            put("threadId", CHAT_PERSONAL)
+            put("titleSnapshot", "Original")
+            put("runId", CHAT_EVENT)
+        }
+        val ref = chat.messagePart()
+        val handoff = checkNotNull(handoffDraftContent(listOf(ref, forwarded, ref), emptyList()))
+        val draft = EditableComposerDraft().refreshed(handoff, null)
+        val end = draft.mentions.first().end
+        val field = TextFieldState(draft.text, TextRange(end))
+        val input = ComposerInputEdit(draft.inlineContent, 0)
+        field.edit {
+            replace(end - 1, end, "")
+            selection = TextRange(end - 1)
+            input.transform(this, null)
+        }
+        assertEquals("@Topic", field.text.toString())
+        assertEquals(TextRange.Zero, field.selection)
+        assertEquals(listOf(forwarded, ref), draft.editedText(input.content).sendMessageParts())
     }
 
     @Test

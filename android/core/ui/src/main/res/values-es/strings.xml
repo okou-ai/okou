@@ -118,4 +118,5 @@
     <string name="updates_required_short">Actualización necesaria</string>
     <string name="updates_required">Actualiza Okou para continuar</string>
     <string name="updates_required_description">Esta versión ya no es compatible. Actualiza para seguir trabajando.</string>
+    <string name="okou_action_select">Seleccionar</string>
 </resources>

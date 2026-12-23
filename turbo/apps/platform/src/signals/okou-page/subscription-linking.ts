@@ -1,6 +1,6 @@
 import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-providers";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { command, computed } from "ccstate";
+import { command, computed, type Command } from "ccstate";
 import { captureSubscriptionLinkingEvent } from "../../lib/posthog.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { thirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
@@ -58,6 +58,7 @@ export const connectSubscriptionLinkingProvider$ = command(
     if (!(await get(subscriptionLinkingEnabled$))) {
       return;
     }
+    signal.throwIfAborted();
     captureSubscriptionLinkingEvent("provider_selected", source, provider);
     const args = { mode: "connect" as const };
     if (provider === "codex-oauth-token") {
@@ -68,10 +69,26 @@ export const connectSubscriptionLinkingProvider$ = command(
   },
 );
 
-/** The model panel's Manage plans opens Models, which lists both. */
-export const openSubscriptionLinkingSettings$ = command(
-  async ({ set }, source: "composer_model_panel", signal: AbortSignal) => {
-    captureSubscriptionLinkingEvent("entry_clicked", source);
+/** Release the model picker before either destination takes focus. */
+export const chooseModelSubscription$ = command(
+  async (
+    { set },
+    setPickerOpen$: Command<void, [boolean]>,
+    provider: LinkableSubscriptionProvider | null,
+    signal: AbortSignal,
+  ) => {
+    signal.throwIfAborted();
+    set(setPickerOpen$, false);
+    if (provider) {
+      await set(
+        connectSubscriptionLinkingProvider$,
+        "composer_model_panel",
+        provider,
+        signal,
+      );
+      return;
+    }
+    set(trackSubscriptionLinkingOpened$, "composer_model_panel");
     await set(openSettingsDialogAt$, "model", signal);
   },
 );

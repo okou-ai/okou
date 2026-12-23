@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.chat.ChatChanges
+import ai.okou.android.chat.ChatHistoryWarming
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatUpdatesModel
 import ai.okou.android.chat.RealtimeService
@@ -19,6 +20,7 @@ internal class WorkspaceRealtime : ViewModel() {
     fun attach(
         service: RealtimeService,
         chats: ChatListModel,
+        warming: ChatHistoryWarming,
         authorized: () -> Boolean,
         onFailure: (Exception) -> Unit,
         onDraftChanged: (String) -> Unit,
@@ -32,7 +34,7 @@ internal class WorkspaceRealtime : ViewModel() {
                 authorized,
                 onFailure,
                 history.output,
-                foregroundChanged = chats.warming::foreground,
+                foregroundChanged = warming::foreground,
             ) { change ->
                 change.draftTargets.forEach(onDraftChanged)
                 if (!mutableChanges.tryEmit(change))

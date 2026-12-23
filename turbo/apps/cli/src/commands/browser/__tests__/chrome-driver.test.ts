@@ -91,6 +91,13 @@ it("tells the caller how to fill a number and when to inspect a changed value", 
   }
 });
 
+it("requests a fresh snapshot when Chrome is still navigating", async () => {
+  const result = await snapshot({ error: "NAVIGATION_PENDING" });
+  expect(result.error).toMatchObject({
+    message: expect.stringContaining("fresh snapshot"),
+  });
+});
+
 it("delivers an ordinary protocol 2 response with one request", async () => {
   const result = { nodes: [{ name: { value: "Tennis" } }] };
   const received = await snapshot({ result });

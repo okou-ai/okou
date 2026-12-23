@@ -11,7 +11,6 @@ import re
 import subprocess
 import sys
 import tarfile
-import tempfile
 import time
 import tomllib
 import urllib.parse
@@ -38,7 +37,7 @@ VERSION_LINE = re.compile(
 TEST_STEP = "Build app and run isolated simulator tests"
 PACKAGE_STEP = "Run isolated Swift package tests"
 ARCHIVE_STEP = "Build unsigned device Release archive"
-NATIVE_RECEIPT = "Verify sea-mini-1 archive and both test suites"
+NATIVE_RECEIPT = "Verify sea-mini-1 lint and both test suites"
 NATIVE_JOBS = {
     ARCHIVE_STEP: "build-archive",
     TEST_STEP: "build-test",
@@ -448,6 +447,8 @@ def job_pending(jobs, required_step):
 
 def matching_jobs(jobs, name):
     matches = [job for job in jobs if job["name"] == name]
+    if name == NATIVE_JOBS[ARCHIVE_STEP]:
+        return matches
     alternatives = {"build-native-mini"}
     if name == NATIVE_JOBS[TEST_STEP]:
         alternatives.add("build-test-mini")
@@ -577,83 +578,6 @@ def resolve_tests(work):
         "Run simulator tests"
         if run_tests
         else "Reuse exact-input main merge-group test evidence"
-    )
-
-
-def queued_producer():
-    """Oldest fetched ancestor that already carried these native inputs."""
-    target = inputs("HEAD", {})["testInputSha256"]
-    producer = None
-    for sha in command("git", "rev-list", "--first-parent", "HEAD").splitlines()[1:]:
-        if not same_native_sources(sha):
-            break
-        producer = sha
-    if producer and inputs(producer, {})["testInputSha256"] == target:
-        return producer
-    return None
-
-
-def validating(sha):
-    """Whether a main merge group for this commit can still publish."""
-    repository = os.environ["GITHUB_REPOSITORY"]
-    runs = json.loads(
-        command(
-            "gh",
-            "api",
-            f"repos/{repository}/actions/workflows/ios.yml/runs"
-            f"?head_sha={sha}&event=merge_group&per_page=100",
-        )
-    )["workflow_runs"]
-    return any(
-        run["head_sha"] == sha
-        and run["event"] == "merge_group"
-        and run["path"] == ".github/workflows/ios.yml"
-        and run["status"] != "completed"
-        for run in runs
-    )
-
-
-def resolve_release(work, wait_seconds):
-    """Select reuse only for release metadata with a verified archive and tests.
-
-    A queue entry ahead of this group may still be validating the same native
-    inputs. This group cannot merge before it, so wait for its publication
-    instead of repeating its build and tests. A missing record selects the
-    complete native path; corrupt or unverifiable records fail.
-    """
-    target = read_json(work / "inputs.json")
-    reuse = False
-    if os.environ["GITHUB_EVENT_NAME"] == "merge_group" and release_only(
-        os.environ["MERGE_GROUP_BASE_SHA"]
-    ):
-        store = Store()
-        key = f"okou-ios/inputs/{target['archiveInputSha256']}/ready.json"
-        probe = work / "ready-probe.json"
-        published = store.get(key, probe)
-        if not published:
-            producer = queued_producer()
-            deadline = time.monotonic() + wait_seconds
-            while (
-                not published
-                and producer
-                and time.monotonic() < deadline
-                and validating(producer)
-            ):
-                time.sleep(min(15, max(0, deadline - time.monotonic())))
-                published = store.get(key, probe)
-            # Readiness is written last and before its builder run completes.
-            published = published or store.get(key, probe)
-        if published:
-            existing = work / "release-reuse"
-            existing.mkdir()
-            download_archive(existing, store, target, 0)
-            reuse = True
-    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-        output.write(f"reuse={str(reuse).lower()}\n")
-    print(
-        "Reuse exact-input test evidence and the published archive"
-        if reuse
-        else "Run complete native validation"
     )
 
 
@@ -807,14 +731,9 @@ def extract_archive(archive_file, work):
 
 
 def verify_mini(work):
-    """Check the granted child on Linux before accepting any publication inputs."""
-    fingerprints = (
-        "inputs.json",
-        "test-inputs.json",
-        "package-inputs.json",
-        "lint-inputs.json",
-    )
-    files = {"identity", *fingerprints, "archive.tar.gz", "archive-sha256.txt"}
+    """Verify ordinary queue tests on Linux. The worker cannot supply an archive."""
+    fingerprints = ("test-inputs.json", "package-inputs.json", "lint-inputs.json")
+    files = {"identity", *fingerprints}
     if {p.name for p in work.iterdir()} != files or any(
         p.is_symlink() or not p.is_file() for p in work.iterdir()
     ):
@@ -829,7 +748,7 @@ def verify_mini(work):
         or (work / "identity").read_text().strip() != identity
     ):
         raise ValueError("Native worker does not match the queue grant")
-    tools = read_json(work / "inputs.json")["toolchain"]
+    tools = read_json(work / "test-inputs.json")["toolchain"]
     if (
         tools["architecture"] != "arm64"
         or tools["testDestination"] != os.environ["IOS_TEST_DESTINATION"]
@@ -842,23 +761,6 @@ def verify_mini(work):
     for name in fingerprints:
         if read_json(work / name) != target:
             raise ValueError(f"Wrong native worker inputs: {name}")
-    archive = work / "archive.tar.gz"
-    if file_digest(archive) != (work / "archive-sha256.txt").read_text().strip():
-        raise ValueError("Native archive transfer checksum mismatch")
-    with tempfile.TemporaryDirectory() as directory:
-        extract_archive(archive, Path(directory))
-        subprocess.run(
-            [
-                sys.executable,
-                Path(__file__).with_name("archive-proof.py"),
-                "validate",
-                Path(directory) / "Original.xcarchive",
-                "--version",
-                command("git", "show", "HEAD:ios/version.txt"),
-            ],
-            check=True,
-        )
-    (work / "ran-tests.txt").write_text("true\n")
 
 
 def consume(work, wait_seconds):
@@ -909,7 +811,6 @@ def main():
     release_pr.add_argument("--base", required=True)
     for operation, wait in (
         ("resolve-tests", None),
-        ("resolve-release", 1500),
         ("verify-mini", None),
         ("publish", None),
         ("consume", 600),
@@ -934,8 +835,6 @@ def main():
         print(json.dumps(release_pr_tests(args.base)))
     elif args.operation == "resolve-tests":
         resolve_tests(args.work)
-    elif args.operation == "resolve-release":
-        resolve_release(args.work, args.wait_seconds)
     elif args.operation == "verify-mini":
         verify_mini(args.work)
     elif args.operation == "publish":

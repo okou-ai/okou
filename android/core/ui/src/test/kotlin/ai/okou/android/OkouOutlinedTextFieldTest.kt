@@ -449,9 +449,8 @@ class OkouOutlinedTextFieldTest {
 
     private fun heightOf(tag: String): Dp = compose.onNodeWithTag(tag).height()
 
-    private fun assertAtLeast(label: String, actual: Dp, min: Dp) {
+    private fun assertAtLeast(label: String, actual: Dp, min: Dp) =
         assertTrue("Expected $label height $actual >= $min", actual >= min - 1.dp)
-    }
 
     private fun SemanticsNodeInteraction.assertError(expected: String?) {
         if (expected == null) {

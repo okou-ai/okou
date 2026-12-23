@@ -678,7 +678,7 @@ class SelectionTests(unittest.TestCase):
         self.job.update(status="completed", conclusion="success", steps=steps)
         return steps
 
-    def test_native_success_requires_both_suites_archive_transfer_and_cleanup(self):
+    def test_native_success_requires_both_suites_receipt_transfer_and_cleanup(self):
         self.env["GITHUB_JOB"] = "select-native"
         steps = self.native_success()
         self.assertEqual(self.evaluate(mode="--finish"), "route=mini\n")
@@ -1267,8 +1267,7 @@ class WorkflowTests(unittest.TestCase):
             "${{ steps.base.outputs.commit }}",
         )
         self.assertIn("needs.select-simulator.outputs.route == 'hosted'", hosted["if"])
-        # The ordinary queue path skips resolve-release, a transitive dependency.
-        # A route check alone would implicitly require success() for that job.
+        # A route check alone would implicitly require success() for skipped dependencies.
         self.assertEqual(
             " ".join(receiver["if"].split()),
             "!cancelled() && needs.select-simulator.result == 'success' && "
@@ -1282,7 +1281,6 @@ class WorkflowTests(unittest.TestCase):
         for name in (
             "swiftlint",
             "test-packages",
-            "build-archive",
             "prepare-package-sources",
         ):
             self.assertIn("select-native", parent[name]["needs"])
@@ -1298,7 +1296,22 @@ class WorkflowTests(unittest.TestCase):
         )
         self.assertIn("verify-mini", importer["steps"][2]["run"])
         self.assertNotIn("secrets.", json.dumps([native, importer]))
-        self.assertIn("build-native-mini", parent["publish-archive"]["needs"])
+        for choice in (native, controller):
+            self.assertIn("needs.detect.outputs.release == 'false'", choice["if"])
+        archive = parent["build-archive"]
+        self.assertEqual(archive["needs"], "detect")
+        self.assertEqual(
+            archive["if"],
+            "github.event_name == 'merge_group' && needs.detect.outputs.release == 'true'",
+        )
+        publish = parent["publish-archive"]
+        self.assertIn("needs.detect.outputs.release == 'true'", publish["if"])
+        for job in ("build-native-mini", "build-test-mini"):
+            self.assertIn(job, publish["needs"])
+            self.assertIn(f"needs.{job}.result == 'skipped'", publish["if"])
+        for job in ("swiftlint", "build-test", "test-packages", "build-archive"):
+            self.assertIn(job, publish["needs"])
+            self.assertIn(f"needs.{job}.result == 'success'", publish["if"])
         self.assertIn("build-native-mini", parent["ci-gate-ios"]["needs"])
         self.assertIn("sea-mini-1", worker["runs-on"])
         self.assertIn("github.actor_id == '41898282'", worker["if"])

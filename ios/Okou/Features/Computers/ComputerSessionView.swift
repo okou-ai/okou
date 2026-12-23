@@ -19,7 +19,7 @@ struct ComputerSessionView: View {
   @State private var stream: ComputerStream
   private var input: ComputerInput { stream.input }
   private var sessionState: ComputerFrame { stream.frame }
-  @SceneStorage("okou.computer.trackpad") private var trackpad = false
+  @SceneStorage("okou.computer.trackpad") private var trackpad = true
   @State private var keyboard = false
   private var showsKeyboard: Bool { mode == .desktop && keyboard && sessionState.canType }
   private var zoom: Bool { stream.zoomed }
@@ -210,29 +210,17 @@ struct ComputerSessionView: View {
   }
 
   private var pointerMode: some View {
-    let title = trackpad ? computerText("Trackpad") : computerText("Direct touch")
-    let symbol = Image(systemName: trackpad ? "cursorarrow" : "hand.tap")
-    return Button {
+    Button {
       trackpad.toggle()
     } label: {
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: OkouSpace.xs) {
-          symbol
-          Text(title)
-        }
-        .fixedSize()
-        symbol
-      }
-      .font(.okou(.subheadline))
-      .foregroundStyle(trackpad ? OkouColor.primaryForeground : OkouColor.foreground)
-      .padding(.horizontal, OkouSpace.md)
-      .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.inlineActionHeight)
-      .background(trackpad ? OkouColor.primary : OkouColor.nestedFill, in: Capsule())
-      .frame(minHeight: OkouControl.minimumTarget)
-      .contentShape(Rectangle())
+      Image(systemName: trackpad ? "cursorarrow" : "hand.tap")
+        .font(.system(size: OkouIconSize.toolbar))
+        .foregroundStyle(trackpad ? OkouColor.foreground : OkouColor.primary)
+        .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
+        .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .accessibilityLabel(title)
+    .accessibilityLabel(trackpad ? computerText("Trackpad") : computerText("Direct touch"))
     .accessibilityHint(
       trackpad ? computerText("Switch to direct touch") : computerText("Switch to trackpad")
     )

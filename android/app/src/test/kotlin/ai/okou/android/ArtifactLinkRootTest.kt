@@ -39,14 +39,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(sdk = [32, 35])
@@ -111,7 +107,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         val shadow = Shadow.extract<ConversationClipboardShadow>(clipboard)
         val confirmation = text("Link copied")
         val error =
-            compose.onNode(
+            node(
                 hasText("Couldn’t copy link.") and
                     hasAnyAncestor(hasTestTag("artifact_action_feedback")),
             )
@@ -168,8 +164,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 val workspace = text(MEMBERS)
                 listOf(
                         INVITED to "Only you and invited people can open this link.",
-                        MEMBERS to
-                            "Members of Launch team and invited people can open this link. The previous workspace role may allow editing.",
+                        MEMBERS to "Members of Launch team and invited people can open this link.",
                         ANYONE to "Anyone with this link can open it.",
                     )
                     .forEach { (title, subtitle) -> option(title, subtitle).assertIsDisplayed() }
@@ -589,8 +584,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun assertSharedLink(url: String) {
         awaitText(url)
-        compose
-            .onNode(
+        node(
                 hasText("Share link") and
                     hasAnyAncestor(hasTestTag("artifact_share_link_panel")) and
                     hasClickAction(),

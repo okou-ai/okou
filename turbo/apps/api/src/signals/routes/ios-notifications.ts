@@ -1,5 +1,5 @@
 import { command, computed } from "ccstate";
-import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { and, count, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { iosNotificationsContract } from "@okouai/api-contracts/contracts/ios-notifications";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { iosPushRegistrations } from "@okouai/db/schema/ios-push-registration";
@@ -7,7 +7,10 @@ import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { unreadIosNotificationThreadCondition } from "../services/ios-notification-query";
+import {
+  iosBadgeCount,
+  unreadIosNotificationThreadCondition,
+} from "../services/ios-notification-query";
 import { reconcileDeliveredNotifications$ } from "../services/native-notification-reconciliation";
 import { nowDateSql } from "../../lib/time";
 import { activeAppSessionOrForbidden } from "./ios-push-registrations";
@@ -74,23 +77,16 @@ const reconcile$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     badgeClearedAt = acknowledged?.badgeClearedAt ?? null;
   }
-  const db = get(db$);
-  const [unreadCount, badgeCount, removeIdentifiers] = await Promise.all([
-    db.$count(
-      chatThreads,
-      unreadIosNotificationThreadCondition(session.userId),
-    ),
-    badgeClearSequence === undefined
-      ? Promise.resolve(undefined)
-      : badgeClearedAt === null
-        ? Promise.resolve(0)
-        : db.$count(
-            chatThreads,
-            unreadIosNotificationThreadCondition(
-              session.userId,
-              badgeClearedAt,
-            ),
-          ),
+  const [[counts], removeIdentifiers] = await Promise.all([
+    get(db$)
+      .select({
+        unreadCount: count(),
+        ...(badgeClearSequence === undefined || badgeClearedAt === null
+          ? {}
+          : { badgeCount: iosBadgeCount(badgeClearedAt) }),
+      })
+      .from(chatThreads)
+      .where(unreadIosNotificationThreadCondition(session.userId)),
     set(
       reconcileDeliveredNotifications$,
       { userId: session.userId, notifications: body.data.notifications },
@@ -98,11 +94,16 @@ const reconcile$ = command(async ({ get, set }, signal: AbortSignal) => {
     ),
   ]);
   signal.throwIfAborted();
+  if (!counts) {
+    throw new Error("iOS notification counts returned no row");
+  }
   return {
     status: 200 as const,
     body: {
-      unreadCount,
-      ...(badgeCount === undefined ? {} : { badgeCount }),
+      unreadCount: counts.unreadCount,
+      ...(badgeClearSequence === undefined
+        ? {}
+        : { badgeCount: counts.badgeCount ?? 0 }),
       removeIdentifiers,
     },
   };

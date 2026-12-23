@@ -18,7 +18,7 @@ import { modelProviderResponseSchema } from "../contracts/model-providers";
 import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { orgContract } from "../contracts/org-routes";
 import { orgResponseSchema } from "../contracts/orgs";
-import { remoteDevicesContract } from "../contracts/remote-devices";
+import { remoteDirectoryReadSchema } from "../contracts/remote-devices";
 
 export interface SwiftTypeBinding {
   readonly schema: ZodType;
@@ -129,7 +129,7 @@ export const swiftTypeBindings = [
     doc: ["`GET /api/feature-switches/enabled` success body."],
   },
   {
-    schema: remoteDevicesContract.list.responses[200],
+    schema: remoteDirectoryReadSchema,
     swiftTypeName: "RemoteDeviceDirectory",
     doc: ["`GET /api/remote-devices/directory` success body."],
   },

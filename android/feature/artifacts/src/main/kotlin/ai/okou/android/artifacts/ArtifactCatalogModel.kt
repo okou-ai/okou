@@ -280,7 +280,7 @@ class ArtifactCatalogModel(
                 if (changes.resync || changes.list || threadId in changes.messageThreads) {
                     refreshRelatedChats()
                 }
-                if (changes.resync) refreshWorkflows()
+                if (changes.resync || threadId in changes.workflowThreads) refreshWorkflows()
             }
         }
         viewModelScope.launch {

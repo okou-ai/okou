@@ -12,36 +12,37 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ConversationUrlScannerTest {
-    private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
-    private val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
-    private val deviceId = "11111111-1111-4111-8111-111111111111"
-    private val actionId = "22222222-2222-4222-8222-222222222222"
-    private val accountId = "33333333-3333-4333-8333-333333333333"
-    private val requestId = "44444444-4444-4444-8444-444444444444"
-    private val context = ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
+internal abstract class ConversationLinkFixture {
+    protected val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+    protected val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
+    protected val deviceId = "11111111-1111-4111-8111-111111111111"
+    protected val actionId = "22222222-2222-4222-8222-222222222222"
+    protected val accountId = "33333333-3333-4333-8333-333333333333"
+    protected val requestId = "44444444-4444-4444-8444-444444444444"
+    protected val actionContext =
+        ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
 
-    private fun markdownNodes(source: String): List<Node> {
+    protected fun markdownNodes(source: String): List<Node> {
         fun descend(parent: Node): Sequence<Node> =
             sequenceOf(parent) + generateSequence(parent.firstChild) { it.next }.flatMap(::descend)
         return descend(parseConversationMarkdownWithLinks(source)).toList()
     }
 
-    private fun bareLinks(source: String): List<BareConversationLink> =
+    protected fun bareLinks(source: String): List<BareConversationLink> =
         markdownNodes(source).filterIsInstance<BareConversationLink>()
 
-    private fun assertUnavailable(urls: List<String>, webOrigin: String? = null) {
-        for (url in urls) {
-            val actual =
-                if (webOrigin == null) classifyConversationActionUrl(url, context)
-                else classifyConversationActionUrl(url, context, webOrigin = webOrigin)
-            assertEquals(
-                "Expected unavailable action card for: $url",
-                ConversationActionBlock.Unavailable(url),
-                actual,
-            )
-        }
-    }
+    protected fun action(url: String) = classifyConversationActionUrl(url, actionContext)
+
+    protected fun assertRemoteRequest(url: String, request: RemoteDeviceRequest) =
+        assertEquals(url, ConversationActionBlock.RemoteDevice(url, request), action(url))
+
+    protected fun assertUnavailable(url: String) =
+        assertEquals(url, ConversationActionBlock.Unavailable(url), action(url))
+
+    protected fun assertUnavailable(urls: List<String>) = urls.forEach(::assertUnavailable)
+}
+
+internal class ConversationUrlScannerTest : ConversationLinkFixture() {
 
     @Test
     fun elicitationAndOptionsLinksKeepPayloadsAndWaitForTheStreamingBoundary() {
@@ -49,12 +50,9 @@ class ConversationUrlScannerTest {
         assertEquals(elicitation, bareLinks(elicitation).single().destination)
         assertFalse(bareLinks(elicitation).single().terminated)
         assertTrue(bareLinks("$elicitation ").single().terminated)
+        assertTrue(action(elicitation) is ConversationActionBlock.Elicitation)
         assertTrue(
-            classifyConversationActionUrl(elicitation, context)
-                is ConversationActionBlock.Elicitation,
-        )
-        assertTrue(
-            classifyConversationActionUrl(elicitationFixtureLink(thread = otherThreadId), context)
+            action(elicitationFixtureLink(thread = otherThreadId))
                 is ConversationActionBlock.Unavailable,
         )
 
@@ -62,11 +60,9 @@ class ConversationUrlScannerTest {
         assertEquals(options, bareLinks(options).single().destination)
         assertFalse(bareLinks(options).single().terminated)
         assertTrue(bareLinks("$options ").single().terminated)
+        assertTrue(action(options) is ConversationActionBlock.Options)
         assertTrue(
-            classifyConversationActionUrl(options, context) is ConversationActionBlock.Options,
-        )
-        assertTrue(
-            classifyConversationActionUrl(optionsFixtureLink(thread = otherThreadId), context)
+            action(optionsFixtureLink(thread = otherThreadId))
                 is ConversationActionBlock.Unavailable,
         )
     }
@@ -215,62 +211,36 @@ class ConversationUrlScannerTest {
             assertNull(url, TrustedPlatformUrls.parseTrustedPlatformUrl(url, web, api))
         }
 
+        fun assertPlan(url: String, paywall: Boolean) {
+            val plan = ConversationHandoff.Plan(url, presentationPaywall = paywall)
+            val actual =
+                classifyConversationActionUrl(
+                    url,
+                    actionContext,
+                    "https://app.okou.ai",
+                    "https://api.okou.ai",
+                )
+            assertEquals(url, ConversationActionBlock.Handoff(url, plan), actual)
+        }
+
         val upgrade = "/?settings=billing&billingView=plans"
         for (origin in listOf("https://platform.okou.ai", "https://pr-42-platform.vm7.ai")) {
             val url = "$origin$upgrade"
-            assertEquals(
-                ConversationActionBlock.Handoff(url, ConversationHandoff.Plan(url)),
-                classifyConversationActionUrl(
-                    url,
-                    context,
-                    "https://app.okou.ai",
-                    "https://api.okou.ai",
-                ),
-            )
+            assertPlan(url, paywall = false)
             for (runId in listOf(threadId, threadId.uppercase(Locale.ROOT))) {
-                val paywallUrl = "$url&presentationPaywallRun=$runId"
-                assertEquals(
-                    ConversationActionBlock.Handoff(
-                        paywallUrl,
-                        ConversationHandoff.Plan(paywallUrl, presentationPaywall = true),
-                    ),
-                    classifyConversationActionUrl(
-                        paywallUrl,
-                        context,
-                        "https://app.okou.ai",
-                        "https://api.okou.ai",
-                    ),
-                )
+                assertPlan("$url&presentationPaywallRun=$runId", paywall = true)
             }
         }
-        assertNull(
-            classifyConversationActionUrl("https://platform.okou.ai.example.org$upgrade", context),
-        )
-        assertNull(
-            classifyConversationActionUrl(
-                "https://platform.okou.ai.example.org$upgrade&presentationPaywallRun=$threadId",
-                context,
-            ),
-        )
+        val lookalike = "https://platform.okou.ai.example.org$upgrade"
+        assertNull(action(lookalike))
+        assertNull(action("$lookalike&presentationPaywallRun=$threadId"))
         for (malformed in
             listOf(
                 "https://pr-42-platform.vm7.ai$upgrade&presentationPaywallRun=not-a-uuid",
                 "https://pr-42-platform.vm7.ai$upgrade&presentationPaywallRun=",
                 "https://pr-42-platform.vm7.ai$upgrade&presentationPaywallRun=$threadId&presentationPaywallRun=$actionId",
             )) {
-            assertEquals(
-                malformed,
-                ConversationActionBlock.Handoff(
-                    malformed,
-                    ConversationHandoff.Plan(malformed, presentationPaywall = false),
-                ),
-                classifyConversationActionUrl(
-                    malformed,
-                    context,
-                    "https://app.okou.ai",
-                    "https://api.okou.ai",
-                ),
-            )
+            assertPlan(malformed, paywall = false)
         }
         val relativePaywall = "$upgrade&presentationPaywallRun=$threadId"
         assertEquals(listOf(relativePaywall), bareLinks(relativePaywall).map { it.destination })
@@ -390,7 +360,7 @@ class ConversationUrlScannerTest {
             """
                 .trimIndent()
         fun classify(url: String) =
-            (classifyConversationActionUrl(url, context) as ConversationActionBlock.Connector)
+            (action(url) as ConversationActionBlock.Connector)
                 .also {
                     assertEquals(url, it.originalUrl)
                     assertEquals(threadId, it.request.threadId)
@@ -474,7 +444,7 @@ class ConversationUrlScannerTest {
                 url,
                 BrowserUserActionRequest(validToken, threadId, "Continue task"),
             ),
-            classifyConversationActionUrl(url, context),
+            action(url),
         )
         assertUnavailable(
             listOf(
@@ -485,17 +455,10 @@ class ConversationUrlScannerTest {
                 "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Bad%FF",
             ),
         )
-        val validUrls =
-            listOf(
-                // Non-app service origins stay ordinary links on /connectors/:slug/connect
-                "https://api.okou.ai/connectors/github/connect",
-                "https://www.okou.ai/connectors/github/connect",
-            )
-        for (url in validUrls) {
-            assertNull(
-                "Expected valid action URL to stay clickable: $url",
-                classifyConversationActionUrl(url, context),
-            )
+        // Non-app service origins stay ordinary links on /connectors/:slug/connect.
+        for (host in listOf("api.okou.ai", "www.okou.ai")) {
+            val link = "https://$host/connectors/github/connect"
+            assertNull(link, action(link))
         }
         assertTrue(bareLinks("Path /banking/access-denied").isEmpty())
         assertEquals("/banking/access", bareLinks("Go to /banking/access.").single().destination)
@@ -509,26 +472,20 @@ class ConversationUrlScannerTest {
             "https://app.okou.ai$authorization?threadId=$threadId&callbackPrompt=Check+A+%2B+B"
         val reset = "/subscriptions/$accountId/reset?idempotencyKey=$requestId"
 
-        assertEquals(
-            ConversationActionBlock.BrowserAuthorization(
-                authorization,
-                BrowserAuthorizationTarget(token, threadId, null),
-            ),
-            classifyConversationActionUrl(authorization, context),
-        )
-        assertEquals(
-            ConversationActionBlock.BrowserAuthorization(
-                callback,
-                BrowserAuthorizationTarget(token, threadId, "Check A + B"),
-            ),
-            classifyConversationActionUrl(callback, context),
-        )
+        for ((url, prompt) in listOf(authorization to null, callback to "Check A + B")) {
+            val target = BrowserAuthorizationTarget(token, threadId, prompt)
+            assertEquals(
+                url,
+                ConversationActionBlock.BrowserAuthorization(url, target),
+                action(url),
+            )
+        }
         assertEquals(
             ConversationActionBlock.WorkspaceAction(
                 reset,
                 ConversationWorkspaceRequest.Reset(accountId, requestId),
             ),
-            classifyConversationActionUrl(reset, context),
+            action(reset),
         )
         assertUnavailable(
             listOf(
@@ -541,7 +498,7 @@ class ConversationUrlScannerTest {
                 "$reset&callbackPrompt=Continue",
             ),
         )
-        assertNull(classifyConversationActionUrl("https://other.example$authorization", context))
+        assertNull(action("https://other.example$authorization"))
         assertNull(classifyConversationActionUrl(reset, null))
     }
 
@@ -549,48 +506,22 @@ class ConversationUrlScannerTest {
     fun remoteDeviceApprovalCarriesOnlyTheValidatedSameChatRequest() {
         val query = "remoteConnectionApproval=$deviceId&actionId=$actionId&reason=Diagnose+build"
         val callback = "$query&threadId=$threadId&callbackPrompt=Use+build+%2B+logs"
+        val request = RemoteDeviceRequest(threadId, deviceId, actionId, "Diagnose build", null)
         for (slash in listOf("", "/")) {
-            val source = "/chats/$threadId$slash?$callback"
-            assertEquals(
-                ConversationActionBlock.RemoteDevice(
-                    source,
-                    RemoteDeviceRequest(
-                        threadId,
-                        deviceId,
-                        actionId,
-                        "Diagnose build",
-                        "Use build + logs",
-                    ),
-                ),
-                classifyConversationActionUrl(source, context),
+            assertRemoteRequest(
+                "/chats/$threadId$slash?$callback",
+                request.copy(callbackPrompt = "Use build + logs"),
             )
         }
-        val serviceSource = "/chats/$threadId?$query&remoteService=exec"
-        assertEquals(
-            ConversationActionBlock.RemoteDevice(
-                serviceSource,
-                RemoteDeviceRequest(
-                    threadId,
-                    deviceId,
-                    actionId,
-                    "Diagnose build",
-                    null,
-                    RemoteDeviceService.EXEC,
-                ),
-            ),
-            classifyConversationActionUrl(serviceSource, context),
-        )
         val source = "/chats/$threadId?$callback"
         val withoutCallback = "/chats/$threadId?$query"
-        assertEquals(
-            ConversationActionBlock.RemoteDevice(
-                withoutCallback,
-                RemoteDeviceRequest(threadId, deviceId, actionId, "Diagnose build", null),
-            ),
-            classifyConversationActionUrl(withoutCallback, context),
+        assertRemoteRequest(
+            "$withoutCallback&remoteService=exec",
+            request.copy(service = RemoteDeviceService.EXEC),
         )
+        assertRemoteRequest(withoutCallback, request)
         assertTrue(conversationLink(source) is ConversationLink.Web)
-        assertNull(classifyConversationActionUrl("https://example.org$source", context))
+        assertNull(action("https://example.org$source"))
         assertUnavailable(
             listOf(
                 "$source&actionId=$requestId",
@@ -661,10 +592,7 @@ class ConversationUrlScannerTest {
                 "https://app.okou.ai$relative",
                 "https://pr-42-app.vm7.ai$relative",
             )) {
-            assertEquals(
-                ConversationActionBlock.GmailAttachment(valid),
-                classifyConversationActionUrl(valid, context),
-            )
+            assertEquals(ConversationActionBlock.GmailAttachment(valid), action(valid))
         }
 
         for (ignored in
@@ -683,17 +611,11 @@ class ConversationUrlScannerTest {
                 "https://example.org$relative",
                 "/foo/../chats/$threadId#gmail-attachment",
             )) {
-            assertNull(ignored, classifyConversationActionUrl(ignored, context))
+            assertNull(ignored, action(ignored))
         }
         assertNull(classifyConversationActionUrl(relative, null))
-        assertEquals(
-            ConversationActionBlock.Unavailable(
-                "/subscriptions/$accountId/reset?idempotencyKey=$requestId#gmail-attachment",
-            ),
-            classifyConversationActionUrl(
-                "/subscriptions/$accountId/reset?idempotencyKey=$requestId#gmail-attachment",
-                context,
-            ),
+        assertUnavailable(
+            "/subscriptions/$accountId/reset?idempotencyKey=$requestId#gmail-attachment",
         )
     }
 }

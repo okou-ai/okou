@@ -43,6 +43,7 @@ pub mod error_code {
     pub const TOKEN_EXPIRED: i32 = 40142;
     pub const FAILED: i32 = 80000;
     pub const TIMEOUT: i32 = 80014;
+    pub const AUTH_PROVIDER_FAILURE: i32 = 80019;
     pub const CHANNEL_OPERATION_FAILED: i32 = 90000;
     pub const BAD_REQUEST: i32 = 40000;
 

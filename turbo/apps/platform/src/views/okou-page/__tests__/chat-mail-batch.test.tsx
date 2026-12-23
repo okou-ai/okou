@@ -2093,6 +2093,33 @@ test("Ably mailDraftChanged reloads a batch card only when the changed draft bel
   expect(mailbox.batchReads).toStrictEqual([batchId, batchId]);
 });
 
+test("Disposing the app cancels a pending batch preview while the document stays open", async () => {
+  const app = createTestRuntime(context);
+  const started = app.mocks.deferred<AbortSignal>();
+  app.mocks.api(mailContract.getBatch, ({ request, never }) => {
+    started.resolve(request.signal);
+    return never();
+  });
+  createChatCapabilityHelpers(app).installCapabilityChat({
+    events: completedConversation(batchMailUrl(app, [batchMailId(1)])),
+  });
+  await setupPage({
+    context: app,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  const request = await started.promise;
+  await expect(findMailButton("Review batch emails")).resolves.toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  expect(request.aborted).toBeFalsy();
+  app.dispose();
+  expect(window._okou?.rootSignal.aborted).toBeFalsy();
+  expect(request.aborted).toBeTruthy();
+});
+
 test("Discarding a reviewed draft keeps its label without allowing another action", async () => {
   const id = batchMailId(1);
   const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);

@@ -5,9 +5,10 @@ import {
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 
-// Keep the named previews and ordering controls without rendering every card.
-function smallCatalog(): BuiltinTemplatesResponse {
-  const catalog = buildBuiltinTemplatesResponse();
+const catalog = buildBuiltinTemplatesResponse();
+
+// Keep every style in the selected category. Ordering tests use the full catalog.
+function smallCatalog(imageCategory?: string): BuiltinTemplatesResponse {
   return {
     presentations: catalog.presentations.filter((item) => {
       return (
@@ -24,16 +25,22 @@ function smallCatalog(): BuiltinTemplatesResponse {
     }),
     illustrations: catalog.illustrations.slice(0, 1),
     websites: catalog.websites.slice(0, 1),
-    posters: [],
-    technicalImages: [],
-    productMaterialImages: [],
+    posters: imageCategory === "Poster" ? catalog.posters : [],
+    technicalImages:
+      imageCategory === "3D & Technical" ? catalog.technicalImages : [],
+    productMaterialImages:
+      imageCategory === "Product & Material"
+        ? catalog.productMaterialImages
+        : [],
     workflows: [],
   };
 }
 
-const templates = smallCatalog();
-
-export function mockSmallTemplateCatalog(context: TestContext) {
+export function mockSmallTemplateCatalog(
+  context: TestContext,
+  imageCategory?: string,
+) {
+  const templates = smallCatalog(imageCategory);
   context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
     return respond(200, templates);
   });

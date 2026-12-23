@@ -654,16 +654,6 @@ private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String
 // Only direct children of the reply count toward an Options receipt's occurrence index.
 fun FencedCodeBlock.isOptionsFence() = parent is Document && info?.trim() == "okou-options"
 
-fun hasOptionsFence(source: String, valid: (String) -> Boolean): Boolean =
-    ("~~~" in source || "```" in source) &&
-        ("options" in source || "&#" in source) &&
-        parseHistoryMarkdownDocument(source).children().any {
-            it is FencedCodeBlock &&
-                it.isOptionsFence() &&
-                it.closingFenceLength != null &&
-                valid(it.literal)
-        }
-
 // While streaming, the open fence occupies a placeholder. An interrupted fence shows code.
 private fun FencedCodeBlock.isHtmlPreview(streaming: Boolean) =
     info?.trim() == "html-preview" &&

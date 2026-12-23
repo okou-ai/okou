@@ -28,14 +28,15 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
+    FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
-    FeatureSwitchKey.TemplateUsage,
     FeatureSwitchKey.ImageModelGuidance,
+    FeatureSwitchKey.HolidayTemplates,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.DesktopComputers,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
@@ -54,18 +55,10 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("requires opt-in for holiday templates even for staff", () => {
-    const key = FeatureSwitchKey.HolidayTemplates;
-    const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-    expect(key).toBe("holidayTemplates");
-    expect(isFeatureEnabled(key, {})).toBe(false);
-    expect(isFeatureEnabled(key, { orgId })).toBe(false);
-    const overrides = filterFeatureSwitchOverrides({ [key]: true });
-    expect(isFeatureEnabled(key, { orgId, overrides })).toBe(true);
-  });
-
-  it("keeps session restore opt-in even for staff", () => {
-    const key = FeatureSwitchKey.SessionRestore;
+  it.each([
+    FeatureSwitchKey.SessionRestore,
+    FeatureSwitchKey.ChatReplyModelAvatar,
+  ])("keeps %s opt-in even for staff", (key) => {
     const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
     expect(isFeatureEnabled(key, {})).toBe(false);
@@ -75,8 +68,10 @@ describe("isFeatureEnabled", () => {
     );
   });
 
-  it("enables artifact timing for everyone and honors overrides", () => {
-    const key = FeatureSwitchKey.ArtifactThreePointTiming;
+  it.each([
+    FeatureSwitchKey.ArtifactThreePointTiming,
+    FeatureSwitchKey.TemplateUsage,
+  ])("enables %s for everyone and honors overrides", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
     for (const identity of [
       {},

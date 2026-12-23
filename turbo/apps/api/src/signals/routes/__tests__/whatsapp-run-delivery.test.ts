@@ -11,7 +11,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsWhatsappRoutes } from "../integrations-whatsapp";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import {
@@ -214,7 +213,6 @@ async function whatsappTask() {
         ok: true,
         active: true,
       });
-      await flushApiTasksForTest();
       expect(typing).toHaveLength(intake + heartbeat);
     }
     time += config.intervalSeconds * 1000;
@@ -233,7 +231,6 @@ async function whatsappTask() {
       headers,
       [200],
     );
-    await flushApiTasksForTest();
     expect(typing).toHaveLength(intake + 8);
   }
   async function completed() {
@@ -247,7 +244,6 @@ async function whatsappTask() {
       headers,
       [200],
     );
-    await flushApiTasksForTest();
   }
   async function failed(reason: "insufficient_credits") {
     context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
@@ -264,14 +260,12 @@ async function whatsappTask() {
       headers,
       [200],
     );
-    await flushApiTasksForTest();
   }
   async function assertTypingStopped() {
     const after = typing.length;
     time += 4000;
     mockNow(time);
     await callbacks.requestAgentHeartbeat({ runId }, headers, [404]);
-    await flushApiTasksForTest();
     expect(typing).toHaveLength(after);
   }
   return {

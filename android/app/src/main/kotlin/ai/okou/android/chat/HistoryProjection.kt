@@ -27,11 +27,6 @@ enum class HistoryBlockKind {
     Error,
 }
 
-enum class HistoryInlineReference {
-    Title,
-    Workspace,
-}
-
 sealed interface HistoryFeedbackSource {
     data object Reply : HistoryFeedbackSource
 
@@ -73,10 +68,9 @@ data class HistoryBlock(
     val text: String,
     val title: String? = null,
     val attachment: ChatAttachmentReference? = null,
-    val inlineReference: HistoryInlineReference? = null,
+    val isInlineReference: Boolean = false,
     val feedback: HistoryFeedback? = null,
     val questionAnswer: HistoryQuestionAnswer? = null,
-    internal val annotatedFileId: String? = null,
     internal val voiceClipIds: List<String> = emptyList(),
     val workflowRecap: HistoryWorkflowRecap? = null,
 ) {
@@ -91,8 +85,8 @@ data class HistoryBlock(
     }
 }
 
-internal fun ChatAttachmentReference.historyBlock(annotatedFileId: String? = null) =
-    HistoryBlock(HistoryBlockKind.Attachment, "", filename, this, annotatedFileId = annotatedFileId)
+internal fun ChatAttachmentReference.historyBlock() =
+    HistoryBlock(HistoryBlockKind.Attachment, "", filename, this)
 
 data class HistoryMessage(
     val id: String,
@@ -412,7 +406,7 @@ internal fun projectUserMessageBlocks(
 }
 
 internal fun HistoryBlock.isInlineUserContent(): Boolean =
-    kind == HistoryBlockKind.Text || kind == HistoryBlockKind.Reference && inlineReference != null
+    kind == HistoryBlockKind.Text || kind == HistoryBlockKind.Reference && isInlineReference
 
 internal fun HistoryBlock.isAttachmentBlock(): Boolean {
     if (kind == HistoryBlockKind.Attachment) return true
@@ -547,7 +541,12 @@ private fun JsonObject.fileBlock(): HistoryBlock {
             ("annotatedFileId" in this && annotatedId.isNullOrBlank())
     )
         return reference("filenameSnapshot")
-    return ChatAttachmentReference(id, name, mime).historyBlock(annotatedId)
+    if (annotatedId != null) {
+        val stem = name.substringBeforeLast('.').ifEmpty { name }
+        return ChatAttachmentReference(annotatedId, "$stem.annotated.png", "image/png")
+            .historyBlock()
+    }
+    return ChatAttachmentReference(id, name, mime).historyBlock()
 }
 
 private const val SuggestionContextPrefix = "Okou suggestion context v1:\n"
@@ -736,7 +735,7 @@ private fun JsonObject.workspaceReference(): HistoryBlock {
             HistoryBlockKind.Reference,
             toString(),
             label,
-            inlineReference = HistoryInlineReference.Workspace,
+            isInlineReference = true,
         )
 }
 
@@ -758,7 +757,7 @@ private fun JsonObject.inlineReference(titleKey: String): HistoryBlock {
         HistoryBlockKind.Reference,
         toString(),
         title,
-        inlineReference = title?.let { HistoryInlineReference.Title },
+        isInlineReference = title != null,
     )
 }
 

@@ -1,9 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouColorPalette
@@ -28,16 +28,12 @@ import ai.okou.android.connectors.CustomConnectorAuthorization
 import ai.okou.android.connectors.CustomConnectorAuthorizationSheet
 import ai.okou.android.connectors.CustomConnectorAuthorizationState
 import ai.okou.android.connectors.CustomConnectorDefinition
-import ai.okou.android.node
 import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitIdle
+import ai.okou.android.setOkouContent
 import ai.okou.android.withKeyboardInput
 import android.provider.Settings
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -66,7 +62,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -78,17 +73,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-internal class ChatCardSheetDesignConformanceTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
 
     private val onSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
     private val inActions = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
@@ -104,7 +94,6 @@ internal class ChatCardSheetDesignConformanceTest : ComposeRuleFixture {
                     ConnectorServiceDetail(
                         entry = ConnectorEntry("sample", "Sample", "Sample", null, null, null),
                         methods = listOf(oauthMethod()),
-                        googleSecurityWarning = false,
                         hasPermissions = false,
                     )
                 var detailRead by mutableStateOf(ConnectorRead(data = detail))
@@ -268,7 +257,8 @@ internal class ChatCardSheetDesignConformanceTest : ComposeRuleFixture {
     }
 
     @Test
-    fun connectorAccountAuthorizationHostKeepsFormAndActiveStepOnBackgroundAccountReadFailure() {
+    fun connectorAccountAuthorizationHostKeepsFormAndActiveStepOnBackgroundAccountReadFailure():
+        Unit =
         ConnectorApiFixture().use { fixture ->
             val model =
                 mountConnectorAuthorization(
@@ -299,7 +289,6 @@ internal class ChatCardSheetDesignConformanceTest : ComposeRuleFixture {
             )
             node(hasText("Couldn’t load connectors.") and onSheet).assertDoesNotExist()
         }
-    }
 
     @Test
     fun builtinConnectorSheetSecuresSecretFieldsAndClearsSecretsOnDispose() {
@@ -347,7 +336,6 @@ internal class ChatCardSheetDesignConformanceTest : ComposeRuleFixture {
                                         ConnectorServiceDetail(
                                             entry = entry,
                                             methods = methods,
-                                            googleSecurityWarning = false,
                                             hasPermissions = false,
                                         ),
                                 ),
@@ -462,40 +450,38 @@ internal class ChatCardSheetDesignConformanceTest : ComposeRuleFixture {
                     threadId = CHAT_PERSONAL,
                 )
 
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-                        Column {
-                            ConversationResourceCard(
-                                contentModifier = Modifier.testTag("clickable-resource-card"),
-                                onClick = { cardClicks++ },
-                            ) { cardContent ->
-                                ConversationResourceCardHeader(
-                                    modifier = cardContent,
-                                    leading = {},
-                                    trailing = {},
-                                ) {
-                                    Text("Clickable card")
-                                }
+            compose.setOkouContent {
+                CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                    Column {
+                        ConversationResourceCard(
+                            contentModifier = Modifier.testTag("clickable-resource-card"),
+                            onClick = { cardClicks++ },
+                        ) { cardContent ->
+                            ConversationResourceCardHeader(
+                                modifier = cardContent,
+                                leading = {},
+                                trailing = {},
+                            ) {
+                                Text("Clickable card")
                             }
-                            ConversationResourceCard(
-                                contentModifier = Modifier.testTag("deleted-resource-card"),
-                                onClick = null,
-                            ) { cardContent ->
-                                ConversationResourceCardHeader(
-                                    modifier = cardContent,
-                                    leading = {},
-                                    trailing = {},
-                                ) {
-                                    Text("Deleted card")
-                                }
-                            }
-                            MessageArtifactCard(
-                                artifact = artifact,
-                                turnKey = turnKey,
-                                actions = actions,
-                            )
                         }
+                        ConversationResourceCard(
+                            contentModifier = Modifier.testTag("deleted-resource-card"),
+                            onClick = null,
+                        ) { cardContent ->
+                            ConversationResourceCardHeader(
+                                modifier = cardContent,
+                                leading = {},
+                                trailing = {},
+                            ) {
+                                Text("Deleted card")
+                            }
+                        }
+                        MessageArtifactCard(
+                            artifact = artifact,
+                            turnKey = turnKey,
+                            actions = actions,
+                        )
                     }
                 }
             }
@@ -549,7 +535,7 @@ internal class ChatCardSheetDesignConformanceTest : ComposeRuleFixture {
             Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         try {
             Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-            compose.setContent { OkouTheme(dark = false) { MailBounceDetails(draft) } }
+            compose.setOkouContent { MailBounceDetails(draft) }
             text("three@example.com", substring = true).assertDoesNotExist()
             text("2 more bounced addresses").performClick()
             text("three@example.com", substring = true).assertIsDisplayed()
@@ -559,7 +545,7 @@ internal class ChatCardSheetDesignConformanceTest : ComposeRuleFixture {
 
             Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
             compose.activityRule.scenario.recreate()
-            compose.setContent { OkouTheme(dark = false) { MailBounceDetails(draft) } }
+            compose.setOkouContent { MailBounceDetails(draft) }
             text("2 more bounced addresses").performClick()
             text("four@example.com", substring = true).assertIsDisplayed()
             text("Show less").performClick()

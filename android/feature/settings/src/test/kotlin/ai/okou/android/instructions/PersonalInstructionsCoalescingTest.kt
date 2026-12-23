@@ -4,6 +4,7 @@ package ai.okou.android.instructions
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.httpError
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -37,12 +38,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTestFixture() {
     private fun runIsolatedMainTest(
         immediate: Boolean = false,
@@ -102,6 +98,11 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         private val connections = mutableListOf<BoundConnection>()
         private val deferreds = mutableListOf<CompletableDeferred<PersonalInstructions>>()
 
+        inline fun runStep(action: () -> Unit) {
+            action()
+            runCurrent()
+        }
+
         fun runCurrent() {
             testScope.runCurrent()
         }
@@ -142,14 +143,23 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             settle()
         }
 
-        fun window(): Pair<ViewModelStore, PersonalInstructionsModel> {
+        fun window(
+            foreground: () -> Boolean = { true },
+        ): Pair<ViewModelStore, PersonalInstructionsModel> {
             val owner = ViewModelStore().also { viewModelStores += it }
             val model =
                 ViewModelProvider(
                     owner,
                     viewModelFactory {
                         initializer {
-                            PersonalInstructionsModel(service, store, identity, { true }, {})
+                            PersonalInstructionsModel(
+                                service,
+                                store,
+                                identity,
+                                { true },
+                                {},
+                                foreground = foreground,
+                            )
                         }
                     },
                 )[PersonalInstructionsModel::class.java]
@@ -173,8 +183,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         }
 
         fun stageRetryBackoffAttempt2(startRefresh: () -> Unit, joinRefresh: () -> Unit) {
-            startRefresh()
-            runCurrent()
+            runStep { startRefresh() }
             assertEquals(1, service.reads)
             advance(1_000)
             joinRefresh()
@@ -198,9 +207,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             forbidden: (PersonalInstructionsState) -> Boolean = {
                 it.read == InstructionsRead.Failed || it.request == InstructionsRequest.None
             },
-        ) {
-            assertTrue("Unexpected flash ($label): $observed", observed.none(forbidden))
-        }
+        ) = assertTrue("Unexpected flash ($label): $observed", observed.none(forbidden))
 
         fun tearDown() {
             collector.cancel()
@@ -262,15 +269,13 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         scopeB.cancel()
         assertFalse(connB.current())
 
-        scopeA.cancel()
-        runCurrent()
+        runStep { scopeA.cancel() }
         assertFalse(connA.current())
         assertEquals(1, service.reads)
         assertEquals(InstructionsRead.Failed, owner.uiState.value.read)
         assertEquals(InstructionsRequest.None, owner.uiState.value.request)
 
-        owner.refresh(connB)
-        runCurrent()
+        runStep { owner.refresh(connB) }
         assertEquals(1, service.reads)
     }
 
@@ -283,8 +288,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
 
             val (_, model) = window()
             observe(model.uiState)
-            model.open()
-            runCurrent()
+            runStep { model.open() }
             val startedAt = checkNotNull(model.state.initialReadStartedAt)
             model.refresh()
             firstCold.failNow(httpError(400))
@@ -387,8 +391,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
     fun closePanelEvictionAndSaveClearQueuedRefresh() = check {
         val windowA = openModel()
         val windowB = create()
-        windowB.open()
-        runCurrent()
+        windowB.openNow()
 
         // closePanel on the queued window clears pendingRefresh without disturbing another window.
         val first = service.holdRead()
@@ -400,8 +403,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         assertEquals(1, service.reads)
 
         // Closing windowA does not wipe windowB's queued refresh.
-        windowB.open()
-        runCurrent()
+        windowB.openNow()
         val second = CompletableDeferred<PersonalInstructions>()
         service.reads = 0
         service.read = {
@@ -439,6 +441,171 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         assertEquals("Edited during refresh", windowB.state.content)
         assertEquals(InstructionsPhase.Ready, windowB.state.phase)
         val _ = fourth.complete(service.saved)
+    }
+
+    @Test
+    fun noticesDuringSaveWaitForTheReceiptThenReadOnceForTheOpenPanel() = withHarness {
+        val (_, connection, owner) = connect()
+        owner.open(connection, restoring = false)
+        runCurrent()
+        val receipt = deferred()
+        service.write = { _, _ -> receipt.await() }
+        owner.edit(connection, "Mine")
+        owner.save(connection)
+        runCurrent()
+        assertEquals(InstructionsRequest.Sending, owner.uiState.value.request)
+        repeat(3) { owner.refreshFromForeground(connection) }
+        runCurrent()
+        assertEquals(1, service.reads)
+        assertEquals("Mine", owner.uiState.value.content)
+
+        val saved = service.updateSaved("Mine", "v2")
+        service.updateSaved("Later edit", "v3")
+        receipt.completeNow(saved)
+        assertEquals(2, service.reads)
+        assertEquals("Later edit", owner.uiState.value.content)
+        assertTrue(owner.uiState.value.saveConfirmed)
+        assertEquals(listOf("Mine" to "v1"), service.writes)
+    }
+
+    @Test
+    fun saveInterruptingANoticeReadStillFetchesTheConflictingVersion() = withHarness {
+        val (_, model) = openWindow()
+        model.edit("My edit")
+        val held = deferred()
+        service.updateSaved("Changed on Web", "v2")
+        queueReads({ held.await() }, { service.saved })
+        model.refreshFromForeground()
+        runCurrent()
+        assertEquals(1, service.reads)
+
+        model.save()
+        runCurrent()
+        val state = model.uiState.value
+        assertTrue(state.saveRejected)
+        assertEquals("My edit", state.content)
+        assertEquals("v2", state.saved?.version)
+        assertEquals(2, service.reads)
+        assertEquals(listOf("My edit" to "v1"), service.writes)
+        assertTrue(model.discardEdits(state.draftRevision))
+        assertEquals("Changed on Web", model.uiState.value.content)
+    }
+
+    @Test
+    fun retiringTheWriterKeepsTheNoticeQueuedByAnotherWindow() = withHarness {
+        val (_, observer) = openWindow()
+        val (window, writer) = openWindow()
+        val receipt = deferred()
+        service.write = { _, _ -> receipt.await() }
+        writer.edit("My edit")
+        writer.save()
+        runCurrent()
+        assertEquals(InstructionsRequest.Sending, writer.uiState.value.request)
+        service.updateSaved("Changed on Web", "v2")
+        observer.refreshFromForeground()
+        runCurrent()
+        assertEquals(2, service.reads)
+
+        window.clear()
+        runCurrent()
+        val state = observer.uiState.value
+        assertEquals(3, service.reads)
+        assertEquals("v2", state.saved?.version)
+        assertEquals("My edit", state.content)
+        assertTrue(state.saveRejected)
+        assertEquals(listOf("My edit" to "v1"), service.writes)
+    }
+
+    @Test
+    fun postSaveReadMovesOnlyToAForegroundWindowWhenItsReaderRetires() {
+        for (backgrounded in listOf(false, true)) {
+            withHarness {
+                val (writerWindow, writer) = openWindow()
+                var visible = true
+                val (_, observer) = window { visible }
+                observer.open()
+                runCurrent()
+                val receipt = deferred()
+                val held = deferred()
+                service.write = { _, _ -> receipt.await() }
+                writer.edit("My edit")
+                writer.save()
+                runCurrent()
+                writer.refreshFromForeground()
+                observer.refreshFromForeground()
+                queueReads({ held.await() }, { service.saved })
+                val saved = service.updateSaved("My edit", "v2")
+                service.updateSaved("Later edit", "v3")
+                receipt.completeNow(saved)
+                assertEquals(1, service.reads)
+                assertEquals("My edit", observer.uiState.value.content)
+
+                visible = !backgrounded
+                writerWindow.clear()
+                runCurrent()
+                if (backgrounded) {
+                    assertEquals(1, service.reads)
+                    visible = true
+                    observer.refreshFromForeground()
+                    runCurrent()
+                }
+                assertEquals(2, service.reads)
+                assertEquals("Later edit", observer.uiState.value.content)
+                assertEquals(listOf("My edit" to "v1"), service.writes)
+            }
+        }
+    }
+
+    @Test
+    fun resumingDuringAConflictingSaveKeepsTheDraftAndRefreshesItsBaseline() = withHarness {
+        val (_, model) = openWindow()
+        val receipt = deferred()
+        service.write = { _, _ -> receipt.await() }
+        model.edit("Keep my draft")
+        model.save()
+        runCurrent()
+        service.updateSaved("Changed on Web", "v2")
+        model.refreshFromForeground()
+        receipt.failNow(httpError(409))
+
+        val state = model.uiState.value
+        assertEquals("Keep my draft", state.content)
+        assertTrue(state.saveRejected)
+        assertEquals("v2", state.saved?.version)
+        assertTrue(model.discardEdits(state.draftRevision))
+        assertEquals("Changed on Web", model.uiState.value.content)
+        assertEquals(listOf("Keep my draft" to "v1"), service.writes)
+    }
+
+    @Test
+    fun aClosedPanelOrAccessDenialDropsTheNoticeReceivedDuringSave() = withHarness {
+        val (_, connection, owner) = connect()
+        owner.open(connection, restoring = false)
+        runCurrent()
+        val receipt = deferred()
+        service.write = { _, _ -> receipt.await() }
+        owner.edit(connection, "First")
+        owner.save(connection)
+        runCurrent()
+        owner.refreshFromForeground(connection)
+        owner.closePanel(connection)
+        receipt.completeNow(service.updateSaved("First", "v2"))
+        assertEquals(1, service.reads)
+        assertEquals("First", owner.uiState.value.saved?.content)
+
+        owner.open(connection, restoring = false)
+        runCurrent()
+        val denied = deferred()
+        service.write = { _, _ -> denied.await() }
+        owner.edit(connection, "Second")
+        owner.save(connection)
+        runCurrent()
+        owner.refreshFromForeground(connection)
+        denied.failNow(httpError(403))
+        assertEquals(2, service.reads)
+        assertEquals(InstructionsRead.Unavailable, owner.uiState.value.read)
+        assertNull(owner.uiState.value.saved)
+        assertEquals("Second", owner.uiState.value.draft?.content)
     }
 
     @Test
@@ -483,8 +650,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             // unrestored.
             val (storeSeed, _) = openWindow()
             assertEquals(service.saved, store.freshConfirmed(identity))
-            storeSeed.clear()
-            runCurrent()
+            runStep { storeSeed.clear() }
 
             val (storeA, windowA) = window()
             val (_, windowB) = window()
@@ -549,8 +715,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             stageRetryBackoffAttempt2(windowA::refresh, windowC::refresh)
 
             observed.clear()
-            storeA.clear()
-            runCurrent()
+            runStep { storeA.clear() }
             assertEquals(3, service.reads)
             assertEquals(InstructionsRequest.Refreshing, windowC.state.request)
             assertNoFlash("absorbed handoff")
@@ -576,8 +741,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             windowA.refresh()
             observed.clear()
 
-            storeA.clear()
-            runCurrent()
+            runStep { storeA.clear() }
             assertEquals(2, service.reads)
             assertEquals(InstructionsRequest.Refreshing, windowB.state.request)
             assertNoFlash("active-window overwrite + detach")
@@ -596,8 +760,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
 
             owner.refresh(conn1)
             observed.clear()
-            scope1.cancel()
-            runCurrent()
+            runStep { scope1.cancel() }
 
             assertEquals(3, service.reads)
             assertEquals(InstructionsRequest.Refreshing, owner.uiState.value.request)
@@ -618,8 +781,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             observe(windowB.uiState)
             val normalRead = holdRead()
             service.reads = 0
-            windowA.open()
-            runCurrent()
+            runStep { windowA.open() }
             windowB.open()
             windowB.open(restoring = true)
             normalRead.completeNow()
@@ -633,14 +795,12 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             val coldA = deferred()
             val coldB = deferred()
             queueReads({ coldA.await() }, { coldB.await() })
-            windowA.open()
-            runCurrent()
+            runStep { windowA.open() }
             val startedAt = checkNotNull(windowA.state.initialReadStartedAt)
             windowB.open()
             observed.clear()
 
-            storeA.clear()
-            runCurrent()
+            runStep { storeA.clear() }
             assertEquals(2, service.reads)
             assertEquals(InstructionsRequest.Reading, windowB.state.request)
             assertSame(startedAt, windowB.state.initialReadStartedAt)
@@ -669,8 +829,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             assertEquals(3, service.reads)
             assertEquals(InstructionsRequest.Refreshing, windowB.state.request)
 
-            storeA2.clear()
-            runCurrent()
+            runStep { storeA2.clear() }
             assertEquals(4, service.reads)
             assertEquals(InstructionsRequest.Refreshing, windowB.state.request)
             assertNoFlash("suppressed failure + detach") {
@@ -723,15 +882,13 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                 // 1) store.load() throws on manualIo while scopeA cancels before Main resumes;
                 // finally must pass interrupted = true so joining connB takes over cleanly.
                 owner.open(connA, restoring = false)
-                owner.open(connB, restoring = false)
-                runCurrent()
+                runStep { owner.open(connB, restoring = false) }
                 assertEquals(1, pendingIo.size)
                 observed.clear()
 
                 pendingIo.removeFirst().run()
                 assertTrue(draftFile.delete())
-                scopeA.cancel()
-                runCurrent()
+                runStep { scopeA.cancel() }
 
                 assertEquals(InstructionsRequest.Reading, owner.uiState.value.request)
                 assertEquals(1, pendingIo.size)
@@ -760,8 +917,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                     assertEquals("v2", version)
                     service.updateSaved(content = content, version = "v3")
                 }
-                owner.save(connB)
-                runCurrent()
+                runStep { owner.save(connB) }
                 while (pendingIo.isNotEmpty()) pendingIo.removeFirst().run()
                 runCurrent()
                 assertEquals(2, service.reads)
@@ -792,8 +948,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             val held = deferred()
             queueReads({ held.await() }, { service.saved })
             owner.open(connA, restoring = false)
-            owner.open(connB, restoring = false)
-            runCurrent()
+            runStep { owner.open(connB, restoring = false) }
             observed.clear()
 
             authorizedA = false
@@ -810,8 +965,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         val heldWrite = deferred()
         owner.edit(connS, "Edited before deauth")
         service.write = { _, _ -> heldWrite.await() }
-        owner.save(connS)
-        runCurrent()
+        runStep { owner.save(connS) }
         assertEquals(InstructionsRequest.Sending, owner.uiState.value.request)
 
         authorizedS = false
@@ -826,8 +980,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             assertEquals("v2", version)
             service.updateSaved(content = content, version = "v3")
         }
-        owner.save(connB)
-        runCurrent()
+        runStep { owner.save(connB) }
         assertEquals(1, service.reads)
         assertEquals("Edited before deauth" to "v2", service.writes.last())
         assertTrue(owner.uiState.value.saveConfirmed)
@@ -855,8 +1008,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         assertEquals(2, service.reads)
         assertEquals(InstructionsRequest.Refreshing, windowA.state.request)
 
-        storeB.clear()
-        runCurrent()
+        runStep { storeB.clear() }
         assertEquals(3, service.reads)
         assertEquals(InstructionsRequest.Refreshing, windowA.state.request)
         assertNoFlash("handing back to Window A")
@@ -877,8 +1029,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         heldA2.completeNow()
         assertEquals(2, service.reads)
 
-        storeC.clear()
-        runCurrent()
+        runStep { storeC.clear() }
         assertEquals(2, service.reads)
         assertEquals(InstructionsRead.Failed, windowA.state.read)
         assertEquals(InstructionsRequest.None, windowA.state.request)
@@ -900,8 +1051,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         owner.open(connB, restoring = false)
         observed.clear()
 
-        scopeA.cancel()
-        runCurrent()
+        runStep { scopeA.cancel() }
         assertEquals(1, service.reads)
         assertEquals(InstructionsRequest.Reading, owner.uiState.value.request)
         assertSame(startedAt, owner.uiState.value.initialReadStartedAt)
@@ -915,23 +1065,20 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
 
         // 2) Pre-execution scopeC.cancel() before runCurrent() unfreezes queued save in Preparing,
         // restores the pre-save draft, and lets connB save cleanly.
-        owner.open(connC, restoring = false)
-        runCurrent()
+        runStep { owner.open(connC, restoring = false) }
         owner.edit(connC, "Queued edit before cancel")
         val expectedDraft = checkNotNull(owner.uiState.value.draft)
         assertFalse(expectedDraft.attempted)
         owner.save(connC)
         assertEquals(InstructionsRequest.Preparing, owner.uiState.value.request)
 
-        scopeC.cancel()
-        runCurrent()
+        runStep { scopeC.cancel() }
         assertEquals(InstructionsRequest.None, owner.uiState.value.request)
         assertEquals(expectedDraft, owner.uiState.value.draft)
         assertEquals(InstructionsPersistence.Durable, owner.uiState.value.persistence)
         assertTrue(service.writes.isEmpty())
 
-        owner.save(connB)
-        runCurrent()
+        runStep { owner.save(connB) }
         assertEquals(1, service.writes.size)
         assertTrue(owner.uiState.value.saveConfirmed)
         assertEquals("Queued edit before cancel", owner.uiState.value.content)
@@ -944,14 +1091,12 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         owner.open(connD, restoring = false)
         assertEquals(InstructionsRequest.Reading, owner.uiState.value.request)
 
-        scopeD.cancel()
-        runCurrent()
+        runStep { scopeD.cancel() }
         assertEquals(InstructionsRequest.None, owner.uiState.value.request)
         assertEquals(InstructionsRead.Failed, owner.uiState.value.read)
         assertNull(owner.uiState.value.initialReadStartedAt)
 
-        owner.open(connB, restoring = false)
-        runCurrent()
+        runStep { owner.open(connB, restoring = false) }
         assertEquals(InstructionsPhase.Ready, owner.uiState.value.phase)
     }
 }

@@ -70,8 +70,11 @@ import {
 
 import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../../signals/chat-page/workflow-prompt-action.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { ROUTES } from "../../signals/route-paths.ts";
-import { detachedNavigateTo$ } from "../../signals/route.ts";
+import {
+  leaveSlash$,
+  startCreationFromSlash$,
+  manageWorkflowsFromSlash$,
+} from "../../signals/okou-page/composer-business-actions.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CREATE_TASKS } from "./composer-capabilities.ts";
 
@@ -477,13 +480,10 @@ interface ComposerSuggestionMenuState {
 }
 
 /** The slash menu's workflow actions and focus handoff. */
-function useSlashTemplatePanelActions(
-  composer: ComposerSignals,
-  close: ComposerSuggestionMenuState["close"],
-) {
-  const clearSlashRange = useSet(composer.suggestion.clearSlashRange$);
+function useSlashTemplatePanelActions(composer: ComposerSignals) {
+  const leave = useSet(leaveSlash$);
   const insertSlashText = useSet(composer.suggestion.insertSlashText$);
-  const navigate = useSet(detachedNavigateTo$);
+  const manage = useSet(manageWorkflowsFromSlash$);
   return {
     /**
      * The same request the Workflows page's Create in chat starts a chat with,
@@ -497,13 +497,11 @@ function useSlashTemplatePanelActions(
      * an edit made on the way out would not persist past the navigation.
      */
     manageWorkflows(): void {
-      close();
-      navigate(ROUTES.workflows);
+      manage(composer);
     },
     /** Consumes the token and closes the menu before an action takes over. */
     leave(restoreEditorFocus?: boolean): void {
-      clearSlashRange();
-      close(restoreEditorFocus);
+      leave(composer, restoreEditorFocus);
     },
   };
 }
@@ -511,10 +509,9 @@ function useSlashTemplatePanelActions(
 function useCreateSlashActions(
   composer: ComposerSignals,
   query: string | undefined,
-  leaveSlash: (restoreEditorFocus?: boolean) => void,
 ): readonly SlashAction[] {
   const { t } = useTranslation();
-  const openCapability = useSet(composer.taskChips.home.openCapability$);
+  const startCreation = useSet(startCreationFromSlash$);
   const pageSignal = useGet(pageSignal$);
   // The slash query ends at the caret, which can be inside a longer token.
   const { empty, $head } = composer.editor.editor.state.selection;
@@ -541,8 +538,7 @@ function useCreateSlashActions(
             })
           : undefined,
       run: () => {
-        leaveSlash(true);
-        detach(openCapability(task, pageSignal), Reason.DomCallback);
+        detach(startCreation(composer, task, pageSignal), Reason.DomCallback);
       },
     };
   }).filter((action) => {
@@ -817,12 +813,8 @@ function useComposerSuggestionMenu({
   const expandWorkflows = useSet(composer.suggestion.expandSlashWorkflows$);
   const workflowOverview = slashRange?.query === "";
   const collapseWorkflows = workflowOverview && !workflowsExpanded;
-  const templatePanel = useSlashTemplatePanelActions(composer, close);
-  const createActions = useCreateSlashActions(
-    composer,
-    slashRange?.query,
-    templatePanel.leave,
-  );
+  const templatePanel = useSlashTemplatePanelActions(composer);
+  const createActions = useCreateSlashActions(composer, slashRange?.query);
   const insertWorkflow = useSet(composer.workflow.insertWorkflow$);
   const insertChatThread = useSet(composer.suggestion.insertChatThread$);
   const workflowResult = useComposerWorkflowSuggestions(

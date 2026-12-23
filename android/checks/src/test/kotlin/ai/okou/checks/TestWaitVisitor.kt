@@ -15,13 +15,18 @@ import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiUtil
+import org.jetbrains.kotlin.psi.KtSimpleNameExpression
 import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
 import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
+import org.jetbrains.kotlin.psi.psiUtil.getQualifiedElementSelector
 import org.jetbrains.kotlin.psi.psiUtil.getQualifiedExpressionForSelector
+import org.jetbrains.kotlin.psi.psiUtil.getReceiverExpression
 import org.jetbrains.kotlin.psi.psiUtil.topParenthesizedParentOrMe
 
-/** Check direct calls only. A nested callback may execute at a different lifecycle state. */
-internal class TestWaitVisitor(private val report: (KtCallExpression, String) -> Unit) :
+private const val UI_AUTOMATOR = "androidx.test.uiautomator"
+
+/** Check direct calls and references. Nested callbacks may run in a different lifecycle state. */
+internal class TestWaitVisitor(private val report: (KtExpression, String) -> Unit) :
     KtTreeVisitorVoid() {
     // A captured alias keeps its rule even when a parameter reuses either name.
     private class Binding(val scenarioOf: Binding? = null)
@@ -90,6 +95,36 @@ internal class TestWaitVisitor(private val report: (KtCallExpression, String) ->
         if (!property.isLocal) return
         val name = property.name ?: return
         bindings[name] = Binding(if (property.isVar) null else initializer.scenarioRule())
+    }
+
+    override fun visitSimpleNameExpression(expression: KtSimpleNameExpression) {
+        super.visitSimpleNameExpression(expression)
+        val name = expression.getReferencedName()
+        if (name != "UiSelector" && name != "UiObject") return
+        if (expression.isUiAutomatorReference()) {
+            report(
+                expression,
+                "replace $name with By and UiObject2, then use a bounded wait for the expected UI change",
+            )
+        }
+    }
+
+    private fun KtSimpleNameExpression.isUiAutomatorReference(): Boolean {
+        // Explicit imports (including aliases) and qualified uses carry the package here.
+        val receiver = getReceiverExpression()
+        if (receiver != null) return receiver.packageName() == UI_AUTOMATOR
+
+        // Report a short name only when it comes from a wildcard, once per use.
+        val imports = containingKtFile.importDirectives
+        return imports.any { it.isAllUnder && it.importedFqName?.asString() == UI_AUTOMATOR } &&
+            imports.none { it.importedName == getReferencedNameAsName() }
+    }
+
+    // Type qualifiers and expression receivers have different PSI shapes.
+    private fun KtExpression.packageName(): String? {
+        val name = getQualifiedElementSelector() as? KtSimpleNameExpression ?: return null
+        val prefix = name.getReceiverExpression() ?: return name.getReferencedName()
+        return prefix.packageName()?.let { "$it.${name.getReferencedName()}" }
     }
 
     override fun visitCallExpression(expression: KtCallExpression) {

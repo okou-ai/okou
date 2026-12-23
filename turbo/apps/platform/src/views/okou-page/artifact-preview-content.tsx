@@ -486,7 +486,6 @@ function TextBody({
 interface ImageProps {
   imageCanvasSignals: ZoomableImageCanvasSignals;
   imageNavigation?: ArtifactImageNavigationActions;
-  overlay?: ReactNode;
 }
 
 function ImageBody({
@@ -496,7 +495,6 @@ function ImageBody({
   imageNavigation,
   fullscreen,
   url,
-  overlay,
   src,
   recovery,
 }: PreviewProps & ImageProps & { src: string | null; recovery: ReactNode }) {
@@ -532,7 +530,6 @@ function ImageBody({
               canvasTestId={dialog ? "artifact-dialog-image-stage" : undefined}
               maxUpscale={dialog ? undefined : 2}
               pendingContent={<Spinner surface={surface} image="pending" />}
-              overlay={overlay}
             >
               {(controls) => {
                 return (

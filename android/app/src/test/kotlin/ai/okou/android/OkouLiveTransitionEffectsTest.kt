@@ -21,7 +21,6 @@ import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.bankingBlock
 import ai.okou.android.chat.bankingRequest
 import ai.okou.android.chat.bankingStatusFixture
-import android.os.Looper
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,8 +43,6 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -64,13 +61,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
     @Test
     fun launchedWhenInteractiveDefersUnfinishedWorkUntilInteractiveAgain() {
@@ -161,7 +153,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail"), actions) }
 
-            compose.mainClock.advanceTimeBy(320)
+            advance(320)
             tag("detail", useUnmergedTree = true).assertDoesNotExist()
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
@@ -484,14 +476,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             historyService(
                 events = { threadId ->
                     listOf(
-                            historyEventWire(
-                                promptId,
-                                1,
-                                threadId,
-                                type = "input.prompt",
-                                payload =
-                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Try again"}]}}""",
-                            ),
+                            promptEventWire(promptId, 1, "Try again", thread = threadId),
                             historyEventWire(
                                 failedId,
                                 2,
@@ -525,9 +510,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     )
                 }
             }
-            compose.waitUntil(5_000) {
-                compose.runOnIdle { history.uiState.value.phase == HistoryPhase.Ready }
-            }
+            waitIdle(5_000) { history.uiState.value.phase == HistoryPhase.Ready }
             compose.waitForIdle()
             compose.runOnIdle {
                 assertEquals(0, resumedCount)
@@ -571,13 +554,11 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
                 var interactive by mutableStateOf(false)
                 compose.runOnUiThread { model.activate(cardKey) }
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
+                waitMainIdle(5_000) {
                     model.state.value.status != null
                 }
                 compose.runOnUiThread { model.startConnect(cardKey) }
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
+                waitMainIdle(5_000) {
                     model.state.value.connectLaunch != null
                 }
 
@@ -648,7 +629,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
     }
 
     @Test
-    fun videoViewerDoesNotStealFocusOnInteractivityReversalAfterPreservedEntry() {
+    fun videoViewerDoesNotStealFocusOnInteractivityReversalAfterPreservedEntry() =
         compose.withKeyboardInput {
             var interactive by mutableStateOf(true)
             var preserve by mutableStateOf(false)
@@ -697,12 +678,8 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 interactive = false
             }
             setAndWait { interactive = true }
-            val _ = compose.onNodeWithContentDescription("Clip").assertIsNotFocused()
+            val _ = desc("Clip").assertIsNotFocused()
         }
-    }
-
-    private fun tag(id: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithTag(id, useUnmergedTree = useUnmergedTree)
 
     private fun dragAndCommit() {
         drag()
@@ -712,13 +689,11 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
     private fun setInteractiveContent(
         interactive: () -> Boolean,
         content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalDestinationInteractive provides interactive(),
-                content = content,
-            )
-        }
+    ) = compose.setContent {
+        CompositionLocalProvider(
+            LocalDestinationInteractive provides interactive(),
+            content = content,
+        )
     }
 
     private fun lifecycleOwner(state: Lifecycle.State) =

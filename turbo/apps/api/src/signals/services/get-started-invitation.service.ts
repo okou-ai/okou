@@ -5,7 +5,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { getStartedTaskInvitationEventClauses } from "./get-started-event-publication";
+import { getStartedTaskInvitationEventInsert } from "./get-started-event-publication";
 
 export const prepareGetStartedInvitation$ = command(
   async (
@@ -78,7 +78,7 @@ export const linkGetStartedInvitation$ = command(
       )
       .returning();
     const { rowCount } = await db.execute(
-      sql`WITH linked_invitation AS (${linked.getSQL()}), ${getStartedTaskInvitationEventClauses(
+      sql`WITH linked_invitation AS (${linked.getSQL()}) ${getStartedTaskInvitationEventInsert(
         {
           id: getStartedTaskEventId,
           environment: env("ENV"),
@@ -144,7 +144,7 @@ export const revokeGetStartedInvitation$ = command(
       )
       .returning();
     const { rowCount } = await db.execute(
-      sql`WITH revoked_invitation AS (${revoked.getSQL()}), ${getStartedTaskInvitationEventClauses(
+      sql`WITH revoked_invitation AS (${revoked.getSQL()}) ${getStartedTaskInvitationEventInsert(
         {
           id: getStartedTaskEventId,
           environment: env("ENV"),

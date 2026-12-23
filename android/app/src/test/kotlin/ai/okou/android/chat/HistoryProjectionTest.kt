@@ -454,10 +454,7 @@ class HistoryProjectionTest {
         run: String? = HISTORY_RUN,
         payload: String = "null",
         revoke: String? = null,
-    ) =
-        HistoryEvent.decode(
-            historyEventWire(id, seq, type = type, run = run, payload = payload, revoke = revoke),
-        )
+    ) = testHistoryEvent(id, seq, type = type, run = run, payload = payload, revoke = revoke)
 
     private fun output(id: String, seq: Long, text: String) =
         ev(id, seq, "output.message", payload = """{"content":"$text"}""")

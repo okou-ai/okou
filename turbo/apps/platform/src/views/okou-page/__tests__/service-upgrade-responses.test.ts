@@ -9,6 +9,7 @@ import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { initSentry } from "../../../lib/sentry.ts";
+import { buildMockV2ModelsResponse } from "../../../mocks/handlers/api-models.ts";
 import {
   click,
   fill,
@@ -20,12 +21,15 @@ import {
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import { installPlatformLifecycle } from "../../../test/platform-lifecycle.ts";
+import { accountModels } from "./chat-account-model-fixture.ts";
+import { composerModelTrigger } from "./chat-composer-test-helpers.ts";
 import {
   findButton,
   RUN_THREAD_ID,
   RUN_PATH,
 } from "./chat-run-test-fixtures.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import { billing } from "./workspace-billing-fixtures.ts";
 
 const context = testContext();
 
@@ -42,6 +46,73 @@ function upgrade() {
 }
 
 const updateDialog = { name: "Update required" } as const;
+
+test("a signed-out connector redirect starts no billing or model reads", async () => {
+  const requests: string[] = [];
+  for (const route of [billingStatusContract.get, modelsV2Contract.list]) {
+    context.mocks.api(route, ({ never }) => {
+      requests.push(route.path);
+      return never();
+    });
+  }
+  await setupPage({
+    context,
+    auth: null,
+    host: "app.okou.ai",
+    path: "/connectors/google-drive/redirecting?label=Google+Drive",
+  });
+  expect(
+    screen.getByRole("heading", { name: "Redirecting to Google Drive…" }),
+  ).toBeInTheDocument();
+  expect(requests).toStrictEqual([]);
+});
+
+test("disposing an app cancels the billing and model refreshes while the document stays open", async () => {
+  const app = createTestRuntime(context);
+  app.mocks.data.org({ role: "admin", tier: "limited-free-1" });
+  accountModels(app, ["claude-opus-5"], "claude-opus-5");
+  mockChatLifecycle(app, {
+    threadId: RUN_THREAD_ID,
+    selectedModel: "claude-opus-5",
+  });
+  const billingRefresh = app.mocks.deferred<AbortSignal>();
+  const modelsRefresh = app.mocks.deferred<AbortSignal>();
+  let refreshing = false;
+  app.mocks.api(billingStatusContract.get, ({ request, respond, never }) => {
+    if (!refreshing) {
+      return respond(200, billing("limited-free-1"));
+    }
+    billingRefresh.resolve(request.signal);
+    return never();
+  });
+  app.mocks.api(modelsV2Contract.list, ({ request, respond, never }) => {
+    if (!refreshing) {
+      return respond(200, buildMockV2ModelsResponse());
+    }
+    modelsRefresh.resolve(request.signal);
+    return never();
+  });
+  await setupPage({ context: app, path: RUN_PATH, host: "app.okou.ai" });
+  await screen.findByText("Top up from $5");
+  await composerModelTrigger("Claude Opus 5");
+  await waitFor(() => {
+    expect(app.mocks.ably.hasSubscription("billing:changed")).toBeTruthy();
+  });
+
+  refreshing = true;
+  app.mocks.ably.trigger("billing:changed", {});
+  const [billingRequest, modelsRequest] = await Promise.all([
+    billingRefresh.promise,
+    modelsRefresh.promise,
+  ]);
+  expect(billingRequest.aborted).toBeFalsy();
+  expect(modelsRequest.aborted).toBeFalsy();
+
+  app.dispose();
+  expect(window._okou?.rootSignal).toMatchObject({ aborted: false });
+  expect(billingRequest.aborted).toBeTruthy();
+  expect(modelsRequest.aborted).toBeTruthy();
+});
 
 test("An organization 426 cancels pending billing and model reads before reloading a chat", async () => {
   const sentry = context.mocks.sentry();

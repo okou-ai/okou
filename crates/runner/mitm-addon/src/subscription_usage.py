@@ -200,7 +200,10 @@ def report_http(flow: http.HTTPFlow, *, latency_ms: int, interrupted: bool = Fal
             observe(flow.request.raw_content)
             observe(b"")
             effort = flow.metadata.get(_REQUEST_EFFORT)
-    status = flow.response.status_code if flow.response is not None else None
+    status = flow.metadata.get(
+        metadata_keys.FIREWALL_ORIGINAL_STATUS,
+        flow.response.status_code if flow.response is not None else None,
+    )
     _emit(
         flow,
         values,

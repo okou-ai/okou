@@ -32,7 +32,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -388,11 +390,9 @@ class ChatListModel
 internal constructor(
     private val service: ChatListService,
     historyService: ConversationHistoryService,
-    warmingService: ChatHistoryWarmingService,
     private val cache: ChatListCache,
     projectCache: ProjectListCache,
     historyCache: ConversationHistoryCache,
-    warmingCache: ChatHistoryWarmingCache,
     private val identity: WorkspaceIdentity,
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
@@ -545,7 +545,8 @@ internal constructor(
     private var pendingListRead: ListReadBatch? = null
     private val acceptedChatsToVerify = mutableSetOf<String>()
     private val verifyingAcceptedChats = mutableSetOf<String>()
-    internal var onAcceptedChatMissing: ((String) -> Unit)? = null
+    private val mutableMissingAcceptedChats = MutableSharedFlow<String>()
+    internal val missingAcceptedChats = mutableMissingAcceptedChats.asSharedFlow()
     // Reconciliation survives transport backoff and lasts until a read publishes successfully.
     private var completedActivityReconciliation: Any? = null
     private var listRetry: Job? = null
@@ -580,30 +581,19 @@ internal constructor(
     private var immediateIndicators = false
     private var readCursorChanged = false
     private var indicatorsStartedAt: Long? = null
-    val warming =
-        ChatHistoryWarming(
-            warmingService,
-            warmingCache,
-            viewModelScope,
-            { current() },
-            candidates = {
-                val state = mutable.first { it.source != null && it.indicators != null }
-                withContext(dispatcher) {
-                    (state.threadsByRecency
-                            .asSequence()
-                            .filter { it.hidden != true }
-                            .take(100)
-                            .map { it.id }
-                            .toList() + checkNotNull(state.indicators).threads.keys)
-                        .distinct()
-                }
-            },
-            selected = { history.uiState.value.thread?.id },
-            onFailure,
-            dispatcher,
-            wallMillis,
-            onUnavailable = history::forgetWarmedHistory,
-        )
+
+    internal suspend fun historyWarmingCandidates(): Set<String> {
+        val state = mutable.first { it.source != null && it.indicators != null }
+        return withContext(dispatcher) {
+            state.threadsByRecency
+                .asSequence()
+                .filter { it.hidden != true }
+                .take(100)
+                .map { it.id }
+                .plus(checkNotNull(state.indicators).threads.keys)
+                .toSet()
+        }
+    }
 
     init {
         viewModelScope.launch { for (ignored in listReadRequests) readPendingListBatch() }
@@ -1182,7 +1172,7 @@ internal constructor(
                     if (projection.removeMissingAcceptedChat(id)) {
                         mutable.value =
                             mutable.value.copy(acceptedNewChats = projection.acceptedNewChats)
-                        onAcceptedChatMissing?.invoke(id)
+                        mutableMissingAcceptedChats.emit(id)
                     }
                     return
                 }
@@ -1989,7 +1979,6 @@ internal constructor(
 
     override fun onCleared() {
         retired = true
-        warming.close()
         resetListReadFailures()
         listReadRequests.close()
         pendingListRead?.confirmations?.forEach { it.done.cancel() }

@@ -37,9 +37,7 @@ export function DeviceReference({
   const device = devices?.find((item) => {
     return item.id === part.deviceId;
   });
-  const connection = device?.connections.find((item) => {
-    return item.kind === "desktop";
-  });
+  const connection = device?.connections[0];
   const chip = (
     <span
       className={inlineReferenceVariants({

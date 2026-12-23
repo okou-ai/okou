@@ -155,7 +155,7 @@ internal suspend fun withCanonicalServer(
             CanonicalAndroidPushService,
             String,
         ) -> Unit,
-) {
+): Unit =
     MockWebServer().use { server ->
         if (dispatcher != null) server.dispatcher = dispatcher
         server.start()
@@ -170,7 +170,6 @@ internal suspend fun withCanonicalServer(
             )
             .use { service -> block(server, auth, service, origin) }
     }
-}
 
 class TestPushHostApplication : Application(), PushMessagingHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
