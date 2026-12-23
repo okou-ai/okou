@@ -169,8 +169,6 @@ final class AttachmentFlowFixture: Sendable {
     _ request: URLRequest, id: String, computerDirectory: ChatHTTPFixture.Handler?
   ) async throws -> ChatHTTPResponse? {
     switch request.url?.path {
-    case "/api/feature-switches/enabled" where computerDirectory != nil:
-      return ChatHTTPResponse(body: #"{"enabled":["iosComputerMentions"]}"#)
     case "/api/remote-devices/directory":
       return try await computerDirectory?(request)
     case "/api/remotes/overview":

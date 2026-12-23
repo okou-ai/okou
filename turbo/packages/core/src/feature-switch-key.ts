@@ -14,8 +14,6 @@ export enum FeatureSwitchKey {
   ComposerImageCategories = "composerImageCategories",
   HolidayTemplates = "holidayTemplates",
   ComposerWebsiteCategories = "composerWebsiteCategories",
-  IosComputerMentions = "iosComputerMentions",
-  IosComposerComputers = "iosComposerComputers",
   DesktopComputers = "desktopComputers",
   OkouChromeExtension = "okouChromeExtension",
   OkouAnimatedAvatar = "okouAnimatedAvatar",

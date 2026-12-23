@@ -11,7 +11,7 @@ import type {
   RemoteDeviceAccess,
   RemoteServicePolicy,
   RemoteServiceChange,
-  RemoteDeviceDirectoryItem,
+  RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { command, computed, state, type Computed } from "ccstate";
 import { uuid } from "zod";
@@ -128,7 +128,7 @@ export function controlPolicy(services: RemoteServicePolicy[], time: number) {
 }
 
 export function deviceAccessAllowed(
-  device: RemoteDeviceDirectoryItem,
+  device: RemoteDirectoryDevice,
   time: number,
   service?: RemoteServicePolicy["service"],
 ) {
@@ -233,12 +233,7 @@ export const computerAllowance$ = computed(async (get) => {
     return null;
   }
   const used = devices.filter((device) => {
-    return (
-      !device.sharedWithMe &&
-      device.connections.some((connection) => {
-        return connection.kind === "desktop";
-      })
-    );
+    return !device.sharedWithMe && device.connections.length > 0;
   }).length;
   return {
     used,

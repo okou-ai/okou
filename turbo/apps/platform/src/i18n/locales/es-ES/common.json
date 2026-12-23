@@ -2000,6 +2000,13 @@
       "title": "¿Leer los adjuntos de Gmail?",
       "unavailable": "No se pudieron obtener los archivos. Comprueba la cuenta de Gmail, el remitente, los nombres y el tamaño (25 MB en total)."
     },
+    "gmailTrigger": {
+      "authorize": "Conectar y crear",
+      "create": "Crear activador",
+      "created": "Activador de Gmail creado",
+      "followup": "Se creó el activador de Gmail. Verifica que esté activo y continúa.",
+      "wrongMailbox": "Elige la cuenta de Gmail indicada e inténtalo de nuevo."
+    },
     "holidayTemplates": {
       "empty": "Pronto habrá plantillas festivas. Para empezar, describe tu sitio web a continuación.",
       "title": "Plantillas festivas"
@@ -6259,6 +6266,9 @@
         "invitationSent": "Invitación enviada a {{email}}",
         "invitationUnavailable": "Esta invitación ya no está disponible.",
         "left": "Has salido del espacio de trabajo",
+        "logoDecodeFailed": "No se pudo leer la imagen. Comprueba si el archivo está dañado.",
+        "logoRejected": "No se pudo subir la imagen. Vuelve a intentarlo con otra.",
+        "logoUnsupportedType": "Formato de imagen no compatible. Usa PNG, JPEG, GIF o WebP.",
         "memberRemoved": "Eliminado {{email}}",
         "membershipRequestAccepted": "Solicitud de membresía aceptada",
         "membershipRequestRejected": "Solicitud de membresía rechazada",
@@ -6703,8 +6713,11 @@
         "addMessageTitle": "Añadir automatización de Gmail",
         "allInboundMessages": "todos los mensajes entrantes",
         "anyMessageRule": "Cuando llega cualquier mensaje de Gmail",
+        "authorize": "Permitir y continuar",
         "conditionField": "Campo de la condición {{number}}",
         "conditionOperator": "Operador de la condición {{number}}",
+        "confirmMailbox": "Activar para esta bandeja",
+        "connect": "Necesito acceso a Gmail para detectar mensajes que coincidan. Esta cuenta seguirá conectada a Okou.",
         "editLabel": "Editar etiqueta",
         "editMatch": "Editar coincidencia",
         "enterValue": "Introduce un valor",
@@ -6722,6 +6735,7 @@
         "labelNotFound": "No se encontró la etiqueta en la cuenta de Gmail conectada. Revisa el nombre de la etiqueta y la cuenta conectada.",
         "labelPlaceholder": "Soporte",
         "labelSummary": "Etiqueta {{label}}",
+        "mailbox": "¿Qué bandeja de entrada quieres que revise?",
         "messageMatchesRule": "Cuando un mensaje de Gmail coincide con {{summary}}",
         "newMessageDescription": "Ejecuta este flujo de trabajo cuando llegue un correo que coincida.",
         "newMessageTitle": "Nuevo mensaje de Gmail",
@@ -6731,6 +6745,7 @@
           "doesNotContain": "No contiene",
           "is": "Es"
         },
+        "reconnect": "Vuelve a conectar esta cuenta de Gmail para que pueda detectar los mensajes que coincidan.",
         "removeCondition": "Eliminar la condición {{number}}",
         "saveLabel": "Guardar etiqueta",
         "saveMatch": "Guardar coincidencia",
@@ -6741,6 +6756,7 @@
           "doesNotContainAny": "{{field}} no contiene ninguna de {{value}}",
           "threadId": "El ID del hilo es {{value}}"
         },
+        "unavailable": "No puedo acceder a esta bandeja ahora. Comprueba la conexión a Gmail y vuelve a intentarlo.",
         "updateLabelAria": "Actualizar automatización de etiquetas de Gmail",
         "updateMessageAria": "Actualizar automatización de mensajes nuevos de Gmail"
       },

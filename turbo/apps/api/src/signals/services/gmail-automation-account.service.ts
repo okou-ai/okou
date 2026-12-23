@@ -1,8 +1,29 @@
+import { command } from "ccstate";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { gmailLabelAppliedEventConfigSchema } from "@okouai/api-contracts/contracts/workflows";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { and, eq, sql } from "drizzle-orm";
 
 import { workflowAutomationConnectorSelectionSql } from "./workflow-automation-account.service";
+
+export const pinGmailAutomations$ = command(
+  async (
+    { set },
+    owner: { readonly orgId: string; readonly userId: string },
+    signal?: AbortSignal,
+  ) => {
+    const features = await set(
+      loadUserFeatureSwitchContext$,
+      owner.orgId,
+      owner.userId,
+      signal,
+    );
+    signal?.throwIfAborted();
+    return isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, features);
+  },
+);
 
 export function gmailAutomationResolvedLabelInvalidationWrite(
   connectorId: string,

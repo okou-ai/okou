@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
@@ -11,13 +11,17 @@ import {
 import { setupPage, startPage } from "../../../__tests__/page-helper.ts";
 import { queryBootstrapSkeleton } from "../../../test/bootstrap-skeleton.ts";
 import { mockNow } from "../../../lib/time.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  chatEventRowsResponse,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   continuityEventRow,
   continuityThread,
   installContinuityWorkspace,
 } from "./chat-continuity-test-helpers.ts";
 import { chatListEvent } from "./chat-list-test-helpers.ts";
+import { threadLinkByTitle } from "./sidebar-test-helpers.tsx";
 
 const context = testContext();
 const PROJECT_ID = "30000000-0000-4000-8000-000000000071";
@@ -196,10 +200,10 @@ test("A burst of threadListChanged events coalesces into leading and trailing re
     await setupPage({
       context,
       ...workspace.pageOptions,
-      path: "/",
+      path: `/chats/${workspace.thread.id}`,
     });
     expect(screen.getByText("Launch")).toBeInTheDocument();
-    expect(screen.getByText("Planning conversation")).toBeInTheDocument();
+    expect(threadLinkByTitle("Planning conversation")).toBeInTheDocument();
 
     tracking = true;
     projectName = "Launch v1";
@@ -232,15 +236,11 @@ test("A burst of threadListChanged events coalesces into leading and trailing re
       context.mocks.ably.trigger("threadListChanged");
     }
 
-    // The message shares the list notifications' ordered Ably channel. Its
-    // catch-up request proves the whole burst arrived while both reads waited.
+    // An active thread read drains the same ordered channel as list changes.
     const drained = context.mocks.deferred<void>();
-    context.mocks.api(chatThreadEventsContract.catchUp, ({ respond }) => {
+    context.mocks.api(chatThreadEventsContract.rows, ({ query, respond }) => {
       drained.resolve();
-      return respond(200, {
-        events: { [workspace.thread.id]: [] },
-        notFoundThreads: [],
-      });
+      return respond(200, chatEventRowsResponse([], query));
     });
     context.mocks.ably.trigger(
       `chatThreadMessageCreated:${workspace.thread.id}`,
@@ -257,9 +257,9 @@ test("A burst of threadListChanged events coalesces into leading and trailing re
     await expect(
       screen.findByText("Launch final"),
     ).resolves.toBeInTheDocument();
-    await expect(
-      screen.findByText("Planning final"),
-    ).resolves.toBeInTheDocument();
+    await waitFor(() => {
+      expect(threadLinkByTitle("Planning final")).toBeInTheDocument();
+    });
     expect(projectCalls).toBe(2);
     expect(threadCalls).toBe(2);
   } finally {

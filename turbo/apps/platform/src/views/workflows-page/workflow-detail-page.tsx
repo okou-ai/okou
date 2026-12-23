@@ -1,3 +1,9 @@
+import { useGmailMailbox, GmailEnableCard } from "./gmail-trigger.tsx";
+import { useGoogleRemediation } from "../okou-page/google-approval.tsx";
+import {
+  newGmailTrigger,
+  type GmailSelection,
+} from "../../signals/workflows-page/gmail-trigger.ts";
 import {
   useWorkflowAccessDescription,
   useWorkflowCanEdit,
@@ -2882,8 +2888,11 @@ function useCreateAutomation(workflowId: string) {
   return {
     creating: loadable.state === "loading",
     error: loadable.state === "hasError" ? loadable.error : undefined,
-    submit(body: WorkflowAutomationFormRequest) {
-      detach(create(workflowId, body, pageSignal), Reason.DomCallback);
+    submit(body: WorkflowAutomationFormRequest, selection?: GmailSelection) {
+      detach(
+        create(workflowId, body, selection, pageSignal),
+        Reason.DomCallback,
+      );
     },
   };
 }
@@ -4307,6 +4316,11 @@ function GmailMessageAutomationForm(
   const editing = "automation" in props;
   const update = useUpdateAutomation(editing ? props.automation.id : "");
   const busy = editing ? update.saving : props.create.creating;
+  const mailbox = useGmailMailbox(
+    newGmailTrigger,
+    busy,
+    useGoogleRemediation() && !editing,
+  );
   return (
     <AutomationDialogForm
       title={i18n.t(($) => {
@@ -4326,8 +4340,10 @@ function GmailMessageAutomationForm(
           ? $.workflows.automations.gmail.updateMessageAria
           : $.workflows.automations.gmail.addMessageAria;
       })}
+      disabled={mailbox.disabled}
       action={
-        editing ? (
+        mailbox.action ??
+        (editing ? (
           <span>
             {i18n.t(($) => {
               return $.workflows.automations.gmail.saveMatch;
@@ -4337,7 +4353,7 @@ function GmailMessageAutomationForm(
           i18n.t(($) => {
             return $.workflows.automations.gmail.addMessageAction;
           })
-        )
+        ))
       }
       icon={editing ? <Mail size={13} /> : undefined}
       size={editing ? 13 : undefined}
@@ -4351,14 +4367,21 @@ function GmailMessageAutomationForm(
         if (editing) {
           update.submit({ eventConfig });
         } else {
-          props.create.submit({
-            kind: "event",
-            eventType: "gmail-new-message",
-            eventConfig,
-          });
+          if (mailbox.disabled) {
+            return;
+          }
+          props.create.submit(
+            {
+              kind: "event",
+              eventType: "gmail-new-message",
+              eventConfig,
+            },
+            mailbox.selection,
+          );
         }
       }}
     >
+      {mailbox.field}
       <GmailMatchConditionsEditor
         conditions={conditions}
         disabled={busy}
@@ -4384,6 +4407,11 @@ function GmailLabelAutomationForm(
   const editing = "automation" in props;
   const update = useUpdateAutomation(editing ? props.automation.id : "");
   const busy = editing ? update.saving : props.create.creating;
+  const mailbox = useGmailMailbox(
+    newGmailTrigger,
+    busy,
+    useGoogleRemediation() && !editing,
+  );
   return (
     <AutomationDialogForm
       title={i18n.t(($) => {
@@ -4403,8 +4431,10 @@ function GmailLabelAutomationForm(
           ? $.workflows.automations.gmail.updateLabelAria
           : $.workflows.automations.gmail.addLabelAria;
       })}
+      disabled={mailbox.disabled}
       action={
-        editing ? (
+        mailbox.action ??
+        (editing ? (
           <span>
             {i18n.t(($) => {
               return $.workflows.automations.gmail.saveLabel;
@@ -4414,7 +4444,7 @@ function GmailLabelAutomationForm(
           i18n.t(($) => {
             return $.workflows.automations.gmail.addLabelAction;
           })
-        )
+        ))
       }
       icon={editing ? <Mail size={13} /> : undefined}
       size={editing ? 13 : undefined}
@@ -4430,14 +4460,21 @@ function GmailLabelAutomationForm(
         if (editing) {
           update.submit({ eventConfig });
         } else {
-          props.create.submit({
-            kind: "event",
-            eventType: "gmail-label-applied",
-            eventConfig,
-          });
+          if (mailbox.disabled) {
+            return;
+          }
+          props.create.submit(
+            {
+              kind: "event",
+              eventType: "gmail-label-applied",
+              eventConfig,
+            },
+            mailbox.selection,
+          );
         }
       }}
     >
+      {mailbox.field}
       <GmailLabelNameField
         error={editing ? update.error : props.create.error}
         defaultValue={
@@ -5957,6 +5994,7 @@ function AutomationRow({
           <div aria-hidden="true" />
         )}
         <AutomationLastTrigger automation={automation} />
+        <GmailEnableCard automationId={automation.id} />
         {calendarAutomation ? (
           <GoogleCalendarAutomationWarning
             automation={calendarAutomation}

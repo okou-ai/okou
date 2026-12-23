@@ -601,7 +601,6 @@ internal constructor(
             selected = { history.uiState.value.thread?.id },
             onFailure,
             dispatcher,
-            monotonicMillis,
             wallMillis,
             onUnavailable = history::forgetWarmedHistory,
         )
