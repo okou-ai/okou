@@ -145,7 +145,7 @@ import {
   workflowActionDialog$,
   setWorkflowAutomationPickerCategory$,
   setWorkflowAutomationPickerOpen$,
-  setWorkflowWebhookUpgradeDialogOpen$,
+  chooseWorkflowAutomation$,
   workflowWebhookUpgradeDialogSource$,
   workflowDetailActiveTab$,
   workflowAutomationCreateDialog$,
@@ -960,10 +960,7 @@ function WorkflowTabNav({
 }
 
 function AutomationCreateAction() {
-  const setCreateDialog = useSet(setWorkflowAutomationCreateDialog$);
-  const setWebhookUpgradeDialogOpen = useSet(
-    setWorkflowWebhookUpgradeDialogOpen$,
-  );
+  const choose = useSet(chooseWorkflowAutomation$);
   const capabilities = useLastResolved(orgPlanCapabilities$);
   const webhookTierEligible =
     capabilities?.workflowWebhookAutomationAllowed ?? true;
@@ -971,11 +968,7 @@ function AutomationCreateAction() {
   return (
     <AutomationCreateMenu
       onSelect={(kind) => {
-        if (kind === "webhook" && !webhookTierEligible) {
-          setWebhookUpgradeDialogOpen(true);
-          return;
-        }
-        setCreateDialog(kind);
+        choose(kind, webhookTierEligible);
       }}
       webhookTierEligible={webhookTierEligible}
     />
@@ -2811,10 +2804,7 @@ function AutomationCreateMenu({
         </DialogHeader>
         <AutomationPickerOptions
           webhookTierEligible={webhookTierEligible}
-          onSelect={(kind) => {
-            onSelect(kind);
-            setOpen(false);
-          }}
+          onSelect={onSelect}
         />
       </DialogContent>
     </Dialog>

@@ -16,7 +16,6 @@ import {
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
-  useDialogActionsRef,
 } from "@okouai/ui";
 import { AlertCircle, Check, Loader2, ShieldCheck } from "lucide-react";
 import type { PermissionBatchSignals } from "../../signals/chat-page/permission-batch-signals.ts";
@@ -44,6 +43,8 @@ function useBatchResources(signals: PermissionBatchSignals) {
   const expiresIn = useGet(signals.expiresIn$);
   const setExpiresIn = useSet(signals.setExpiresIn$);
   const dismiss = useSet(signals.dismiss$);
+  const dialogOpen = useGet(signals.dialogOpen$);
+  const setDialogOpen = useSet(signals.setDialogOpen$);
   const [confirmState, confirm] = useLoadableSet(signals.confirm$);
   const descriptor = signals.descriptor;
   const busy = confirmState.state === "loading";
@@ -76,6 +77,8 @@ function useBatchResources(signals: PermissionBatchSignals) {
     dismiss,
     saveFailed: !receipt && confirmState.state === "hasError",
     confirm,
+    dialogOpen,
+    setDialogOpen,
     descriptor,
     busy,
   };
@@ -421,8 +424,7 @@ function BatchFeedback({ batch }: BatchViewProps) {
 function BatchActions({
   batch,
   standalone,
-  onAllowed,
-}: BatchViewProps & { standalone: boolean; onAllowed?: () => void }) {
+}: BatchViewProps & { standalone: boolean }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const {
@@ -435,11 +437,6 @@ function BatchActions({
     descriptor,
     dismiss,
   } = batch;
-  async function allow() {
-    if (await confirm(batch.metadata, pageSignal)) {
-      onAllowed?.();
-    }
-  }
   return (
     <>
       {!allowed && !batch.receipt && (
@@ -449,7 +446,7 @@ function BatchActions({
             busy || batch.refreshing || loadFailed || !complete || saveFailed
           }
           onClick={() => {
-            detach(allow(), Reason.DomCallback);
+            detach(confirm(batch.metadata, pageSignal), Reason.DomCallback);
           }}
           className="h-9 w-full rounded-[10px]"
         >
@@ -666,9 +663,8 @@ function BatchCardSummary({ batch }: BatchViewProps) {
 
 function BatchDialog({ batch, href }: BatchViewProps & { href: string }) {
   const { t } = useTranslation();
-  const actionsRef = useDialogActionsRef();
   return (
-    <Dialog actionsRef={actionsRef}>
+    <Dialog open={batch.dialogOpen} onOpenChange={batch.setDialogOpen}>
       <BatchCardSummary batch={batch} />
       <PermissionReviewDialogContent
         title={t(($) => {
@@ -678,13 +674,7 @@ function BatchDialog({ batch, href }: BatchViewProps & { href: string }) {
         {batch.allowed && <BatchHeader batch={batch} standalone={false} />}
         <BatchPermissionDetails batch={batch} />
         <BatchFeedback batch={batch} />
-        <BatchActions
-          batch={batch}
-          standalone={false}
-          onAllowed={() => {
-            actionsRef.current?.close();
-          }}
-        />
+        <BatchActions batch={batch} standalone={false} />
         <a
           href={href}
           className="break-words text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"

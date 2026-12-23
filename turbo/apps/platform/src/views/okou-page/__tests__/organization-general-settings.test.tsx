@@ -130,6 +130,42 @@ test("org-general-tab-008 Invalid logo files leave the published workspace image
     expect(findAction("Save changes", settings)).toBeUndefined();
   }
 });
+test("replacing and discarding a pending logo releases each preview immediately", async () => {
+  existingLogo();
+  context.mocks.browser.imageDimensions([
+    { width: 256, height: 256 },
+    { width: 300, height: 300 },
+  ]);
+  const revoke = vi.spyOn(URL, "revokeObjectURL");
+  await general();
+  const settings = screen.getByRole("dialog");
+  const input = within(settings).getByLabelText("Upload logo");
+  const current = await within(settings).findByRole("img", {
+    name: "Old Name",
+  });
+  await userEvent.upload(
+    input,
+    new File(["a"], "first.png", { type: "image/png" }),
+  );
+  await waitFor(() => {
+    expect(current).not.toHaveAttribute("src", logo);
+  });
+  const first = current.getAttribute("src");
+  await userEvent.upload(
+    input,
+    new File(["b"], "second.png", { type: "image/png" }),
+  );
+  await waitFor(() => {
+    expect(revoke).toHaveBeenCalledWith(first);
+  });
+  const second = current.getAttribute("src");
+  expect(second).not.toBe(first);
+  click(await action("Discard", settings));
+  await waitFor(() => {
+    expect(revoke).toHaveBeenCalledWith(second);
+  });
+  expect(current).toHaveAttribute("src", logo);
+});
 async function deletePrompt() {
   click(await action("Delete"));
   return screen.findByRole("dialog", { name: "Delete workspace?" });

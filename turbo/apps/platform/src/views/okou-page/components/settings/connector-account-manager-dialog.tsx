@@ -49,7 +49,6 @@ import {
   connectorRenameEditingId$,
   connectorAccountRenameInputRef$,
   prepareConnectorAccountDeletion$,
-  resetConnectorAccountManagerDrafts$,
   managedConnectorAccountAccessSettings$,
   saveConnectorAccountRename$,
   setConnectorAccountRenameValue$,
@@ -678,22 +677,17 @@ function LoadedConnectorAccountManagerDialog({
   const [loadMoreLoadable, loadMore] = useLoadableSet(
     settingsConnectorAccounts.loadMore$,
   );
-  const resetDrafts = useSet(resetConnectorAccountManagerDrafts$);
   const managerRef = useSet(connectorAccountManagerRef$);
   const signal = useGet(pageSignal$);
   const nextCursor =
     accountsLoadable.state === "hasData"
       ? accountsLoadable.data.nextCursor
       : null;
-  const leave = (next: () => void) => {
-    resetDrafts();
-    next();
-  };
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        return !open && leave(onClose);
+        return !open && onClose();
       }}
     >
       <DialogContent
@@ -715,20 +709,8 @@ function LoadedConnectorAccountManagerDialog({
             accessSettings={accessSettings}
             loadable={accountsLoadable}
             target={target}
-            onReconnect={(account) => {
-              leave(() => {
-                onReconnect(account);
-              });
-            }}
-            onReviewScopes={
-              onReviewScopes
-                ? (account) => {
-                    leave(() => {
-                      onReviewScopes(account);
-                    });
-                  }
-                : undefined
-            }
+            onReconnect={onReconnect}
+            onReviewScopes={onReviewScopes}
           />
           {nextCursor ? (
             <Button
@@ -760,7 +742,7 @@ function LoadedConnectorAccountManagerDialog({
                   !accountsLoadable.data.available)
               }
               onClick={() => {
-                return leave(onAdd);
+                return onAdd();
               }}
             >
               {t(($) => {

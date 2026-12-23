@@ -26,9 +26,7 @@ import {
 import { Switch } from "@okouai/ui/components/ui/switch";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { cn } from "@okouai/ui/lib/utils";
-import { toast } from "@okouai/ui/components/ui/sonner";
 import type { OrgResponse } from "@okouai/api-contracts/contracts/orgs";
-import { i18n } from "../../../../i18n/index.ts";
 import { org$, isOrgAdmin$ } from "../../../../signals/org.ts";
 import { detach, onDomEventFn, Reason } from "../../../../signals/utils.ts";
 import {
@@ -41,7 +39,7 @@ import {
   setProfileName$,
   pendingLogoFile$,
   pendingLogoPreview$,
-  setPendingLogo$,
+  selectPendingOrgLogo$,
   deleteConfirm$,
   setDeleteConfirm$,
   resetDeleteConfirm$,
@@ -53,11 +51,7 @@ import {
   WORKSPACE_DELETE_CONFIRMATION,
 } from "../../../../signals/okou-page/settings/workspace-settings-state.ts";
 import { DefaultWorkspaceLogo } from "../../../components/avatar.tsx";
-import { readImageDimensions } from "./read-image-dimensions.ts";
 import { profileLogoUrl$ } from "../../../../signals/okou-page/settings/workspace-logo.ts";
-
-const MIN_LOGO_DIMENSION = 100;
-const MAX_LOGO_DIMENSION = 4096;
 
 /**
  * What the logo control shows: the uploaded logo, the workspace's default
@@ -97,34 +91,6 @@ function ProfileLogoFace({
       )}
     />
   );
-}
-
-function validateLogoDimensions(
-  dimensions: { width: number; height: number } | null,
-): string | null {
-  if (!dimensions) {
-    return i18n.t(($) => {
-      return $.settings.workspace.validation.imageUnreadable;
-    });
-  }
-  const { width, height } = dimensions;
-  if (width < MIN_LOGO_DIMENSION || height < MIN_LOGO_DIMENSION) {
-    return i18n.t(
-      ($) => {
-        return $.settings.workspace.validation.logoTooSmall;
-      },
-      { width, height, minimum: MIN_LOGO_DIMENSION },
-    );
-  }
-  if (width > MAX_LOGO_DIMENSION || height > MAX_LOGO_DIMENSION) {
-    return i18n.t(
-      ($) => {
-        return $.settings.workspace.validation.logoTooLarge;
-      },
-      { width, height, maximum: MAX_LOGO_DIMENSION },
-    );
-  }
-  return null;
 }
 
 function SettingsCardRow({
@@ -171,23 +137,9 @@ function ProfileLogoRow({
   const logoLoadable = useLoadable(profileLogoUrl$);
   const logoUrl = logoLoadable.state === "hasData" ? logoLoadable.data : null;
   const pendingLogoPreview = useGet(pendingLogoPreview$);
-  const setPendingLogo = useSet(setPendingLogo$);
+  const [selection, selectLogo] = useLoadableSet(selectPendingOrgLogo$);
   const modalSignal = useGet(settingsDialogSignal$);
   const logoFailed = logoLoadable.state === "hasError" && !pendingLogoPreview;
-
-  const handleFileSelect = async (file: File) => {
-    if (!modalSignal) {
-      return;
-    }
-    const dimensions = await readImageDimensions(file, modalSignal);
-    modalSignal.throwIfAborted();
-    const error = validateLogoDimensions(dimensions);
-    if (error) {
-      toast.error(error);
-      return;
-    }
-    setPendingLogo(file, modalSignal);
-  };
 
   return (
     <SettingsCardRow
@@ -207,10 +159,11 @@ function ProfileLogoRow({
             accept="image/png,image/jpeg,image/gif,image/webp"
             className="sr-only"
             disabled={!isAdmin}
+            aria-busy={selection.state === "loading"}
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) {
-                detach(handleFileSelect(file), Reason.DomCallback);
+              if (file && modalSignal) {
+                detach(selectLogo(file, modalSignal), Reason.DomCallback);
               }
               e.target.value = "";
             }}

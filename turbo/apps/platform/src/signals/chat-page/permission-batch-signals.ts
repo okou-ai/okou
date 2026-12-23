@@ -271,8 +271,31 @@ export function createPermissionBatchSignals(
 ) {
   const resources = createBatchResources(descriptor);
   const local = createBatchState(descriptor);
-  const confirm$ = createBatchSaveCommand(descriptor, resources, local);
+  const save$ = createBatchSaveCommand(descriptor, resources, local);
+  const dialog$ = state<symbol | null>(null);
+  const setDialogOpen$ = command(({ set }, open: boolean) => {
+    set(dialog$, open ? Symbol() : null);
+  });
+  const confirm$ = command(
+    async (
+      { get, set },
+      metadata: readonly PlatformConnectorPermissionMetadata[],
+      signal: AbortSignal,
+    ) => {
+      const dialog = get(dialog$);
+      const allowed = await set(save$, metadata, signal);
+      signal.throwIfAborted();
+      if (allowed && dialog && get(dialog$) === dialog) {
+        set(setDialogOpen$, false);
+      }
+      return allowed;
+    },
+  );
   return {
+    dialogOpen$: computed((get) => {
+      return get(dialog$) !== null;
+    }),
+    setDialogOpen$,
     ...descriptor,
     descriptor,
     ...resources,

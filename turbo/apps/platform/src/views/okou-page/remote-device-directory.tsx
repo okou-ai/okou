@@ -110,6 +110,7 @@ import {
   computerAllowance$,
   invalidateRemoteDeviceDirectory$,
   mountRemoteDeviceRename$,
+  mountInlineDeviceRename$,
   mountRemoteHostStatus$,
   openRemoteDeviceRename$,
   remoteDeviceDirectory$,
@@ -737,6 +738,7 @@ function InlineDeviceNameForm({
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
+  const mount = useSet(mountInlineDeviceRename$);
   const draft = useGet(inlineDeviceRenameDraft$);
   const setDraft = useSet(updateInlineDeviceRename$);
   const [saving, save] = useLoadableSet(renameRemoteDeviceInline$);
@@ -749,6 +751,9 @@ function InlineDeviceNameForm({
     trimmed !== device.displayName;
   return (
     <form
+      ref={mount}
+      data-device-id={device.id}
+      key={device.id}
       className="grid gap-1.5"
       aria-busy={pending}
       onSubmit={onDomEventFn(async (event: FormEvent<HTMLFormElement>) => {

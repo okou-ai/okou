@@ -192,11 +192,21 @@ export function createDebouncedConnectorKeyword() {
   );
 
   const scheduleKeyword$ = command(
-    ({ set }, keyword: string, signal: AbortSignal): void => {
+    ({ get, set }, keyword: string, signal: AbortSignal): void => {
+      signal.throwIfAborted();
       const debounceSignal = set(reset$, signal);
       const promise = set(schedule$, keyword, debounceSignal);
       detach(promise, Reason.DomCallback);
       set(pending$, { keyword, promise });
+      debounceSignal.addEventListener(
+        "abort",
+        () => {
+          if (get(pending$)?.promise === promise) {
+            set(pending$, null);
+          }
+        },
+        { once: true },
+      );
     },
   );
 
