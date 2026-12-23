@@ -159,6 +159,7 @@ class CreditBalanceSettings(
     private val usagePackDismissed = DismissedOrderSlot()
     private val workspaceDismissed = DismissedOrderSlot()
     private val orgMembersDismissed = DismissedOrderSlot()
+    private var billingRevision = 0L
     private var workspaceAccessConfirmed = false
     private var workspaceMembersRequested = false
     private var orgMembersSkipAdminCheck = false
@@ -387,12 +388,15 @@ class CreditBalanceSettings(
             usagePackDismissed.record(dismissedAtStart, usagePackRead.running)
             usagePackRead.refresh()
         }
-        // A running directory read can outlive the balance page. Queue its own follow-up
-        // before a page change can cancel the workspace read.
-        if (billing && (visible != SettingsDestination.CreditBalance || orgMembersRead.running)) {
-            refreshOrgMembers(dismissedAtStart, skipAdminCheck = false)
-        } else if (billing) {
-            workspaceMembersRequested = true
+        if (billing) {
+            billingRevision++
+            // A running directory read can outlive the balance page. Queue its own follow-up
+            // before a page change can cancel the workspace read.
+            if (visible == SettingsDestination.CreditBalance && !orgMembersRead.running) {
+                workspaceMembersRequested = true
+            } else {
+                refreshOrgMembers(dismissedAtStart, skipAdminCheck = false)
+            }
         }
         if (canReadWorkspaceCredits() && (billing || mutable.value.showWorkspaceCredits)) {
             workspaceDismissed.record(dismissedAtStart, workspaceCreditsRead.running)
@@ -573,9 +577,12 @@ class CreditBalanceSettings(
     }
 
     private suspend fun confirmWorkspaceCreditAccess(dismissedAtStart: Long?): Boolean {
+        val revision = billingRevision
         val admin = readWorkspaceAdmin()
         currentCoroutineContext().ensureActive()
         if (!authorized()) return false
+        // A billing change or resync queued a fresh check. An older grant cannot cover it.
+        if (admin && revision != billingRevision) return false
         val current = mutable.value
         if (admin != current.showWorkspaceCredits) {
             if (!admin) {

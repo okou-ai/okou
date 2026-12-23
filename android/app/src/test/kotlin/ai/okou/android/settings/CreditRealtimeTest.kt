@@ -171,6 +171,44 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
         }
 
     @Test
+    fun resyncDuringBalanceRoleLookupCannotUseTheOlderGrant() = withSettingsSession { api ->
+        val service = CreditService(api.service)
+        var admin = true
+        var awaitRole: suspend () -> Unit = {}
+        val model =
+            settings(
+                api,
+                admin = true,
+                service = service,
+                readWorkspaceAdmin = { admin.also { awaitRole() } },
+                realtimeInvalidations = changes,
+            )
+        val balance = model.creditBalance.state
+        showAndRun(model, Dest.CreditBalance)
+        val release = gate()
+        awaitRole = { release.await() }
+        changes.emit(usage)
+        runCurrent()
+        assertTrue(balance.value.showMemberCreditBalances)
+
+        admin = false
+        changes.emit(resync)
+        runCurrent()
+        // A retry of billing would consume the queued resync without another role lookup.
+        service.awaitBilling = { if (service.billingReads == 2) throw http(503, retryAfter = 1) }
+        release.complete(Unit)
+        runCurrent()
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertFalse(balance.value.showWorkspaceCredits)
+        assertNull(balance.value.workspaceCredits.value)
+        assertNull(balance.value.orgMembers.value)
+        assertEquals(97L, balance.value.usagePack.value?.totalCredits)
+        assertEquals(1, service.billingReads)
+        assertEquals(1, service.directoryReads)
+    }
+
+    @Test
     fun resyncDuringDirectoryBackoffRechecksAccessBeforeRetrying() = withSettingsSession { api ->
         val service = CreditService(api.service)
         var admin = true
