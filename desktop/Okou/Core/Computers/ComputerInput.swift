@@ -1,15 +1,28 @@
 import Foundation
 import Observation
 
-public enum ViewerShortcut: UInt32, CaseIterable, Sendable {
+public enum ViewerShortcut: UInt32, Sendable {
   case switchApp = 0xff09
   case spotlight = 0x20
+}
 
-  public init?(keyCode: UInt16) {
+public struct ViewerShortcutRouting: Equatable, Sendable {
+  public enum Target: String, Sendable { case local, remote }
+
+  public let sendTab: Bool
+  public let sendSpace: Bool
+  public var requiresCapture: Bool { sendTab || sendSpace }
+
+  public init(target: Target, sendTab: Bool, sendSpace: Bool) {
+    self.sendTab = target == .remote && sendTab
+    self.sendSpace = target == .remote && sendSpace
+  }
+
+  public func shortcut(for keyCode: UInt16) -> ViewerShortcut? {
     switch keyCode {
-    case 48: self = .switchApp
-    case 49: self = .spotlight
-    default: return nil
+    case 48 where sendTab: .switchApp
+    case 49 where sendSpace: .spotlight
+    default: nil
     }
   }
 }
@@ -24,7 +37,6 @@ public final class ComputerInput {
     case key(UInt32, Bool)
     case pointer(UInt8, Data, move: Bool)
     case scroll(Data, Int16, Int16)
-    case chord(ViewerShortcut)
     case release
   }
 
@@ -133,11 +145,6 @@ public final class ComputerInput {
     enqueue(.key(symbol, down))
   }
 
-  public func shortcut(_ shortcut: ViewerShortcut) {
-    guard controlling else { return }
-    enqueue(.chord(shortcut))
-  }
-
   public func pointer(x: Int, y: Int, buttons: UInt8, move: Bool) {
     guard controlling, let position = position(x: x, y: y) else { return }
     enqueue(.pointer(buttons & 7, position, move: move))
@@ -213,11 +220,6 @@ public final class ComputerInput {
         pressed.remove(at: index)
       }
       return keyPacket(key, down)
-    case .chord(let shortcut):
-      let command: UInt32 = 0xffeb
-      let stroke = keyPacket(shortcut.rawValue, true) + keyPacket(shortcut.rawValue, false)
-      if pressed.contains(command) { return stroke }
-      return keyPacket(command, true) + stroke + keyPacket(command, false)
     case .pointer(let buttons, let point, _):
       drag = buttons & 7 == 0 ? nil : point
       return Data([3, buttons]) + point

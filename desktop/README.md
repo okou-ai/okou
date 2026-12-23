@@ -33,10 +33,13 @@ view-only mode. Disconnect or close the viewer to end the stream. Opening
 a different computer replaces the current session. Terminal opens in the
 browser with the selected connection.
 
-While the viewer has keyboard focus, **System shortcuts** routes ⌘Tab and
-⌘Space individually. Disable either shortcut to keep it local. The toolbar
-buttons can still send each combination once if macOS blocks interception.
-⌘W and ⌘Q stay local. Input is released on focus loss or display changes.
+In the viewer’s **Shortcuts** menu, choose **This Mac** to keep ⌘Tab and
+⌘Space local or **Remote computer** to forward them while controlling a
+focused screen. Forwarding requires Accessibility permission on this Mac.
+Use **Computers → Shortcut exceptions** to keep either shortcut local in
+remote mode. These preferences apply across computers and survive mode
+changes. ⌘W and ⌘Q stay local. Input is released on focus loss, changes to
+shortcut routing, or display changes.
 These actions do not change agent grants or pause or resume a running task.
 
 The viewer uses the bundled node's private iroh mux and a separate single-use
