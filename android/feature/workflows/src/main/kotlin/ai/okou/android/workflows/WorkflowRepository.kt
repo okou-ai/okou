@@ -150,7 +150,7 @@ class WorkflowRepository(
             val commands = service.composerWorkflows()
             currentCoroutineContext().ensureActive()
             commandSequence = attempt.sequence
-            return attempt.updates.entries.fold(commands) { current, (id, update) ->
+            return attempt.updates.fold(commands) { current, (id, update) ->
                 current.updatedCommands(id, update)
             }
         } finally {

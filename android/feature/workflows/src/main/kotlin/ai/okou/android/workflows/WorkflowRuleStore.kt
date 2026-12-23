@@ -143,10 +143,10 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
         }
     }
 
-    fun updateCatalog(catalog: Map<String, WorkflowCatalogItem>, newerDetails: Set<String>) {
+    fun updateCatalog(catalog: Map<String, WorkflowCatalogItem>) {
         val entries = groups.iterator()
         for ((id, group) in entries) {
-            if (group.system || id in newerDetails) continue
+            if (group.system) continue
             val summary = catalog[id]
             if (summary == null) entries.remove() else group.owner = summary.chatOwner()
         }

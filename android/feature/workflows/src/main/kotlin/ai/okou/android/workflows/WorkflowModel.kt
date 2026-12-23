@@ -623,7 +623,7 @@ class WorkflowModel(
         ruleStore.prune(directoryLoaded) { id ->
             id == detail?.id ||
                 id in details.keys ||
-                rulesRead.pending?.updates?.containsKey(id) == true
+                rulesRead.pending?.updates?.any { it.first == id } == true
         }
     }
 
@@ -795,8 +795,8 @@ class WorkflowModel(
         refreshRange(
             rulesRead,
             fetch = { readRules(operations::workflowAutomations) },
-            receive = { (directory, catalog), updates ->
-                publishDirectoryRules(directory, catalog, updates)
+            receive = { (directory, catalog), attempt ->
+                publishDirectoryRules(directory, catalog, attempt)
             },
             denied = {
                 publishRules(
@@ -831,7 +831,7 @@ class WorkflowModel(
         range: WorkflowRangeRead,
         started: () -> Unit = {},
         fetch: suspend () -> T,
-        receive: (T, Map<String, WorkflowDirectoryUpdate?>) -> Unit,
+        receive: (T, WorkflowRangeAttempt) -> Unit,
         denied: () -> Unit,
         failure: (WorkflowReadFailure) -> Unit,
         finished: () -> Unit = {},
@@ -877,7 +877,7 @@ class WorkflowModel(
                                 else -> {
                                     range.receipt =
                                         TimedMemorySnapshot(attempt.sequence, readClock.markNow())
-                                    receive(result.getOrThrow(), attempt.updates)
+                                    receive(result.getOrThrow(), attempt)
                                     null
                                 }
                             }
@@ -894,22 +894,22 @@ class WorkflowModel(
 
     private fun publishCatalog(
         directory: List<WorkflowCatalogItem>,
-        updates: Map<String, WorkflowDirectoryUpdate?>,
+        attempt: WorkflowRangeAttempt,
     ) {
         val rows =
-            updates.entries.fold(directory) { current, (id, update) ->
+            attempt.updates.fold(directory) { current, (id, update) ->
                 current.updated(id, update)
             }
         repository.replaceCatalog(rows)
         val summaries = rows.associateBy(WorkflowCatalogItem::id)
         val current = mutable.value
-        ruleStore.updateCatalog(summaries, updates.keys)
+        ruleStore.updateCatalog(summaries)
         val previouslyKnown = details.keys.toMutableSet()
         selected?.let(previouslyKnown::add)
-        val removed = previouslyKnown.filter { it !in summaries && updates[it] == null }
+        val removed = previouslyKnown - summaries.keys
         for (id in removed) {
             details.remove(id)
-            rulesRead.pending?.updates?.set(id, null)
+            rulesRead.pending?.updates?.add(id to null)
         }
         details.updateValues { id, cached ->
             val summary = summaries[id]
@@ -943,9 +943,10 @@ class WorkflowModel(
     private fun publishDirectoryRules(
         response: WorkspaceWorkflowAutomations,
         catalog: WorkflowRuleOwners,
-        updates: Map<String, WorkflowDirectoryUpdate?>,
+        attempt: WorkflowRangeAttempt,
     ) {
-        ruleStore.replaceDirectory(response, catalog, updates.keys)
+        val newerDetails = attempt.updates.mapTo(mutableSetOf()) { it.first }
+        ruleStore.replaceDirectory(response, catalog, newerDetails)
         publishRules(mutable.value.copy(rulesFailure = null), directoryLoaded = true)
     }
 
@@ -1580,14 +1581,13 @@ internal class WorkflowRangeRead {
 }
 
 internal class WorkflowRangeAttempt(val sequence: Long) {
-    val updates = linkedMapOf<String, WorkflowDirectoryUpdate?>()
+    // A shared detail can also rename its private winner. A later update to the same
+    // shared ID must not erase that change when we replay this read's confirmations.
+    val updates = mutableListOf<Pair<String, WorkflowDirectoryUpdate?>>()
 
     fun record(id: String, update: WorkflowDirectoryUpdate?, fromSequence: Long) {
         // A confirmed loss of access also removes the workflow from this in-flight result.
-        if (update != null && fromSequence <= sequence) return
-        // A revisited workflow can take over another's name. Replay IDs in last-confirmed order.
-        updates.remove(id)
-        updates[id] = update
+        if (update == null || fromSequence > sequence) updates.add(id to update)
     }
 }
 

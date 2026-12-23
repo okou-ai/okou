@@ -1802,6 +1802,15 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
 
     @Test
     fun sharedDetailRetiresTheOldNameOfAPrivateCommand() {
+        checkPrivateRename(revokeShared = false)
+    }
+
+    @Test
+    fun losingTheSharedWorkflowKeepsThePrivateRenameItConfirmed() {
+        checkPrivateRename(revokeShared = true)
+    }
+
+    private fun checkPrivateRename(revokeShared: Boolean) {
         for (fullCatalog in listOf(true, false)) {
             workflowTest {
                 val mine = service.summary.copy(name = "earlier", description = "My purpose")
@@ -1834,8 +1843,14 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
                 selectAndRun(shared.id)
                 assertNull(model.useTarget(shared.toCatalogItem().command))
                 assertEquals(listOf(renamed), commands)
+                if (revokeShared) {
+                    service.detailRead = { throw httpError(404) }
+                    selectAndRun(shared.id, WorkflowTab.Automations)
+                    assertEquals(WorkflowReadFailure.Unavailable, ui.detailFailure)
+                }
                 release(pending)
                 assertEquals(listOf(renamed), commands)
+                assertEquals(!revokeShared, ui.catalog.orEmpty().any { it.id == shared.id })
                 assertEquals(renamed, ui.catalog?.single { it.id == mine.id }?.command)
 
                 val _ = service.holdDetail()
