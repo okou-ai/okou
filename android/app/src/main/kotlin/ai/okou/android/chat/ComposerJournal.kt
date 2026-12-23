@@ -65,13 +65,13 @@ data class PendingText(
                         it !is SendRequestVariant1UserMessagePartsItemVariant12
                 }
             if (!hasStructuredParts) null
+            // Structured sends already include their files. Staged uploads supply bytes only.
             else
                 projectUserMessageBlocks(
                         Json.encodeToJsonElement(
                             SendRequestVariant1UserMessage.serializer(),
                             send.userMessage,
                         ),
-                        resolvedAttachments,
                     )
                     .takeIf { it.isNotEmpty() }
         }

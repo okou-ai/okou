@@ -44,11 +44,11 @@ data class InlineImageGrant(
         get() = version?.substringBefore('/')
 }
 
-enum class InlineImageStatus {
+enum class InlineImageStatus(val failed: Boolean = false) {
     Loading,
     Ready,
-    MissingThumbnail,
-    Unavailable,
+    MissingThumbnail(true),
+    Unavailable(true),
 }
 
 data class InlineImageState(
@@ -433,17 +433,17 @@ class InlineArtifactImages(
         )
     }
 
-    fun retry(request: InlineImageRequest) {
-        if (reads[request]?.isActive == true) return
-        denied.value -= request.source
-        refresh(listOf(request), discard = true)
-    }
-
-    // Back from the viewer keeps the same chat, so no thread revisit clears a past denial.
-    internal fun retryDeniedThumbnails(source: String) {
-        if (source !in denied.value) return
+    // A successful preview can follow a failed thumbnail even without a tap on that tile
+    // (e.g. paging from another image). Back does not trigger a thread revisit.
+    fun retryFailedThumbnails(source: String) {
+        if (!source.startsWith(ChatAttachmentPreviewPrefix)) return
+        val failed = entries.filter { (request, slot) ->
+            request.source == source &&
+                slot.value?.state?.status?.failed == true &&
+                reads[request]?.isActive != true
+        }
         denied.value -= source
-        refresh(entries.keys.filter { it.source == source }, discard = true)
+        refresh(failed.keys, discard = true)
     }
 
     fun revisit(threadId: String) {

@@ -396,7 +396,8 @@ internal fun ArtifactPreviewPages(
                         onRetryImage =
                             if (
                                 active &&
-                                    entry.source.isAnnotatedImagePreview() &&
+                                    target is PreviewTarget.ChatAttachment &&
+                                    target.kind == ArtifactKind.Image &&
                                     !paging &&
                                     LocalDestinationInteractive.current
                             ) {

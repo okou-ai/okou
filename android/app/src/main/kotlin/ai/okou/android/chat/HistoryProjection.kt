@@ -71,13 +71,12 @@ data class HistoryBlock(
     val inlineReference: HistoryInlineReference? = null,
     val feedback: HistoryFeedback? = null,
     val questionAnswer: HistoryQuestionAnswer? = null,
-    internal val unresolvedFile: Boolean = false,
+    internal val runOnly: Boolean = false,
     internal val voiceClipIds: List<String> = emptyList(),
     val workflowRecap: HistoryWorkflowRecap? = null,
 ) {
-    // Gmail input handles belong to the one run that claimed the input.
-    internal val runOnly = attachment?.id?.startsWith("gmail_run_") == true
-    internal val displayAttachment = attachment.takeUnless { runOnly }
+    internal val isFilenameOnly: Boolean
+        get() = kind == HistoryBlockKind.Attachment && attachment == null
 
     init {
         require(kind != HistoryBlockKind.Feedback || feedback != null) {
@@ -90,8 +89,15 @@ data class HistoryBlock(
     }
 }
 
+// A one-run handle must never reach the gallery, local files or share actions.
+private fun String.isRunOnlyFile() = startsWith("gmail_run_")
+
+private fun filenameBlock(name: String?, runOnly: Boolean = false) =
+    HistoryBlock(HistoryBlockKind.Attachment, "", name, runOnly = runOnly)
+
 internal fun ChatAttachmentReference.historyBlock() =
-    HistoryBlock(HistoryBlockKind.Attachment, "", filename, this)
+    if (id.isRunOnlyFile()) filenameBlock(filename, runOnly = true)
+    else HistoryBlock(HistoryBlockKind.Attachment, "", filename, this)
 
 data class HistoryMessage(
     val id: String,
@@ -412,24 +418,8 @@ private fun JsonObject.optionsSelection(
     }
 }
 
-internal fun projectUserMessageBlocks(
-    document: JsonElement?,
-    attachments: List<ChatAttachmentReference> = emptyList(),
-): List<HistoryBlock> {
-    val parts = document.messageParts()
-    val projected = userBlocks(document, parts)
-    if (attachments.isEmpty()) return projected
-    val existingIds = buildSet {
-        // A malformed derivative still claims the original. Never append it as a separate upload.
-        for (part in parts.orEmpty()) {
-            if (part !is JsonObject || part.stringField("type") != "file") continue
-            part.stringField("fileId")?.let { add(it) }
-            part.stringField("annotatedFileId")?.let { add(it) }
-        }
-    }
-    val missing = attachments.filter { it.id !in existingIds }
-    return if (missing.isEmpty()) projected else projected + missing.map { it.historyBlock() }
-}
+internal fun projectUserMessageBlocks(document: JsonElement?): List<HistoryBlock> =
+    userBlocks(document, document.messageParts())
 
 internal fun HistoryBlock.isInlineUserContent(): Boolean =
     kind == HistoryBlockKind.Text || kind == HistoryBlockKind.Reference && inlineReference != null
@@ -557,23 +547,18 @@ private fun userBlocks(
 
 private fun JsonObject.fileBlock(): HistoryBlock {
     val id = stringField("fileId")
-    val name = stringField("filenameSnapshot")
+    val name = stringField("filenameSnapshot")?.takeIf(String::isNotBlank)
     val mime = stringField("contentType")
-    val annotatedId = stringField("annotatedFileId")
-    if (
-        id.isNullOrBlank() ||
-            name.isNullOrBlank() ||
-            mime.isNullOrBlank() ||
-            (("annotatedFileId" in this || "annotations" in this) &&
-                (annotatedId.isNullOrBlank() || annotatedId.equals(id, ignoreCase = true)))
-    )
-        return reference("filenameSnapshot").copy(unresolvedFile = true)
-    if (annotatedId != null && !id.startsWith("gmail_run_")) {
-        val stem = name.substringBeforeLast('.').ifEmpty { name }
-        return ChatAttachmentReference(annotatedId, "$stem.annotated.png", "image/png")
-            .historyBlock()
-    }
-    return ChatAttachmentReference(id, name, mime).historyBlock()
+    if (id.isNullOrBlank() || name == null || mime.isNullOrBlank()) return filenameBlock(name)
+    if ("annotatedFileId" !in this && "annotations" !in this)
+        return ChatAttachmentReference(id, name, mime).historyBlock()
+
+    // Older events identify both the upload and its rendered PNG. Keep only the latter.
+    if (id.isRunOnlyFile()) return filenameBlock(name, runOnly = true)
+    val copyId = stringField("annotatedFileId")
+    if (copyId.isNullOrBlank() || copyId.equals(id, ignoreCase = true)) return filenameBlock(name)
+    val stem = name.substringBeforeLast('.').ifEmpty { name }
+    return ChatAttachmentReference(copyId, "$stem.annotated.png", "image/png").historyBlock()
 }
 
 private const val SuggestionContextPrefix = "Okou suggestion context v1:\n"

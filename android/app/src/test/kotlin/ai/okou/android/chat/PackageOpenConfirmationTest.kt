@@ -338,7 +338,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         compose.setOkouContent {
             ChatMessageAttachments(
                 messageId = "msg-1",
-                attachments = listOf(imageAttachment.historyBlock(), pdfAttachment.historyBlock()),
+                attachments = listOf(imageAttachment, pdfAttachment),
                 actions = actions,
                 localFiles = mapOf(pdfAttachment.id to localPdf),
             )

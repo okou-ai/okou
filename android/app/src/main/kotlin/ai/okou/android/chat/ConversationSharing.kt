@@ -109,7 +109,7 @@ internal data class ConversationShareState(
 }
 
 internal fun HistoryBlock.sharedFilename(names: Map<String, String> = emptyMap()): String? =
-    displayAttachment?.let { names[it.id] ?: it.filename } ?: title
+    attachment?.id?.let { names[it] } ?: title
 
 // The server reuses the first selected copy of each file in event order, even across turns.
 internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, String> {
@@ -119,11 +119,11 @@ internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, Stri
         val message = row.message
         val seq = message.sourceSeqId ?: continue
         for (block in message.blocks) {
-            val file = block.displayAttachment ?: continue
-            val previous = first[file.id]
+            val id = block.attachment?.id ?: continue
+            val previous = first[id]
             if (previous != null && previous <= seq) continue
-            names[file.id] = file.filename
-            first[file.id] = seq
+            names[id] = block.sharedFilename() ?: continue
+            first[id] = seq
         }
     }
     return names
@@ -139,7 +139,7 @@ internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscr
         when (role) {
             HistoryRole.User ->
                 // A share selects an entire event, including all of its files.
-                blocks.none { it.runOnly || it.unresolvedFile } &&
+                blocks.none { it.isFilenameOnly } &&
                     blocks.any {
                         when (it.kind) {
                             HistoryBlockKind.Attachment,

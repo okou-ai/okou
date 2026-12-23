@@ -899,7 +899,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val record = activePreviews[id] ?: return
         val preview = record.state
         if (preview.content === source && preview.access != null) {
-            if (id.isAnnotatedImagePreview()) inlineImages.retryDeniedThumbnails(id)
+            inlineImages.retryFailedThumbnails(id)
             val decoded =
                 if (source.fallback === bitmap) preview
                 else preview.copy(content = source.copy(fallback = bitmap))

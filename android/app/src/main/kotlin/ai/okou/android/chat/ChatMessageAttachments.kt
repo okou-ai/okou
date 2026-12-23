@@ -12,7 +12,6 @@ import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.attachmentPreviewId
-import ai.okou.android.artifacts.canRetryImageRead
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.rememberLocalAnimatedImage
@@ -39,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -98,21 +98,17 @@ private fun ChatAttachmentReference.resolvedType(): String =
 @Composable
 internal fun ChatMessageAttachments(
     messageId: String,
-    attachments: List<HistoryBlock>,
+    attachments: List<ChatAttachmentReference>,
     actions: ChatArtifactActions?,
     localFiles: Map<String, File>,
 ) {
     val (visuals, files) =
-        attachments
-            .mapIndexedNotNull { index, block ->
-                block.displayAttachment?.let { IndexedValue(index, it) }
-            }
-            .partition { (_, file) ->
-                val kind = file.artifactKind()
-                kind == ArtifactKind.Image || kind == ArtifactKind.Video
-            }
+        attachments.withIndex().partition { (_, file) ->
+            val kind = file.artifactKind()
+            kind == ArtifactKind.Image || kind == ArtifactKind.Video
+        }
     val openPreview = actions?.openPreview
-    fun openAttachment(index: Int, selected: ChatAttachmentReference, key: String) {
+    fun openAttachment(index: Int, key: String) {
         if (actions == null) return
         if (openPreview != null) {
             val ordered = visuals + files
@@ -143,7 +139,7 @@ internal fun ChatMessageAttachments(
                 ),
                 key,
             )
-        } else actions.open(selected.attachmentPreviewId(), key)
+        } else actions.open(attachments[index].attachmentPreviewId(), key)
     }
     val shape = RoundedCornerShape(8.dp)
     val colors = MaterialTheme.colorScheme
@@ -158,12 +154,11 @@ internal fun ChatMessageAttachments(
                 actions?.threadId.orEmpty(),
                 localFiles[visual.id],
                 modifier,
-                retryOnFailure = visual.canRetryImageRead,
-            ) { retry ->
-                Modifier.attachmentAction(messageId, index, visual, actions, shape, retry) {
-                    openAttachment(index, visual, it)
-                }
-            }
+                interaction =
+                    Modifier.attachmentAction(messageId, index, visual, actions, shape) {
+                        openAttachment(index, it)
+                    },
+            )
         }
     }
 
@@ -205,7 +200,7 @@ internal fun ChatMessageAttachments(
                     .background(colors.surface)
                     .border(1.dp, colors.outlineVariant, shape)
                     .attachmentAction(messageId, index, file, actions, shape) {
-                        openAttachment(index, file, it)
+                        openAttachment(index, it)
                     }
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -235,26 +230,30 @@ internal fun ChatMessageAttachments(
                 }
             }
         }
-        for (block in attachments) {
-            if (!block.runOnly) continue
-            Column(
-                Modifier.fillMaxWidth()
-                    .semantics(mergeDescendants = true) {}
-                    .background(colors.surface, shape)
-                    .border(1.dp, colors.outlineVariant, shape)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    checkNotNull(block.attachment).filename,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    stringResource(R.string.gmail_run_attachment_scope),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-        }
+    }
+}
+
+@Composable
+internal fun ChatAttachmentLabel(block: HistoryBlock) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(8.dp)
+    Column(
+        Modifier.fillMaxWidth()
+            .semantics(mergeDescendants = true) {}
+            .background(colors.surface, shape)
+            .border(1.dp, colors.outlineVariant, shape)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(
+            block.title ?: stringResource(R.string.history_reference),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        if (block.runOnly)
+            Text(
+                stringResource(R.string.gmail_run_attachment_scope),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
     }
 }
 
@@ -265,7 +264,6 @@ private fun Modifier.attachmentAction(
     attachment: ChatAttachmentReference,
     actions: ChatArtifactActions?,
     shape: Shape,
-    retry: (() -> Unit)? = null,
     open: (String) -> Unit,
 ): Modifier {
     if (actions == null) return this
@@ -291,10 +289,8 @@ private fun Modifier.attachmentAction(
             interactionSource = null,
             indication = ripple(focusRingShape = shape),
             role = Role.Button,
-            onClickLabel = if (retry != null) stringResource(UiR.string.okou_retry) else null,
         ) {
-            if (!latestInteractive) return@clickable
-            if (retry != null) retry() else open(key)
+            if (latestInteractive) open(key)
         }
 }
 
@@ -306,8 +302,7 @@ internal fun ChatAttachmentImage(
     localFile: File?,
     modifier: Modifier,
     describe: Boolean = true,
-    retryOnFailure: Boolean = false,
-    interaction: @Composable ((() -> Unit)?) -> Modifier = { Modifier },
+    interaction: Modifier? = null,
 ) {
     val isVideo = file.artifactKind() == ArtifactKind.Video
     val shape = RoundedCornerShape(8.dp)
@@ -326,15 +321,8 @@ internal fun ChatAttachmentImage(
         val unavailable = remoteState?.status == InlineImageStatus.Unavailable
         val image = remoteState?.bitmap?.takeUnless { unavailable }
         val showLocal = !unavailable && image == null && hasLocal
-        val retry: (() -> Unit)? =
-            if (
-                retryOnFailure &&
-                    images != null &&
-                    request != null &&
-                    (unavailable || remoteState?.status == InlineImageStatus.MissingThumbnail)
-            ) {
-                { images.retry(request) }
-            } else null
+        val failed =
+            interaction != null && !isVideo && !showLocal && remoteState?.status?.failed == true
         val localAnimated = rememberLocalAnimatedImage(localFile.takeIf { showLocal && !isVideo })
         val isAnimated =
             when {
@@ -345,7 +333,7 @@ internal fun ChatAttachmentImage(
             }
         val imageState =
             when {
-                retry != null -> stringResource(MediaR.string.artifact_image_load_failed)
+                failed -> stringResource(MediaR.string.artifact_image_load_failed)
                 isAnimated && describe ->
                     stringResource(MediaR.string.artifact_image_animated_state)
                 else -> null
@@ -359,7 +347,7 @@ internal fun ChatAttachmentImage(
                             .border(1.dp, colors.outlineVariant, shape)
                     else Modifier,
                 )
-                .then(interaction(retry))
+                .then(interaction ?: Modifier)
                 .then(
                     if (describe) {
                         Modifier.semantics {
@@ -410,8 +398,17 @@ internal fun ChatAttachmentImage(
                                 .testTag("chat_attachment_animated_badge"),
                     )
                 }
-            } else if (retry != null) {
-                Icon(painterResource(R.drawable.ic_refresh), null, tint = colors.onSurfaceVariant)
+            } else if (failed && images != null && request != null) {
+                IconButton(
+                    onClick = { images.retryFailedThumbnails(request.source) },
+                    enabled = LocalDestinationInteractive.current,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_refresh),
+                        stringResource(UiR.string.okou_retry),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
             } else if (isVideo) {
                 VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
             } else {

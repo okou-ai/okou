@@ -70,7 +70,7 @@ future messages.
   literal without uploading workspace files; keep private internal context,
   run provenance, and source identifiers hidden; show full wrapping trigger
   subjects (and workflow brief/name above attachment-only workflow triggers);
-  show the same `.annotated.png` filename as the conversation.
+  show the same rendered image filename as the conversation.
 - **Inline Options:** With ChatForms enabled, show the visible choice as
   read-only text. Keep link labels and image descriptions without adding
   hidden destinations. The selection affects the local preview only. Sharing

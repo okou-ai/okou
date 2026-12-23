@@ -6,6 +6,7 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ComposeTestModels
 import ai.okou.android.OkouTheme
 import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactSave
 import ai.okou.android.artifacts.ChatArtifactLinkPreview
@@ -30,11 +31,15 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -64,15 +69,14 @@ private fun pdfPart(id: String) =
 
 internal class SentAttachmentSharingTest {
     @Test
-    fun invalidAnnotatedPartCannotReintroduceOrShareTheStagedOriginal() {
-        val upload = ChatAttachmentReference("original", "photo.png", "image/png")
+    fun invalidAnnotatedPartCannotExposeOrShareTheOriginal() {
         for (invalid in listOf("null", "123", "\"\"", "\"original\"", "\"ORIGINAL\"")) {
             val file =
                 """{"type":"file","fileId":"original","filenameSnapshot":"photo.png","contentType":"image/png","annotatedFileId":$invalid}"""
             val document = Json.parseToJsonElement("""{"version":1,"parts":[$file]}""")
-            val block = projectUserMessageBlocks(document, listOf(upload)).single()
-            assertEquals(upload.filename, block.title)
-            assertNull(block.displayAttachment)
+            val block = projectUserMessageBlocks(document).single()
+            assertEquals("photo.png", block.title)
+            assertNull(block.attachment)
             val input = sentFileEvent("""{"type":"text","text":"Review"},$file""")
             val history =
                 projectHistory(
@@ -102,6 +106,11 @@ internal class SentAttachmentSharingTest {
                     HistoryCursor(ordinary.id, 2),
                 ),
             )
+        val file = history.messages.first().blocks.first()
+        assertEquals("report.pdf", file.title)
+        assertTrue(file.runOnly)
+        assertNull(file.attachment)
+        assertEquals("", file.text)
         assertEquals(listOf("ordinary"), conversationShareRows(history).map { it.message.id })
     }
 }
@@ -133,6 +142,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
 
     private fun withFiles(
         beforeResponse: () -> Unit = {},
+        missingCover: Boolean = false,
         test: ComposeTestModels.(ChatListApiFixture, ArtifactCatalogModel) -> Unit,
     ) {
         val bytes = png
@@ -144,14 +154,25 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                         val id = checkNotNull(url.queryParameter("file_id"))
                         requests += id
                         beforeResponse()
-                        if (id != marked.id || denied.get()) MockResponse().setResponseCode(404)
+                        if ((id != marked.id && id != "neighbor") || denied.get())
+                            MockResponse().setResponseCode(404)
                         else {
-                            val signed = api.server.url("/files/marked.png?X-Amz-Signature=s1")
+                            val signed = api.server.url("/files/$id.png?X-Amz-Signature=s1")
+                            val cover =
+                                if (
+                                    missingCover &&
+                                        id == marked.id &&
+                                        requests.count { it == id } == 1
+                                )
+                                    "\"${api.server.url("/files/missing.png?X-Amz-Signature=s1")}\""
+                                else "null"
                             jsonResponse(
-                                """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
+                                """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":$cover,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
                             )
                         }
                     }
+                    "/files/missing.png" -> MockResponse().setResponseCode(404)
+                    "/files/neighbor.png",
                     "/files/marked.png" ->
                         MockResponse()
                             .setHeader("Content-Type", "image/png")
@@ -228,7 +249,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 )
                 assertNoImage()
                 denied.set(false)
-                desc(marked.filename).performClick()
+                desc("Try again").performClick()
                 waitExists(hasTestTag(content), useUnmergedTree = true)
                 assertNull(opened)
                 desc(marked.filename).performClick()
@@ -252,29 +273,65 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         }
     }
 
-    @Test
-    fun viewerRetryRestoresTheMarkedPngForExportAndReturnToChat() = withFiles { api, model ->
+    private fun showGallery(model: ArtifactCatalogModel, parts: String, wide: Boolean) {
         attachRobolectricDisplay(compose.activity)
         denied.set(false)
-        val row = ConversationMessage(message(part))
-        var visit by mutableStateOf<ArtifactPreviewVisit?>(null)
-        val actions =
-            actions(model) {
-                model.showArtifactVisit(it)
-                visit = it
-            }
+        val row = ConversationMessage(message(parts))
+        val actions = actions(model) { model.showArtifactVisit(it) }
         compose.setOkouContent {
-            val opened = visit
+            val opened = model.previewVisit
             if (opened == null) ConversationMessageRow(row, actions)
             else
                 ChatArtifactSequence(
                     model,
                     opened,
-                    wide = true,
-                    onBack = {},
+                    wide = wide,
+                    onBack = { model.showArtifactVisit(null) },
                     actions = rememberArtifactPreviewActions(),
                 )
         }
+    }
+
+    @Test
+    fun pagingToAnImageWithAMissingCoverRepairsOnlyItsThumbnailOnBack() =
+        withFiles(missingCover = true) { _, model ->
+            val neighbor =
+                """{"type":"file","fileId":"neighbor","filenameSnapshot":"first.png","contentType":"image/png"}"""
+            val copy = marked.copy(filename = "invoice.png")
+            showGallery(
+                model,
+                "$neighbor,${renderedPart.replace(marked.filename, copy.filename)}",
+                wide = false,
+            )
+            fun tile(name: String) =
+                hasTestTag("chat_attachment_image_content") and
+                    hasAnyAncestor(hasContentDescription(name))
+            waitExists(tile("first.png"), useUnmergedTree = true)
+            waitDesc("Try again")
+            val source = copy.attachmentPreviewId()
+            assertTrue(source !in model.inlineImages.unavailableSources(CHAT_PERSONAL))
+            desc("first.png").performClick()
+            val image = hasTestTag("artifact_image_transform")
+            waitExists(image and hasContentDescription("first.png"), useUnmergedTree = true)
+            tag("image_viewer_pager").performTouchInput { swipeLeft() }
+            waitExists(image and hasContentDescription(copy.filename), useUnmergedTree = true)
+            waitIdle("selected image decoded") {
+                val content = model.observePreview(source).value?.content
+                model.previewVisit?.selectedIndex == 1 &&
+                    (content as? ArtifactContent.OriginalImage)?.fallback != null
+            }
+            val beforeBack = requests.toList()
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            waitExists(tile(copy.filename), useUnmergedTree = true)
+            waitExists(tile("first.png"), useUnmergedTree = true)
+            desc("Try again").assertDoesNotExist()
+            assertEquals(listOf(copy.id), requests.drop(beforeBack.size))
+            assertEquals(setOf("neighbor", copy.id), requests.toSet())
+        }
+
+    @Test
+    fun viewerRetryRestoresTheMarkedPngForExportAndReturnToChat() = withFiles { api, model ->
+        showGallery(model, part, wide = true)
         val thumbnail = hasTestTag("chat_attachment_image_content")
         waitExists(thumbnail, useUnmergedTree = true)
         denied.set(true)
@@ -291,10 +348,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         runBlocking { api.service.artifacts.save(save) { output } }
         assertArrayEquals(png, output.toByteArray())
         val beforeBack = requests.size
-        compose.runOnIdle {
-            model.showArtifactVisit(null)
-            visit = null
-        }
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitExists(thumbnail, useUnmergedTree = true)
         assertTrue(beforeBack >= 4)
         assertTrue(requests.size > beforeBack)

@@ -215,10 +215,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             Box(Modifier.width(320.dp).padding(16.dp)) {
                 ChatMessageAttachments(
                     messageId = "msg-anim",
-                    attachments =
-                        listOf(gifAttachment, webpAttachment, staticAttachment).map {
-                            it.historyBlock()
-                        },
+                    attachments = listOf(gifAttachment, webpAttachment, staticAttachment),
                     actions = artifactActions(),
                     localFiles =
                         mapOf(
@@ -670,8 +667,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             Box(Modifier.width(320.dp).padding(16.dp)) {
                 ChatMessageAttachments(
                     messageId = "msg-1",
-                    attachments =
-                        listOf(imageAttachment.historyBlock(), docAttachment.historyBlock()),
+                    attachments = listOf(imageAttachment, docAttachment),
                     actions = actions,
                     localFiles = mapOf(imageAttachment.id to imageFile),
                 )

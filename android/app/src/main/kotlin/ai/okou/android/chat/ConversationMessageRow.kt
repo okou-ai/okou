@@ -151,7 +151,6 @@ internal fun ConversationMessageRow(
                 Modifier.fillMaxWidth().testTag("message_${message.id}"),
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                val attachments = message.blocks.filter { it.attachment != null }
                 Column(
                     Modifier.fillMaxWidth(.85f),
                     horizontalAlignment = Alignment.End,
@@ -161,7 +160,6 @@ internal fun ConversationMessageRow(
                     if (message.trigger != null && message.blocks.isEmpty()) return@Column
                     OutgoingMessageBubble(
                         entry,
-                        attachments,
                         artifactActions,
                         findHighlight,
                         retryRejectedSend,
@@ -283,12 +281,14 @@ internal fun ConversationMessageRow(
 @Composable
 private fun OutgoingMessageBubble(
     entry: ConversationMessage,
-    attachments: List<HistoryBlock>,
     artifactActions: ChatArtifactActions?,
     findHighlight: ConversationFindHighlight?,
     retryRejectedSend: (() -> Unit)?,
 ) {
     val message = entry.message
+    val attachments = message.blocks.mapNotNull { it.attachment }
+    val labels = message.blocks.filter { it.isFilenameOnly }
+    val hasAttachments = attachments.isNotEmpty() || labels.isNotEmpty()
     val colors = MaterialTheme.colorScheme
     Box(Modifier.wrapContentWidth(Alignment.End)) {
         val status =
@@ -301,17 +301,13 @@ private fun OutgoingMessageBubble(
         val missingAttachment =
             attachmentFocusMessage(returnKey) == entry.key &&
                 attachments.withIndex().none { (index, attachment) ->
-                    attachment.displayAttachment?.matchesAttachmentFocus(
-                        returnKey,
-                        entry.key,
-                        index,
-                    ) == true
+                    attachment.matchesAttachmentFocus(returnKey, entry.key, index)
                 }
         val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
         val messageFocus = remember { FocusRequester() }
         Surface(
             modifier =
-                (if (attachments.isEmpty()) Modifier else Modifier.widthIn(max = 292.dp))
+                (if (hasAttachments) Modifier.widthIn(max = 292.dp) else Modifier)
                     .testTag("message_body_${message.id}")
                     .then(
                         if (status == null) Modifier
@@ -340,7 +336,7 @@ private fun OutgoingMessageBubble(
                     MessageBody(
                         message,
                         findHighlight = findHighlight,
-                        fillBubbleWidth = attachments.isNotEmpty(),
+                        fillBubbleWidth = hasAttachments,
                     )
                 if (attachments.isNotEmpty())
                     ChatMessageAttachments(
@@ -349,6 +345,7 @@ private fun OutgoingMessageBubble(
                         artifactActions,
                         entry.preview?.attachmentFiles.orEmpty(),
                     )
+                for (label in labels) ChatAttachmentLabel(label)
                 message.visualization?.let {
                     Text(
                         it.summary(),

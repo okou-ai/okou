@@ -383,7 +383,9 @@ clipboard/drag grants survive slow uploads or cold start).
   `<= 160dp` each for multiple images with `8dp` bottom-start `GIF` badges and
   merged `Animated image` TalkBack state descriptions on animated images,
   followed by files). Use the [sent attachment rules](conversation.md#sent-attachments)
-  from the first pending bubble through delivery and reopening.
+  from the first pending bubble through delivery and reopening. For a
+  structured send, show only files included in its message. Resolve local
+  bytes by the displayed file ID.
 - **Limits & failures:** `512 MiB` per file. Temporary upload errors show
   `Waiting to upload` during bounded retry; exhaustion shows inline `Error`
   `Upload failed · Retry` (or `Choose file again` if unreadable). Disable

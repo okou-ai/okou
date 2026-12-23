@@ -166,15 +166,13 @@ creates no transcript notice.
 - If a file carries marks without a distinct copy ID, show only its filename
   in the message. Omit the image and file actions and exclude
   the message from link sharing.
-- For a sent PNG ending in `.annotated.png`, offer retry on failure.
-  This naming convention never selects a file or grants access.
-  Keep the tile in place with a `refresh` action labeled
-  `Try again`. In the [image viewer](media-viewers.md#image-viewer), offer
-  `Try again` with the failure message, even when Android restores the
-  viewer after process death. Recheck access to the marked copy only.
-  After a successful viewer retry, restore the thumbnail on Back
-  without a second tap. Never show an unmarked image while loading or
-  recovering.
+- For any failed sent image thumbnail, keep the tile in place with a
+  centered `refresh` icon button labeled `Try again`. The rest of the tile
+  still opens the [image viewer](media-viewers.md#image-viewer). Retry the
+  same file regardless of its name. After the viewer loads that image,
+  restore its failed thumbnail on Back, including when the user swiped
+  from a neighboring image. Keep healthy thumbnails and pending reads.
+  Never show the unmarked original while loading or recovering.
 - For [one-run Gmail attachments](conversation-cards.md#one-run-gmail-attachments),
   show the wrapping filename in `bodyMedium` with `This run only` in
   `bodySmall` `OnSurfaceVariant`. Read them together as static text. Omit
@@ -574,7 +572,8 @@ the full-page empty state when no rules deliver here.
   mixed languages, wrapped labels, light/dark themes and large text.
 
 - Reopen an annotated message with its original cached. Check loading,
-  failure, retry, restored preview, keyboard focus and export. Beside a
+  failure, retry, restored preview, keyboard focus and export. Swipe to
+  a file with a failed thumbnail, then return to the restored tile. Beside a
   one-run Gmail file, open a same-name upload and verify paging skips the
   restricted file.
 

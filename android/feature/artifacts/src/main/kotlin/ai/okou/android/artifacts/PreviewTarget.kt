@@ -6,7 +6,7 @@ import android.net.Uri
 import okhttp3.HttpUrl
 
 const val ExternalImagePreviewPrefix = "external-image:"
-private const val ChatAttachmentPreviewPrefix = "chat-attachment:"
+internal const val ChatAttachmentPreviewPrefix = "chat-attachment:"
 
 sealed interface PreviewTarget {
     val rawId: String
@@ -71,13 +71,6 @@ fun externalMediaPreviewId(url: String): String = "$ExternalImagePreviewPrefix$u
 fun ChatAttachmentReference.attachmentPreviewId(): String =
     ChatAttachmentPreviewPrefix +
         listOf(id, filename, contentType).joinToString("/") { Uri.encode(it) }
-
-// Stored events can arrive as plain PNGs. Use this convention only to offer retry.
-val ChatAttachmentReference.canRetryImageRead: Boolean
-    get() = contentType == "image/png" && filename.endsWith(".annotated.png")
-
-internal fun String.isAnnotatedImagePreview(): Boolean =
-    parseChatAttachment(this)?.canRetryImageRead == true
 
 fun parsePreviewTarget(
     rawId: String,
