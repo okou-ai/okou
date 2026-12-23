@@ -4,7 +4,7 @@ import type {
   MailAttachment,
   ReviewedAttachmentFile,
 } from "@okouai/api-contracts/contracts/mail";
-import { command, state } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
@@ -57,12 +57,26 @@ function connectionPrompt(
   };
 }
 
+type Prompt = NonNullable<ReturnType<typeof connectionPrompt>>;
+
+interface Attempt {
+  readonly action: Request | Prompt;
+  readonly result: Promise<
+    | { readonly kind: "done" | "failed" }
+    | { readonly kind: "connect"; readonly prompt: Prompt }
+  >;
+}
+
 export function createGmailPreviewAttachments(mailDraftId: string) {
   const params = { mailDraftId };
   const resetLoad$ = resetSignal();
   const files$ = state<readonly MailAttachment[] | null>(null);
   const previews$ = state<readonly Preview[]>([]);
-  const selected$ = state<Request | null>(null);
+  // Keep the consent details with the exact operation they authorize.
+  const attempt$ = state<Attempt | null>(null);
+  const operation$ = computed((get) => {
+    return get(attempt$)?.result ?? null;
+  });
   const mount$ = onRef(
     command(({ get, set }, _element: HTMLDivElement, signal: AbortSignal) => {
       signal.addEventListener(
@@ -73,7 +87,7 @@ export function createGmailPreviewAttachments(mailDraftId: string) {
           }
           set(previews$, []);
           set(files$, null);
-          set(selected$, null);
+          set(attempt$, null);
           set(resetLoad$);
         },
         { once: true },
@@ -145,7 +159,6 @@ export function createGmailPreviewAttachments(mailDraftId: string) {
     },
   );
 
-  type Prompt = NonNullable<ReturnType<typeof connectionPrompt>>;
   const perform$ = command(
     async ({ set }, action: Request | Prompt, signal: AbortSignal) => {
       if (!("request" in action)) {
@@ -172,20 +185,14 @@ export function createGmailPreviewAttachments(mailDraftId: string) {
   );
 
   const load$ = command(
-    async ({ get, set }, action: Request | Prompt, page: AbortSignal) => {
-      if (get(selected$)) {
-        return;
-      }
+    ({ set }, action: Request | Prompt, page: AbortSignal) => {
       const signal = set(resetLoad$, page);
       signal.throwIfAborted();
-      set(selected$, "request" in action ? action.request : action);
-      return await set(perform$, action, signal).finally(() => {
-        if (!signal.aborted) {
-          set(selected$, null);
-        }
-      });
+      const result = set(perform$, action, signal);
+      set(attempt$, { action, result });
+      return result;
     },
   );
 
-  return { mount$, files$, previews$, selected$, load$ };
+  return { mount$, files$, previews$, attempt$, operation$, load$ };
 }

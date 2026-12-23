@@ -1309,13 +1309,32 @@ function GmailAttachmentPermission({
           )}
         </p>
       </div>
-      <Button type="button" size="sm" disabled={busy} onClick={onContinue}>
+      <Button type="button" size="sm" pending={busy} onClick={onContinue}>
         {t(($) => {
           return $.chat.mail.attachmentAccessAction;
         })}
       </Button>
     </div>
   );
+}
+
+function useGmailAttachmentOperation(
+  signals: MailDraftSignals["gmailAttachments"],
+) {
+  const attempt = useGet(signals.attempt$);
+  const operation = useLoadable(signals.operation$);
+  if (operation.state === "loading" && attempt) {
+    const { action } = attempt;
+    return "request" in action
+      ? { busy: true, prompt: action }
+      : { busy: true, selected: action };
+  }
+  const result = operation.state === "hasData" ? operation.data : undefined;
+  return {
+    busy: false,
+    prompt: result?.kind === "connect" ? result.prompt : null,
+    failed: operation.state === "hasError" || result?.kind === "failed",
+  };
 }
 
 function GmailPreviewAttachments({
@@ -1330,14 +1349,12 @@ function GmailPreviewAttachments({
   const { t } = useTranslation();
   const page = useGet(pageSignal$);
   const mount = useSet(signals.mount$);
-  const selected = useGet(signals.selected$);
   const listed = useGet(signals.files$);
   const previews = useGet(signals.previews$);
-  const [operation, load] = useLoadableSet(signals.load$);
-  const result = operation.state === "hasData" ? operation.data : undefined;
-  const prompt = result?.kind === "connect" ? result.prompt : null;
-  const failed = operation.state === "hasError" || result?.kind === "failed";
-  const busy = selected !== null;
+  const load = useSet(signals.load$);
+  const { busy, prompt, selected, failed } =
+    useGmailAttachmentOperation(signals);
+  const listing = selected !== undefined && !selected.file;
   const files = listed ?? namedGmailAttachments(draft);
   return (
     <div
@@ -1387,13 +1404,13 @@ function GmailPreviewAttachments({
             })}
           </span>
         )}
-        {!listed && (!files || failed) && !prompt && (
+        {!listed && (!files || failed || listing) && !prompt && (
           <Button
             type="button"
             variant="outline"
             size="sm"
             disabled={busy}
-            pending={busy && !selected?.file}
+            pending={listing}
             onClick={() => {
               detach(load({ messageId }, page), Reason.DomCallback);
             }}

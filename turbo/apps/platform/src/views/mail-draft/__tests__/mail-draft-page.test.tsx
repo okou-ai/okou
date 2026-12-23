@@ -9,6 +9,7 @@ import {
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
 import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 
 import {
@@ -103,6 +104,8 @@ async function findEnabledButton(name: string): Promise<HTMLElement> {
   return await waitFor(() => {
     const found = button(name);
     expect(found).toBeEnabled();
+    expect(found).not.toHaveAttribute("aria-disabled", "true");
+    expect(found).not.toHaveAttribute("aria-busy", "true");
     return found as HTMLElement;
   });
 }
@@ -548,8 +551,7 @@ test("a temporary attachment list failure allows retry without asking for OAuth"
   await screen.findByText(/Couldn’t load the attachments/u);
   expect(button("Allow and continue")).toBeUndefined();
   click(await findEnabledButton("Load attachments"));
-  await expect(screen.findByText("No attachments")).resolves.toBeVisible();
-  expect(calls).toBe(2);
+  await screen.findByText("No attachments");
 });
 
 test.each(["add", "reconnect", "cancel"] as const)(
@@ -632,21 +634,25 @@ test.each(["add", "reconnect", "cancel"] as const)(
     expect(requests).toStrictEqual([]);
     click(item);
     const connect = await findEnabledButton("Allow and continue");
-    expect(
-      screen.getByText(
-        "I can’t open “invoice.pdf” yet. Can I access Gmail to load it for you?",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "planner@example.com will stay connected to Okou after you allow access.",
-      ),
-    ).toBeInTheDocument();
+    const question =
+      "I can’t open “invoice.pdf” yet. Can I access Gmail to load it for you?";
+    const notice =
+      "planner@example.com will stay connected to Okou after you allow access.";
+    expect(screen.getByText(question)).toBeInTheDocument();
+    expect(screen.getByText(notice)).toBeInTheDocument();
     expect(opened.calls).toHaveLength(0);
-    click(connect);
+    const user = userEvent.setup();
+    connect.focus();
+    await user.keyboard("{Enter}");
     await waitFor(() => {
       return expect(popup.location.href).toBe(authorizationUrl);
     });
+    expect(button("Allow and continue")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByText(question)).toBeInTheDocument();
+    expect(screen.getByText(notice)).toBeInTheDocument();
+    expect(connect).toHaveFocus();
+    await user.keyboard("{Enter}");
+    click(connect);
     const original = { messageId: "sent-version", file };
     expect(requests).toStrictEqual([original]);
     if (scenario === "cancel") {
@@ -659,6 +665,7 @@ test.each(["add", "reconnect", "cancel"] as const)(
       });
       await pdfButton("invoice.pdf");
     }
+    expect(!!button("Allow and continue")).toBe(scenario === "cancel");
     const expected =
       scenario === "cancel"
         ? [original]

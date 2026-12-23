@@ -563,6 +563,13 @@ test("closing the mail sidebar cancels a pending Gmail attachment connection", a
   await waitFor(() => {
     expect(popup.location.href).toBe(authorizationUrl);
   });
+  expect(action("Allow and continue", details)).toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  expect(
+    within(details).getByText(/sender@example\.com will stay connected/u),
+  ).toBeInTheDocument();
   await closeMail(details);
   expect(popup.closed).toBeTruthy();
   completions.set(oauthAttemptId, crypto.randomUUID());
