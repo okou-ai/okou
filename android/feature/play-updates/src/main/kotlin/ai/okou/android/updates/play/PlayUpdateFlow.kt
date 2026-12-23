@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts.StartIntentSend
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.google.android.play.core.appupdate.AppUpdateInfo
 import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.AppUpdateOptions
 import com.google.android.play.core.install.InstallException
@@ -30,78 +31,176 @@ internal enum class PlayRequest {
     Install,
 }
 
-internal enum class PlayPhase {
+// A lookup describes what Play offers. A delivery describes the user's ongoing or failed attempt.
+internal sealed interface PlayStep
+
+internal enum class PlayCheck : PlayStep {
     Checking,
     Current,
-    CheckFailed,
     Available,
+    Failed,
+    Store,
+    Storage,
+}
+
+internal enum class PlayDelivery(val failed: Boolean = false) : PlayStep {
     Confirming,
     Waiting,
     Downloading,
-    DownloadFailed,
     Downloaded,
     Installing,
-    InstallFailed,
-    Store,
-    Storage;
-
-    val transferring
-        get() = this == Waiting || this == Downloading
-
-    val confirmsUpdate
-        get() =
-            when (this) {
-                Checking,
-                Current,
-                CheckFailed,
-                Store -> false
-                else -> true
-            }
+    DownloadFailed(failed = true),
+    InstallFailed(failed = true),
+    StoreRequired(failed = true),
 }
 
 internal data class PlayUpdateStatus(
-    val phase: PlayPhase,
+    val check: PlayCheck = PlayCheck.Checking,
+    val versionCode: Int? = null,
+    val delivery: PlayDelivery? = null,
     val progress: UpdateProgress? = null,
-    val hasUpdate: Boolean = phase.confirmsUpdate,
-    val deliveryFailed: Boolean =
-        phase == PlayPhase.DownloadFailed || phase == PlayPhase.InstallFailed,
-)
+    val request: PlayRequest = PlayRequest.Reconcile,
+) {
+    val step: PlayStep
+        get() = delivery ?: check
+
+    val hasUpdate
+        get() = versionCode != null || delivery != null || check == PlayCheck.Available
+
+    val deliveryFailed
+        get() =
+            delivery?.failed
+                ?: ((request == PlayRequest.Download || request == PlayRequest.Install) &&
+                    (check == PlayCheck.Failed ||
+                        check == PlayCheck.Store ||
+                        check == PlayCheck.Storage))
+
+    val checkOnOpen
+        get() = delivery == null && check != PlayCheck.Checking && !deliveryFailed
+
+    fun accepts(action: PlayRequest) =
+        when (action) {
+            PlayRequest.Reconcile -> true
+            PlayRequest.Check -> checkOnOpen || deliveryFailed
+            PlayRequest.Download ->
+                step == PlayCheck.Available || delivery == PlayDelivery.DownloadFailed
+            PlayRequest.Install -> delivery == PlayDelivery.Downloaded
+        }
+}
+
+private fun needsStore(code: Int?) =
+    code == InstallErrorCode.ERROR_PLAY_STORE_NOT_FOUND ||
+        code == InstallErrorCode.ERROR_API_NOT_AVAILABLE ||
+        code == InstallErrorCode.ERROR_APP_NOT_OWNED ||
+        code == InstallErrorCode.ERROR_INSTALL_UNAVAILABLE
+
+private fun AppUpdateInfo.offer(options: AppUpdateOptions): PlayCheck {
+    if (isUpdateTypeAllowed(options)) return PlayCheck.Available
+    val conditions = getFailedUpdatePreconditions(options)
+    return when {
+        UpdatePrecondition.INSUFFICIENT_STORAGE in conditions -> PlayCheck.Storage
+        UpdatePrecondition.NEED_STORE_TO_PROCEED in conditions || conditions.isEmpty() ->
+            PlayCheck.Store
+        else -> PlayCheck.Failed
+    }
+}
+
+// An automatic lookup can resolve an attempt only with evidence from Play. A user retry
+// already cleared the previous attempt before requesting a new, single-use AppUpdateInfo.
+private fun PlayUpdateStatus.reconcile(
+    info: AppUpdateInfo,
+    options: AppUpdateOptions,
+    request: PlayRequest,
+    resume: Boolean,
+): PlayUpdateStatus {
+    val version = info.availableVersionCode()
+    val offer = PlayUpdateStatus(PlayCheck.Available, version)
+    val failure = delivery?.takeIf { it.failed && versionCode == version }
+    val install = info.installStatus()
+    if (install == InstallStatus.DOWNLOADED) {
+        return offer.copy(
+            delivery =
+                if (failure == PlayDelivery.InstallFailed) failure else PlayDelivery.Downloaded,
+        )
+    }
+    if (!resume) {
+        when (install) {
+            InstallStatus.INSTALLING -> return offer.copy(delivery = PlayDelivery.Installing)
+            InstallStatus.DOWNLOADING ->
+                return offer.copy(
+                    delivery = PlayDelivery.Downloading,
+                    progress = UpdateProgress(info.bytesDownloaded(), info.totalBytesToDownload()),
+                )
+            InstallStatus.PENDING -> return offer.copy(delivery = PlayDelivery.Waiting)
+            else -> Unit
+        }
+        when (info.updateAvailability()) {
+            UpdateAvailability.UPDATE_NOT_AVAILABLE -> return PlayUpdateStatus(PlayCheck.Current)
+            UpdateAvailability.UPDATE_AVAILABLE,
+            UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS -> Unit
+            else -> return copy(check = PlayCheck.Failed, request = request)
+        }
+    }
+    val check = info.offer(options)
+    val attempt =
+        when {
+            resume -> null
+            failure == PlayDelivery.InstallFailed || failure == PlayDelivery.StoreRequired ->
+                failure
+            check != PlayCheck.Available || request == PlayRequest.Download -> null
+            request == PlayRequest.Install || install == InstallStatus.FAILED ->
+                PlayDelivery.DownloadFailed
+            else -> failure
+        }
+    return PlayUpdateStatus(check, version, attempt, request = request)
+}
 
 // The activity owns consent and observation. Play owns the transfer across recreation.
 internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
-    var status by mutableStateOf(PlayUpdateStatus(PlayPhase.Checking))
+    var status by mutableStateOf(PlayUpdateStatus())
         private set
-
-    val phase
-        get() = status.phase
 
     private var revision = 0
     private var declined = false
 
-    private fun show(phase: PlayPhase) = show(PlayUpdateStatus(phase))
-
-    private fun show(next: PlayUpdateStatus) {
+    private fun publish(next: PlayUpdateStatus) {
         revision++
         status = next
     }
 
+    private fun delivery(step: PlayDelivery, progress: UpdateProgress? = null) =
+        publish(PlayUpdateStatus(PlayCheck.Available, status.versionCode, step, progress))
+
+    private fun failed(code: Int?, installing: Boolean) {
+        delivery(
+            when {
+                needsStore(code) -> PlayDelivery.StoreRequired
+                code == InstallErrorCode.ERROR_DOWNLOAD_NOT_PRESENT -> PlayDelivery.DownloadFailed
+                installing -> PlayDelivery.InstallFailed
+                else -> PlayDelivery.DownloadFailed
+            },
+        )
+    }
+
     private val listener = InstallStateUpdatedListener { state ->
         when (state.installStatus()) {
-            InstallStatus.PENDING -> show(PlayPhase.Waiting)
+            InstallStatus.PENDING -> delivery(PlayDelivery.Waiting)
             InstallStatus.DOWNLOADING ->
-                downloading(state.bytesDownloaded(), state.totalBytesToDownload())
-            InstallStatus.DOWNLOADED -> show(PlayPhase.Downloaded)
-            InstallStatus.INSTALLING -> show(PlayPhase.Installing)
-            InstallStatus.INSTALLED -> show(PlayPhase.Current)
-            InstallStatus.CANCELED -> show(PlayPhase.Available)
-            InstallStatus.FAILED ->
-                failure(
-                    state.installErrorCode(),
-                    if (phase == PlayPhase.Installing) PlayPhase.InstallFailed
-                    else PlayPhase.DownloadFailed,
+                delivery(
+                    PlayDelivery.Downloading,
+                    UpdateProgress(state.bytesDownloaded(), state.totalBytesToDownload()),
                 )
-            // An unrecognized event is not evidence of installation or a completed check.
-            else -> show(PlayPhase.CheckFailed)
+            InstallStatus.DOWNLOADED -> delivery(PlayDelivery.Downloaded)
+            InstallStatus.INSTALLING -> delivery(PlayDelivery.Installing)
+            InstallStatus.INSTALLED -> publish(PlayUpdateStatus(PlayCheck.Current))
+            InstallStatus.CANCELED ->
+                publish(PlayUpdateStatus(PlayCheck.Available, status.versionCode))
+            InstallStatus.FAILED ->
+                failed(
+                    state.installErrorCode(),
+                    installing = status.delivery == PlayDelivery.Installing,
+                )
+            else -> publish(status.copy(check = PlayCheck.Failed))
         }
     }
 
@@ -111,37 +210,17 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
 
     fun confirmationResult(result: ActivityResult) {
         // An install event can reach us before the consent activity returns.
-        if (phase != PlayPhase.Confirming && phase != PlayPhase.Checking) return
+        if (status.step != PlayDelivery.Confirming && status.step != PlayCheck.Checking) return
         declined = result.resultCode != Activity.RESULT_OK
         when {
-            result.resultCode == Activity.RESULT_OK -> show(PlayPhase.Waiting)
+            result.resultCode == Activity.RESULT_OK -> delivery(PlayDelivery.Waiting)
             // AndroidX also reports RESULT_CANCELED when the intent sender could not start.
             result.data?.hasExtra(StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION) == true ->
-                confirmationUnavailable()
-            result.resultCode == Activity.RESULT_CANCELED -> show(PlayPhase.Available)
-            else -> show(PlayPhase.DownloadFailed)
+                delivery(PlayDelivery.StoreRequired)
+            result.resultCode == Activity.RESULT_CANCELED ->
+                publish(PlayUpdateStatus(PlayCheck.Available, status.versionCode))
+            else -> delivery(PlayDelivery.DownloadFailed)
         }
-    }
-
-    private fun downloading(bytes: Long, total: Long) {
-        show(PlayUpdateStatus(PlayPhase.Downloading, UpdateProgress(bytes, total)))
-    }
-
-    private fun confirmationUnavailable() {
-        show(PlayUpdateStatus(PlayPhase.Store, hasUpdate = true, deliveryFailed = true))
-    }
-
-    private fun failure(code: Int?, fallback: PlayPhase, delivery: Boolean = true) {
-        val outcome =
-            when (code) {
-                InstallErrorCode.ERROR_PLAY_STORE_NOT_FOUND,
-                InstallErrorCode.ERROR_API_NOT_AVAILABLE,
-                InstallErrorCode.ERROR_APP_NOT_OWNED,
-                InstallErrorCode.ERROR_INSTALL_UNAVAILABLE -> PlayPhase.Store
-                InstallErrorCode.ERROR_DOWNLOAD_NOT_PRESENT -> PlayPhase.DownloadFailed
-                else -> fallback
-            }
-        show(PlayUpdateStatus(outcome, deliveryFailed = delivery))
     }
 
     // Fetch a new, single-use AppUpdateInfo before every user-initiated attempt.
@@ -150,21 +229,10 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         launcher: ActivityResultLauncher<IntentSenderRequest>,
         request: PlayRequest = PlayRequest.Reconcile,
     ) {
-        val previous = phase
-        when (request) {
-            PlayRequest.Download ->
-                if (previous != PlayPhase.Available && previous != PlayPhase.DownloadFailed) return
-            PlayRequest.Install -> if (previous != PlayPhase.Downloaded) return
-            PlayRequest.Check -> if (previous == PlayPhase.Checking) return
-            PlayRequest.Reconcile -> Unit
+        if (!status.accepts(request)) return
+        if (request != PlayRequest.Reconcile) {
+            publish(PlayUpdateStatus(versionCode = status.versionCode, request = request))
         }
-        if (
-            request != PlayRequest.Reconcile ||
-                previous == PlayPhase.Current ||
-                previous == PlayPhase.CheckFailed
-        )
-            show(PlayUpdateStatus(PlayPhase.Checking, hasUpdate = status.hasUpdate))
-        val delivery = request == PlayRequest.Download || request == PlayRequest.Install
         val ticket = ++revision
         val info =
             try {
@@ -172,74 +240,46 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (ticket == revision)
-                    failure(
-                        (error as? InstallException)?.errorCode,
-                        PlayPhase.CheckFailed,
-                        delivery,
-                    )
+                    lookupFailed(request, (error as? InstallException)?.errorCode)
                 return
             }
         if (revision != ticket) return
-        val availability = info.updateAvailability()
-        val inProgress = availability == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
-        val resume = required && inProgress && !declined
-        val installStatus = info.installStatus()
-        if (!resume || installStatus == InstallStatus.DOWNLOADED) {
-            when (installStatus) {
-                InstallStatus.INSTALLING -> return show(PlayPhase.Installing)
-                InstallStatus.DOWNLOADING ->
-                    return downloading(info.bytesDownloaded(), info.totalBytesToDownload())
-                InstallStatus.PENDING -> return show(PlayPhase.Waiting)
-                // With no ongoing transfer, availability determines the next action.
-                else -> Unit
-            }
-            // Play may still offer the same update when its installation UI closes.
-            if (
-                request == PlayRequest.Reconcile &&
-                    previous == PlayPhase.InstallFailed &&
-                    (availability == UpdateAvailability.UPDATE_AVAILABLE ||
-                        installStatus == InstallStatus.DOWNLOADED)
-            )
-                return
-            if (installStatus == InstallStatus.DOWNLOADED) {
-                if (request == PlayRequest.Install) complete() else show(PlayPhase.Downloaded)
-                return
-            }
-            when (availability) {
-                UpdateAvailability.UPDATE_NOT_AVAILABLE -> return show(PlayPhase.Current)
-                UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS,
-                UpdateAvailability.UPDATE_AVAILABLE -> Unit
-                else ->
-                    return show(PlayUpdateStatus(PlayPhase.CheckFailed, deliveryFailed = delivery))
-            }
-        }
+
         val type = if (required) AppUpdateType.IMMEDIATE else AppUpdateType.FLEXIBLE
         val options = AppUpdateOptions.newBuilder(type).build()
-        if (!info.isUpdateTypeAllowed(options)) {
-            val conditions = info.getFailedUpdatePreconditions(options)
-            val outcome =
-                when {
-                    UpdatePrecondition.INSUFFICIENT_STORAGE in conditions -> PlayPhase.Storage
-                    UpdatePrecondition.NEED_STORE_TO_PROCEED in conditions ||
-                        conditions.isEmpty() -> PlayPhase.Store
-                    else -> PlayPhase.CheckFailed
-                }
-            // Play confirmed an offer, even when this type of in-app flow is unavailable.
-            return show(PlayUpdateStatus(outcome, hasUpdate = true, deliveryFailed = delivery))
+        val resume =
+            required &&
+                !declined &&
+                info.updateAvailability() ==
+                    UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
+        val next = status.reconcile(info, options, request, resume)
+        // A stale download tap must never authorize installation, or vice versa.
+        when {
+            next.delivery == PlayDelivery.Downloaded && request == PlayRequest.Install ->
+                complete(next)
+            next.step == PlayCheck.Available && (request == PlayRequest.Download || resume) -> {
+                publish(next.copy(delivery = PlayDelivery.Confirming))
+                confirm(info, launcher, options)
+            }
+            else -> publish(next)
         }
-        // A retry can only do what the user selected. A missing download requires a new tap.
-        if (request != PlayRequest.Download && !resume) {
-            return show(
-                when {
-                    request == PlayRequest.Install ||
-                        previous == PlayPhase.DownloadFailed ||
-                        installStatus == InstallStatus.FAILED -> PlayPhase.DownloadFailed
-                    else -> PlayPhase.Available
-                },
-            )
+    }
+
+    private fun lookupFailed(request: PlayRequest, code: Int?) {
+        if (code == InstallErrorCode.ERROR_DOWNLOAD_NOT_PRESENT && request == PlayRequest.Install) {
+            delivery(PlayDelivery.DownloadFailed)
+            return
         }
+        val check = if (needsStore(code)) PlayCheck.Store else PlayCheck.Failed
+        publish(status.copy(check = check, request = request))
+    }
+
+    private fun confirm(
+        info: AppUpdateInfo,
+        launcher: ActivityResultLauncher<IntentSenderRequest>,
+        options: AppUpdateOptions,
+    ) {
         declined = false
-        show(PlayPhase.Confirming)
         val started =
             try {
                 manager.startUpdateFlowForResult(info, launcher, options)
@@ -248,18 +288,21 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
             } catch (_: SecurityException) {
                 false
             }
-        if (!started) confirmationUnavailable()
+        if (!started) {
+            declined = true
+            delivery(PlayDelivery.StoreRequired)
+        }
     }
 
-    private suspend fun complete() {
-        show(PlayPhase.Installing)
+    private suspend fun complete(offer: PlayUpdateStatus) {
+        publish(offer.copy(delivery = PlayDelivery.Installing))
         val ticket = revision
         try {
             manager.completeUpdate().await()
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             if (ticket == revision)
-                failure((error as? InstallException)?.errorCode, PlayPhase.InstallFailed)
+                failed((error as? InstallException)?.errorCode, installing = true)
         }
     }
 }

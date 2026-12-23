@@ -50,31 +50,96 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-private val UpdateTransfer.progress: UpdateProgress?
-    get() =
-        (this as? UpdateTransfer.Downloading)?.let { transfer ->
-            transfer.downloadedBytes?.let { UpdateProgress(it, transfer.release.size) }
+// The row, notice and both panels use the same package and check result.
+private class ApkPresentation(val state: UpdateUiState, @StringRes installProgress: Int?) {
+    private val transfer = state.transfer
+    private val canInstall = state.canInstall
+    private val canDownload = state.canDownload
+    val available = state.available
+    private val interrupted =
+        transfer is UpdateTransfer.Failed || transfer is UpdateTransfer.Interrupted
+    private val checkFailed =
+        state.check == UpdateCheck.Failed || state.check == UpdateCheck.Waiting
+    private val installFailed = state.problem == UpdateProblem.Install
+    val transferring = transfer is UpdateTransfer.Downloading || transfer is UpdateTransfer.Waiting
+    val progress =
+        (transfer as? UpdateTransfer.Downloading)?.let { download ->
+            download.downloadedBytes?.let { UpdateProgress(it, download.release.size) }
+        }
+    val requiresNewerAndroid = state.offeredRelease?.let { it.minimumSdk > state.sdk } == true
+    val checking =
+        state.check == UpdateCheck.Checking && !transferring && !canInstall && !canDownload
+    val installing = installProgress.takeIf { canInstall }
+    val ready =
+        (transfer as? UpdateTransfer.Ready)?.release?.takeIf { canInstall && !installFailed }
+
+    // Rechecking a rejected package can fail independently of the verification.
+    val showCheckError = state.problem == UpdateProblem.Identity && checkFailed
+    val problem =
+        when (state.problem) {
+            UpdateProblem.Check -> UiR.string.updates_error_check
+            UpdateProblem.Download -> UiR.string.updates_error_download
+            UpdateProblem.Integrity -> R.string.updates_error_integrity
+            UpdateProblem.Identity -> R.string.updates_error_identity
+            UpdateProblem.Storage -> R.string.updates_error_storage
+            UpdateProblem.Interrupted -> R.string.updates_error_interrupted
+            UpdateProblem.Install -> R.string.updates_error_install
+            null ->
+                when {
+                    checkFailed && transfer !is UpdateTransfer.Downloading ->
+                        UiR.string.updates_error_check
+                    !requiresNewerAndroid &&
+                        state.check != UpdateCheck.Checking &&
+                        (state.required || available) &&
+                        state.displayedRelease?.let(state::isEligible) != true ->
+                        UiR.string.updates_unavailable
+                    else -> null
+                }
         }
 
-private val UpdateUiState.interrupted
-    get() = transfer is UpdateTransfer.Failed || transfer is UpdateTransfer.Interrupted
+    val row =
+        when {
+            transfer is UpdateTransfer.Downloading -> UiR.string.updates_preparing
+            installFailed -> UiR.string.updates_install_failed
+            canInstall -> installing ?: UiR.string.updates_downloaded
+            transfer is UpdateTransfer.Waiting || (interrupted && !checking && !showCheckError) ->
+                UiR.string.updates_download_failed
+            state.check == UpdateCheck.Checking -> UiR.string.chat_project_checking
+            checkFailed -> UiR.string.updates_status_check_failed
+            available -> UiR.string.updates_needed
+            state.check == UpdateCheck.Checked -> UiR.string.updates_not_needed
+            else -> null
+        }
 
-private val UpdateUiState.checkFailed
-    get() = check == UpdateCheck.Failed || check == UpdateCheck.Waiting
+    val notice =
+        when {
+            ready != null -> UiR.string.updates_downloaded
+            installFailed || interrupted -> problem
+            else -> null
+        }
 
-private val UpdateUiState.rejectionAndCheckFailure
-    get() = problem == UpdateProblem.Identity && checkFailed
-
-private val UpdateUiState.checkingRelease
-    get() =
-        check == UpdateCheck.Checking &&
-            transfer !is UpdateTransfer.Downloading &&
-            transfer !is UpdateTransfer.Waiting &&
-            !canInstall &&
-            !canDownload
-
-private val UpdateUiState.requiresNewerAndroid
-    get() = offeredRelease?.let { it.minimumSdk > sdk } == true
+    fun action(
+        check: () -> Unit,
+        download: (UpdateRelease) -> Unit,
+        install: (UpdateRelease) -> Unit,
+    ): Pair<Int, () -> Unit> =
+        when {
+            transfer is UpdateTransfer.Ready && canInstall ->
+                R.string.updates_ready to { install(transfer.release) }
+            transfer is UpdateTransfer.Waiting ->
+                UiR.string.updates_retry_download to { download(transfer.release) }
+            canDownload -> {
+                val label =
+                    if (interrupted) UiR.string.updates_retry_download
+                    else R.string.updates_download
+                label to { download(checkNotNull(state.candidate)) }
+            }
+            state.problem == UpdateProblem.Identity || checkFailed ->
+                UiR.string.updates_retry_check to check
+            state.required || requiresNewerAndroid -> R.string.updates_check_compatible to check
+            else -> UiR.string.updates_check to check
+        }
+}
 
 @Composable
 fun UpdateHost(
@@ -133,54 +198,22 @@ fun AppUpdateSettings(
     install: (UpdateRelease) -> Unit = { open() },
     @StringRes installProgress: Int? = null,
 ) {
-
-    val transfer = state.transfer
-    val installFailed = state.problem == UpdateProblem.Install
+    val ui = ApkPresentation(state, installProgress)
     val status =
-        when {
-            transfer is UpdateTransfer.Downloading ->
-                transfer.progress?.percent?.let { updatePercent(it) }
-                    ?: stringResource(UiR.string.updates_preparing)
-            installFailed -> stringResource(UiR.string.updates_install_failed)
-            state.canInstall -> stringResource(installProgress ?: UiR.string.updates_downloaded)
-            transfer is UpdateTransfer.Waiting ||
-                (state.interrupted && !state.checkingRelease && !state.rejectionAndCheckFailure) ->
-                stringResource(UiR.string.updates_download_failed)
-            else ->
-                when (state.check) {
-                    UpdateCheck.Checking -> UiR.string.chat_project_checking
-                    UpdateCheck.Waiting,
-                    UpdateCheck.Failed -> UiR.string.updates_status_check_failed
-                    UpdateCheck.Unknown -> UiR.string.updates_needed.takeIf { state.available }
-                    UpdateCheck.Checked ->
-                        if (state.available) UiR.string.updates_needed
-                        else UiR.string.updates_not_needed
-                }?.let { stringResource(it) }
-        }
-    UpdateSettingsRow(state.installedVersion, status, state.available, detailsOpen, open)
+        ui.progress?.percent?.let { updatePercent(it) } ?: ui.row?.let { stringResource(it) }
+    UpdateSettingsRow(state.installedVersion, status, ui.available, detailsOpen, open)
     if (snackbar != null) {
-        val ready = state.canInstall && !installFailed
-        val message =
-            when {
-                installFailed -> stringResource(R.string.updates_error_install)
-                ready -> stringResource(UiR.string.updates_downloaded)
-                state.interrupted ->
-                    state.updateProblemMessage()?.let {
-                        stringResource(it)
-                    }
-                else -> null
-            }
         UpdateFeedback(
             snackbar,
             detailsOpen,
-            transfer is UpdateTransfer.Downloading || transfer is UpdateTransfer.Waiting,
-            message,
+            ui.transferring,
+            ui.notice?.let { stringResource(it) },
             stringResource(
-                if (ready) R.string.updates_ready else UiR.string.okou_action_open,
+                if (ui.ready != null) R.string.updates_ready else UiR.string.okou_action_open,
             ),
-            ready = ready,
+            ready = ui.ready != null,
         ) {
-            if (ready && transfer is UpdateTransfer.Ready) install(transfer.release) else open()
+            if (ui.ready != null) install(ui.ready) else open()
         }
     }
 }
@@ -194,29 +227,28 @@ fun UpdateSheet(
     @StringRes installProgress: Int?,
     close: () -> Unit,
 ) {
-
+    val ui = ApkPresentation(state, installProgress)
     val release = state.offeredRelease
     UpdatePanel(
         state.installedVersion,
         updateLabels(),
         close,
-        action = { UpdateAction(state, check, download, install, installProgress, it) },
+        action = { UpdateAction(ui, check, download, install, it) },
     ) { compactHeight ->
         if (release != null) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(if (compactHeight) 12.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                UpdateMetadata(release, state.transfer.progress, compact = compactHeight)
+                UpdateMetadata(release, ui.progress, compact = compactHeight)
             }
         } else if (state.check == UpdateCheck.Checked) {
             UpdateStatusText(UiR.string.updates_current)
         }
-        val requiresNewerAndroid = state.requiresNewerAndroid
-        if (requiresNewerAndroid) {
+        if (ui.requiresNewerAndroid) {
             UpdateStatusText(R.string.updates_android_unsupported)
         }
-        UpdateProblems(state)
+        UpdateProblems(ui)
     }
 }
 
@@ -228,7 +260,8 @@ private fun RequiredUpdateScreen(
     install: (UpdateRelease) -> Unit,
     @StringRes installProgress: Int?,
 ) {
-    val requiresNewerAndroid = state.requiresNewerAndroid
+    val ui = ApkPresentation(state, installProgress)
+    val requiresNewerAndroid = ui.requiresNewerAndroid
     RequiredUpdateLayout(
         title = { short ->
             stringResource(
@@ -266,19 +299,18 @@ private fun RequiredUpdateScreen(
                     stringResource(UiR.string.updates_installed, state.installedVersion),
                     muted = true,
                 )
-                state.offeredRelease?.let { UpdateMetadata(it, state.transfer.progress) }
+                state.offeredRelease?.let { UpdateMetadata(it, ui.progress) }
             }
             // New feedback follows the existing content so it cannot shift what is being read.
-            UpdateProblems(state, Modifier.padding(top = 8.dp), TextAlign.Center)
+            UpdateProblems(ui, Modifier.padding(top = 8.dp), TextAlign.Center)
         },
     ) { width ->
         val actionHeight = requiredUpdateActionHeight(updateLabels(), width)
         UpdateAction(
-            state,
+            ui,
             check,
             download,
             install,
-            installProgress,
             Modifier.fillMaxWidth().heightIn(min = actionHeight),
         )
     }
@@ -303,39 +335,14 @@ private fun UpdateMetadata(
     )
 }
 
-@StringRes
-private fun UpdateUiState.updateProblemMessage(): Int? {
-    val latestProblem =
-        when (problem) {
-            UpdateProblem.Check -> UiR.string.updates_error_check
-            UpdateProblem.Download -> UiR.string.updates_error_download
-            UpdateProblem.Integrity -> R.string.updates_error_integrity
-            UpdateProblem.Identity -> R.string.updates_error_identity
-            UpdateProblem.Storage -> R.string.updates_error_storage
-            UpdateProblem.Interrupted -> R.string.updates_error_interrupted
-            UpdateProblem.Install -> R.string.updates_error_install
-            null -> null
-        }
-    return when {
-        latestProblem != null -> latestProblem
-        checkFailed && transfer !is UpdateTransfer.Downloading -> UiR.string.updates_error_check
-        !requiresNewerAndroid &&
-            check != UpdateCheck.Checking &&
-            (required || available) &&
-            displayedRelease?.let(::isEligible) != true -> UiR.string.updates_unavailable
-        else -> null
-    }
-}
-
 @Composable
 private fun UpdateProblems(
-    state: UpdateUiState,
+    ui: ApkPresentation,
     modifier: Modifier = Modifier,
     textAlign: TextAlign = TextAlign.Unspecified,
 ) {
-    state.updateProblemMessage()?.let { UpdateStatusText(it, modifier, textAlign) }
-    // The last known package can fail verification before or after a failed release check.
-    if (state.rejectionAndCheckFailure) {
+    ui.problem?.let { UpdateStatusText(it, modifier, textAlign) }
+    if (ui.showCheckError) {
         UpdateStatusText(UiR.string.updates_error_check, modifier, textAlign)
     }
 }
@@ -368,56 +375,33 @@ private fun UpdateStatusText(
 
 @Composable
 private fun UpdateAction(
-    state: UpdateUiState,
+    ui: ApkPresentation,
     check: () -> Unit,
     download: (UpdateRelease) -> Unit,
     install: (UpdateRelease) -> Unit,
-    @StringRes installProgress: Int?,
     modifier: Modifier,
 ) {
-    val transfer = state.transfer
-
-    val checking = state.checkingRelease
-    val downloadPercent = transfer.progress?.percent
+    val transfer = ui.state.transfer
+    val percent = ui.progress?.percent
     val progress =
         when {
-            transfer is UpdateTransfer.Downloading -> updateDownloadLabel(downloadPercent)
+            transfer is UpdateTransfer.Downloading -> updateDownloadLabel(percent)
             transfer is UpdateTransfer.Recovering && transfer.release != null ->
                 stringResource(UiR.string.updates_preparing)
-            state.canInstall && installProgress != null -> stringResource(installProgress)
-            checking -> stringResource(UiR.string.chat_project_checking)
+            ui.installing != null -> stringResource(ui.installing)
+            ui.checking -> stringResource(UiR.string.chat_project_checking)
             else -> null
         }
-
-    val (label, action) =
-        when {
-            transfer is UpdateTransfer.Ready && state.canInstall ->
-                R.string.updates_ready to { install(transfer.release) }
-            transfer is UpdateTransfer.Waiting ->
-                UiR.string.updates_retry_download to { download(transfer.release) }
-            state.problem == UpdateProblem.Identity -> UiR.string.updates_retry_check to check
-            state.canDownload -> {
-                val label =
-                    if (state.interrupted) UiR.string.updates_retry_download
-                    else R.string.updates_download
-                label to { download(checkNotNull(state.candidate)) }
-            }
-            state.checkFailed -> UiR.string.updates_retry_check to check
-            state.required || state.requiresNewerAndroid ->
-                R.string.updates_check_compatible to check
-            else -> UiR.string.updates_check to check
-        }
-
+    val (label, action) = ui.action(check, download, install)
     // Keep a single composition slot so the focus requester survives progress changes.
     UpdateControl(
         modifier,
         progress ?: stringResource(label),
         onClick = action.takeIf { progress == null },
-        required = state.required,
-        percent = downloadPercent,
-        muted = checking || (state.required && state.canInstall && installProgress != null),
-        waitingToInstall =
-            state.canInstall && installProgress == R.string.updates_waiting_to_install,
+        required = ui.state.required,
+        percent = percent,
+        muted = ui.checking || (ui.state.required && ui.installing != null),
+        waitingToInstall = ui.installing == R.string.updates_waiting_to_install,
     )
 }
 

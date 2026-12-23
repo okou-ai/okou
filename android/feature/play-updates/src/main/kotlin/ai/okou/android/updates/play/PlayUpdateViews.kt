@@ -22,6 +22,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -122,20 +123,33 @@ internal fun PlayUpdateContent(
             dismiss: () -> Unit,
         ) -> Unit,
 ) {
-    val phase = status.phase
-    val percent = status.progress?.percent
+    val context = LocalContext.current
     var details by rememberSettingsFlag()
+    var openError by remember(status.step, details, required) { mutableStateOf<Int?>(null) }
+    val ui =
+        status.presentation(
+            required,
+            request,
+            store = {
+                openError =
+                    UiR.string.browser_unavailable.takeUnless {
+                        openAppLink(
+                            context,
+                            "https://play.google.com/store/apps/details?id=$packageName",
+                            "com.android.vending",
+                        )
+                    }
+            },
+            storage = {
+                openError =
+                    R.string.play_update_storage_unavailable.takeUnless { openStorage(context) }
+            },
+        )
+    val percent = status.progress?.percent
     if (!required) {
         val open = {
             details = true
-            if (
-                phase == PlayPhase.Available ||
-                    phase == PlayPhase.Current ||
-                    phase == PlayPhase.CheckFailed ||
-                    phase == PlayPhase.Store ||
-                    phase == PlayPhase.Storage
-            )
-                request(PlayRequest.Check)
+            if (status.checkOnOpen) request(PlayRequest.Check)
         }
         Box(
             Modifier.fillMaxSize()
@@ -146,29 +160,29 @@ internal fun PlayUpdateContent(
                 {
                     UpdateSettingsRow(
                         installedVersion,
-                        status.settingsLabel(percent),
+                        percent?.let { updatePercent(it) } ?: ui.row?.let { stringResource(it) },
                         status.hasUpdate,
                         details,
                         open,
                     )
-                    val ready = phase == PlayPhase.Downloaded
+                    val install = ui.onClick.takeIf { status.delivery == PlayDelivery.Downloaded }
                     val feedback =
-                        if (ready || status.deliveryFailed)
-                            phase.message(required = false)?.let { stringResource(it) }
+                        if (install != null || status.deliveryFailed)
+                            ui.message?.let { stringResource(it) }
                         else null
                     UpdateFeedback(
                         it,
                         details,
-                        phase.transferring,
+                        status.delivery == PlayDelivery.Waiting ||
+                            status.delivery == PlayDelivery.Downloading,
                         feedback,
                         stringResource(
-                            if (ready) R.string.play_update_restart
-                            else UiR.string.okou_action_open,
+                            if (install != null) ui.label else UiR.string.okou_action_open,
                         ),
-                        ready = ready,
+                        ready = install != null,
                     ) {
                         // Show the recovery action before another check can replace it.
-                        if (ready) request(PlayRequest.Install) else details = true
+                        if (install != null) install() else details = true
                     }
                 },
                 status.hasUpdate,
@@ -178,47 +192,20 @@ internal fun PlayUpdateContent(
         if (!details) return
     }
 
-    val context = LocalContext.current
-    var openError by remember(phase) { mutableStateOf<Int?>(null) }
-    val activate: () -> Unit = {
-        openError =
-            when (phase) {
-                PlayPhase.Store ->
-                    UiR.string.browser_unavailable.takeUnless {
-                        openAppLink(
-                            context,
-                            "https://play.google.com/store/apps/details?id=$packageName",
-                            "com.android.vending",
-                        )
-                    }
-                PlayPhase.Storage ->
-                    R.string.play_update_storage_unavailable.takeUnless { openStorage(context) }
-                else -> {
-                    request(
-                        when (phase) {
-                            PlayPhase.Available,
-                            PlayPhase.DownloadFailed -> PlayRequest.Download
-                            PlayPhase.Downloaded -> PlayRequest.Install
-                            else -> PlayRequest.Check
-                        },
-                    )
-                    null
-                }
-            }
-    }
     val labels = playLabels()
     val action: @Composable (Modifier) -> Unit = { modifier ->
-        val progress = phase.progress(percent)
         UpdateControl(
             modifier,
-            progress ?: stringResource(phase.action()),
-            onClick = activate.takeIf { progress == null },
+            if (percent != null) updateDownloadLabel(percent) else stringResource(ui.label),
+            onClick = ui.onClick,
             required = required,
             percent = percent,
-            muted = phase == PlayPhase.Checking || (required && phase == PlayPhase.Installing),
+            muted =
+                status.step == PlayCheck.Checking ||
+                    (required && status.delivery == PlayDelivery.Installing),
         )
     }
-    val message = openError ?: phase.message(required)
+    val message = openError ?: ui.message
     val feedback: @Composable () -> Unit = {
         status.progress?.sizeLabel()?.let { UpdateCopy(it, muted = true) }
         if (message != null) {
@@ -228,8 +215,8 @@ internal fun PlayUpdateContent(
                 color =
                     if (
                         openError != null ||
-                            phase == PlayPhase.Storage ||
-                            phase == PlayPhase.InstallFailed
+                            status.step == PlayCheck.Storage ||
+                            status.delivery == PlayDelivery.InstallFailed
                     )
                         MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurface,
@@ -269,61 +256,92 @@ internal fun PlayUpdateContent(
     }
 }
 
-@Composable
-private fun PlayUpdateStatus.settingsLabel(percent: Int?): String? =
-    when (phase) {
-        PlayPhase.Checking -> stringResource(UiR.string.chat_project_checking)
-        PlayPhase.Current -> stringResource(UiR.string.updates_not_needed)
-        PlayPhase.CheckFailed -> stringResource(UiR.string.updates_status_check_failed)
-        PlayPhase.Downloading ->
-            percent?.let { updatePercent(it) } ?: stringResource(UiR.string.updates_preparing)
-        PlayPhase.Confirming,
-        PlayPhase.Waiting -> stringResource(UiR.string.updates_preparing)
-        PlayPhase.DownloadFailed -> stringResource(UiR.string.updates_download_failed)
-        PlayPhase.Downloaded -> stringResource(UiR.string.updates_downloaded)
-        PlayPhase.InstallFailed -> stringResource(UiR.string.updates_install_failed)
-        PlayPhase.Installing -> stringResource(UiR.string.updates_installing)
-        PlayPhase.Available,
-        PlayPhase.Storage -> stringResource(UiR.string.updates_needed)
-        PlayPhase.Store -> if (hasUpdate) stringResource(UiR.string.updates_needed) else null
-    }
+private data class PlayPresentation(
+    @StringRes val row: Int?,
+    @StringRes val label: Int,
+    @StringRes val message: Int? = null,
+    val onClick: (() -> Unit)? = null,
+)
 
-private fun PlayPhase.message(required: Boolean): Int? =
-    when (this) {
-        PlayPhase.Current ->
-            if (required) UiR.string.updates_unavailable else UiR.string.updates_current
-        PlayPhase.Available -> R.string.play_update_available
-        PlayPhase.Downloaded -> UiR.string.updates_downloaded
-        PlayPhase.InstallFailed -> R.string.play_update_install_failed
-        PlayPhase.CheckFailed -> UiR.string.updates_error_check
-        PlayPhase.DownloadFailed -> UiR.string.updates_error_download
-        PlayPhase.Store -> R.string.play_update_store_required
-        PlayPhase.Storage -> R.string.play_update_storage
-        else -> null
-    }
-
-private fun PlayPhase.action(): Int =
-    when (this) {
-        PlayPhase.Current -> UiR.string.updates_check
-        PlayPhase.Available -> UiR.string.updates_toolbar
-        PlayPhase.Downloaded -> R.string.play_update_restart
-        PlayPhase.InstallFailed,
-        PlayPhase.CheckFailed -> UiR.string.updates_retry_check
-        PlayPhase.DownloadFailed -> UiR.string.updates_retry_download
-        PlayPhase.Store -> R.string.play_update_store
-        PlayPhase.Storage -> R.string.play_update_manage_storage
-        else -> error("Progress has no action")
-    }
-
-@Composable
-private fun PlayPhase.progress(percent: Int?): String? =
-    when (this) {
-        PlayPhase.Checking -> stringResource(UiR.string.chat_project_checking)
-        PlayPhase.Confirming,
-        PlayPhase.Waiting -> stringResource(R.string.play_update_waiting)
-        PlayPhase.Downloading -> updateDownloadLabel(percent)
-        PlayPhase.Installing -> stringResource(UiR.string.updates_installing)
-        else -> null
+private fun PlayUpdateStatus.presentation(
+    required: Boolean,
+    request: (PlayRequest) -> Unit,
+    store: () -> Unit,
+    storage: () -> Unit,
+): PlayPresentation =
+    when (step) {
+        PlayCheck.Checking ->
+            PlayPresentation(UiR.string.chat_project_checking, UiR.string.chat_project_checking)
+        PlayCheck.Current ->
+            PlayPresentation(
+                UiR.string.updates_not_needed,
+                UiR.string.updates_check,
+                if (required) UiR.string.updates_unavailable else UiR.string.updates_current,
+            ) {
+                request(PlayRequest.Check)
+            }
+        PlayCheck.Failed ->
+            PlayPresentation(
+                UiR.string.updates_status_check_failed,
+                UiR.string.updates_retry_check,
+                UiR.string.updates_error_check,
+            ) {
+                request(PlayRequest.Check)
+            }
+        PlayCheck.Available ->
+            PlayPresentation(
+                UiR.string.updates_needed,
+                UiR.string.updates_toolbar,
+                R.string.play_update_available,
+            ) {
+                request(PlayRequest.Download)
+            }
+        PlayCheck.Store,
+        PlayDelivery.StoreRequired ->
+            PlayPresentation(
+                UiR.string.updates_needed.takeIf { hasUpdate },
+                R.string.play_update_store,
+                R.string.play_update_store_required,
+                store,
+            )
+        PlayCheck.Storage ->
+            PlayPresentation(
+                UiR.string.updates_needed,
+                R.string.play_update_manage_storage,
+                R.string.play_update_storage,
+                storage,
+            )
+        PlayDelivery.Confirming,
+        PlayDelivery.Waiting ->
+            PlayPresentation(UiR.string.updates_preparing, R.string.play_update_waiting)
+        PlayDelivery.Downloading ->
+            PlayPresentation(UiR.string.updates_preparing, UiR.string.updates_preparing)
+        PlayDelivery.DownloadFailed ->
+            PlayPresentation(
+                UiR.string.updates_download_failed,
+                UiR.string.updates_retry_download,
+                UiR.string.updates_error_download,
+            ) {
+                request(PlayRequest.Download)
+            }
+        PlayDelivery.Downloaded ->
+            PlayPresentation(
+                UiR.string.updates_downloaded,
+                R.string.play_update_restart,
+                UiR.string.updates_downloaded,
+            ) {
+                request(PlayRequest.Install)
+            }
+        PlayDelivery.Installing ->
+            PlayPresentation(UiR.string.updates_installing, UiR.string.updates_installing)
+        PlayDelivery.InstallFailed ->
+            PlayPresentation(
+                UiR.string.updates_install_failed,
+                UiR.string.updates_retry_check,
+                R.string.play_update_install_failed,
+            ) {
+                request(PlayRequest.Check)
+            }
     }
 
 @Composable

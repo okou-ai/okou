@@ -64,11 +64,16 @@ Keep the required decision for the installed version across restarts.
   before a new attempt. Retry installation only when Play still has a
   downloaded update. Returning to the foreground with the same offer does
   not clear an installation failure. Keep `Retry check` available until the
-  user checks again or Play reports a new operation or no available update.
+  user checks again or Play reports a new operation, a different version
+  or no available update. A failed automatic check preserves the confirmed
+  update indicator, transfer progress and any unresolved installation
+  failure. Finding the same offer on a later check still leaves the failure
+  visible.
   Offer storage management only when Play identifies insufficient storage.
 - When Play requires the store, in-app updates are unavailable or Android
-  cannot launch Play confirmation, offer
-  `Open Google Play`. Open the listing only on user action, following
+  cannot launch Play confirmation, offer `Open Google Play`. After a launch
+  failure, keep that action when returning to the same offer or reopening
+  the panel. Open the listing only on user action, following
   [external link failures](../shared/layout-and-navigation.md#external-links).
   Keep the update indicator when Play confirms an offer but requires the
   store. An unavailable store alone does not establish that an update exists.

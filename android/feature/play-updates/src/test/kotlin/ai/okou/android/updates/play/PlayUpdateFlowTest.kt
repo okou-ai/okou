@@ -51,7 +51,7 @@ class PlayUpdateFlowTest {
 
     private suspend fun checkOffer(required: Boolean = false) {
         flow.refresh(required, launcher)
-        assertEquals(PlayPhase.Available, flow.phase)
+        assertEquals(PlayCheck.Available, flow.status.step)
         assertFalse(play.isConfirmationDialogVisible)
         assertFalse(play.isImmediateFlowVisible)
     }
@@ -63,7 +63,7 @@ class PlayUpdateFlowTest {
         flow.confirmationResult(ActivityResult(Activity.RESULT_OK, null))
         play.downloadStarts()
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(PlayPhase.Downloading, flow.phase)
+        assertEquals(PlayDelivery.Downloading, flow.status.step)
     }
 
     @Test
@@ -80,16 +80,35 @@ class PlayUpdateFlowTest {
         assertEquals(53, flow.status.progress?.percent)
         flow.stopObserving()
         play.downloadCompletes()
-        assertEquals(PlayPhase.Downloading, flow.phase)
+        assertEquals(PlayDelivery.Downloading, flow.status.step)
 
         flow = PlayUpdateFlow(play)
         flow.observe()
         flow.refresh(false, launcher)
-        assertEquals(PlayPhase.Downloaded, flow.phase)
+        assertEquals(PlayDelivery.Downloaded, flow.status.step)
         assertFalse(play.isInstallSplashScreenVisible)
         flow.refresh(false, launcher, PlayRequest.Install)
         assertTrue(play.isInstallSplashScreenVisible)
-        assertEquals(PlayPhase.Installing, flow.phase)
+        assertEquals(PlayDelivery.Installing, flow.status.step)
+    }
+
+    @Test
+    fun aFailedLookupAndLateConsentDoNotReplaceDownloadProgress() = runTest {
+        checkOffer()
+        startDownload()
+        play.setTotalBytesToDownload(200)
+        play.setBytesDownloaded(106)
+        shadowOf(Looper.getMainLooper()).idle()
+        play.setInstallErrorCode(InstallErrorCode.ERROR_INTERNAL_ERROR)
+        flow.refresh(false, launcher)
+        flow.confirmationResult(ActivityResult(Activity.RESULT_CANCELED, null))
+        assertEquals(PlayCheck.Failed, flow.status.check)
+        assertEquals(53, flow.status.progress?.percent)
+        assertFalse(flow.status.deliveryFailed)
+        play.setInstallErrorCode(InstallErrorCode.NO_ERROR)
+        play.downloadCompletes()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(PlayDelivery.Downloaded, flow.status.step)
     }
 
     @Test
@@ -98,15 +117,15 @@ class PlayUpdateFlowTest {
         flow.refresh(false, launcher, PlayRequest.Download)
         play.userRejectsUpdate()
         flow.confirmationResult(ActivityResult(Activity.RESULT_CANCELED, null))
-        assertEquals(PlayPhase.Available, flow.phase)
+        assertEquals(PlayCheck.Available, flow.status.step)
         startDownload()
         play.downloadFails()
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(PlayPhase.DownloadFailed, flow.phase)
+        assertEquals(PlayDelivery.DownloadFailed, flow.status.step)
         startDownload()
         play.userCancelsDownload()
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(PlayPhase.Available, flow.phase)
+        assertEquals(PlayCheck.Available, flow.status.step)
     }
 
     @Test
@@ -115,14 +134,13 @@ class PlayUpdateFlowTest {
         startDownload()
         play.downloadCompletes()
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(PlayPhase.Downloaded, flow.phase)
+        assertEquals(PlayDelivery.Downloaded, flow.status.step)
         flow.refresh(false, launcher, PlayRequest.Download)
         assertFalse(play.isInstallSplashScreenVisible)
-        assertEquals(PlayPhase.Downloaded, flow.phase)
+        assertEquals(PlayDelivery.Downloaded, flow.status.step)
     }
 
-    @Test
-    fun failedInstallSurvivesForegroundReconciliationUntilTheUserChecksAgain() = runTest {
+    private suspend fun failInstall() {
         checkOffer()
         startDownload()
         play.downloadCompletes()
@@ -130,13 +148,41 @@ class PlayUpdateFlowTest {
         flow.refresh(false, launcher, PlayRequest.Install)
         play.installFails()
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(PlayPhase.InstallFailed, flow.phase)
+        assertEquals(PlayDelivery.InstallFailed, flow.status.step)
+    }
 
+    @Test
+    fun failedInstallSurvivesForegroundReconciliationUntilTheUserChecksAgain() = runTest {
+        failInstall()
         flow.refresh(false, launcher)
-        assertEquals(PlayPhase.InstallFailed, flow.phase)
+        assertEquals(PlayDelivery.InstallFailed, flow.status.step)
+        play.setInstallErrorCode(InstallErrorCode.ERROR_INTERNAL_ERROR)
+        flow.refresh(false, launcher)
+        assertEquals(PlayCheck.Failed, flow.status.check)
+        assertEquals(PlayDelivery.InstallFailed, flow.status.step)
+        assertTrue(flow.status.hasUpdate)
+        play.setInstallErrorCode(InstallErrorCode.NO_ERROR)
+        flow.refresh(false, launcher)
+        assertEquals(PlayDelivery.InstallFailed, flow.status.step)
         flow.refresh(false, launcher, PlayRequest.Check)
-        assertEquals(PlayPhase.Available, flow.phase)
+        assertEquals(PlayCheck.Available, flow.status.step)
         assertFalse(play.isInstallSplashScreenVisible)
+    }
+
+    @Test
+    fun aWithdrawnOfferClearsTheInstallationFailure() = runTest {
+        failInstall()
+        play.setUpdateNotAvailable()
+        flow.refresh(false, launcher)
+        assertEquals(PlayCheck.Current, flow.status.step)
+        assertFalse(flow.status.hasUpdate)
+    }
+
+    @Test
+    fun aNewOfferDoesNotInheritThePreviousInstallationFailure() = runTest {
+        failInstall()
+        play.setUpdateAvailable(43)
+        checkOffer()
     }
 
     @Test
@@ -145,7 +191,7 @@ class PlayUpdateFlowTest {
         startDownload()
         play.downloadCompletes()
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(PlayPhase.Downloaded, flow.phase)
+        assertEquals(PlayDelivery.Downloaded, flow.status.step)
 
         // Another window tried to install the package while this one was stopped.
         flow.stopObserving()
@@ -154,7 +200,7 @@ class PlayUpdateFlowTest {
         shadowOf(Looper.getMainLooper()).idle()
         flow.observe()
         flow.refresh(false, launcher, PlayRequest.Install)
-        assertEquals(PlayPhase.DownloadFailed, flow.phase)
+        assertEquals(PlayDelivery.DownloadFailed, flow.status.step)
         assertFalse(play.isConfirmationDialogVisible)
         assertFalse(play.isInstallSplashScreenVisible)
         startDownload()
@@ -171,7 +217,11 @@ class PlayUpdateFlowTest {
                     IntentSender.SendIntentException(),
                 )
         flow.confirmationResult(ActivityResult(Activity.RESULT_CANCELED, data))
-        assertEquals(PlayPhase.Store, flow.phase)
+        assertEquals(PlayDelivery.StoreRequired, flow.status.step)
+        flow.refresh(false, launcher)
+        assertEquals(PlayDelivery.StoreRequired, flow.status.step)
+        assertTrue(flow.status.deliveryFailed)
+        assertTrue(flow.status.hasUpdate)
     }
 
     @Test
@@ -189,7 +239,7 @@ class PlayUpdateFlowTest {
     fun immediateOnlyOfferStillIndicatesAnUpdateWithoutLaunchingConsent() = runTest {
         play.setUpdateAvailable(42, AppUpdateType.IMMEDIATE)
         flow.refresh(false, launcher)
-        assertEquals(PlayPhase.Store, flow.phase)
+        assertEquals(PlayCheck.Store, flow.status.step)
         assertTrue(flow.status.hasUpdate)
         assertFalse(flow.status.deliveryFailed)
         assertFalse(play.isImmediateFlowVisible)
@@ -197,7 +247,7 @@ class PlayUpdateFlowTest {
 
         play.setUpdateNotAvailable()
         flow.refresh(false, launcher)
-        assertEquals(PlayPhase.Current, flow.phase)
+        assertEquals(PlayCheck.Current, flow.status.step)
         assertFalse(flow.status.hasUpdate)
     }
 
@@ -209,7 +259,7 @@ class PlayUpdateFlowTest {
         shadowOf(Looper.getMainLooper()).idle()
         play.setInstallErrorCode(InstallErrorCode.ERROR_PLAY_STORE_NOT_FOUND)
         flow.refresh(false, launcher, PlayRequest.Install)
-        assertEquals(PlayPhase.Store, flow.phase)
+        assertEquals(PlayCheck.Store, flow.status.step)
         assertTrue(flow.status.deliveryFailed)
         assertFalse(play.isInstallSplashScreenVisible)
     }
@@ -218,15 +268,15 @@ class PlayUpdateFlowTest {
     fun unavailableStoreFailedCheckAndConfirmedCurrentAreDistinct() = runTest {
         play.setInstallErrorCode(InstallErrorCode.ERROR_PLAY_STORE_NOT_FOUND)
         flow.refresh(false, launcher)
-        assertEquals(PlayPhase.Store, flow.phase)
+        assertEquals(PlayCheck.Store, flow.status.step)
         assertFalse(flow.status.hasUpdate)
         assertFalse(flow.status.deliveryFailed)
         play.setInstallErrorCode(InstallErrorCode.ERROR_INTERNAL_ERROR)
         flow.refresh(false, launcher)
-        assertEquals(PlayPhase.CheckFailed, flow.phase)
+        assertEquals(PlayCheck.Failed, flow.status.step)
         play.setInstallErrorCode(InstallErrorCode.NO_ERROR)
         play.setUpdateNotAvailable()
         flow.refresh(false, launcher)
-        assertEquals(PlayPhase.Current, flow.phase)
+        assertEquals(PlayCheck.Current, flow.status.step)
     }
 }
