@@ -455,11 +455,17 @@ version and status. The App Store minimum must still admit this build.
 
 The frozen snapshot for iOS 0.105.0 (325) contains 198 routes. Its
 [usage audit](../turbo/packages/api-contracts/src/runtime-api-schema/ios-build-325-usage.json)
-identifies 46 method and path pairs that this build does not call.
-The submission check compares the remaining 152 routes only when the version,
+identifies 46 method and path pairs without Swift references. The scanner
+also records the POST in `ChatRemoteDevices.create(id:displayName:)`. A
+separate call-site review found no caller of that method in build 325.
+The submission check compares the remaining 151 routes only when the version,
 build number, and commit all match. The production check still covers the
-full inventory, including routes used by older or newer clients. Retire the
-audit and its selection logic when replacing this pin. A new submission
+full inventory, including routes used by older or newer clients. Before the
+first public release, the gate accepts removal of the audited legacy device
+list, creation, approval and both move aliases only with the exact 325 pin,
+both App Store floors unset and both TestFlight floors at 0.105.0. Retire
+this proof with the audit and its selection logic when replacing this pin.
+A new submission
 starts with its full snapshot.
 
 After TestFlight verifies internal availability, `report-ios-api-usage` checks

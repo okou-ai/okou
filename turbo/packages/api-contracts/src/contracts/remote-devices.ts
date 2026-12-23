@@ -62,8 +62,6 @@ const device = object({
   accessAllowed: boolean(),
   accessExpiresAt: iso.datetime().nullable(),
 });
-// Old move URLs are decoded only to return the retired operation response.
-const legacyMoveKind = zEnum(["desktop", "ios", "ssh", "vnc"]);
 const remoteDeviceConnectionKindSchema = zEnum(["desktop"]);
 const connection = object({
   supportsTerminal: boolean().optional(),
@@ -132,16 +130,7 @@ const readDevice = wireDevice.extend({ connections: array(readConnection) });
 export const remoteDirectoryReadSchema = directory.extend({
   devices: array(readDevice),
 });
-// Installed iOS clients decode this field. Retire the original routes once
-// those clients have aged out (see #52033).
-const legacyDirectory = object({
-  devices: array(device.extend({ channels: array(connection) })),
-});
 const deviceName = string().trim().min(1).max(120);
-const createDevice = object({
-  id: uuid(),
-  displayName: deviceName,
-}).strict();
 const devicePath = object({ deviceId: uuid() });
 const errors = {
   400: apiErrorSchema,
@@ -197,19 +186,6 @@ export const remoteDevicesContract = c.router({
       200: object({ devices: array(runWireDevice), chatThreadId: uuid() }),
     },
   },
-  legacyList: {
-    method: "GET",
-    path: "/api/remote-devices",
-    headers: authHeadersSchema,
-    responses: { ...errors, 200: legacyDirectory },
-  },
-  create: {
-    method: "POST",
-    path: "/api/remote-devices",
-    headers: authHeadersSchema,
-    body: createDevice,
-    responses: { ...errors, 200: device, 201: device },
-  },
   rename: {
     method: "PATCH",
     path: "/api/remote-devices/:deviceId",
@@ -217,30 +193,6 @@ export const remoteDevicesContract = c.router({
     headers: authHeadersSchema,
     body: object({ displayName: deviceName }).strict(),
     responses: { ...errors, 200: device },
-  },
-  // Retained for installed older iOS clients until the iOS compatibility floor
-  // passes the release that removed connection moves.
-  moveConnection: {
-    method: "PUT",
-    path: "/api/remote-devices/:deviceId/connections/:kind/:connectionId",
-    pathParams: devicePath.extend({
-      kind: legacyMoveKind,
-      connectionId: uuid(),
-    }),
-    headers: authHeadersSchema,
-    body: c.noBody(),
-    responses: { ...errors, 204: c.noBody() },
-  },
-  legacyMove: {
-    method: "PUT",
-    path: "/api/remote-devices/:deviceId/channels/:kind/:channelId",
-    pathParams: devicePath.extend({
-      kind: legacyMoveKind,
-      channelId: uuid(),
-    }),
-    headers: authHeadersSchema,
-    body: c.noBody(),
-    responses: { ...errors, 204: c.noBody() },
   },
   delete: {
     method: "DELETE",
@@ -291,14 +243,6 @@ export const remoteDevicesContract = c.router({
   approveConnection: {
     method: "POST",
     path: "/api/chat-threads/:threadId/remote-connection-approval",
-    pathParams: object({ threadId: uuid() }),
-    headers: authHeadersSchema,
-    body: devicePath,
-    responses: { ...errors, 200: device },
-  },
-  approve: {
-    method: "POST",
-    path: "/api/chat-threads/:threadId/remote-device-approval",
     pathParams: object({ threadId: uuid() }),
     headers: authHeadersSchema,
     body: devicePath,
