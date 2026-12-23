@@ -17,6 +17,7 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   createMessageExperienceHelpers,
   findFastControl,
+  queryFastControl,
   findComposer,
 } from "./chat-message-experience-test-helpers.ts";
 import { mockThreadFollowups } from "./chat-test-helpers.ts";
@@ -69,13 +70,13 @@ test("Keep the general plans action for an existing paid workspace", async () =>
   ).resolves.toBeVisible();
 });
 
-async function showPresentationLimit() {
+async function showPresentationLimit(bare = false) {
   const orgId = "org_presentation";
   const runId = "d0000000-0000-4000-a000-000000000c82";
   const prompt = "Create a 13-slide presentation.";
   const userEventId = "b0000000-0000-4000-a000-000000000c83";
   const refusal =
-    "The free plan allows 12 slides per presentation. Make a 12-slide version with the key points?";
+    "免费版每份演示文稿最多生成 12 页。需要我保留核心内容，先做一个 12 页的版本吗？";
   context.mocks.api(billingStatusContract.get, ({ respond }) => {
     return respond(200, {
       ...defaultBillingStatus(),
@@ -119,36 +120,57 @@ async function showPresentationLimit() {
     },
   });
   await screen.findByText(prompt);
-  chat.completeRun(
-    `${refusal}\n\nhttps://app.okou.ai/?settings=billing&billingView=plans&${PRESENTATION_PAYWALL_RUN_PARAM}=${runId}`,
+  const url = `https://app.okou.ai/?settings=billing&billingView=plans&${PRESENTATION_PAYWALL_RUN_PARAM}=${runId}`;
+  const offer = bare
+    ? url
+    : `如果想生成完整的 13 页，也可以[升级套餐](${url})。`;
+  chat.completeRun(`${refusal}\n\n${offer}`);
+  const link = await findFastControl(
+    "link",
+    bare ? "Compare plans" : "升级套餐",
   );
-  const generate = await findFastControl("button", "Make 12 slides");
+  expect(link).toHaveAttribute("href", url);
   expect(screen.getByText(refusal)).toBeInTheDocument();
+  expect(screen.queryByTestId("plan-upgrade-card")).toBeNull();
   expect(screen.queryByRole("dialog", { name: "Choose a plan" })).toBeNull();
+  expect(
+    queryFastControl("button", /Make 12 slides|View upgrade plans/),
+  ).toBeNull();
   expect(suggestions).toHaveLength(0);
   expect(screen.queryByLabelText("Use this suggestion")).toBeNull();
-  return { generate, sent };
+  return { link, sent };
 }
 
-test("Accept the 12-slide version directly in the current chat", async () => {
-  const { generate, sent } = await showPresentationLimit();
+test("The inline upgrade link opens plans on click without sending a message", async () => {
+  const { link, sent } = await showPresentationLimit();
+  expect(link.closest("p")).toHaveTextContent(
+    "如果想生成完整的 13 页，也可以升级套餐。",
+  );
   const editor = await findComposer();
   await fill(editor, "My unsent notes");
-  click(generate);
-  const message = "Please make a 12-slide version that keeps the key points.";
-  await screen.findByText(message);
-  await waitFor(() => {
-    expect(sent).toStrictEqual([message]);
-  });
-  expect(generate).not.toBeInTheDocument();
-  expect(editor).toHaveTextContent("My unsent notes");
-});
-
-test("A free presentation opens plans only on request", async () => {
-  const { sent } = await showPresentationLimit();
-  click(await findFastControl("button", "View upgrade plans"));
+  click(link);
   await expect(
     screen.findByRole("dialog", { name: "Choose a plan" }),
   ).resolves.toBeVisible();
   expect(sent).toStrictEqual([]);
+  expect(editor).toHaveTextContent("My unsent notes");
+});
+
+test("The user can accept a shorter deck with a normal chat reply", async () => {
+  const { sent } = await showPresentationLimit();
+  const editor = await findComposer();
+  await fill(editor, "可以");
+  click(await findFastControl("button", "Send"));
+  await waitFor(() => {
+    expect(sent).toStrictEqual(["可以"]);
+  });
+  expect(screen.queryByRole("dialog", { name: "Choose a plan" })).toBeNull();
+});
+
+test("A bare presentation URL from an older run remains a text link", async () => {
+  const { link } = await showPresentationLimit(true);
+  click(link);
+  await expect(
+    screen.findByRole("dialog", { name: "Choose a plan" }),
+  ).resolves.toBeVisible();
 });

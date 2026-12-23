@@ -1559,8 +1559,7 @@ function createPagedEventResources({
   });
   const browserAuthorizationCardSignals =
     createBrowserAuthorizationCardSignalsRegistry(chatActionContext);
-  const planUpgradeCardSignals =
-    createPlanUpgradeCardSignalsRegistry(chatEvents);
+  const planUpgradeCardSignals = createPlanUpgradeCardSignalsRegistry();
   const mermaidDiagrams = createMermaidDiagramRegistry(openDiagramLightbox$);
   const imageLoads = createImageLoadRegistry();
 

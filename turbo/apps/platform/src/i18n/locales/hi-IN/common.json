@@ -1539,9 +1539,6 @@
         "proTitle": "Pro के साथ बचत करें",
         "title": "उपयोगानुसार भुगतान"
       },
-      "presentationGenerate": "{{limit}} स्लाइड बनाएँ",
-      "presentationPlans": "अपग्रेड प्लान देखें",
-      "presentationPrompt": "कृपया मुख्य बिंदुओं को रखते हुए {{limit}} स्लाइड का संस्करण बनाएँ।",
       "upgradeToContinue": "{{assistantName}} के साथ चैट जारी रखने के लिए प्रो में अपग्रेड करें।",
       "upgradeToPro": "प्रो में अपग्रेड",
       "upgradeToRun": "{{assistantName}} रन करने के लिए प्रो में अपग्रेड करें",

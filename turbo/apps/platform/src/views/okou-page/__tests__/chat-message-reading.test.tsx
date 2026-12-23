@@ -67,6 +67,24 @@ function answered(
   ];
 }
 
+test("An example upgrade URL or an unrelated site keeps normal suggestions", async () => {
+  const path = `/?settings=billing&billingView=plans&presentationPaywallRun=${launchRun}`;
+  mockAttachmentChat(context, {
+    chatEvents: answered(
+      `Example: \`https://app.okou.ai${path}\` and [another site](https://example.com${path}).`,
+    ),
+  });
+  mockThreadFollowups(context, {
+    [launchRequest]: { kind: "talk", prompt: "Review the outline" },
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: `/chats/${ATTACHMENT_THREAD_ID}`,
+  });
+  await expect(screen.findByText("Review the outline")).resolves.toBeVisible();
+});
+
 test("chat-message-followups-002 offers the delayed suggestion in the chat the reader switched to", async () => {
   mockSplitAttachmentChats(
     context,

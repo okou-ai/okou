@@ -8,9 +8,34 @@ import { chatThreadFollowupResponseSchema } from "@okouai/api-contracts/validato
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
+import { EXIT, visit } from "unist-util-visit";
+import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
+import { presentationUpgradeRunId } from "./plan-upgrade-block.ts";
 import { chatEventTreePlan } from "./chat-event-body-blocks.ts";
 import type { ChatEventProjectionSignals } from "./chat-event-projection-signals.ts";
 import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
+
+// Only a real link for this turn replaces a suggested reply. Code samples
+// and references to other runs should not suppress normal suggestions.
+function hasPresentationOffer(content: string, runId: string): boolean {
+  if (!content.includes(PRESENTATION_PAYWALL_RUN_PARAM)) {
+    return false;
+  }
+  let found = false;
+  visit(parseMarkdownTree(content, {}), "element", (node) => {
+    const href = node.properties.href;
+    if (
+      node.tagName === "a" &&
+      typeof href === "string" &&
+      presentationUpgradeRunId(href) === runId
+    ) {
+      found = true;
+      return EXIT;
+    }
+    return undefined;
+  });
+  return found;
+}
 
 export interface RecommendedFollowupSource {
   /** The completed user input the follow-up was suggested for. */
@@ -94,14 +119,16 @@ export function createThreadFollowupSignals(
         const enabled = features[FeatureSwitchKey.ChatForms];
         if (
           messages.some(({ event }) => {
+            if (
+              event.runId &&
+              event.content &&
+              hasPresentationOffer(event.content, event.runId)
+            ) {
+              return true;
+            }
             const plan = chatEventTreePlan(event, { threadId }, enabled);
             return plan?.descriptors.some((block) => {
-              return (
-                block.type === "options-action" ||
-                (block.type === "plan-upgrade" &&
-                  event.runId !== undefined &&
-                  block.descriptor.presentationRunId === event.runId)
-              );
+              return block.type === "options-action";
             });
           })
         ) {

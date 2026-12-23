@@ -1533,9 +1533,6 @@
         "proTitle": "Pro로 더 알뜰하게",
         "title": "사용한 만큼 지불"
       },
-      "presentationGenerate": "슬라이드 {{limit}}장 만들기",
-      "presentationPlans": "업그레이드 플랜 보기",
-      "presentationPrompt": "핵심 내용을 유지하면서 슬라이드 {{limit}}장으로 만들어 주세요.",
       "upgradeToContinue": "{{assistantName}}와 계속 대화하려면 Pro로 업그레이드하세요.",
       "upgradeToPro": "Pro로 업그레이드",
       "upgradeToRun": "{{assistantName}}를 실행하려면 Pro로 업그레이드하세요",

@@ -1539,9 +1539,6 @@
         "proTitle": "Save with Pro",
         "title": "Pay as you go"
       },
-      "presentationGenerate": "Make {{limit}} slides",
-      "presentationPlans": "View upgrade plans",
-      "presentationPrompt": "Please make a {{limit}}-slide version that keeps the key points.",
       "upgradeToContinue": "Upgrade to Pro to keep chatting with {{assistantName}}.",
       "upgradeToPro": "Upgrade to Pro",
       "upgradeToRun": "Upgrade to Pro to run {{assistantName}}",

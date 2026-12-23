@@ -1533,9 +1533,6 @@
         "proTitle": "Hemat dengan Pro",
         "title": "Bayar sesuai pemakaian"
       },
-      "presentationGenerate": "Buat {{limit}} slide",
-      "presentationPlans": "Lihat paket upgrade",
-      "presentationPrompt": "Tolong buat versi {{limit}} slide dengan tetap mempertahankan poin utama.",
       "upgradeToContinue": "Upgrade ke Pro agar tetap bisa mengobrol dengan {{assistantName}}.",
       "upgradeToPro": "Upgrade ke Pro",
       "upgradeToRun": "Upgrade ke Pro untuk menjalankan {{assistantName}}",

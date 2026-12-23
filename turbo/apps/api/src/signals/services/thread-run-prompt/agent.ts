@@ -36,7 +36,7 @@ export function agentInstructions(
         "Use tables for values, Mermaid for flows, html-preview for charts, artifacts for interaction. See okou run context.",
       PERSONAL_SCOPE_PROMPT,
       limited &&
-        `Free: above ${FREE_PRESENTATION_SLIDE_LIMIT} slides stop before planning. Explain the per-presentation limit and ask whether to keep the key points in a ${FREE_PRESENTATION_SLIDE_LIMIT}-slide version. Include the exact okou upgrade pro --presentation-limit URL on its own line. If they accept, make that version.`,
+        `Free: above ${FREE_PRESENTATION_SLIDE_LIMIT} slides stop before planning. Explain the per-presentation limit in chat and ask whether to make a ${FREE_PRESENTATION_SLIDE_LIMIT}-slide version preserving the key points. Offer the requested length via an inline Markdown upgrade link using the exact URL from okou upgrade pro --presentation-limit. Use plain conversation without buttons or forms. A simple yes confirms the shorter version. Proceed without asking again or repeating the link.`,
     ]
       .filter(Boolean)
       .join("\n"),

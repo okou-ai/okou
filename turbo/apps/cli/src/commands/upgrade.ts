@@ -24,7 +24,7 @@ export const upgradeCommand = new Command()
   .argument("[plan]", "Plan to upgrade to: pro", parseUpgradePlan, "pro")
   .option(
     "--presentation-limit",
-    "Offer the free slide limit and an optional plan upgrade in chat",
+    "Create an inline upgrade link for a presentation over the free limit",
   )
   .addHelpText(
     "after",
@@ -45,7 +45,13 @@ Output:
             ? presentationPlanUpgradeUrl(platformOrigin)
             : planUpgradeUrl(platformOrigin),
         );
-        printLinkInstruction();
+        printLinkInstruction(
+          options.presentationLimit
+            ? {
+                note: "Use the URL as an inline Markdown link in the user's language. Ask in plain text whether to make the shorter version.",
+              }
+            : undefined,
+        );
       },
     ),
   );

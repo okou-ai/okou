@@ -1554,9 +1554,6 @@
         "proTitle": "Économisez avec Pro",
         "title": "Paiement à l'utilisation"
       },
-      "presentationGenerate": "Créer {{limit}} diapositives",
-      "presentationPlans": "Voir les offres payantes",
-      "presentationPrompt": "Crée une version de {{limit}} diapositives en conservant les points clés.",
       "upgradeToContinue": "Passez à Pro pour continuer à discuter avec {{assistantName}}.",
       "upgradeToPro": "Passer à Pro",
       "upgradeToRun": "Passez à Pro pour exécuter {{assistantName}}",

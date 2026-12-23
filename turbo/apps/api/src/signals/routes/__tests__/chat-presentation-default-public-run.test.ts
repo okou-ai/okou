@@ -358,6 +358,12 @@ test(
         "above 12 slides stop before planning",
       );
       expect(free.execution.appendSystemPrompt).toContain(
+        "inline Markdown upgrade link",
+      );
+      expect(free.execution.appendSystemPrompt).toContain(
+        "A simple yes confirms the shorter version",
+      );
+      expect(free.execution.appendSystemPrompt).toContain(
         "okou upgrade pro --presentation-limit",
       );
     });
