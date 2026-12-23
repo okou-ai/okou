@@ -17,6 +17,22 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1028.0](https://github.com/okou-ai/okou/compare/core-v8.1027.1...core-v8.1028.0) (2026-12-23)
+
+
+### Features
+
+* **app:** show model logos on chat replies behind an alpha switch ([#58966](https://github.com/okou-ai/okou/issues/58966)) ([089eb59](https://github.com/okou-ai/okou/commit/089eb5906c0aebe3a03633bc3be5ea9e859f4f57))
+* **chat:** show inline images and videos in responsive galleries ([#58781](https://github.com/okou-ai/okou/issues/58781)) ([4eaa644](https://github.com/okou-ai/okou/commit/4eaa6445e343b636a4ead5a5991ceccdb2a2bcb5))
+* **website:** list the new website templates first ([#58977](https://github.com/okou-ai/okou/issues/58977)) ([24b508f](https://github.com/okou-ai/okou/commit/24b508f1a90cbb3f0fd8388201c58edc246f3847))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.104.0
+
 ## [8.1027.1](https://github.com/okou-ai/okou/compare/core-v8.1027.0...core-v8.1027.1) (2026-12-23)
 
 
