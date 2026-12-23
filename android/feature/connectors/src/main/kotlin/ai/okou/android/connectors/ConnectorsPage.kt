@@ -118,11 +118,15 @@ private enum class ConnectorDetailSubpage {
 
 /** Rows and the state of just the reads that can change them. */
 data class ConnectorCatalog(
-    val sections: ConnectorCatalogSections?,
+    private val matches: ConnectorCatalogSections?,
+    private val hasAllData: Boolean,
     val pending: Boolean,
     val failure: ConnectorReadFailure?,
     val startedAt: TimeMark?,
 ) {
+    // Partial rows are useful, but only a full snapshot can establish an empty directory.
+    val sections = matches?.takeUnless { it.isEmpty && (!hasAllData || pending) }
+
     val settled: Boolean
         get() = !pending && failure == null && startedAt == null
 }
@@ -599,7 +603,7 @@ fun rememberConnectorCatalog(
     return remember(displayed, current) {
         // A late first hit is still deferred. The held preview cannot establish a zero or total.
         current.copy(
-            sections = current.sections?.retainVisible(displayed.sections),
+            matches = current.sections?.retainVisible(displayed.sections),
             pending = current.pending || (current.settled && !displayed.settled),
         )
     }
@@ -674,15 +678,7 @@ fun ConnectorCatalogBody(
     val filtered = directory.directoryMatchesRead(scope, filter)
     val catalogRead = filtered ?: directory.browse
     val serviceEntries = catalogRead.data?.entries
-    // The Custom directory can still offer creation when only the account overview failed.
-    val failure =
-        if (customOnly) {
-            listOfNotNull(
-                    directory.customConnectors.failure,
-                    directory.connected.failure.takeIf { customData == null },
-                )
-                .maxOrNull()
-        } else catalog?.failure
+    val failure = catalog?.failure
 
     val startedAt =
         when {
@@ -786,8 +782,14 @@ fun ConnectorCatalogBody(
             else -> R.string.connector_title
         }
     val createUnavailable =
-        failure == ConnectorReadFailure.Unavailable ||
-            directory.customConnectors.failure == ConnectorReadFailure.Unavailable
+        when {
+            directory.customConnectors.failure == ConnectorReadFailure.Unavailable -> true
+            // An account lookup can affect a match without blocking custom connector creation.
+            customOnly ->
+                customData == null &&
+                    directory.connected.failure == ConnectorReadFailure.Unavailable
+            else -> failure == ConnectorReadFailure.Unavailable
+        }
     val inputMode = LocalInputModeManager.current
     LaunchedWhenInteractive(
         restoreCreateCustomFocus,
@@ -1097,9 +1099,10 @@ fun ConnectorUiState.connectorCatalog(
         }
     val pending = reads.any { it.data == null && it.failure == null }
     return ConnectorCatalog(
-        sections =
+        matches =
             if (pending && !includePartial) null
             else connectorDirectorySections(this, scope, category, filtered, query, customList),
+        hasAllData = reads.all { it.data != null },
         pending = pending,
         failure = reads.mapNotNull { it.failure }.maxOrNull(),
         startedAt = reads.mapNotNull { it.startedAt }.maxByOrNull { it.elapsedNow() },
@@ -1156,14 +1159,6 @@ private fun connectorDirectorySections(
                 .sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
         return ConnectorCatalogSections(connected = connectedRows, discover = emptyList())
     }
-    if (
-        serviceEntries == null &&
-            connected == null &&
-            (category != null || customList.isNullOrEmpty())
-    ) {
-        return null
-    }
-
     val bySlug = serviceEntries.orEmpty().associateBy { it.slug }
     val serverKeywordMatch = filtered != null && category == null
     val connectedRows =

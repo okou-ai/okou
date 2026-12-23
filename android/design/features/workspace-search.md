@@ -75,6 +75,9 @@ For example, a built-in category in `Connected only` does not depend on the
 custom connector list. With no connected built-in services, its count is zero.
 Show and announce a confirmed zero. While only partial results are available,
 keep the available hits in All and omit that domain's total.
+In Connectors, if a required source fails without cached data and no rows
+match, show the load failure. Keep a previously confirmed empty result on
+refresh failure when all required data remains available.
 During IME composition, keep the committed results in place and defer new
 matches. If a refresh withdraws a workflow, computer, connector or matching
 account, update the rows, count and TalkBack description together. A partial

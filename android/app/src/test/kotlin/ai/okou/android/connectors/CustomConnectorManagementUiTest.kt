@@ -281,9 +281,44 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 compose.selectPopupOption("connector_filter", "Any category")
                 text("Google Calendar").assertIsDisplayed()
                 assertSearchCount("Connectors", null)
+
+                tag("chat_search_query").performTextReplacement("Billing")
+                compose.waitText("Couldn’t load connectors.")
+                text("No matching connectors").assertDoesNotExist()
+                assertSearchCount("Connectors", null)
+                tag("connector-new-custom").assertIsNotEnabled()
+
+                compose.selectPopupOption("connector_filter", "Meetings and scheduling")
+                assertSearchCount("Connectors", 0)
+                text("No matching connectors").assertIsDisplayed()
+                text("Couldn’t load connectors.").assertDoesNotExist()
             }
         }
     }
+
+    @Test
+    fun customSearchNeedsAccountsForAnEmptyResultButNotForCreation() =
+        compose.withConnectorHub(
+            configure = {
+                seedCustomFixture(it)
+                it.rejectOverviewStatus = 403
+            },
+        ) { _, _ ->
+            val billing = ConnectorTarget.Custom(UI_CUSTOM_HTTP_ID).rowKey
+            compose.waitTag(billing)
+            compose.selectPopupOption("connector_filter", "Custom")
+            tag("chat_search_query").performTextReplacement("Prod Billing")
+            compose.waitText("Couldn’t load connectors.")
+            text("No matching connectors").assertDoesNotExist()
+            assertSearchCount("Connectors", null)
+            tag("connector-new-custom").assertIsEnabled()
+
+            tag("chat_search_query").performTextReplacement("Billing")
+            compose.waitTag(billing)
+            tag(billing).assertIsDisplayed()
+            text("Couldn’t load connectors.").assertDoesNotExist()
+            assertSearchCount("Connectors", null)
+        }
 
     @Test
     fun emptyCustomScopeShowsEmptyStateAndRecoversToAllConnectors() =
