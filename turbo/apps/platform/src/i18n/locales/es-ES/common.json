@@ -1554,6 +1554,9 @@
         "proTitle": "Ahorra con Pro",
         "title": "Pago por uso"
       },
+      "presentationGenerate": "Crear {{limit}} diapositivas",
+      "presentationPlans": "Ver planes de pago",
+      "presentationPrompt": "Crea una versión de {{limit}} diapositivas con los puntos clave.",
       "upgradeToContinue": "Actualiza a Pro para seguir charlando con {{assistantName}}.",
       "upgradeToPro": "Actualizar a Pro",
       "upgradeToRun": "Actualizar a Pro para ejecutar {{assistantName}}",

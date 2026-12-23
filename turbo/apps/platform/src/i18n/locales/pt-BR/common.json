@@ -1554,6 +1554,9 @@
         "proTitle": "Economize com o Pro",
         "title": "Pagamento conforme o uso"
       },
+      "presentationGenerate": "Criar {{limit}} slides",
+      "presentationPlans": "Ver planos pagos",
+      "presentationPrompt": "Crie uma versão com {{limit}} slides mantendo os pontos principais.",
       "upgradeToContinue": "Faça upgrade para o Pro para continuar conversando com o {{assistantName}}.",
       "upgradeToPro": "Fazer upgrade para o Pro",
       "upgradeToRun": "Faça upgrade para o Pro para executar o {{assistantName}}",

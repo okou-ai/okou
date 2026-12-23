@@ -19,6 +19,7 @@ import type {
 import { contentTypeForBodyPreviewKind } from "../../signals/chat-page/parse-body-blocks.ts";
 import type { PermissionSignals } from "../../signals/chat-page/permission-card-signals.ts";
 import { PermissionBatchContent } from "../permission-allow/permission-batch-content.tsx";
+import { FREE_PRESENTATION_SLIDE_LIMIT } from "@okouai/core/presentation-generation-instructions";
 import type { PlanUpgradeSignals } from "../../signals/chat-page/plan-upgrade-block.ts";
 import type { PlatformConnectorPermissionMetadata } from "../../signals/connector-domain.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -731,14 +732,63 @@ function ConnectorActionCard({ signals }: { signals: ConnectorSignals }) {
   );
 }
 
+function PresentationLimitActions({
+  actions,
+  onViewPlans,
+}: {
+  actions: NonNullable<PlanUpgradeSignals["presentation"]>;
+  onViewPlans: () => void;
+}) {
+  const { t } = useTranslation();
+  const pageSignal = useGet(pageSignal$);
+  const current = useGet(actions.current$);
+  const generate = useSet(actions.generate$);
+  if (!current) {
+    return null;
+  }
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button
+        type="button"
+        onClick={() => {
+          detach(generate(pageSignal), Reason.DomCallback);
+        }}
+      >
+        {t(
+          ($) => {
+            return $.chat.billing.presentationGenerate;
+          },
+          { limit: FREE_PRESENTATION_SLIDE_LIMIT },
+        )}
+      </Button>
+      <Button type="button" variant="neutral" onClick={onViewPlans}>
+        {t(($) => {
+          return $.chat.billing.presentationPlans;
+        })}
+      </Button>
+    </div>
+  );
+}
+
 export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const open = useSet(signals.open$);
   const billing = useLastLoadable(billingStatusAsync$);
 
-  if (signals.presentationRunId) {
-    return null;
+  if (signals.presentation) {
+    return billing.state === "hasData" &&
+      billing.data.tier === "limited-free-1" ? (
+      <PresentationLimitActions
+        actions={signals.presentation}
+        onViewPlans={() => {
+          detach(
+            open("presentation_prompt_limit", pageSignal),
+            Reason.DomCallback,
+          );
+        }}
+      />
+    ) : null;
   }
 
   const handleClick = () => {

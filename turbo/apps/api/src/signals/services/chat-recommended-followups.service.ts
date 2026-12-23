@@ -91,9 +91,26 @@ export type RecommendedFollowupOutcome =
  */
 export function normalizeRecommendedFollowup(
   value: unknown,
+  presentationSlideLimit: number | null,
 ): RecommendedFollowupOutcome {
   if (isRecord(value) && value.kind === "none") {
     return { kind: "none" };
+  }
+  // Do not expose model-only slide counts in the stored or public follow-up.
+  if (
+    presentationSlideLimit !== null &&
+    isRecord(value) &&
+    value.generationType === "presentation"
+  ) {
+    const slides = value.presentationSlides;
+    if (
+      typeof slides !== "number" ||
+      !Number.isInteger(slides) ||
+      slides < 0 ||
+      slides > presentationSlideLimit
+    ) {
+      return { kind: "none" };
+    }
   }
   const followup = normalizeFollowupItem(value);
   return followup === null

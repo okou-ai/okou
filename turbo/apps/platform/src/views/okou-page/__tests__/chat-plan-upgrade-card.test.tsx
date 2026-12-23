@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 
 import {
   click,
+  fill,
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
@@ -13,7 +14,12 @@ import {
   defaultBillingStatus,
 } from "../../../mocks/handlers/api-billing.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { createMessageExperienceHelpers } from "./chat-message-experience-test-helpers.ts";
+import {
+  createMessageExperienceHelpers,
+  findFastControl,
+  findComposer,
+} from "./chat-message-experience-test-helpers.ts";
+import { mockThreadFollowups } from "./chat-test-helpers.ts";
 
 const context = testContext();
 const { installMessageExperienceChat } =
@@ -63,11 +69,13 @@ test("Keep the general plans action for an existing paid workspace", async () =>
   ).resolves.toBeVisible();
 });
 
-test("A live free-plan presentation refusal opens plans automatically", async () => {
+async function showPresentationLimit() {
   const orgId = "org_presentation";
   const runId = "d0000000-0000-4000-a000-000000000c82";
   const prompt = "Create a 13-slide presentation.";
-  const refusal = "Free workspaces can create up to 12 slides.";
+  const userEventId = "b0000000-0000-4000-a000-000000000c83";
+  const refusal =
+    "The free plan allows 12 slides per presentation. Make a 12-slide version with the key points?";
   context.mocks.api(billingStatusContract.get, ({ respond }) => {
     return respond(200, {
       ...defaultBillingStatus(),
@@ -77,12 +85,19 @@ test("A live free-plan presentation refusal opens plans automatically", async ()
       onboardingPaymentPending: false,
     });
   });
+  const suggestions = mockThreadFollowups(context, {
+    [userEventId]: { kind: "talk", prompt: "Keep all 13 slides" },
+  });
+  const sent: string[] = [];
   const chat = installMessageExperienceChat({
+    onSendRequest: ({ prompt: message }) => {
+      sent.push(message);
+    },
     threadId: THREAD_ID,
     activeRunIds: [runId],
     chatEvents: [
       {
-        id: "b0000000-0000-4000-a000-000000000c83",
+        id: userEventId,
         role: "user",
         content: prompt,
         seqId: 1,
@@ -107,8 +122,33 @@ test("A live free-plan presentation refusal opens plans automatically", async ()
   chat.completeRun(
     `${refusal}\n\nhttps://app.okou.ai/?settings=billing&billingView=plans&${PRESENTATION_PAYWALL_RUN_PARAM}=${runId}`,
   );
+  const generate = await findFastControl("button", "Make 12 slides");
+  expect(screen.getByText(refusal)).toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Choose a plan" })).toBeNull();
+  expect(suggestions).toHaveLength(0);
+  expect(screen.queryByLabelText("Use this suggestion")).toBeNull();
+  return { generate, sent };
+}
+
+test("Accept the 12-slide version directly in the current chat", async () => {
+  const { generate, sent } = await showPresentationLimit();
+  const editor = await findComposer();
+  await fill(editor, "My unsent notes");
+  click(generate);
+  const message = "Please make a 12-slide version that keeps the key points.";
+  await screen.findByText(message);
+  await waitFor(() => {
+    expect(sent).toStrictEqual([message]);
+  });
+  expect(generate).not.toBeInTheDocument();
+  expect(editor).toHaveTextContent("My unsent notes");
+});
+
+test("A free presentation opens plans only on request", async () => {
+  const { sent } = await showPresentationLimit();
+  click(await findFastControl("button", "View upgrade plans"));
   await expect(
     screen.findByRole("dialog", { name: "Choose a plan" }),
   ).resolves.toBeVisible();
-  expect(screen.getByText(refusal)).toBeInTheDocument();
+  expect(sent).toStrictEqual([]);
 });

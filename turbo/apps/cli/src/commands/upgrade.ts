@@ -24,7 +24,7 @@ export const upgradeCommand = new Command()
   .argument("[plan]", "Plan to upgrade to: pro", parseUpgradePlan, "pro")
   .option(
     "--presentation-limit",
-    "Open the plans dialog for a blocked presentation request",
+    "Offer the free slide limit and an optional plan upgrade in chat",
   )
   .addHelpText(
     "after",

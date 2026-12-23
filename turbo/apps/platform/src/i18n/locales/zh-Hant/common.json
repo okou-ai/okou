@@ -1533,6 +1533,9 @@
         "proTitle": "Pro 用量越多越划算",
         "title": "按量付費"
       },
+      "presentationGenerate": "先產生 {{limit}} 頁",
+      "presentationPlans": "查看升級方案",
+      "presentationPrompt": "請保留重點，先製作一個 {{limit}} 頁的版本。",
       "upgradeToContinue": "升級到 Pro，繼續和 {{assistantName}} 對話。",
       "upgradeToPro": "升級到 Pro",
       "upgradeToRun": "升級到 Pro 才能執行 {{assistantName}}",

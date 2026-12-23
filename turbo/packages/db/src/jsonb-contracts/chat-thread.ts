@@ -12,6 +12,8 @@ export type ChatThreadDraftAttachments = PersistedAttachment[];
 export interface LastThreadRunFollowup {
   // Older API builds can advance last_run_id without clearing this column.
   readonly runId: string;
+  // Absent on older results and suggestions generated without a slide limit.
+  readonly presentationSlideLimit?: number;
   readonly result: ChatThreadFollowup | { readonly kind: "none" };
 }
 

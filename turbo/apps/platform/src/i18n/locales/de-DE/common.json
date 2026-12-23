@@ -1539,6 +1539,9 @@
         "proTitle": "Mit Pro sparen",
         "title": "Nutzungsabhängige Zahlung"
       },
+      "presentationGenerate": "{{limit}} Folien erstellen",
+      "presentationPlans": "Upgrade-Optionen ansehen",
+      "presentationPrompt": "Bitte erstelle eine Version mit {{limit}} Folien und den wichtigsten Inhalten.",
       "upgradeToContinue": "Führen Sie ein Upgrade auf Pro durch, um weiterhin mit {{assistantName}} chatten zu können.",
       "upgradeToPro": "Upgrade auf Pro",
       "upgradeToRun": "Auf Pro upgraden, um {{assistantName}} auszuführen",

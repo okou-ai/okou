@@ -1,5 +1,6 @@
 import { computed, type Computed } from "ccstate";
 import { CHAT_OPTIONS_PATH_PREFIX } from "@okouai/api-contracts/validators/chat-options";
+import { PRESENTATION_PAYWALL_RUN_PARAM } from "@okouai/core/presentation-generation-instructions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadFollowupContract } from "@okouai/api-contracts/client/chat-thread-followup";
 import type { ChatRecommendedFollowup } from "@okouai/api-contracts/contracts/chat-threads";
@@ -75,7 +76,8 @@ export function createThreadFollowupSignals(
       return (
         event.eventType === "output.message" &&
         (event.content?.includes("okou-options") ||
-          event.content?.includes(CHAT_OPTIONS_PATH_PREFIX + "/"))
+          event.content?.includes(CHAT_OPTIONS_PATH_PREFIX + "/") ||
+          event.content?.includes(PRESENTATION_PAYWALL_RUN_PARAM))
       );
     });
     return messages.length ? messages : null;
@@ -94,7 +96,12 @@ export function createThreadFollowupSignals(
           messages.some(({ event }) => {
             const plan = chatEventTreePlan(event, { threadId }, enabled);
             return plan?.descriptors.some((block) => {
-              return block.type === "options-action";
+              return (
+                block.type === "options-action" ||
+                (block.type === "plan-upgrade" &&
+                  event.runId !== undefined &&
+                  block.descriptor.presentationRunId === event.runId)
+              );
             });
           })
         ) {

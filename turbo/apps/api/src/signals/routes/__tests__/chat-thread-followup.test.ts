@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat-thread-followup";
 import { listImageStyles } from "@okouai/core/resource-registry";
 import { http, HttpResponse } from "msw";
@@ -9,6 +10,7 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
+import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise } from "../../utils";
@@ -213,6 +215,111 @@ describe("chat thread follow-up for the latest run", () => {
       expect(parsedPayload.turnSignals).toMatchObject({
         userUsedTemplate: true,
       });
+    },
+  );
+
+  async function switchToFree(customerId: string, subscriptionId: string) {
+    webhooks.configureStripeBillingEnv();
+    await webhooks.postStripeEvent(
+      {
+        id: `evt_${randomUUID()}`,
+        type: "customer.subscription.deleted",
+        created: Math.floor(now() / 1000),
+        data: {
+          object: {
+            id: subscriptionId,
+            customer: customerId,
+            status: "canceled",
+            metadata: {},
+          },
+        },
+      },
+      [200],
+    );
+    await flushApiTasksForTest();
+  }
+
+  it("stops serving a paid presentation suggestion after a downgrade", async () => {
+    const { actor, customerId, subscriptionId } =
+      await fixture.entitledNativeChatActor();
+    const turn = await completeTurnWithReply({
+      actor,
+      prompt: "Prepare a 12-slide presentation",
+      assistantReplies: ["The 12 slides are ready."],
+    });
+    const suggestion = {
+      kind: "generate",
+      generationType: "presentation",
+      prompt: "Expand this to 15 slides",
+    };
+    mockFollowupModel(() => {
+      return openRouterTextResponse(JSON.stringify(suggestion));
+    });
+    const read = () => {
+      return suggestFollowup(actor, turn.threadId, turn.userEventId);
+    };
+    expect((await read()).body.followup).toStrictEqual(suggestion);
+    await switchToFree(customerId, subscriptionId);
+    expect((await read()).body.followup).toBeNull();
+  });
+
+  it.each([
+    { prompt: "Add a slide for FAQs", presentationSlides: 13, allowed: false },
+    {
+      prompt: "Expand this deck",
+      presentationSlides: undefined,
+      allowed: false,
+    },
+    {
+      prompt: "Polish the layout in place",
+      presentationSlides: 0,
+      allowed: true,
+    },
+    {
+      prompt: "Make a 12-slide version",
+      presentationSlides: 12,
+      allowed: true,
+    },
+  ])(
+    "checks free-plan follow-ups against the final count: $prompt",
+    async ({ prompt, presentationSlides, allowed }) => {
+      const { actor, customerId, subscriptionId } =
+        await fixture.entitledNativeChatActor();
+      const turn = await completeTurnWithReply({
+        actor,
+        prompt: "Prepare a 12-slide presentation",
+        assistantReplies: ["The 12 slides are ready."],
+      });
+      await switchToFree(customerId, subscriptionId);
+      const suggestion = {
+        kind: "generate",
+        generationType: "presentation",
+        prompt,
+      };
+      const requests = mockFollowupModel(() => {
+        return openRouterTextResponse(
+          JSON.stringify({ ...suggestion, presentationSlides }),
+        );
+      });
+      const result = await suggestFollowup(
+        actor,
+        turn.threadId,
+        turn.userEventId,
+      );
+      expect(requests[0]?.messages[0]?.content).toContain(
+        "at most 12 slides per presentation",
+      );
+      expect(result.body).toStrictEqual({
+        userEventId: turn.userEventId,
+        status: allowed ? "available" : "unavailable",
+        followup: allowed ? suggestion : null,
+      });
+      const replay = await suggestFollowup(
+        actor,
+        turn.threadId,
+        turn.userEventId,
+      );
+      expect(replay.body).toStrictEqual(result.body);
     },
   );
 

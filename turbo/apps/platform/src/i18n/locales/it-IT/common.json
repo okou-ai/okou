@@ -1554,6 +1554,9 @@
         "proTitle": "Risparmia con Pro",
         "title": "Pagamento in base al consumo"
       },
+      "presentationGenerate": "Crea {{limit}} diapositive",
+      "presentationPlans": "Vedi i piani a pagamento",
+      "presentationPrompt": "Crea una versione di {{limit}} diapositive mantenendo i punti chiave.",
       "upgradeToContinue": "Esegui l'upgrade a Pro per continuare a chattare con {{assistantName}}.",
       "upgradeToPro": "Passa a Pro",
       "upgradeToRun": "Passa a Pro per eseguire {{assistantName}}",

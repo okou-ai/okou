@@ -1533,6 +1533,9 @@
         "proTitle": "Pro 用量越多越划算",
         "title": "按量付费"
       },
+      "presentationGenerate": "先生成 {{limit}} 页",
+      "presentationPlans": "查看升级方案",
+      "presentationPrompt": "请保留核心内容，先生成一个 {{limit}} 页的版本。",
       "upgradeToContinue": "升级到 Pro，继续和 {{assistantName}} 对话。",
       "upgradeToPro": "升级到 Pro",
       "upgradeToRun": "升级到 Pro 才能运行 {{assistantName}}",

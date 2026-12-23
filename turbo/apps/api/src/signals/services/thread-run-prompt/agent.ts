@@ -36,7 +36,7 @@ export function agentInstructions(
         "Use tables for values, Mermaid for flows, html-preview for charts, artifacts for interaction. See okou run context.",
       PERSONAL_SCOPE_PROMPT,
       limited &&
-        `Free: above ${FREE_PRESENTATION_SLIDE_LIMIT} slides stop before planning. Offer ${FREE_PRESENTATION_SLIDE_LIMIT} and return okou upgrade pro --presentation-limit URL.`,
+        `Free: above ${FREE_PRESENTATION_SLIDE_LIMIT} slides stop before planning. Explain the per-presentation limit and ask whether to keep the key points in a ${FREE_PRESENTATION_SLIDE_LIMIT}-slide version. Include the exact okou upgrade pro --presentation-limit URL on its own line. If they accept, make that version.`,
     ]
       .filter(Boolean)
       .join("\n"),

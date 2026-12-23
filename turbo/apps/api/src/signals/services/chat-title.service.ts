@@ -82,6 +82,14 @@ const FOLLOWUP_JSON_SCHEMA = Object.freeze({
   },
 });
 
+const LIMITED_FOLLOWUP_JSON_SCHEMA = Object.freeze({
+  ...FOLLOWUP_JSON_SCHEMA,
+  properties: {
+    ...FOLLOWUP_JSON_SCHEMA.properties,
+    presentationSlides: { type: "integer" },
+  },
+});
+
 const RECOMMENDED_FOLLOWUP_SYSTEM_PROMPT = [
   'Predict one concise, directly sendable next message the human user is most likely to send to the assistant after its latest reply, or return kind "none" when no useful follow-up applies.',
   "",
@@ -455,14 +463,20 @@ export async function generateChatNotificationSummary(
   );
 }
 
-function parseRecommendedFollowup(text: string): RecommendedFollowupOutcome {
+function parseRecommendedFollowup(
+  text: string,
+  presentationSlideLimit: number | null,
+): RecommendedFollowupOutcome {
   const unfenced = text
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
     .trim();
 
-  return normalizeRecommendedFollowup(safeJsonParse(unfenced));
+  return normalizeRecommendedFollowup(
+    safeJsonParse(unfenced),
+    presentationSlideLimit,
+  );
 }
 
 /**
@@ -830,6 +844,7 @@ export const loadChatThreadRecommendedFollowupContext$ = command(
 async function generateRecommendedFollowup(
   key: string,
   context: ChatThreadFollowupContext,
+  presentationSlideLimit: number | null,
   signal?: AbortSignal,
 ): Promise<RecommendedFollowupOutcome> {
   const promptInput = formatFollowupInput(context);
@@ -843,7 +858,11 @@ async function generateRecommendedFollowup(
     [
       {
         role: "system",
-        content: RECOMMENDED_FOLLOWUP_SYSTEM_PROMPT,
+        content:
+          presentationSlideLimit === null
+            ? RECOMMENDED_FOLLOWUP_SYSTEM_PROMPT
+            : `${RECOMMENDED_FOLLOWUP_SYSTEM_PROMPT}
+7. Free plan: at most ${presentationSlideLimit} slides per presentation, including title and appendix. Never suggest exceeding this total, even to accept an offer. At the limit or if the current count is unknown, improve content or layout in place. For presentation creation and edits use kind "generate", generationType "presentation" and set presentationSlides to the final total, or 0 for in-place edits. If no useful option fits, return kind "none".`,
       },
       {
         role: "user",
@@ -853,18 +872,22 @@ async function generateRecommendedFollowup(
     {
       stripMarkdown: false,
       diagnoseForbidden: true,
-      responseJsonSchema: FOLLOWUP_JSON_SCHEMA,
+      responseJsonSchema:
+        presentationSlideLimit === null
+          ? FOLLOWUP_JSON_SCHEMA
+          : LIMITED_FOLLOWUP_JSON_SCHEMA,
     },
     signal,
   );
 
-  return parseRecommendedFollowup(text);
+  return parseRecommendedFollowup(text, presentationSlideLimit);
 }
 
 export async function generateChatThreadFollowupFromContext(
   apiKey: string | undefined,
   args: {
     readonly context: ChatThreadFollowupContext;
+    readonly presentationSlideLimit: number | null;
     readonly threadId: string;
   },
   signal: AbortSignal,
@@ -878,7 +901,12 @@ export async function generateChatThreadFollowupFromContext(
       {
         feature: "recommended_followups",
         generate: (key) => {
-          return generateRecommendedFollowup(key, args.context, signal);
+          return generateRecommendedFollowup(
+            key,
+            args.context,
+            args.presentationSlideLimit,
+            signal,
+          );
         },
         usable: (value) => {
           return value !== null && value.kind !== "unavailable";

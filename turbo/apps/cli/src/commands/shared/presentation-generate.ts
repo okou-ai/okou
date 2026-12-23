@@ -152,7 +152,7 @@ ${formatPresentationTemplateListing(templates)}`;
           options.slides > FREE_PRESENTATION_SLIDE_LIMIT
         ) {
           throw new Error(
-            `Free workspaces can generate up to ${FREE_PRESENTATION_SLIDE_LIMIT} slides. ${presentationPlanUpgradeUrl(await getPlatformOrigin())}`,
+            `Free workspaces can generate up to ${FREE_PRESENTATION_SLIDE_LIMIT} slides per presentation. Ask whether to make a ${FREE_PRESENTATION_SLIDE_LIMIT}-slide version with the key points.\n${presentationPlanUpgradeUrl(await getPlatformOrigin())}`,
           );
         }
         const dispatch = await dispatchGenerate({

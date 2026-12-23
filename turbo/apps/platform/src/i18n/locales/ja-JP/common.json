@@ -1533,6 +1533,9 @@
         "proTitle": "Proでもっとお得に",
         "title": "従量課金"
       },
+      "presentationGenerate": "{{limit}} 枚で作成",
+      "presentationPlans": "アップグレードプランを見る",
+      "presentationPrompt": "要点を残して、{{limit}} 枚のスライドにまとめてください。",
       "upgradeToContinue": "{{assistantName}} とチャットを続けるには、Pro にアップグレードしてください。",
       "upgradeToPro": "プロにアップグレード",
       "upgradeToRun": "{{assistantName}} を実行するには Pro にアップグレードしてください",

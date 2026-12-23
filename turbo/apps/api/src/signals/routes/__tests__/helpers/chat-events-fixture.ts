@@ -87,6 +87,7 @@ export type RunnerExecutionInput = Awaited<
 export interface EntitledChatActor {
   readonly actor: ApiTestUser;
   readonly customerId: string;
+  readonly subscriptionId: string;
   readonly runnerGroup: string;
   readonly providerId: string;
 }
@@ -327,7 +328,7 @@ export function createChatEventsFixture(context: TestContext) {
     api.acceptTelemetryIngest();
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     chatCallbacks.disableVapid();
-    const [runnerGroup, { customerId }] = await Promise.all([
+    const [runnerGroup, { customerId, subscriptionId }] = await Promise.all([
       api.configureRunnerGroup(),
       api.grantProEntitlement(actor, {
         ...(options.orgId === STAFF_ORG_ID
@@ -347,6 +348,7 @@ export function createChatEventsFixture(context: TestContext) {
     return {
       actor,
       customerId,
+      subscriptionId,
       runnerGroup,
       providerId,
     };

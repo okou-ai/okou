@@ -3,7 +3,13 @@ import {
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
 import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
-import { PRESENTATION_PAYWALL_RUN_PARAM } from "@okouai/core/presentation-generation-instructions";
+import { command, computed } from "ccstate";
+import type { ChatEventSignals } from "./chat-event-signals.ts";
+import { i18n } from "../../i18n/index.ts";
+import {
+  FREE_PRESENTATION_SLIDE_LIMIT,
+  PRESENTATION_PAYWALL_RUN_PARAM,
+} from "@okouai/core/presentation-generation-instructions";
 import { uuid } from "zod";
 import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
@@ -14,6 +20,7 @@ export interface PlanUpgradeDescriptor {
 
 export interface PlanUpgradeSignals extends PlanUpgradeDescriptor {
   readonly open$: typeof openSettingsBillingPlansDialog$;
+  readonly presentation: ReturnType<typeof createPresentationActions> | null;
 }
 
 type PlanUpgradeCardSignalsRegistry = CardSignalsRegistry<
@@ -41,7 +48,41 @@ export function parsePlanUpgradeUrl({
   };
 }
 
-export function createPlanUpgradeCardSignalsRegistry(): PlanUpgradeCardSignalsRegistry {
+function createPresentationActions(events: ChatEventSignals, runId: string) {
+  const current$ = computed((get) => {
+    return (
+      get(events.latestRunId$) === runId &&
+      get(events.latestCompletedUserEventId$) !== null
+    );
+  });
+  const generate$ = command(async ({ get, set }, signal: AbortSignal) => {
+    if (!get(current$)) {
+      return;
+    }
+    const prompt = i18n.t(
+      ($) => {
+        return $.chat.billing.presentationPrompt;
+      },
+      { limit: FREE_PRESENTATION_SLIDE_LIMIT },
+    );
+    await set(
+      events.sendEvent$,
+      {
+        kind: "input",
+        delivery: "run",
+        prompt,
+        hasTextContent: true,
+        userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
+      },
+      signal,
+    );
+  });
+  return { current$, generate$ };
+}
+
+export function createPlanUpgradeCardSignalsRegistry(
+  events: ChatEventSignals,
+): PlanUpgradeCardSignalsRegistry {
   return createCardSignalsRegistry(
     (descriptor: PlanUpgradeDescriptor) => {
       return descriptor.presentationRunId ?? descriptor.href;
@@ -50,6 +91,9 @@ export function createPlanUpgradeCardSignalsRegistry(): PlanUpgradeCardSignalsRe
       return {
         ...descriptor,
         open$: openSettingsBillingPlansDialog$,
+        presentation: descriptor.presentationRunId
+          ? createPresentationActions(events, descriptor.presentationRunId)
+          : null,
       };
     },
   );
