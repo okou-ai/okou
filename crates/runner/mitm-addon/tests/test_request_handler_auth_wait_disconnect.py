@@ -61,9 +61,7 @@ _INTERRUPTIONS = (
 async def test_auth_wait_checks_request_identity_not_socket_lifetime(
     tmp_path, real_flow, mitm_ctx, monkeypatch, phase: str, interruption: str
 ) -> None:
-    registry_path = _write_github_firewall_registry(
-        tmp_path, sandbox_fields={"captureNetworkBodies": True}
-    )
+    registry_path = _write_github_firewall_registry(tmp_path)
     if interruption in {"public-lost-binding", "public-failed-acquisition"}:
         sandbox = json.loads(registry_path.read_text())["sandboxes"]["10.200.0.5"]
         sandbox["firewalls"][0]["firewall"]["apis"][0]["hostPolicy"] = {"kind": "publicDestination"}

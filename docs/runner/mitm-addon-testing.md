@@ -66,7 +66,7 @@ The test-only `zstandard` package supplies independent wire fixtures. Production
 uses the stdlib zstd API provided by the pinned runtime; installing the
 test codec does not establish standalone compatibility. Keep the verified
 packaged suite in the upgrade gate. Its compressed-response case checks original
-wire forwarding, decoded network-log capture and complete JSON usage through
+wire forwarding, content-free network logs and complete JSON usage through
 the actual frozen executable on both architectures.
 
 Packaged verification also acquires the released upstream `uv.lock` using
@@ -185,7 +185,7 @@ uv run --no-sync python -m pytest \
 
 These cases drive genuine addon hooks and mitmproxy HTTP streams, observe
 forwarded bytes before EOF and terminal network/usage records, and verify
-bounded retention and admission with capture on/off. They do not measure live
+bounded retention and admission. They do not measure live
 production proxy RSS.
 
 Header-auth failures must deliver their existing status/body before upload EOF
@@ -382,13 +382,13 @@ suites before committing the upgrade.
 | `test_mitmproxy_bodyless_response_framing.py`           | Bodyless local firewall and connector-diagnostic responses through the real mitmproxy state machine                  |
 | `test_mitmproxy_codex_catalog_framing.py`               | Codex model-catalog cache and response framing through the real mitmproxy state machine                              |
 | `test_mitmproxy_request_body_admission_framing.py`      | auth.base and AWS SigV4 request-body admission through the real mitmproxy state machine                              |
-| `test_mitmproxy_allowed_upload_streaming.py`            | Header-authorized upload forwarding, bounded body retention, byte accounting and capture privacy with capture on/off |
+| `test_mitmproxy_allowed_upload_streaming.py`            | Header-authorized upload forwarding, bounded body retention, byte accounting and log privacy                         |
 | `test_public_destination_body_admission.py`             | Deferred destination body framing, count/byte admission and response/error/cancellation release                      |
 | `test_mitmproxy_websocket_framing.py`                   | Decoded WebSocket message bounds through mitmproxy's state machine and real addon hook dispatch                      |
 | `test_request_handler_usage_tracking.py`                | Request-hook billable usage tracking lifecycle                                                                       |
-| `test_response_headers_handler.py`                      | Response-header hook stream setup                                                                                    |
+| `test_response_headers_handler.py`                      | Response-header hook, pass-through and byte counting                                                                 |
 | `test_response_handler_connector_diagnostics.py`        | Response-hook connector diagnostic replacement and streaming lifecycle                                               |
-| `test_response_handler_logging.py`                      | Response-hook network/proxy logging, size accounting, and body capture                                               |
+| `test_response_handler_logging.py`                      | Response-hook network/proxy logging, size accounting, and log privacy                                                |
 | `test_response_handler_auth_recovery.py`                | Response-hook 401 firewall-auth cache invalidation and refresh recovery                                              |
 | `test_response_handler_cleanup.py`                      | Response-hook terminal request/response stream-state cleanup                                                         |
 | `test_error_handler.py`                                 | Error hook logging and usage cleanup                                                                                 |
@@ -450,11 +450,6 @@ suites before committing the upgrade.
 | `test_auth_base_rewrite.py`                             | Rewrite URL, path, query, and auth-base URL validation cases                                                         |
 | `test_request_authority.py`                             | Trusted request authority success and URL reconstruction                                                             |
 | `test_request_authority_rejection.py`                   | Trusted request authority rejection matrices                                                                         |
-| `test_body_capture_decompression.py`                    | Capture-level body decompression integration                                                                         |
-| `test_body_capture_encoding.py`                         | Body capture text detection, encoding, and UTF-8 truncation helpers                                                  |
-| `test_body_capture_fields.py`                           | Ordinary request/response body capture fields                                                                        |
-| `test_body_capture_headers.py`                          | Captured network-log header sanitization                                                                             |
-| `test_body_capture_stream_buffer.py`                    | Body capture stream-buffer contracts                                                                                 |
 | `test_body_decoding.py`                                 | Shared body decoding, streaming decode, codec limits, and decompression errors                                       |
 | `test_zlib_decoding.py`                                 | Bounded complete-stream zlib traversal, member, tail, and output-limit contracts                                     |
 | `test_anthropic_messages.py`                            | Anthropic Messages SSE and JSON usage extraction                                                                     |
@@ -462,7 +457,6 @@ suites before committing the upgrade.
 | `test_openai_responses_event_json.py`                   | OpenAI Responses event JSON usage extraction and merge behavior                                                      |
 | `test_openai_responses_json.py`                         | OpenAI Responses non-SSE JSON usage extraction                                                                       |
 | `test_openai_responses_sse.py`                          | OpenAI Responses SSE usage extraction                                                                                |
-| `test_response_stream_buffering.py`                     | Response-stream callback byte counting and bounded capture-buffer retention                                          |
 | `test_response_encoding_inspection_risk.py`             | Response decoder admission and non-streamable encoding risk diagnostics                                              |
 | `test_x_response_parsers.py`                            | X connector NDJSON and JSON response parser state and finalization                                                   |
 | `test_model_provider_response_parser_setup.py`          | Model-provider JSON and SSE response parser selection, feeding, and finalization                                     |

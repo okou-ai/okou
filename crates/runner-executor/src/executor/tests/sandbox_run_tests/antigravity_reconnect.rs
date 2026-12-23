@@ -257,8 +257,7 @@ async fn antigravity_reconnect_requires_managed_auth_evidence() {
         entry[field] = value;
         cases.push(jsonl(&entry));
     }
-    cases.push(jsonl(&json!({"response_body": original})));
-    cases.push(serde_json::to_vec(&load_code_assist_reconnect()).unwrap());
+    cases.push(serde_json::to_vec(&original).unwrap());
     cases.push(b"malformed JSON\n".to_vec());
 
     for bytes in &cases {

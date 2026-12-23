@@ -17,8 +17,8 @@ entry points. The current suite covers:
   workflow files and personal instructions;
 - connector firewall placeholder and authentication behavior through the
   deployed preview API, runner, sandbox, and proxy.
-- raw network protocol, DNS, connector diagnostic, browser classification, and
-  opt-in body-capture telemetry through the deployed runner and public run API.
+- network protocol, DNS, connector diagnostic and browser metadata through
+  the deployed Runner and public Run API, with HTTP headers and bodies excluded.
 
 An E2E test must not call `/api/test/*`, mint a test-only API token, write the
 database directly, or use an internal fixture endpoint to construct or inspect
@@ -317,9 +317,9 @@ Context reads used solely to diagnose an already-failed probe remain single-shot
 and do not become successful-path prerequisites. Do not replay Runs or mutations,
 skip assertions, or increase test deadlines to accommodate optional snapshots.
 
-Body capture must be enabled on the individual chat run. Do not mutate the
-shared runner account's next-run capture preference: runner files execute in
-parallel, so user-scoped mutable preferences are not isolated between shards.
+Verify an HTTP request reached telemetry using its host, method and byte counts.
+Check that network rows omit request and response headers and bodies. Keep test
+markers synthetic and omit content from failure diagnostics.
 
 The workflow discovers the checked-in BATS files, weighs each file by its test
 count, and assigns whole files to at most twelve non-empty shards. New files are

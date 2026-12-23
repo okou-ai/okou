@@ -452,7 +452,6 @@ async def test_transparent_api_allow_reconnect_preserves_sni_and_host(
         sandbox_info=_sandbox_without_firewalls(
             tmp_path,
             sandbox_fields={
-                "captureNetworkBodies": True,
                 "okouToken": "vm0_sandbox_header.run.signed",
             },
         ),

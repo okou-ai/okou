@@ -55,20 +55,18 @@ class _ControlledHashes:
         return hash_request_body(body)
 
 
-@pytest.mark.parametrize("capture_body", [False, True])
 @pytest.mark.parametrize("failed_worker", [0, 3], ids=["first-worker", "partial-start"])
 async def test_worker_start_failures_release_bodies_and_recover(
     tmp_path,
     real_flow,
     headers,
     mitm_ctx,
-    capture_body: bool,
     failed_worker: int,
 ) -> None:
     loop = asyncio.get_running_loop()
     default_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="sigv4-test-default")
     loop.set_default_executor(default_executor)
-    registry_path = _write_aws_registry(tmp_path, capture_body=capture_body)
+    registry_path = _write_aws_registry(tmp_path)
     original_start = threading.Thread.start
     owned_threads: list[threading.Thread] = []
     executors: list[ThreadPoolExecutor] = []

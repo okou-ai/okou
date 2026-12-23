@@ -5928,12 +5928,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Disabled",
-          "enabled_one": "Enabled for the next {{count}} run",
-          "enabled_other": "Enabled for the next {{count}} runs",
-          "title": "Capture network bodies"
-        },
         "indexedDb": {
           "countExplanation": "Counts use read-only transactions and do not read record bodies.",
           "description": "Inspect record counts in the local IndexedDB chat cache.",

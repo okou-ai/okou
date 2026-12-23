@@ -6,8 +6,7 @@ The bucket name is written to ``usage_event.category`` and used by the
 server-side billing processor to look up ``unit_price`` in
 ``usage_pricing``.
 
-Body-dependent refinement is applied on top via
-:func:`refine_bucket_with_body` — currently used to drop
+The body refinement rule for tweet creation reduces
 ``content.create_with_url`` to ``content.create`` only when the POST
 /2/tweets body is valid plain text with neither a URL nor a rendered-link
 signal such as a quote reference, media attachment, card, or DM deep link.
@@ -98,7 +97,7 @@ from ...json_selective import json_nesting_within_limit
 from .x_tlds import IANA_TLDS
 
 
-class _BodyRefinementRule(NamedTuple):
+class BodyRefinementRule(NamedTuple):
     source_bucket: str
     method: str
     path: str
@@ -122,7 +121,6 @@ _PERMISSION_TO_BUCKET: dict[str, str] = {
     # — Writes that span multiple X buckets — default to the more
     # expensive variant so an unmapped path never under-charges —
     # tweet.write: Content: Create vs Content: Create (with URL).
-    # Distinguished by request body inspection in refine_bucket_with_body.
     # DELETE /2/tweets/{id} and DELETE /2/notes/{id} split off to
     # content.manage; retweet create/undo split off to
     # user_interaction.create / interaction.delete — see overrides.
@@ -550,8 +548,8 @@ def _tweet_create_body_is_plain_text_without_url(body: bytes | None) -> bool:
     return isinstance(text, str) and not _tweet_text_likely_contains_url(text)
 
 
-_BODY_REFINEMENT_RULES: tuple[_BodyRefinementRule, ...] = (
-    _BodyRefinementRule(
+_BODY_REFINEMENT_RULES: tuple[BodyRefinementRule, ...] = (
+    BodyRefinementRule(
         source_bucket="content.create_with_url",
         method="POST",
         path="/2/tweets",
@@ -561,28 +559,9 @@ _BODY_REFINEMENT_RULES: tuple[_BodyRefinementRule, ...] = (
 )
 
 
-def bucket_needs_body_refinement(bucket: str, method: str, path: str) -> bool:
-    """Return True when request body inspection can refine this bucket."""
-    return any(
-        bucket == rule.source_bucket and method == rule.method and path == rule.path
-        for rule in _BODY_REFINEMENT_RULES
-    )
-
-
-def refine_bucket_with_body(bucket: str, method: str, path: str, body: bytes | None) -> str:
-    """Refine a bucket using the request body, when the body carries
-    billing-relevant signal.
-
-    Current behaviour: for ``POST /2/tweets`` classified as
-    ``content.create_with_url``, drop to ``content.create`` when the
-    tweet body is plain text with no URL and no rendered link signal
-    such as a quote reference, media attachment, card, or DM deep link.
-    All parse failures or ambiguity → stay on the more expensive bucket,
-    matching the "never under-charge" rule.
-    """
+def body_refinement_rule(bucket: str, method: str, path: str) -> BodyRefinementRule | None:
+    """Select the price rule before inspecting any request bytes."""
     for rule in _BODY_REFINEMENT_RULES:
-        if bucket != rule.source_bucket or method != rule.method or path != rule.path:
-            continue
-        if rule.matches_body(body):
-            return rule.target_bucket
-    return bucket
+        if bucket == rule.source_bucket and method == rule.method and path == rule.path:
+            return rule
+    return None

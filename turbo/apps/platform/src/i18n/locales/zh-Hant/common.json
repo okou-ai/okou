@@ -5899,12 +5899,6 @@
         "sectionTitle": "聊天"
       },
       "debug": {
-        "capture": {
-          "disabled": "已關閉",
-          "enabled_one": "已對接下來 {{count}} 次執行啟用",
-          "enabled_other": "已對接下來 {{count}} 次執行啟用",
-          "title": "抓取網路請求內容"
-        },
         "indexedDb": {
           "countExplanation": "計數使用只讀事務，不會讀取記錄內容。",
           "description": "檢視本機 IndexedDB 聊天快取中的記錄數量。",

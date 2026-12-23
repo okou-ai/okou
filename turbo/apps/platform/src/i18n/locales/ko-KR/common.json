@@ -5899,12 +5899,6 @@
         "sectionTitle": "채팅"
       },
       "debug": {
-        "capture": {
-          "disabled": "비활성화됨",
-          "enabled_one": "다음 {{count}}회 실행 동안 활성화됨",
-          "enabled_other": "다음 {{count}}회 실행 동안 활성화됨",
-          "title": "네트워크 본문 캡처"
-        },
         "indexedDb": {
           "countExplanation": "읽기 전용 트랜잭션으로 개수를 집계하며 레코드 본문은 읽지 않습니다.",
           "description": "로컬 IndexedDB 채팅 캐시의 레코드 수를 확인합니다.",

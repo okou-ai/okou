@@ -563,7 +563,6 @@ async def test_requestheaders_and_request_share_snapshot_auth_identity(
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     streamed_flow = real_flow(
         with_response=False,
@@ -690,7 +689,6 @@ async def test_registry_reload_reuses_unchanged_firewall_auth_identity(
         await mitm_addon.request(flows[0])
         _write_github_firewall_registry(
             tmp_path,
-            sandbox_fields={"captureNetworkBodies": False},
         )
         await mitm_addon.request(flows[1])
 
@@ -740,7 +738,6 @@ async def test_registry_reload_coalesces_unchanged_in_flight_firewall_auth(
             await asyncio.wait_for(auth_fetch_started.wait(), timeout=1)
             _write_github_firewall_registry(
                 tmp_path,
-                sandbox_fields={"captureNetworkBodies": False},
             )
             requests[1] = asyncio.create_task(mitm_addon.request(flows[1]))
             release_auth_fetch.set()

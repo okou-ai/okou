@@ -74,7 +74,6 @@ fn complete_publication_preserves_canonical_execution_inputs() {
             .as_deref(),
         Some("fixture-user-id")
     );
-    assert_eq!(context.capture_network_bodies, Some(true));
     assert_eq!(context.user_timezone.as_deref(), Some("UTC"));
     assert_eq!(
         context.network_policies.as_ref().unwrap()["model-provider:fixture"].unknown_policy,

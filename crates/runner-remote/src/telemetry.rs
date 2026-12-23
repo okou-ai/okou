@@ -33,7 +33,6 @@ struct Job {
     user: String,
     framework: String,
     subscription: Option<String>,
-    capture: bool,
 }
 
 struct Assignment {

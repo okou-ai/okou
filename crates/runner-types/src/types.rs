@@ -148,8 +148,6 @@ pub struct ExecutionContext {
     pub is_first_run: Option<bool>,
     #[serde(default)]
     pub user_timezone: Option<String>,
-    #[serde(default)]
-    pub capture_network_bodies: Option<bool>,
     /// Static per-run debug-streaming flag captured by the API at launch.
     pub debug_run: bool,
     /// Static external channel typing heartbeat configuration derived at launch.

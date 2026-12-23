@@ -5899,12 +5899,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Dinonaktifkan",
-          "enabled_one": "Diaktifkan untuk {{count}} eksekusi berikutnya",
-          "enabled_other": "Diaktifkan untuk {{count}} eksekusi berikutnya",
-          "title": "Tangkap body jaringan"
-        },
         "indexedDb": {
           "countExplanation": "Penghitungan menggunakan transaksi hanya-baca dan tidak membaca isi rekaman.",
           "description": "Periksa jumlah rekaman dalam cache chat lokal IndexedDB.",

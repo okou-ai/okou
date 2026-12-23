@@ -141,13 +141,12 @@ def write_shared_base_diagnostic_catalog(
     write_connector_diagnostic_catalog_cache(tmp_path, firewalls=firewalls)
 
 
-def write_connector_diagnostic_capture_registry(tmp_path: Path) -> Path:
+def write_connector_diagnostic_registry(tmp_path: Path) -> Path:
     write_connector_diagnostic_catalog_cache(tmp_path)
     return _write_registry(
         tmp_path,
         sandbox_info=_sandbox_without_firewalls(
             tmp_path,
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
 

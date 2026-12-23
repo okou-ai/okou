@@ -318,8 +318,7 @@ const spendCredentials$ = walletRoute(
         get(credentialsParams$).id,
         signal,
       );
-      // Deliver a file: the Runner omits binary download bodies from network logs,
-      // including when diagnostic body capture is enabled. Never serve this as JSON.
+      // Deliver credentials as a binary download. Never serve this as JSON.
       return new Response(JSON.stringify(value), {
         headers: {
           "Content-Type": "application/octet-stream",
