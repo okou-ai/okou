@@ -9,12 +9,9 @@ import type {
   MailDraftBatchCardPreview,
   MailDraftBatchSignals,
 } from "../../signals/chat-page/mail-draft-batch.ts";
-import {
-  activePanelMailDraftBatch$,
-  openThreadMailBatch$,
-} from "../../signals/chat-page/panel-coordinator.ts";
+import { openThreadMailBatch$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { detach, Reason } from "../../signals/utils.ts";
+import { threadMailLocation$ } from "../../signals/chat-page/thread-mail-location.ts";
 
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
@@ -219,7 +216,11 @@ function MailDraftBatchCardContent({
 }) {
   const open = useSet(openThreadMailBatch$);
   const signal = useGet(pageSignal$);
-  const selected = useGet(activePanelMailDraftBatch$) === signals;
+  const location = useGet(threadMailLocation$);
+  const selected =
+    location?.view === "batch" &&
+    location.threadId === signals.threadId &&
+    location.batchId === signals.batchId;
   const {
     reviewLabel,
     title,
@@ -237,7 +238,7 @@ function MailDraftBatchCardContent({
       aria-label={reviewLabel}
       aria-description={[title, description, badge].filter(Boolean).join(" · ")}
       onClick={() => {
-        detach(open(signals, signal), Reason.DomCallback);
+        open(signals.threadId, signals.batchId, signal);
       }}
       className={cn(
         "flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] border bg-card px-4 py-3 text-left transition-colors enabled:hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",

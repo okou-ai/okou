@@ -160,7 +160,7 @@ export function ProjectGitAction({
     if (pressed && !mobile) {
       close();
     } else if (project) {
-      open(project.id, thread);
+      open(project.id, thread.threadId);
     }
   }
   return mobile ? (

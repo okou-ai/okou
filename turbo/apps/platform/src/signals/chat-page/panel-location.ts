@@ -1,14 +1,10 @@
-import { syncGitDetail$ } from "../projects/project-git-review.ts";
 import { command, computed } from "ccstate";
 import {
   hash$,
   historyState$,
-  pathParams$,
   searchParams$,
   updateSearchParams$,
 } from "../route.ts";
-import { resetSignal } from "../utils.ts";
-import { syncVisibleGitFolders$ } from "../projects/project-git.ts";
 
 const THREAD_MAIL_SEARCH_PARAMS = [
   "mailThread",
@@ -80,9 +76,6 @@ export const sideChatId$ = computed((get) => {
   return sideChatId(get(searchParams$));
 });
 
-// A thread-backed tool can retain its origin until the tool closes.
-// Git is project-owned and never needs the secondary transcript.
-export const resetPanelThread$ = resetSignal();
 export const commitPanel$ = command(({ get, set }, next: URLSearchParams) => {
   const params = get(searchParams$);
   if (
@@ -92,13 +85,7 @@ export const commitPanel$ = command(({ get, set }, next: URLSearchParams) => {
   ) {
     return;
   }
-  const owner = next.get("threadId") ?? next.get("mailThread");
-  if (!owner || owner === get(pathParams$)?.threadId) {
-    set(resetPanelThread$);
-  }
   set(updateSearchParams$, next, get(historyState$), get(hash$));
-  set(syncGitDetail$);
-  set(syncVisibleGitFolders$);
 });
 
 export const changePanel$ = command(

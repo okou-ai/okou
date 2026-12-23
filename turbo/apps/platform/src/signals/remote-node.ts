@@ -10,7 +10,7 @@ import {
   historyState$,
   hash$,
 } from "./route.ts";
-import { onRef } from "./utils.ts";
+import { pageVersion$ } from "./page-signal.ts";
 
 export const remotePanel$ = computed((get): RemotePanelTarget | null => {
   const params = get(searchParams$);
@@ -105,34 +105,12 @@ function createNodePanel(connectionId: string) {
 
 export type NodeSidebarSignals = ReturnType<typeof createNodePanel>;
 
-// A slot can outlive many visits to the same computer. Each mounted sidebar
-// owns one panel graph, including all three tabs and their session preferences.
-export function createNodeSidebar() {
-  const mounted$ = state<string | null>(null);
-  const panel$ = computed((get) => {
-    const mounted = get(mounted$);
-    return mounted ? createNodePanel(mounted) : null;
-  });
-  const mount$ = onRef(
-    command(({ get, set }, host: HTMLElement, signal: AbortSignal) => {
-      const target = get(remotePanel$);
-      if (!target || host.dataset.connectionId !== target.connectionId) {
-        return;
-      }
-      set(mounted$, target.connectionId);
-      signal.addEventListener(
-        "abort",
-        () => {
-          set(mounted$, null);
-          get(panel$);
-        },
-        { once: true },
-      );
-    }),
-  );
-  return { panel$, mount$ };
-}
-
-export type NodeSidebarSlot = ReturnType<typeof createNodeSidebar>;
-export const directoryNode = createNodeSidebar();
-export const workspaceNode = createNodeSidebar();
+// The three device tabs share one connection for the selected computer.
+const selectedConnectionId$ = computed((get) => {
+  return get(remotePanel$)?.connectionId;
+});
+export const nodePanel$ = computed((get) => {
+  get(pageVersion$);
+  const id = get(selectedConnectionId$);
+  return id ? createNodePanel(id) : null;
+});

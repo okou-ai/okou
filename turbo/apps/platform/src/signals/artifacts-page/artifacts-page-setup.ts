@@ -16,15 +16,11 @@ import {
   cancelArtifactCatalogQuery$,
   initializeArtifactCatalogQueryFromRoute$,
   loadThroughArtifactCatalog$,
-  openArtifact$,
   prepareArtifactCatalogPreviewHistory$,
   reloadArtifactCatalog$,
 } from "./artifact-catalog-signals.ts";
 
-import {
-  artifactIdFromCatalogSearchParams,
-  libraryArtifactId$,
-} from "./artifact-location.ts";
+import { artifactIdFromCatalogSearchParams } from "./artifact-location.ts";
 import { artifactCatalogSidebar } from "./artifact-catalog-instance.ts";
 
 const onArtifactsChanged$ = command(async ({ set }, signal: AbortSignal) => {
@@ -33,16 +29,6 @@ const onArtifactsChanged$ = command(async ({ set }, signal: AbortSignal) => {
   return false;
 });
 
-export const restoreArtifactPanel$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const id = get(libraryArtifactId$);
-    if (id) {
-      await set(openArtifact$, id, signal);
-    } else {
-      set(artifactCatalogSidebar.close$);
-    }
-  },
-);
 export const setupArtifactsPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     set(artifactCatalogSidebar.close$);
@@ -98,9 +84,6 @@ export const setupArtifactsPage$ = command(
     );
     await set(hideAppSkeleton$, signal);
 
-    if (artifactId) {
-      await set(openArtifact$, artifactId, signal);
-    }
     if (scrollToArtifactId) {
       await set(loadThroughArtifactCatalog$, scrollToArtifactId, signal);
     }

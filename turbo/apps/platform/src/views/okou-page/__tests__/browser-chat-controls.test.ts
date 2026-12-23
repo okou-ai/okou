@@ -1,3 +1,4 @@
+import { RUN_THREAD_ID } from "./chat-capability-test-helpers.ts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
@@ -364,6 +365,14 @@ test("chat-navigation-browser-002 Reopening the previously started Browser reche
     ).toBeNull();
   });
   click(open);
+  await screen.findByText("Cloud browser is not enabled for this chat");
+  expect(
+    screen.queryByRole("textbox", { name: "Remote browser input" }),
+  ).toBeNull();
+  // The summary card learns the changed authorization independently.
+  context.mocks.ably.trigger("browserSessionChanged", {
+    threadId: RUN_THREAD_ID,
+  });
   await waitFor(() => {
     return expect(
       screen.getAllByText("Cloud browser is not enabled for this chat"),

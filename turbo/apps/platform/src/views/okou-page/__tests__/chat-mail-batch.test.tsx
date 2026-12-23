@@ -67,6 +67,13 @@ import {
 const context = testContext();
 const { installCapabilityChat } = createChatCapabilityHelpers(context);
 
+function notifyDraftChanged(id: string) {
+  context.mocks.ably.triggerOnChannel(
+    `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`,
+    mailDraftChangedEvent(id),
+  );
+}
+
 async function openBatch(card?: HTMLElement): Promise<HTMLElement> {
   const shell =
     card ?? (await screen.findByTestId("mail-draft-batch-card-shell"));
@@ -207,6 +214,7 @@ test("One batch card opens the existing sidebar, expands without sending, and se
   await waitFor(() => {
     expect(confirmation).not.toBeInTheDocument();
   });
+  notifyDraftChanged(second);
   await within(card).findByText("2 emails · 1 sent");
   await within(card).findByText("1 draft");
   expect(mailbox.sends).toStrictEqual([second]);
@@ -365,8 +373,9 @@ test("The chat card uses a fresher batch status when a message was sent after it
   await within(card).findByText("Draft");
   const panel = await openBatch(card);
   await within(panel).findByText("Proposal 2");
+  notifyDraftChanged(second);
   await within(card).findByText("2 emails · 1 sent");
-  expect(mailbox.batchReads).toHaveLength(2);
+  expect(mailbox.batchReads).toHaveLength(4);
   expect(mailbox.sends).toStrictEqual([]);
 });
 
@@ -488,9 +497,10 @@ test("The review shows stored counts and resolved rows in batch order while the 
   expect(
     within(batchRow(panel, third)).getByRole("checkbox"),
   ).not.toBeChecked();
+  notifyDraftChanged(first);
   await within(card).findByText("3 emails · 2 sent");
   await waitFor(() => {
-    return expect(mailbox.batchReads).toHaveLength(2);
+    return expect(mailbox.batchReads).toHaveLength(4);
   });
   expect(reads).toHaveLength(3);
   expect(mailbox.sends).toStrictEqual([]);
@@ -984,7 +994,7 @@ test("A partial send keeps an uncertain sending outcome unknown across close, re
   expect(mailbox.sends).toStrictEqual([first, uncertain, remaining]);
 });
 
-test("A sent member is shared by the batch and the existing single email card and sidebar", async () => {
+test("A credential notice updates the single email card after a send in the independent batch panel", async () => {
   const id = batchMailId(1);
   const mailbox = installBatchMailApi(context, [
     [id, batchGmailDraft(1)],
@@ -1012,6 +1022,7 @@ test("A sent member is shared by the batch and the existing single email card an
 
   await findBatchStatus(panel, id, "Sent");
   await closeBatch(panel);
+  notifyDraftChanged(id);
   click(await findMailButton("Open sent email: Proposal 1"));
 
   const single = await screen.findByTestId("mail-draft-sidebar");
@@ -1224,7 +1235,9 @@ test.each([
     const requested = context.mocks.deferred<void>();
     const release = context.mocks.deferred<void>();
     context.mocks.api(mailContract.getBatch, async ({ respond }) => {
-      requested.resolve();
+      if (!requested.settled()) {
+        requested.resolve();
+      }
       await release.promise;
       return status === 200
         ? respond(200, {

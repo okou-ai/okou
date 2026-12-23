@@ -4,15 +4,8 @@ import {
   historyState$,
   hash$,
 } from "../route.ts";
-import { pageSignal$ } from "../page-signal.ts";
-import {
-  gitReaders$,
-  gitProjectId$,
-  folderKey,
-  type GitStatus,
-  type Reader,
-} from "./project-git.ts";
-import { projects$ } from "./projects.ts";
+
+import { gitPanelReader$, type GitStatus, type Reader } from "./project-git.ts";
 
 import { command, computed, state } from "ccstate";
 import { parsePatch } from "diff";
@@ -59,13 +52,13 @@ export const gitSelection$ = computed((get): FileChoice | null => {
 const resetFile$ = resetSignal();
 type ReadFile = (reader: Reader, path: string) => Promise<unknown>;
 const readFile$ = state<ReadFile | null>(null);
-export const syncGitDetail$ = command(({ get, set }) => {
+export const syncGitDetail$ = command(({ get, set }, parent: AbortSignal) => {
   if (get(searchParams$).get("panel") !== "git" || !get(gitSelection$)) {
     set(resetFile$);
     set(readFile$, null);
     return;
   }
-  const signal = set(resetFile$, get(pageSignal$));
+  const signal = set(resetFile$, parent);
   set(readFile$, () => {
     return (reader: Reader, path: string) => {
       return reader.fileRequest(path, signal);
@@ -79,19 +72,9 @@ export const selectGitFile$ = command(({ get, set }, choice: FileChoice) => {
   params.set("gitKind", choice.kind);
   params.set("gitView", choice.raw ? "file" : "diff");
   set(replaceSearchParams$, params, get(historyState$), get(hash$));
-  set(syncGitDetail$);
-});
-const reader$ = computed((get) => {
-  const id = get(gitProjectId$);
-  const project = get(projects$).find((p) => {
-    return p.id === id;
-  });
-  return project?.connectionId && project.path
-    ? get(gitReaders$).get(folderKey(project))
-    : undefined;
 });
 export const gitDetail$ = computed(async (get) => {
-  const reader = get(reader$);
+  const reader = get(gitPanelReader$);
   const choice = get(gitSelection$);
   const read = get(readFile$);
   if (!reader || !choice || !read) {

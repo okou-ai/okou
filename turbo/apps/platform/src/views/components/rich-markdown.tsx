@@ -310,7 +310,7 @@ function MailDraftBatchLink({
           return;
         }
         event.preventDefault();
-        detach(open(card.signals, pageSignal), Reason.DomCallback);
+        open(card.signals.threadId, card.signals.batchId, pageSignal);
       }}
     />
   );
@@ -379,7 +379,7 @@ function MediaLink({
             !shouldUseNativeAnchorNavigation(event)
           ) {
             event.preventDefault();
-            openMailDraft(card.signals);
+            openMailDraft(card.signals.threadId, card.signals.mailDraftId);
           }
         }}
       >

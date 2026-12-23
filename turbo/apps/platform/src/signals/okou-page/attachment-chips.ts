@@ -237,10 +237,7 @@ const publishLightbox$ = command(
       thread
         ? {
             ...entry,
-            artifactReads: set(
-              thread.panel.artifactDetails.register$,
-              entry.url,
-            ),
+            artifactReads: set(thread.cardArtifactDetails.register$, entry.url),
           }
         : entry,
     );
@@ -336,10 +333,6 @@ function attachmentSidebarRef(
     groupId: value.groupId,
     filename: value.filename ?? attachment.filename,
     ...(contentType ? { contentType } : {}),
-    // The caller's preview content rides along, so the sidebar reuses the
-    // already-fetched text instead of fetching its own copy.
-    ...(value.text$ ? { text$: value.text$ } : {}),
-    ...(value.preview ? { preview: value.preview } : {}),
     ...share,
   };
 }

@@ -56,7 +56,7 @@ function messageArtifactRequests(threadId: string, signal: AbortSignal) {
   };
 }
 
-/** Cards, a sidebar and the lightbox in a chat share the same per-link read. */
+/** Each owner deduplicates its own per-link reads. */
 export function createMessageArtifactDetails(threadId: string) {
   const requests$ = state<ReturnType<typeof messageArtifactRequests> | null>(
     null,

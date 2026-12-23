@@ -47,10 +47,7 @@ import {
   setupFeishuSetupPage$,
 } from "./okou-page/feishu-settings-page.ts";
 import { setupFeishuOAuthCallbackPage$ } from "./okou-page/feishu-oauth-callback-page.ts";
-import {
-  setupArtifactsPage$,
-  restoreArtifactPanel$,
-} from "./artifacts-page/artifacts-page-setup.ts";
+import { setupArtifactsPage$ } from "./artifacts-page/artifacts-page-setup.ts";
 import { setupWorkflowsPage$ } from "./workflows-page/workflows-page-setup.ts";
 import { setupWorkflowDetailPage$ } from "./workflows-page/workflow-detail-page-setup.ts";
 import { setupWorksPage$ } from "./works-page/works-page-setup.ts";
@@ -83,7 +80,7 @@ import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page
 import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
 import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
 import { PANEL_SEARCH_PARAMS } from "./chat-page/panel-location.ts";
-import { restorePanelHistory$ } from "./chat-page/restore-panel.ts";
+import { setupPanel$ } from "./chat-page/setup-panel.ts";
 import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
 import { setupDirectedConnectPage$ } from "./connectors-page/directed-connect-page-setup.ts";
@@ -251,14 +248,14 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.project,
     inPlaceSearchParams: PANEL_SEARCH_PARAMS,
-    restoreSearch$: restorePanelHistory$,
+    setupPanel$,
     setup: setupAuthSidebarPageWrapper(setupProjectPage$),
   },
   // --- New routes ---
   {
     path: ROUTES.chat,
     inPlaceSearchParams: PANEL_SEARCH_PARAMS,
-    restoreSearch$: restorePanelHistory$,
+    setupPanel$,
     setup: setupAuthSidebarPageWrapper(setupChatPage$),
   },
   {
@@ -351,11 +348,13 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.computers,
+    setupPanel$,
     inPlaceSearchParams: PANEL_SEARCH_PARAMS,
     setup: setupAuthSidebarPageWrapper(setupComputersPage$),
   },
   {
     path: ROUTES.connectors,
+    setupPanel$,
     inPlaceSearchParams: PANEL_SEARCH_PARAMS,
     setup: setupAuthSidebarPageWrapper(setupConnectorsPage$),
   },
@@ -407,7 +406,7 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.artifacts,
     inPlaceSearchParams: PANEL_SEARCH_PARAMS,
-    restoreSearch$: restoreArtifactPanel$,
+    setupPanel$,
     setup: setupAuthSidebarPageWrapper(setupArtifactsPage$),
   },
   {
@@ -546,7 +545,7 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.home,
     inPlaceSearchParams: PANEL_SEARCH_PARAMS,
-    restoreSearch$: restorePanelHistory$,
+    setupPanel$,
     setup: setupAuthPageWrapper(setupHomeChatPage$),
   },
 

@@ -788,26 +788,6 @@ export function createThreadMailSignals(
       );
     });
   });
-  const prepareDraft$ = command(
-    ({ set }, mailDraftId: string, signal: AbortSignal) => {
-      const href = `/mail/drafts/${mailDraftId}`;
-      set(registry.register$, {
-        mailDraftId,
-        href,
-        originalUrl: new URL(href, window.location.origin).href,
-      });
-      // A draft opened from the list may be outside the prepared transcript.
-      set(registry.subscribe$, signal);
-    },
-  );
-  const prepareLocation$ = command(({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const current = get(threadMailLocation$);
-    if (current?.threadId !== threadId || current.view !== "detail") {
-      return;
-    }
-    set(prepareDraft$, current.mailDraftId, signal);
-  });
   const filteredDrafts$ = computed(async (get) => {
     return (await get(filtered$)).filter(isReadyMail);
   });
@@ -846,8 +826,7 @@ export function createThreadMailSignals(
         );
       }),
     ),
-    prepareDraft$,
-    prepareLocation$,
+
     refresh$,
     filtered$,
     filteredDrafts$,
@@ -864,11 +843,6 @@ export function createThreadMailSignals(
       return get(result$);
     }),
     listRef$: createMailListRef(),
-    backLinkRef$: onRef(
-      command((_context, element: HTMLAnchorElement, _signal: AbortSignal) => {
-        element.focus({ preventScroll: true });
-      }),
-    ),
   };
 }
 

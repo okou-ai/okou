@@ -8,7 +8,7 @@ import {
   resolveAppAuthUrl,
 } from "./auth.ts";
 import { hash, pathname, pushState, replaceState, search } from "./location.ts";
-import { pageSignal$, setPageSignal$ } from "./page-signal.ts";
+import { pageSignal$, pageVersion$, setPageSignal$ } from "./page-signal.ts";
 import { rootSignal$ } from "./root-signal.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
 import { detach, onDomEventFn, Reason, resetSignal } from "./utils.ts";
@@ -60,6 +60,7 @@ export const updateSearchParams$ = command(
     set(reloadPathname$, (x) => {
       return x + 1;
     });
+    set(syncRoutePanel$);
   },
 );
 
@@ -80,6 +81,7 @@ export const replaceSearchParams$ = command(
     set(reloadPathname$, (x) => {
       return x + 1;
     });
+    set(syncRoutePanel$);
   },
 );
 
@@ -106,7 +108,7 @@ interface Route {
   analytics?: boolean;
   /** Query changes the mounted page owns without replacing its lifetime. */
   inPlaceSearchParams?: readonly string[];
-  restoreSearch$?: Command<Promise<void>, [AbortSignal]>;
+  setupPanel$?: Command<void, [AbortSignal]>;
 }
 
 function isInPlaceSearchChange(
@@ -165,6 +167,14 @@ export const pathParams$ = computed((get) => {
   return result ? result.params : undefined;
 });
 
+// All in-place navigations, including direct search writes and popstate,
+// go through the same panel lifecycle without restarting the page.
+export const syncRoutePanel$ = command(({ get, set }) => {
+  const setup = get(currentRoute$)?.setupPanel$;
+  if (setup && get(pageVersion$) > 0) {
+    set(setup, get(pageSignal$));
+  }
+});
 const resetRouteSignal$ = resetSignal();
 
 const loadRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -356,8 +366,8 @@ export const initRoutes$ = command(
         set(navigateToDefaultWhenInvalid$);
         if (!inPlace) {
           await set(loadRoute$, signal);
-        } else if (route.restoreSearch$) {
-          await set(route.restoreSearch$, get(pageSignal$));
+        } else if (route.setupPanel$) {
+          set(syncRoutePanel$);
         }
         if (transition) {
           recordRouteTransition(transition, "navigation_completed", signal);
@@ -417,9 +427,6 @@ const navigate$ = command(
         get(historyState$),
         get(hash$),
       );
-      if (current.restoreSearch$) {
-        await set(current.restoreSearch$, get(pageSignal$));
-      }
       signal.throwIfAborted();
       return;
     }
@@ -528,6 +535,8 @@ export const setupPageWrapper = (
   return command(async ({ set }, signal: AbortSignal) => {
     set(setPageSignal$, signal);
     await set(fn, signal);
+    signal.throwIfAborted();
+    set(syncRoutePanel$);
   });
 };
 

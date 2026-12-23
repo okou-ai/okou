@@ -1,3 +1,4 @@
+import { mailPanelTarget$ } from "../../signals/chat-page/mail-panel.ts";
 import { GmailSendReview } from "./gmail-send-review.tsx";
 import type { ThreadMailSummary } from "@okouai/api-contracts/contracts/mail";
 import {
@@ -51,7 +52,7 @@ export function ThreadMailLink({
   className,
   ...props
 }: Omit<ComponentProps<"a">, "href" | "onClick"> & {
-  readonly thread: ChatPanelSignals;
+  readonly thread: { threadId: string };
   readonly destination: ThreadMailDestination;
   readonly disabled?: boolean;
 }) {
@@ -82,7 +83,7 @@ export function ThreadMailLink({
           // Only plain activation updates this page; modified links retain
           // their native destination and browsing context.
           event.preventDefault();
-          detach(navigate(thread, destination, signal), Reason.DomCallback);
+          navigate(thread.threadId, destination, signal);
         }
       }}
     />
@@ -121,7 +122,7 @@ function ThreadMailButtonInner({
   const open = useGet(thread.mail.open$);
   const openList = useSet(openThreadMailList$);
   const close = useSet(thread.mail.close$);
-  const target = useGet(thread.panel.target$);
+  const target = useGet(mailPanelTarget$);
   const pending = useGet(thread.mail.pending$);
   return (
     <>

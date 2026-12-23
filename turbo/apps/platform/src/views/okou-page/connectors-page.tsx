@@ -2,7 +2,7 @@ import { ComputersDirectory } from "./computers-directory.tsx";
 
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { SplitPane } from "./page-frame.tsx";
-import { directoryNode, remotePanel$ } from "../../signals/remote-node.ts";
+import { remotePanel$ } from "../../signals/remote-node.ts";
 import {
   closeRemotePanel$,
   standaloneDesktopId$,
@@ -943,7 +943,7 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
               <RemoteNodeSidebar
                 key={panel.connectionId}
                 connectionId={panel.connectionId}
-                slot={directoryNode}
+
                 onClose={close}
               />
             ) : null,

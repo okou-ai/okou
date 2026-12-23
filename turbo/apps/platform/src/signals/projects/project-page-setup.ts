@@ -1,4 +1,3 @@
-import { restorePanel$ } from "../chat-page/restore-panel.ts";
 import { setupAmbientClips$ } from "../okou-page/website-motion-preview.ts";
 import { detachedNavigateTo$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
@@ -40,7 +39,6 @@ export const setupProjectPage$ = command(
     set(resetChatPageModelSelection$);
     set(updatePage$, createElement(HomeChatPage, { project: true }), "chat");
     set(setupProjectPageKeyboardShortcuts$, projectId, signal);
-    await set(restorePanel$, true, signal);
     signal.throwIfAborted();
     await set(hideAppSkeleton$, signal);
     signal.throwIfAborted();

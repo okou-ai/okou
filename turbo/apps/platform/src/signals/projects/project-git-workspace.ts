@@ -1,18 +1,9 @@
 import { computed, command } from "ccstate";
 import type { Project } from "@okouai/api-contracts/validators/projects";
-import {
-  bindGitWorkspace$,
-  gitProjectId$,
-  folderKey,
-  type Folder,
-} from "./project-git.ts";
+import { bindGitWorkspace$, folderKey, type Folder } from "./project-git.ts";
 import { projects$ } from "./projects.ts";
 
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
-import {
-  currentLeftThread$,
-  currentRightThread$,
-} from "../chat-page/chat-thread-pane-state.ts";
 import { threeColumnSidebarChatThreadScrollSignals } from "../chat-page/sidebar-chat-thread-scroll.ts";
 import { pwaChatThreadScrollSignals$ } from "../okou-page/pwa-chat-list.ts";
 
@@ -54,17 +45,6 @@ const visibleGitFolders$ = computed(async (get) => {
       });
     }
   };
-  const projectId = get(gitProjectId$);
-  if (projectId) {
-    add(byId.get(projectId));
-  }
-  const threads = get(threadProjects$);
-  for (const thread of [get(currentLeftThread$), get(currentRightThread$)]) {
-    if (thread) {
-      add(threads.get(thread.threadId));
-    }
-  }
-
   const windows = await Promise.all([
     get(threeColumnSidebarChatThreadScrollSignals.visibleProjects$),
     get(get(pwaChatThreadScrollSignals$).visibleProjects$),

@@ -294,7 +294,6 @@ function moveArtifactFocus(event: KeyboardEvent<HTMLElement>) {
 function useArtifactPreview(artifact: CatalogArtifact) {
   const { t } = useTranslation();
   const openArtifact = useSet(openArtifactFromTrigger$);
-  const signal = useGet(pageSignal$);
   return {
     label: t(
       ($) => {
@@ -303,11 +302,7 @@ function useArtifactPreview(artifact: CatalogArtifact) {
       { title: artifact.title },
     ),
     open: (trigger: HTMLElement) => {
-      detach(
-        openArtifact(artifact.id, trigger, signal),
-        Reason.DomCallback,
-        "open library artifact",
-      );
+      openArtifact(artifact.id, trigger);
     },
   };
 }

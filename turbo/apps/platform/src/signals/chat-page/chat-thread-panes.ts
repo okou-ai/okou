@@ -1,10 +1,10 @@
 import { restoreThreadTool$ } from "./restore-thread-tool.ts";
-import { syncVisibleGitFolders$ } from "../projects/project-git.ts";
+
 import { command, computed, state, type Command } from "ccstate";
 
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { logger } from "../log.ts";
-import { changePanel$, resetPanelThread$ } from "./panel-location.ts";
+import { changePanel$ } from "./panel-location.ts";
 import {
   createChatPanelSignals,
   ensureThreadDraft$,
@@ -86,19 +86,17 @@ function createChatThreadPaneSignals(
         throw new Error("chat pane did not derive its panel");
       }
       set(setPane$, { kind: "thread", thread });
-      set(syncVisibleGitFolders$);
+
       return thread;
     },
   );
   const loadNotFound$ = command(({ set }, threadId: string): void => {
     set(internalThread$, null);
     set(setPane$, { kind: "not-found", threadId });
-    set(syncVisibleGitFolders$);
   });
   const clear$ = command(({ set }): void => {
     set(internalThread$, null);
     set(setPane$, null);
-    set(syncVisibleGitFolders$);
   });
   return {
     loadThread$,
@@ -125,25 +123,10 @@ export const clearChatThreadPanes$ = command(({ set }) => {
 });
 
 export const clearPanelThread$ = command(({ set }) => {
-  set(resetPanelThread$);
   set(rightPane.clear$);
 });
 export const unloadRightThread$ = command(({ set }) => {
   set(changePanel$, null);
-});
-
-export const startPanelThread$ = command(({ set }, parent: AbortSignal) => {
-  const signal = set(resetPanelThread$, parent);
-  signal.addEventListener(
-    "abort",
-    () => {
-      if (!parent.aborted) {
-        set(rightPane.clear$);
-      }
-    },
-    { once: true },
-  );
-  return signal;
 });
 
 const resolvePaneThread$ = command(
@@ -191,7 +174,7 @@ const setupPaneThread$ = command(
       threadId,
       draftOwner: set(ensureThreadDraft$, threadId),
     });
-    set(thread.mail.prepareLocation$, parentSignal);
+
     await Promise.all([
       set(restoreThreadTool$, thread, parentSignal),
       set(

@@ -629,6 +629,85 @@ async function findPreview(
   });
 }
 
+test("A mail detail deep link opens without the source card or a second chat", async () => {
+  const id = "a0000000-0000-4000-a000-000000000741";
+  const draft = gmailDraft({
+    subject: "Independent review",
+    body: "Ready for a final read",
+  });
+  mockMailDrafts(new Map([[id, draft]]));
+  installCapabilityChat({
+    events: completedConversation("Keep this chat open"),
+  });
+  const query = new URLSearchParams({
+    panel: "mail",
+    mailThread: crypto.randomUUID(),
+    mailView: "detail",
+    mailId: id,
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH + "?" + query.toString(),
+    host: "app.okou.ai",
+  });
+  const panel = await screen.findByTestId("mail-draft-sidebar");
+  await within(panel).findByText(draft.body);
+  const message = await screen.findByText("Keep this chat open");
+  await closeMail(panel);
+  expect(message).toBeInTheDocument();
+  expect(location.search).toBe("");
+});
+
+test("The card and the mail panel read independently and both receive credential notices", async () => {
+  const id = "a0000000-0000-4000-a000-000000000741";
+  let reads = 0;
+  let draft = gmailDraft({
+    subject: "Before opening",
+    body: "Earlier version",
+  });
+  context.mocks.api(mailContract.getDraft, ({ respond }) => {
+    reads++;
+    return respond(200, {
+      mailDraftId: id,
+      mailDraftUrl: mailUrl(id),
+      mailDraft: draft,
+    });
+  });
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await readyChat();
+  await waitFor(() => {
+    expect(mailCard("Open draft email: Before opening")).toBeDefined();
+  });
+  draft = { ...draft, body: "Read on open" };
+  const panel = await openMail("Open draft email: Before opening");
+  await within(panel).findByText("Read on open");
+  expect(reads).toBe(2);
+  draft = { ...draft, subject: "After update", body: "Updated text" };
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `mailDraftChanged:${id}`,
+  );
+  await within(panel).findByText("Updated text");
+  await waitFor(() => {
+    expect(mailCard("Open draft email: After update")).toBeDefined();
+  });
+  expect(reads).toBe(4);
+  await closeMail(panel);
+  draft = { ...draft, subject: "Card only", body: "Reopened text" };
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `mailDraftChanged:${id}`,
+  );
+  await waitFor(() => {
+    expect(mailCard("Open draft email: Card only")).toBeDefined();
+  });
+  expect(reads).toBe(5);
+  const reopened = await openMail("Open draft email: Card only");
+  await within(reopened).findByText("Reopened text");
+  expect(reads).toBe(6);
+});
+
 test("A Gmail preview opened from an uppercase UUID link shows a confirmed revision during its run", async () => {
   const id = "a0000000-0000-4000-a000-000000000741";
   const otherId = "a0000000-0000-4000-a000-000000000742";
@@ -790,6 +869,10 @@ test("Send, revisit, and delete mail drafts from chat", async () => {
   click(action("Send", launch));
 
   await expect(screen.findByText("Email sent")).resolves.toBeInTheDocument();
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `mailDraftChanged:${launchId}`,
+  );
   await waitFor(() => {
     expect(mailCard("Open sent email: Launch approval")).toBeDefined();
   });
@@ -813,7 +896,13 @@ test("Send, revisit, and delete mail drafts from chat", async () => {
   await waitFor(() => {
     expect(vendorAgain).not.toBeInTheDocument();
   });
-  expect(mailCard("Open draft email: Vendor follow-up")).toBeUndefined();
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `mailDraftChanged:${vendorId}`,
+  );
+  await waitFor(() => {
+    expect(mailCard("Open draft email: Vendor follow-up")).toBeUndefined();
+  });
   expect(mailCard("Open sent email: Launch approval")).toBeDefined();
 });
 
@@ -855,6 +944,10 @@ test.each(["cc", "bcc"] as const)(
     expect(send).toBeEnabled();
     click(send);
     await expect(screen.findByText("Email sent")).resolves.toBeInTheDocument();
+    context.mocks.ably.triggerOnChannel(
+      "user-org:test-user-123:org_default",
+      `mailDraftChanged:${id}`,
+    );
     await waitFor(() => {
       expect(mailCard("Open sent email: Recipient-only review")).toBeDefined();
     });

@@ -9,7 +9,6 @@ import {
   setupLeftThread$,
   setupLeftThreadNotFound$,
 } from "./chat-thread-panes.ts";
-import { restorePanel$ } from "./restore-panel.ts";
 import { createThreadMetaLookup } from "./chat-thread-event-sourcing.ts";
 import { recordBootstrapThreadMetadataTiming$ } from "../../lib/posthog.ts";
 import { restoreNarrowPanelScroll$ } from "./chat-layout.ts";
@@ -68,10 +67,7 @@ const internalSetupChatPage$ = command(
     set(updatePage$, createElement(ChatThreadPage), "chat");
 
     const initialEventId = chatEventIdFromHash(get(hash$));
-    await Promise.all([
-      set(setupResolvedLeftThread$, threadId, initialEventId, signal),
-      set(restorePanel$, true, signal),
-    ]);
+    await set(setupResolvedLeftThread$, threadId, initialEventId, signal);
     signal.throwIfAborted();
     // Same-thread navigation retains the viewport but ends the old page's
     // closing await. The new page explicitly adopts its preserved reading.

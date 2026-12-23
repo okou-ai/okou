@@ -1,14 +1,9 @@
 import { changePanel$, type PanelLocation } from "./panel-location.ts";
 import { pathParams$, searchParams$ } from "../route.ts";
-import {
-  remotePanel$,
-  createNodeSidebar,
-  type NodeSidebarSlot,
-} from "../remote-node.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import {
-  attachmentPreviewSignalsFor,
   createAttachmentPreviewSignals,
+  createAttachmentPreviewRegistry,
   shouldRefreshArtifactPreview,
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
@@ -40,15 +35,6 @@ import {
   createMarkdownPreviewTree,
   type MarkdownPreviewTreeComputed,
 } from "../markdown-preview-tree.ts";
-import type {
-  MailDraftCardSignalsRegistry,
-  MailDraftSignals,
-} from "./mail-draft.ts";
-import type {
-  MailDraftBatchCardSignalsRegistry,
-  MailDraftBatchSignals,
-} from "./mail-draft-batch.ts";
-import { threadMailLocation$ } from "./thread-mail-location.ts";
 import {
   classifyChatAttachment,
   previewAttachmentFromUrl,
@@ -120,8 +106,6 @@ export type ArtifactMetadataRef = {
   readonly filename: string;
   readonly contentType?: string;
   readonly shareAvailable?: boolean;
-  readonly text$?: TextPreviewComputed;
-  readonly preview?: AttachmentPreviewSignals;
 };
 
 export type ArtifactRefInput = string | ArtifactFileRef | ArtifactMetadataRef;
@@ -177,37 +161,12 @@ function withTextPreview(
 }
 
 function materializeArtifactRef(
-  input: ArtifactRefInput,
+  input: string | ArtifactFileRef,
   previewContext: ThreadArtifactPreviewContext,
   signal: AbortSignal,
 ): AttachmentArtifactRef {
   if (typeof input === "string") {
     return withTextPreview(artifactRefFromUrl(input), previewContext);
-  }
-  if (!("file" in input)) {
-    const kind = classifyChatAttachment({
-      contentType: input.contentType,
-      filename: input.filename,
-      url: input.url,
-    });
-    return withTextPreview(
-      {
-        url: input.url,
-        groupId: input.groupId,
-        ...attachmentPreviewSignalsFor({
-          ...input,
-          refreshOnArtifactChange: shouldRefreshArtifactPreview(kind),
-        }),
-        kind,
-        filename: input.filename,
-        contentType: input.contentType,
-        ...(input.text$ === undefined ? {} : { text$: input.text$ }),
-        ...(input.shareAvailable === undefined
-          ? {}
-          : { shareAvailable: input.shareAvailable }),
-      },
-      previewContext,
-    );
   }
   const resource = createObjectUrlResource(input.file, signal);
   return withTextPreview(
@@ -242,20 +201,8 @@ export type ThreadPanelArtifactSource =
     };
 
 export type ThreadPanelTarget =
-  | {
-      readonly type: "terminal" | "desktop" | "dashboard";
-      readonly connectionId: string;
-      readonly projectId?: string;
-    }
   | { readonly type: "artifacts" }
   | { readonly type: "artifact"; readonly source: ThreadPanelArtifactSource }
-  | {
-      readonly type: "email-draft";
-      readonly signals: MailDraftSignals;
-      readonly fromMailList?: true;
-      readonly fromMailBatchId?: string;
-    }
-  | { readonly type: "email-batch"; readonly signals: MailDraftBatchSignals }
   | { readonly type: "remote-access" }
   | { readonly type: "browser" }
   | { readonly type: "automations" };
@@ -263,13 +210,8 @@ export type ThreadPanelTarget =
 export type ThreadPanelOpenTarget = Exclude<
   ThreadPanelTarget,
   {
-    readonly type: "artifact" | "email-draft" | "email-batch";
+    readonly type: "artifact";
   }
->;
-
-type NonMailThreadPanelTarget = Exclude<
-  ThreadPanelTarget,
-  { readonly type: "email-draft" | "email-batch" }
 >;
 
 interface ThreadAutomationEditor {
@@ -277,11 +219,9 @@ interface ThreadAutomationEditor {
 }
 
 export interface ThreadPanelSignals {
-  readonly node: NodeSidebarSlot;
   readonly readArtifactOwner$: Command<AbortSignal | undefined, []>;
   readonly artifactDetails: ReturnType<typeof createMessageArtifactDetails>;
   readonly target$: Computed<ThreadPanelTarget | null>;
-  readonly prepareMailBatchLocation$: Command<Promise<void>, [AbortSignal]>;
   readonly open$: Command<void, [ThreadPanelOpenTarget, AbortSignal]>;
   readonly openCatalogArtifact$: Command<Promise<void>, [string, AbortSignal]>;
   readonly openAttachment$: Command<void, [ArtifactRefInput, AbortSignal]>;
@@ -290,11 +230,6 @@ export interface ThreadPanelSignals {
   readonly selectedArtifactImageUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactShareUrl$: Computed<Promise<string | null>>;
   readonly close$: Command<void, []>;
-  /** Delete an open mail draft and close this thread's sidebar if it is still active. */
-  readonly deleteMailDraft$: Command<
-    Promise<void>,
-    [MailDraftSignals, string | undefined, AbortSignal]
-  >;
   /** Clear presentation before another navigation owns the URL. */
   readonly dismiss$: Command<void, []>;
   /**
@@ -362,18 +297,37 @@ function createThreadPanelSessionSignals(dispose$: Command<void, []>) {
 
 function createOpenAttachmentCommand(
   startSession$: Command<AbortSignal, [AbortSignal]>,
-  publishTarget$: Command<void, [NonMailThreadPanelTarget]>,
+  publishTarget$: Command<void, [ThreadPanelTarget]>,
   previewContext: ThreadArtifactPreviewContext,
   artifactDetails: ReturnType<typeof createMessageArtifactDetails>,
 ) {
+  const previews = createAttachmentPreviewRegistry();
   return command(
     ({ set }, input: ArtifactRefInput, signal: AbortSignal): void => {
       const sessionSignal = set(startSession$, signal);
-      const source = materializeArtifactRef(
-        input,
-        previewContext,
-        sessionSignal,
-      );
+      let source: AttachmentArtifactRef;
+      if (typeof input === "string" || "file" in input) {
+        source = materializeArtifactRef(input, previewContext, sessionSignal);
+      } else {
+        const kind = classifyChatAttachment(input);
+        const preview = set(previews.register$, {
+          url: input.url,
+          contentType: input.contentType,
+          refreshOnArtifactChange: shouldRefreshArtifactPreview(kind),
+        });
+        source = withTextPreview(
+          {
+            url: input.url,
+            filename: input.filename,
+            contentType: input.contentType,
+            groupId: input.groupId,
+            shareAvailable: input.shareAvailable,
+            kind,
+            ...preview,
+          },
+          previewContext,
+        );
+      }
       const ref = {
         ...source,
         artifactReads: set(artifactDetails.register$, source.url),
@@ -412,7 +366,7 @@ function createOpenAttachmentCommand(
 
 function createOpenCatalogArtifactCommand(
   startSession$: Command<AbortSignal, [AbortSignal]>,
-  publishTarget$: Command<void, [NonMailThreadPanelTarget]>,
+  publishTarget$: Command<void, [ThreadPanelTarget]>,
   artifactCatalog: ArtifactCatalogViewSignals,
   contentReady$: Computed<Promise<void>>,
   refreshPreviewSessions$: Command<Promise<void>, [AbortSignal]>,
@@ -442,93 +396,6 @@ function createOpenCatalogArtifactCommand(
       }
     },
   );
-}
-
-function registeredBatch(
-  batches: readonly MailDraftBatchSignals[],
-  batchId: string,
-): MailDraftBatchSignals | undefined {
-  return batches.find((candidate) => {
-    return candidate.batchId === batchId;
-  });
-}
-
-function createThreadPanelTargetSignals(
-  threadId: string,
-  mailRegistry: MailDraftCardSignalsRegistry,
-  tool$: Computed<NonMailThreadPanelTarget | null>,
-  mailBatchRegistry?: MailDraftBatchCardSignalsRegistry,
-) {
-  const batches$ = computed((get) => {
-    return mailBatchRegistry ? get(mailBatchRegistry.values$) : [];
-  });
-  const target$ = computed((get): ThreadPanelTarget | null => {
-    const location = get(threadMailLocation$);
-    if (location?.threadId === threadId && location.view === "batch") {
-      const signals = registeredBatch(get(batches$), location.batchId);
-      return signals && get(signals.memberDrafts$).length > 0
-        ? { type: "email-batch", signals }
-        : null;
-    }
-    if (location?.threadId === threadId && location.view === "detail") {
-      const fromBatch =
-        location.fromBatchId === undefined
-          ? undefined
-          : registeredBatch(get(batches$), location.fromBatchId);
-      // Wait for the batch read; a draft outside the batch never opens from it.
-      if (
-        location.fromBatchId !== undefined &&
-        (!fromBatch ||
-          !get(fromBatch.memberDrafts$).some((draft) => {
-            return draft.mailDraftId === location.mailDraftId;
-          }))
-      ) {
-        return null;
-      }
-      const signals = get(mailRegistry.values$).find((candidate) => {
-        return candidate.mailDraftId === location.mailDraftId;
-      });
-      return signals
-        ? {
-            type: "email-draft",
-            signals,
-            ...(location.fromList ? { fromMailList: true } : {}),
-            ...(fromBatch ? { fromMailBatchId: fromBatch.batchId } : {}),
-          }
-        : null;
-    }
-    return get(tool$);
-  });
-  return {
-    readArtifactOwner$: command(({ get }) => {
-      const target = get(tool$);
-      return target?.type === "artifact"
-        ? target.source.ownerSignal
-        : undefined;
-    }),
-    target$,
-    prepareMailBatchLocation$: command(
-      async ({ get, set }, signal: AbortSignal): Promise<void> => {
-        signal.throwIfAborted();
-        const location = get(threadMailLocation$);
-        if (!mailBatchRegistry || location?.threadId !== threadId) {
-          return;
-        }
-        const batchId =
-          location.view === "batch"
-            ? location.batchId
-            : location.view === "detail"
-              ? location.fromBatchId
-              : undefined;
-        if (!batchId) {
-          return;
-        }
-        const signals = set(mailBatchRegistry.register$, batchId);
-        set(mailBatchRegistry.subscribe$, signal);
-        await set(signals.preparePanel$, signal);
-      },
-    ),
-  };
 }
 
 function createComputersPanel() {
@@ -604,47 +471,8 @@ function createThreadPanelPreviewSignals(
   };
 }
 
-function createCancelSidebarMailBatch(
-  target$: Computed<ThreadPanelTarget | null>,
-) {
-  return command(({ get, set }) => {
-    const target = get(target$);
-    if (target?.type === "email-batch") {
-      set(target.signals.cancel$);
-    }
-  });
-}
-
-function createSidebarMailCloseCommands(
-  target$: Computed<ThreadPanelTarget | null>,
-  dismiss$: Command<void, []>,
-) {
-  const close$ = command(({ set }) => {
-    set(dismiss$);
-    set(changePanel$, null);
-  });
-  const deleteMailDraft$ = command(
-    async (
-      { get, set },
-      draft: MailDraftSignals,
-      reviewedMessageId: string | undefined,
-      signal: AbortSignal,
-    ) => {
-      if (!(await set(draft.delete$, reviewedMessageId, signal))) {
-        return;
-      }
-      signal.throwIfAborted();
-      const target = get(target$);
-      if (target?.type === "email-draft" && target.signals === draft) {
-        set(close$);
-      }
-    },
-  );
-  return { close$, deleteMailDraft$ };
-}
-
 function targetLocation(
-  target: NonMailThreadPanelTarget,
+  target: ThreadPanelTarget,
   owner?: string,
 ): PanelLocation {
   const source = owner ? { threadId: owner } : {};
@@ -653,16 +481,6 @@ function targetLocation(
       return target.source.kind === "catalog"
         ? { panel: "artifact", artifactId: target.source.artifactId, ...source }
         : { panel: "attachment", ...source };
-    }
-    case "terminal":
-    case "dashboard":
-    case "desktop": {
-      return {
-        panel: target.type,
-        connectionId: target.connectionId,
-        projectId: target.projectId,
-        ...source,
-      };
     }
     case "remote-access": {
       return { panel: "computers", ...source };
@@ -675,7 +493,7 @@ function targetLocation(
 
 function createThreadTool(threadId: string) {
   const previewSession$ = state<ThreadPanelArtifactSource | null>(null);
-  const tool$ = computed((get): NonMailThreadPanelTarget | null => {
+  const tool$ = computed((get): ThreadPanelTarget | null => {
     const params = get(searchParams$);
     if ((params.get("threadId") ?? get(pathParams$)?.threadId) !== threadId) {
       return null;
@@ -704,7 +522,7 @@ function createThreadTool(threadId: string) {
         return matches ? { type: "artifact", source } : null;
       }
       default: {
-        return get(remotePanel$);
+        return null;
       }
     }
   });
@@ -713,19 +531,10 @@ function createThreadTool(threadId: string) {
 
 export function createThreadPanelSignals(
   threadId: string,
-  mailRegistry: MailDraftCardSignalsRegistry,
   artifactCatalog: ArtifactCatalogViewSignals,
   artifactDetails: ReturnType<typeof createMessageArtifactDetails>,
-  mailBatchRegistry?: MailDraftBatchCardSignalsRegistry,
 ): ThreadPanelSignals {
   const { tool$, previewSession$ } = createThreadTool(threadId);
-  const targets = createThreadPanelTargetSignals(
-    threadId,
-    mailRegistry,
-    tool$,
-    mailBatchRegistry,
-  );
-  const cancelMailBatch$ = createCancelSidebarMailBatch(targets.target$);
   const readCatalogOwner$ = command(({ get }) => {
     const target = get(tool$);
     return target?.type === "artifact" && target.source.kind === "catalog"
@@ -747,8 +556,7 @@ export function createThreadPanelSignals(
     createThreadPanelSessionSignals(preview.diagram.dispose$);
 
   const publishTarget$ = command(
-    ({ get, set }, target: NonMailThreadPanelTarget): void => {
-      set(cancelMailBatch$);
+    ({ get, set }, target: ThreadPanelTarget): void => {
       set(prepareNarrowPanelScroll$);
       if (get(tool$) === null) {
         set(internalAnimateEntry$, get(internalEntryAnimationsEnabled$));
@@ -792,7 +600,6 @@ export function createThreadPanelSignals(
   );
 
   const dismiss$ = command(({ get, set }) => {
-    set(cancelMailBatch$);
     set(resetPanelSessionSignal$);
     set(previewSession$, null);
     set(internalAnimateEntry$, false);
@@ -803,22 +610,27 @@ export function createThreadPanelSignals(
   });
 
   return {
-    ...targets,
-    node: createNodeSidebar(),
+    target$: tool$,
+    readArtifactOwner$: command(({ get }) => {
+      const target = get(tool$);
+      return target?.type === "artifact"
+        ? target.source.ownerSignal
+        : undefined;
+    }),
+
     computers: createComputersPanel(),
     artifactDetails,
     open$,
     openCatalogArtifact$,
     openAttachment$,
     refreshPreviewSessions$,
-    ...createSidebarMailCloseCommands(targets.target$, dismiss$),
+    close$: command(({ set }) => {
+      set(dismiss$);
+      set(changePanel$, null);
+    }),
     dismiss$,
     animateEntry$: computed((get) => {
-      const location = get(threadMailLocation$);
-      return location?.threadId === threadId &&
-        (location.view === "detail" || location.view === "batch")
-        ? false
-        : get(internalAnimateEntry$);
+      return get(internalAnimateEntry$);
     }),
     enableEntryAnimations$: command(({ set }) => {
       set(internalEntryAnimationsEnabled$, true);

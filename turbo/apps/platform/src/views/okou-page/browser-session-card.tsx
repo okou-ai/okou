@@ -240,7 +240,10 @@ function BrowserSessionCardState({ signals }: BrowserSessionCardProps) {
             { name: session.name },
           )}
           onClick={() => {
-            detach(openCard(signals, live, pageSignal), Reason.DomCallback);
+            detach(
+              openCard(signals.threadId, live, pageSignal),
+              Reason.DomCallback,
+            );
           }}
         />
       }

@@ -1,5 +1,12 @@
+import { browserPanel$ } from "../../signals/chat-page/browser-panel.ts";
+import {
+  type MailPanelTarget,
+  closeMailPanel$,
+  backLinkRef$,
+  deleteMailDraft$,
+} from "../../signals/chat-page/mail-panel.ts";
 import { ProjectGitPanel } from "../projects/project-git.tsx";
-import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
+
 import { ComputersPanel } from "./computers-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import type { UIEvent as ReactUIEvent } from "react";
@@ -12,10 +19,7 @@ import { useTranslation } from "react-i18next";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import {
-  closeThreadMailDraft$,
-  openThreadArtifacts$,
-} from "../../signals/chat-page/panel-coordinator.ts";
+import { openThreadArtifacts$ } from "../../signals/chat-page/panel-coordinator.ts";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import type {
   ThreadPanelArtifactSource,
@@ -32,9 +36,7 @@ import { BrowserSessionSidebar } from "./browser-session-sidebar.tsx";
 import { BrowserPresence } from "./browser-presence.tsx";
 import { MailDraftPanel } from "./mail-draft-panel.tsx";
 import { MailDraftBatchPanel } from "./mail-draft-batch.tsx";
-import type { MailDraftBatchSignals } from "../../signals/chat-page/mail-draft-batch.ts";
 import { ThreadMailLink } from "./thread-mail.tsx";
-import type { MailDraftSignals } from "../../signals/chat-page/mail-draft.ts";
 import { artifactSidebarSyncTarget } from "./artifact-actions.tsx";
 import {
   ArtifactSidebar,
@@ -456,29 +458,34 @@ function ThreadArtifactDetail({
   );
 }
 
+export function MailPanel({ target }: { target: MailPanelTarget }) {
+  const close = useSet(closeMailPanel$);
+  return target.type === "email-batch" ? (
+    <MailDraftBatchPanel
+      key={target.signals.batchId}
+      signals={target.signals}
+      onClose={close}
+    />
+  ) : (
+    <ThreadMailDraftPanel target={target} />
+  );
+}
+
 function ThreadMailDraftPanel({
-  thread,
-  signals,
-  fromMailList,
-  fromMailBatchId,
+  target,
 }: {
-  readonly thread: ChatPanelSignals;
-  readonly signals: MailDraftSignals;
-  readonly fromMailList?: true;
-  readonly fromMailBatchId?: string;
+  target: Extract<MailPanelTarget, { type: "email-draft" }>;
 }) {
-  const closeDraft = useSet(closeThreadMailDraft$);
-  const close = () => {
-    closeDraft(thread, signals);
-  };
-  const backLinkRef = useSet(thread.mail.backLinkRef$);
+  const { signals, fromMailList, fromMailBatchId } = target;
+  const close = useSet(closeMailPanel$);
+  const backLinkRef = useSet(backLinkRef$);
   const { t } = useTranslation();
   if (!fromMailList && !fromMailBatchId) {
     return (
       <MailDraftPanel
         signals={signals}
         onClose={close}
-        deleteDraft$={thread.panel.deleteMailDraft$}
+        deleteDraft$={deleteMailDraft$}
       />
     );
   }
@@ -487,7 +494,7 @@ function ThreadMailDraftPanel({
       <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-4 py-3">
         <ThreadMailLink
           ref={backLinkRef}
-          thread={thread}
+          thread={target}
           destination={
             fromMailBatchId
               ? { view: "batch", batchId: fromMailBatchId }
@@ -517,44 +524,11 @@ function ThreadMailDraftPanel({
         <MailDraftPanel
           signals={signals}
           onClose={close}
-          deleteDraft$={thread.panel.deleteMailDraft$}
+          deleteDraft$={deleteMailDraft$}
           showCloseButton={false}
         />
       </div>
     </div>
-  );
-}
-
-function ThreadMailBatchPanel({
-  thread,
-  signals,
-}: {
-  readonly thread: ChatPanelSignals;
-  readonly signals: MailDraftBatchSignals;
-}) {
-  const close = useSet(thread.panel.close$);
-  return <MailDraftBatchPanel signals={signals} onClose={close} />;
-}
-
-function ThreadRemotePanel({
-  thread,
-  target,
-}: {
-  readonly thread: ChatPanelSignals;
-  readonly target: Extract<
-    ThreadPanelTarget,
-    { type: "desktop" | "terminal" | "dashboard" }
-  >;
-}) {
-  const close = useSet(thread.panel.close$);
-
-  return (
-    <RemoteNodeSidebar
-      connectionId={target.connectionId}
-      slot={thread.panel.node}
-
-      onClose={close}
-    />
   );
 }
 
@@ -566,11 +540,15 @@ function ThreadBrowserSessionPanel({
   const close = useSet(thread.panel.close$);
   const fullscreen = useGet(thread.panel.fullscreen$);
   const toggleFullscreen = useSet(thread.panel.toggleFullscreen$);
+  const viewer = useGet(browserPanel$);
+  if (!viewer || viewer.threadId !== thread.threadId) {
+    return null;
+  }
   return (
     <BrowserSessionSidebar
       fullscreen={fullscreen}
       onToggleFullscreen={toggleFullscreen}
-      signals={thread.browserSessionSignals}
+      signals={viewer}
       onClose={close}
       overlay={<BrowserPresence thread={thread} />}
     />
@@ -641,36 +619,6 @@ export function ThreadPanelSlot({
       // Rendered by ChatToolPanel: the automations body lives in
       // the page module and importing it here would create an import cycle.
       return null;
-    }
-    case "email-draft": {
-      return (
-        <ThreadMailDraftPanel
-          thread={thread}
-          signals={target.signals}
-          fromMailList={target.fromMailList}
-          fromMailBatchId={target.fromMailBatchId}
-        />
-      );
-    }
-    case "email-batch": {
-      return (
-        <ThreadMailBatchPanel
-          key={target.signals.batchId}
-          thread={thread}
-          signals={target.signals}
-        />
-      );
-    }
-    case "dashboard":
-    case "terminal":
-    case "desktop": {
-      return (
-        <ThreadRemotePanel
-          key={target.connectionId}
-          thread={thread}
-          target={target}
-        />
-      );
     }
     case "browser": {
       return <ThreadBrowserSessionPanel thread={thread} />;

@@ -1,4 +1,3 @@
-import { restorePanel$ } from "../chat-page/restore-panel.ts";
 import { setupAmbientClips$ } from "./website-motion-preview.ts";
 import { resetProjectUi$ } from "../projects/project-ui.ts";
 import { discardRetiredTaskLink$ } from "../prompt-page/retired-task-link.ts";
@@ -44,10 +43,6 @@ export const setupHomeChatPage$ = command(
     set(setAgentPhoneConnectDialogOpen$, false);
     set(updatePage$, createElement(HomeChatPage), "chat");
 
-    if (get(searchParams$).has("panel")) {
-      await set(restorePanel$, true, signal);
-      signal.throwIfAborted();
-    }
     await set(hideAppSkeleton$, signal);
 
     set(

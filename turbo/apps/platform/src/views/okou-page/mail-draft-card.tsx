@@ -304,7 +304,7 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
       return $.chat.mail.noSubjectPlain;
     });
   const openDraft = () => {
-    openSidebar(signals);
+    openSidebar(signals.threadId, signals.mailDraftId);
   };
   const content = (
     <MailDraftCardContent

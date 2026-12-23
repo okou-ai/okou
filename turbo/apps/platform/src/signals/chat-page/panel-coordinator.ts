@@ -1,27 +1,26 @@
+import { mailPanelTarget$ } from "./mail-panel.ts";
 import {
   changePanel$,
   PANEL_SEARCH_PARAMS,
   commitPanel$,
 } from "./panel-location.ts";
 
-import { resetQueueQuantity$ } from "../queue-page/queue-panel-state.ts";
 import type { NodeTab } from "../remote-node.ts";
 import { command, computed } from "ccstate";
 import {
   currentLeftThread$,
   currentRightThread$,
 } from "./chat-thread-pane-state.ts";
-import type { BrowserSessionSignals } from "./browser-session-block.ts";
+import { browserPanel$ } from "./browser-panel.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
-import type { MailDraftSignals } from "./mail-draft.ts";
-import type { MailDraftBatchSignals } from "./mail-draft-batch.ts";
+
 import type {
   ArtifactRefInput,
   ThreadPanelOpenTarget,
   ThreadPanelTarget,
 } from "./thread-panel.ts";
 import { pageSignal$ } from "../page-signal.ts";
-import { detach, onDomEventFn, onRef, Reason, resetSignal } from "../utils.ts";
+import { detach, onDomEventFn, onRef, Reason } from "../utils.ts";
 import {
   mountWorkspaceLayout$,
   refreshWorkspaceLayout$,
@@ -55,17 +54,16 @@ export const activeThreadPanel$ = computed(
     readonly animateEntry: boolean;
   } | null => {
     const panel = get(searchParams$).get("panel");
-    if (!panel || panel === "chat" || panel === "git" || panel === "queue") {
+    if (
+      !panel ||
+      panel === "mail" ||
+      panel === "chat" ||
+      panel === "git" ||
+      panel === "queue"
+    ) {
       return null;
     }
-    const mailLocation = get(threadMailLocation$);
-    if (mailLocation?.view === "list") {
-      return null;
-    }
-    const id =
-      mailLocation?.threadId ??
-      get(searchParams$).get("threadId") ??
-      get(pathParams$)?.threadId;
+    const id = get(searchParams$).get("threadId") ?? get(pathParams$)?.threadId;
     const left = get(currentLeftThread$);
     const thread = left?.threadId === id ? left : get(currentRightThread$);
     if (!thread || thread.threadId !== id) {
@@ -90,7 +88,10 @@ const syncSidebarViewport$ = command(
     if (active?.target.type === "artifact") {
       set(active.thread.panel.imageCanvas.syncLayout$);
     } else if (active?.target.type === "browser") {
-      set(active.thread.browserSessionSignals.browser.syncLayout$, motion);
+      const viewer = get(browserPanel$);
+      if (viewer) {
+        set(viewer.browser.syncLayout$, motion);
+      }
     }
   },
 );
@@ -235,15 +236,6 @@ const openAttachmentOnThread$ = command(
   },
 );
 
-export const closeThreadMailDraft$ = command(
-  ({ get, set }, thread: ChatPanelSignals, draft: MailDraftSignals): void => {
-    const target = get(thread.panel.target$);
-    if (target?.type === "email-draft" && target.signals === draft) {
-      set(thread.panel.close$);
-    }
-  },
-);
-
 /** The deleted output's sidebar disappears; keyboard input returns to its chat. */
 export const closeDeletedThreadArtifact$ = command(
   ({ set }, thread: ChatPanelSignals, signal: AbortSignal) => {
@@ -273,17 +265,16 @@ export const openThreadArtifacts$ = command(
 export const openQueuePanel$ = command(({ set }) => {
   set(prepareNarrowPanelScroll$);
   set(dismissPreviousPanel$);
-  set(resetQueueQuantity$);
   set(changePanel$, { panel: "queue" });
 });
 
 export const openProjectGit$ = command(
-  ({ get, set }, projectId: string, thread: ChatPanelSignals) => {
+  ({ get, set }, projectId: string, threadId: string) => {
     set(prepareNarrowPanelScroll$);
     set(dismissPreviousPanel$);
     set(
       changePanel$,
-      get(pathParams$)?.threadId === thread.threadId
+      get(pathParams$)?.threadId === threadId
         ? { panel: "git" }
         : { panel: "git", projectId },
     );
@@ -317,37 +308,23 @@ export const openThreadCatalogArtifact$ = command(
   },
 );
 
-/** Publish the prepared destination before waiting for its row reads. */
-const navigatePreparedThreadMail$ = command(
+export const navigateThreadMail$ = command(
   (
     { get, set },
-    thread: ChatPanelSignals,
+    threadId: string,
     destination: ThreadMailDestination,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const { params, hash } = threadMailRoute(
+    const { params } = threadMailRoute(
       get(searchParams$),
       get(hash$),
-      thread.threadId,
+      threadId,
       destination,
     );
-    if (
-      params.toString() === get(searchParams$).toString() &&
-      hash === get(hash$)
-    ) {
-      return;
-    }
-    for (const pane of [get(currentLeftThread$), get(currentRightThread$)]) {
-      if (pane) {
-        set(pane.panel.dismiss$);
-      }
-    }
-    if (destination.view === "detail" || destination.view === "batch") {
+    set(dismissPreviousPanel$);
+    if (destination.view !== "list") {
       set(prepareNarrowPanelScroll$);
-    }
-    if (destination.view === "detail") {
-      set(thread.mail.prepareDraft$, destination.mailDraftId, signal);
     }
     set(commitPanel$, params);
     detach(
@@ -358,126 +335,55 @@ const navigatePreparedThreadMail$ = command(
   },
 );
 
-/** Opening a batch prepares the review without sending. */
-export const navigateThreadMail$ = command(
-  async (
-    { get, set },
-    thread: ChatPanelSignals,
-    destination: ThreadMailDestination,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    signal.throwIfAborted();
-    if (destination.view !== "batch") {
-      set(navigatePreparedThreadMail$, thread, destination, signal);
-      return;
-    }
-    const signals = set(thread.mailDraftBatch.register$, destination.batchId);
-    set(thread.mailDraftBatch.subscribe$, signal);
-    const stored = await set(signals.preparePanel$, signal);
-    signal.throwIfAborted();
-    if (!stored) {
-      return;
-    }
-    set(navigatePreparedThreadMail$, thread, destination, signal);
-    // Refresh the batch card summary after the streaming review settles so
-    // any status changes discovered during review appear on the chat card.
-    await get(signals.rows$);
-    signal.throwIfAborted();
-    set(signals.reloadBatch$);
-  },
-);
-
 export const openThreadMailList$ = command(
   ({ get, set }, thread: ChatPanelSignals) => {
     set(
-      navigatePreparedThreadMail$,
-      thread,
+      navigateThreadMail$,
+      thread.threadId,
       { view: "list" },
       get(pageSignal$),
     );
   },
 );
 
-const resetBatchOpen$ = resetSignal();
-
-/** A batch card opens its exact URL-backed subset, never the whole thread list. */
 export const openThreadMailBatch$ = command(
-  async (
-    { get, set },
-    signals: MailDraftBatchSignals,
-    pageSignal: AbortSignal,
-  ): Promise<void> => {
-    const signal = set(resetBatchOpen$, pageSignal);
-    const previousSidebar = get(activeThreadPanel$)?.target;
-    const previousMail = get(threadMailLocation$);
-    const stored = await get(signals.storedBatch$);
-    signal.throwIfAborted();
-    // A delayed card click must not replace a newer sidebar destination.
-    if (
-      !stored ||
-      previousSidebar !== get(activeThreadPanel$)?.target ||
-      previousMail !== get(threadMailLocation$)
-    ) {
-      return;
-    }
-    const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
-      (candidate) => {
-        return candidate?.threadId === signals.threadId;
-      },
-    );
-    if (thread) {
-      await set(
-        navigateThreadMail$,
-        thread,
-        { view: "batch", batchId: signals.batchId },
-        signal,
-      );
+  (
+    { set },
+    threadId: string | undefined,
+    batchId: string,
+    signal: AbortSignal,
+  ) => {
+    if (threadId) {
+      set(navigateThreadMail$, threadId, { view: "batch", batchId }, signal);
     }
   },
 );
 
-/** Inline cards keep their direct-detail navigation, now represented in the URL. */
 export const openThreadMailDraft$ = command(
-  ({ get, set }, signals: MailDraftSignals) => {
-    const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
-      (candidate) => {
-        return candidate?.threadId === signals.threadId;
-      },
-    );
-    if (thread) {
-      const location = get(threadMailLocation$);
-      const batchId =
-        location?.threadId === thread.threadId
-          ? location.view === "batch"
-            ? location.batchId
-            : location.view === "detail"
-              ? location.fromBatchId
-              : undefined
-          : undefined;
-      const batch = get(thread.mailDraftBatch.values$).find((candidate) => {
-        return candidate.batchId === batchId;
-      });
-      set(
-        navigatePreparedThreadMail$,
-        thread,
-        {
-          view: "detail",
-          mailDraftId: signals.mailDraftId,
-          ...(batch &&
-          get(batch.memberDrafts$).some((draft) => {
-            return draft.mailDraftId === signals.mailDraftId;
-          })
-            ? { fromBatchId: batch.batchId }
-            : {}),
-        },
-        get(pageSignal$),
-      );
+  ({ get, set }, threadId: string | undefined, mailDraftId: string) => {
+    if (!threadId) {
+      return;
     }
+    const batch = get(mailPanelTarget$);
+    const fromBatchId =
+      batch?.type === "email-batch" &&
+      batch.threadId === threadId &&
+      get(batch.signals.memberDrafts$).some((draft) => {
+        return draft.mailDraftId === mailDraftId;
+      })
+        ? batch.signals.batchId
+        : undefined;
+    set(
+      navigateThreadMail$,
+      threadId,
+      { view: "detail", mailDraftId, fromBatchId },
+      get(pageSignal$),
+    );
   },
 );
 
 // Project and new-chat composers have no thread to own their sidebar.
-type RemoteTarget = Extract<ThreadPanelTarget, { type: NodeTab }>;
+type RemoteTarget = { type: NodeTab; connectionId: string; projectId?: string };
 
 export const closeWorkspacePanel$ = command(({ get, set }) => {
   set(changePanel$, null);
@@ -486,22 +392,14 @@ export const closeWorkspacePanel$ = command(({ get, set }) => {
 
 export const openThreadRemote$ = command(
   ({ get, set }, threadId: string | undefined, target: RemoteTarget) => {
-    if (!threadId) {
-      set(changePanel$, {
-        panel: target.type,
-        connectionId: target.connectionId,
-        projectId: target.projectId,
-      });
-      return;
-    }
-    const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
-      (candidate) => {
-        return candidate?.threadId === threadId;
-      },
-    );
-    if (thread) {
-      set(openOnThread$, thread, target, get(pageSignal$));
-    }
+    set(dismissPreviousPanel$);
+    set(prepareNarrowPanelScroll$);
+    set(changePanel$, {
+      panel: target.type,
+      connectionId: target.connectionId,
+      projectId: target.projectId,
+      threadId: threadId === get(pathParams$)?.threadId ? undefined : threadId,
+    });
   },
 );
 
@@ -522,17 +420,16 @@ export const openThreadBrowserSession$ = command(
 export const openThreadBrowserSessionCard$ = command(
   async (
     { get, set },
-    signals: BrowserSessionSignals,
+    threadId: string,
     live: boolean,
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    const alreadySelected =
-      get(activePanelBrowserThreadId$) === signals.threadId;
-    // Select viewer acquisition before Start captures its async owner.
-    set(openThreadBrowserSession$, signals.threadId);
-    if (live && !alreadySelected) {
-      await set(signals.start$, signal);
+    const previous = get(browserPanel$);
+    set(openThreadBrowserSession$, threadId);
+    const viewer = get(browserPanel$);
+    if (live && viewer && viewer !== previous && viewer.threadId === threadId) {
+      await set(viewer.start$, signal);
     }
   },
 );
@@ -576,19 +473,10 @@ export const openArtifactSidebar$ = command(
  * Card selection indicators for which mail draft / browser session the open
  * sidebar is showing, page-wide.
  */
-export const activePanelMailDraftId$ = computed((get): string | null => {
-  const active = get(activeThreadPanel$);
-  return active?.target.type === "email-draft"
-    ? active.target.signals.mailDraftId
-    : null;
+export const activePanelMailDraftId$ = computed((get) => {
+  const location = get(threadMailLocation$);
+  return location?.view === "detail" ? location.mailDraftId : null;
 });
-
-export const activePanelMailDraftBatch$ = computed(
-  (get): MailDraftBatchSignals | null => {
-    const active = get(activeThreadPanel$);
-    return active?.target.type === "email-batch" ? active.target.signals : null;
-  },
-);
 
 export const activePanelBrowserThreadId$ = computed((get): string | null => {
   const active = get(activeThreadPanel$);

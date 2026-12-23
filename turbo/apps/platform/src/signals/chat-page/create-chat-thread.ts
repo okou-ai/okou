@@ -39,7 +39,6 @@ import {
   createDraftSignals,
   type DraftSignals,
 } from "../okou-page/chat-draft.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { debounceCommand, detach, Reason, settle } from "../utils.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
 import { createChatComposerLayoutOnRef } from "./chat-layout.ts";
@@ -119,7 +118,7 @@ import {
 import { createAssistantErrorRecoverySignals } from "./assistant-error-recovery.ts";
 import { createBankingCardSignalsRegistry } from "./banking-action-block.ts";
 import { createBrowserSessionSignals } from "./browser-session-block.ts";
-import { activePanelBrowserThreadId$ } from "./panel-coordinator.ts";
+
 import { createBrowserUserActionCardSignalsRegistry } from "./browser-user-action-block.ts";
 import {
   readOptionsAnswer,
@@ -1499,15 +1498,16 @@ function createOptionsSelectionReceipts(
   });
 }
 
+const summaryOnly$ = computed(() => {
+  return false;
+});
 function createPagedEventResources({
   chatActionContext,
   chatEvents,
-  onBrowserPageInput$,
   prefillComposer$,
 }: {
   readonly chatActionContext: ChatActionContext;
   readonly chatEvents: ChatEventSignals;
-  readonly onBrowserPageInput$: Command<void, []>;
   readonly prefillComposer$: Command<void, [string]>;
 }) {
   const { threadId } = chatActionContext;
@@ -1519,10 +1519,7 @@ function createPagedEventResources({
   );
   const browserSessionSignals = createBrowserSessionSignals(
     threadId,
-    computed((get) => {
-      return get(activePanelBrowserThreadId$) === threadId;
-    }),
-    onBrowserPageInput$,
+    summaryOnly$,
   );
   const artifactCardSignals =
     createArtifactCardSignalsRegistry(artifactDetails);
@@ -1612,9 +1609,7 @@ function createPagedEventResources({
     diagramCodesForEvents$,
     mermaidDiagrams,
     publicSignals: {
-      mailDraftCardSignals,
-      mailDraftBatch,
-      browserSessionSignals,
+      cardArtifactDetails: artifactDetails,
       subscribeBrowserSessions$: browserSessionSignals.subscribe$,
     },
   };
@@ -1743,18 +1738,12 @@ function createMarkThreadReadIfNeeded({
 
 function createEventChangeEffects({
   threadId,
-  artifactDetails,
-  mailDraftCardSignals,
-  mailDraftBatch,
   chatEvents,
   projections,
   scroll,
   syncVisibleEventTrees$,
 }: {
   readonly threadId: string;
-  readonly artifactDetails: ReturnType<typeof createMessageArtifactDetails>;
-  readonly mailDraftCardSignals: MailDraftCardSignalsRegistry;
-  readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
   readonly chatEvents: ChatEventSignals;
   readonly projections: Pick<
     ReturnType<typeof createPagedEventProjections>,
@@ -1769,10 +1758,8 @@ function createEventChangeEffects({
   const catalogs = createThreadArtifactCatalogs(threadId);
   const panel = createThreadPanelSignals(
     threadId,
-    mailDraftCardSignals,
     catalogs.gallery,
-    artifactDetails,
-    mailDraftBatch,
+    createMessageArtifactDetails(threadId),
   );
   const locallyMarkedReadAt$ = state<string | undefined>(undefined);
   const markThreadReadIfNeeded$ = createMarkThreadReadIfNeeded({
@@ -1917,7 +1904,6 @@ function createLoadEarlierGroupsAfterScroll(
 }
 
 interface ChatThreadMessagePipelineOptions {
-  onBrowserPageInput$: Command<void, []>;
   chatActionContext: ChatActionContext;
   chatEvents: ChatEventSignals;
   activity: ThreadActivitySummarySignals;
@@ -1936,16 +1922,7 @@ function createRefreshArtifactPreviewsCommand(
     if (target?.type !== "artifact" || target.source.kind !== "attachment") {
       return;
     }
-    const refresh$ = target.source.ref.refreshOnArtifactChange$;
-    // Raw URLs own a graph outside the card registry; shared card refs
-    // were already invalidated above.
-    if (
-      !get(artifactCardSignals.values$).some((card) => {
-        return card.refreshOnArtifactChange$ === refresh$;
-      })
-    ) {
-      set(refresh$);
-    }
+    set(target.source.ref.refreshOnArtifactChange$);
   });
 }
 
@@ -1953,7 +1930,6 @@ function createChatThreadMessagePipeline({
   chatActionContext,
   chatEvents,
   activity,
-  onBrowserPageInput$,
   prefillComposer$,
 }: ChatThreadMessagePipelineOptions) {
   const { threadId } = chatActionContext;
@@ -1962,7 +1938,6 @@ function createChatThreadMessagePipeline({
   const resources = createPagedEventResources({
     chatActionContext,
     chatEvents,
-    onBrowserPageInput$,
     prefillComposer$,
   });
   const usage = createChatRunUsageSignals(
@@ -2019,10 +1994,7 @@ function createChatThreadMessagePipeline({
     initialEventsReadyView$,
   );
   const effects = createEventChangeEffects({
-    artifactDetails: resources.artifactDetails,
     threadId,
-    mailDraftCardSignals: resources.publicSignals.mailDraftCardSignals,
-    mailDraftBatch: resources.publicSignals.mailDraftBatch,
     chatEvents,
     projections,
     scroll,
@@ -2148,6 +2120,7 @@ interface RunTrackingDeps {
     | "agentActivity"
     | "syncVisibleRows$"
     | "subscribeBrowserSessions$"
+    | "cardArtifactDetails"
     | "panel"
     | "refreshArtifactPreviews$"
     | "reloadUsage$"
@@ -2390,7 +2363,11 @@ function createEnsureVisibleEventTrees({
       const groups = get(visibleChatGroups$);
       signal.throwIfAborted();
       set(syncVisibleRunUsage$, groups);
-      set(reloadThreadGit$, [threadId]);
+      detach(
+        set(reloadThreadGit$, [threadId], signal),
+        Reason.Daemon,
+        "Refresh project Git status",
+      );
       const visibleEvents = groups.flatMap((group) => {
         return group.events;
       });
@@ -2582,6 +2559,7 @@ const onWorkflowsChanged$ = command(
 function createArtifactRealtimeHandlers(messages: RunTrackingDeps["messages"]) {
   const onArtifactCatalogChanged$ = command(
     async ({ set }, signal: AbortSignal) => {
+      set(messages.cardArtifactDetails.restartRequests$, signal);
       set(messages.panel.artifactDetails.restartRequests$, signal);
       set(messages.panel.artifactCatalog.reload$);
       set(messages.refreshArtifactPreviews$);
@@ -2614,6 +2592,7 @@ function createRunTracking({
       Reason.Daemon,
       "Track thread agent activity",
     );
+    set(messages.cardArtifactDetails.restartRequests$, signal);
     set(messages.panel.artifactDetails.restartRequests$, signal);
     await set(messages.setup$, signal);
     signal.throwIfAborted();
@@ -2874,7 +2853,7 @@ function publicChatThreadEventSignals(events: MessageListSignals) {
     retryAssistantError$: events.retryAssistantError$,
     resetCodexSubscriptionAndRetry$: events.resetCodexSubscriptionAndRetry$,
     imageNavigation: events.imageNavigation,
-    browserSessionSignals: events.browserSessionSignals,
+    cardArtifactDetails: events.cardArtifactDetails,
     hasEvents$: events.hasEvents$,
     thinkingIndicatorsShown$: events.thinkingIndicatorsShown$,
     runFinished$: events.runFinished$,
@@ -3089,28 +3068,6 @@ function publicChatThreadScrollSignals(scroll: ChatThreadScrollSignals) {
   };
 }
 
-function createChatPanelMailSignals(
-  threadId: string,
-  mailDraftCardSignals: MailDraftCardSignalsRegistry,
-  latestRunFinishCreatedAt$: MessageListSignals["latestRunFinishCreatedAt$"],
-  panel: ThreadPanelSignals,
-): ChatPanelSignals["mail"] {
-  const mail = createThreadMailSignals(
-    threadId,
-    mailDraftCardSignals,
-    latestRunFinishCreatedAt$,
-  );
-  const prepareLocation$ = command(({ set }, signal: AbortSignal) => {
-    set(mail.prepareLocation$, signal);
-    detach(
-      set(panel.prepareMailBatchLocation$, signal),
-      Reason.Daemon,
-      "Restore mail batch panel",
-    );
-  });
-  return { ...mail, prepareLocation$ };
-}
-
 export function createChatPanelSignals(
   threadId: string,
   draft: DraftSignals,
@@ -3135,14 +3092,6 @@ export function createChatPanelSignals(
     draft,
     persistence,
   );
-  // The native input graph invokes this only after admitting page input.
-  const onPageInput$ = command(({ get, set }) => {
-    detach(
-      set(browserPresence.pageInput$, get(rootSignal$)),
-      Reason.DomCallback,
-      "take over the cloud browser from page input",
-    );
-  });
   const messages = createChatThreadMessagePipeline({
     chatActionContext: {
       threadId,
@@ -3150,7 +3099,6 @@ export function createChatPanelSignals(
     },
     chatEvents,
     activity,
-    onBrowserPageInput$: onPageInput$,
     prefillComposer$: composer.editor.replacePromptText$,
   });
   const browserPresence = createBrowserPresenceSignals({
@@ -3208,13 +3156,11 @@ export function createChatPanelSignals(
     sharing,
     pin: createChatThreadPinSignals(threadId, threadMeta$),
     locator,
-    mail: createChatPanelMailSignals(
+    mail: createThreadMailSignals(
       threadId,
-      messages.mailDraftCardSignals,
+      createMailDraftCardSignalsRegistry(threadId),
       messages.latestRunFinishCreatedAt$,
-      messages.panel,
     ),
-    mailDraftBatch: messages.mailDraftBatch,
     resources: createChatResourceSignals(
       messages.resourceCatalog,
       messages.initialEventsReady$,

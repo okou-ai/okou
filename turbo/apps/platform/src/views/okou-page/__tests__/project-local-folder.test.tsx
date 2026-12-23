@@ -717,7 +717,16 @@ test("the project menu manages this user's permissions on the bound shared compu
   });
 });
 
-test("reviews the project status, patch and file through one FS session", async () => {
+function showProjectRows() {
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return this.getAttribute("aria-label") === "Chat threads" ? 180 : 0;
+    },
+  );
+}
+
+test("opens an independent Git panel connection and reuses it for the patch and file", async () => {
+  showProjectRows();
   installDesktopDevice();
   const local = {
     ...project("Website"),
@@ -776,7 +785,7 @@ test("reviews the project status, patch and file through one FS session", async 
   await findFastControl("button", /find\.ts/);
   expect(node.fsSessionTickets()).toStrictEqual([
     "node-ticket-1",
-    "node-ticket-1",
+    "node-ticket-2",
   ]);
   click(await findFastControl("button", /find\.ts/));
   await screen.findByText("-oldLine");
@@ -806,20 +815,17 @@ test("reviews the project status, patch and file through one FS session", async 
   ).resolves.toHaveAttribute("aria-valuenow", "43");
   expect(node.fsSessionTickets()).toStrictEqual([
     "node-ticket-1",
-    "node-ticket-1",
-    "node-ticket-1",
-    "node-ticket-1",
-    "node-ticket-1",
+    "node-ticket-2",
+    "node-ticket-2",
+    "node-ticket-2",
+    "node-ticket-3",
+    "node-ticket-3",
   ]);
 });
 
-test("limits sidebar Git reads to visible folders and releases the shared computer after scrolling away", async () => {
+test("limits sidebar Git reads to visible folders and releases the computer after each summary", async () => {
   installDesktopDevice();
-  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
-    function (this: HTMLElement) {
-      return this.getAttribute("aria-label") === "Chat threads" ? 180 : 0;
-    },
-  );
+  showProjectRows();
   const folders = Array.from({ length: 24 }, (_, index) => {
     return {
       ...project("Folder " + index),
@@ -858,8 +864,9 @@ test("limits sidebar Git reads to visible folders and releases the shared comput
   await screen.findByText("branch-1");
   expect(node.fsSessionTickets()).toStrictEqual([
     "node-ticket-1",
-    "node-ticket-1",
+    "node-ticket-2",
   ]);
+  expect(node.activeConnections()).toBe(0);
   const viewport = screen.getByLabelText("Chat threads");
   viewport.scrollTop = 500;
   fireEvent.scroll(viewport);
@@ -869,11 +876,7 @@ test("limits sidebar Git reads to visible folders and releases the shared comput
 });
 
 test("refreshes one summary for the threads that start and finish together in a visible directory", async () => {
-  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
-    function (this: HTMLElement) {
-      return this.getAttribute("aria-label") === "Chat threads" ? 180 : 0;
-    },
-  );
+  showProjectRows();
   const local = {
     ...project("Docs"),
     connectionId: CONNECTION_ID,
@@ -920,12 +923,13 @@ test("refreshes one summary for the threads that start and finish together in a 
   await summary.findByText("Files · 1001");
   expect(node.fsSessionTickets()).toStrictEqual([
     "node-ticket-1",
-    "node-ticket-1",
-    "node-ticket-1",
+    "node-ticket-2",
+    "node-ticket-3",
   ]);
 });
 
 test("visible message sync refreshes the open project and reads only the selected file", async () => {
+  showProjectRows();
   const local = {
     ...project("Search"),
     connectionId: CONNECTION_ID,
@@ -1030,7 +1034,7 @@ test("opening Git from Side Chat replaces it with its own Project while the main
   };
   const main = chatListThread(920, "Review site", { projectId: website.id });
   const side = chatListThread(921, "Review notes", { projectId: docs.id });
-  mockTunnelNode(context, {
+  const node = mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
     fs({ path, query }) {
       const branch =
@@ -1059,9 +1063,13 @@ test("opening Git from Side Chat replaces it with its own Project while the main
   expect(location.pathname).toBe("/chats/" + main.id);
   expect(location.search).toBe("?panel=git&projectId=" + docs.id);
   expect(queryFastControl("button", "Docs changes")).toBeNull();
+  expect(node.activeConnections()).toBe(1);
   window.history.back();
   await findFastControl("button", "Docs changes");
   expect(original).toBeInTheDocument();
+  await waitFor(() => {
+    expect(node.activeConnections()).toBe(0);
+  });
   window.history.forward();
   await findFastControl("button", /docs-branch\.md/);
   expect(original).toBeInTheDocument();

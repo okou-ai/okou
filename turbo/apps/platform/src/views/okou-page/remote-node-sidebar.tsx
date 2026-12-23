@@ -32,10 +32,10 @@ import {
   remoteDeviceDirectory$,
   mountRemoteHostStatus$,
 } from "../../signals/remote-devices.ts";
-import type {
-  NodeSidebarSignals,
-  NodeSidebarSlot,
-  NodeTab,
+import {
+  nodePanel$,
+  type NodeSidebarSignals,
+  type NodeTab,
 } from "../../signals/remote-node.ts";
 import { ResourceDetails } from "./node-resources.tsx";
 import { RemoteDesktop, RemotePanelActions } from "./remote-desktop.tsx";
@@ -268,25 +268,11 @@ interface SidebarProps {
   readonly onClose: () => void;
 }
 
-export function RemoteNodeSidebar({
-  slot,
-  ...props
-}: SidebarProps & { readonly slot: NodeSidebarSlot }) {
-  const mount = useSet(slot.mount$);
-  const panel = useGet(slot.panel$);
-  const { connectionId } = props;
-  return (
-    <div
-      key={connectionId}
-      className="contents"
-      ref={mount}
-      data-connection-id={connectionId}
-    >
-      {panel?.connectionId === connectionId && (
-        <NodePanel {...props} panel={panel} />
-      )}
-    </div>
-  );
+export function RemoteNodeSidebar(props: SidebarProps) {
+  const panel = useGet(nodePanel$);
+  return panel?.connectionId === props.connectionId ? (
+    <NodePanel key={panel.connectionId} {...props} panel={panel} />
+  ) : null;
 }
 
 function NodePanel({

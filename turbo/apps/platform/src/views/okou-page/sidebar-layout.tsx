@@ -1,7 +1,8 @@
+import { MailPanel, GitPanel } from "./thread-panel.tsx";
+import { mailPanelTarget$ } from "../../signals/chat-page/mail-panel.ts";
 import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { sideChatVisible$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
-import { GitPanel } from "./thread-panel.tsx";
-import { workspaceNode, remotePanel$ } from "../../signals/remote-node.ts";
+import { remotePanel$ } from "../../signals/remote-node.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
@@ -330,22 +331,25 @@ function SkillImportDialogMount() {
 export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
   const route = useGet(activeRoute$);
   const threadPanel = useGet(activeThreadPanel$);
+  const mail = useGet(mailPanelTarget$);
   const threadFullscreen = useGet(activeThreadPanelFullscreen$);
   // A route can change before its setup releases the previous thread graph.
   const active = route === "chat" ? threadPanel : null;
   const fullscreen = active !== null && threadFullscreen;
-  const target = useGet(remotePanel$);
+  const node = useGet(remotePanel$);
   const git = useGet(gitProjectId$);
   const close = useSet(closeWorkspacePanel$);
-  const node = route === "chat" ? null : target;
+
   const chat = useGet(sideChatVisible$);
   const queue = useGet(queuePanelOpen$);
   return (
     <PageLayout
       sidebar={<ChatListColumn />}
       panel={{
-        open: queue || chat || git !== null || active !== null || node !== null,
-        content: queue ? (
+        open: [mail, queue, chat, git, active, node].some(Boolean),
+        content: mail ? (
+          <MailPanel target={mail} />
+        ) : queue ? (
           <QueuePanel />
         ) : chat ? (
           <SideChatPanel />
@@ -356,18 +360,20 @@ export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
         ) : node ? (
           <RemoteNodeSidebar
             key={node.connectionId}
-            slot={workspaceNode}
+
             connectionId={node.connectionId}
             onClose={close}
           />
         ) : null,
-        widthKey: queue
-          ? "queue"
-          : chat
-            ? "chat"
-            : git
-              ? "git"
-              : (active?.target.type ?? node?.type),
+        widthKey: mail
+          ? mail.type
+          : queue
+            ? "queue"
+            : chat
+              ? "chat"
+              : git
+                ? "git"
+                : (active?.target.type ?? node?.type),
         animateEntry: active?.animateEntry,
         fullscreen,
       }}

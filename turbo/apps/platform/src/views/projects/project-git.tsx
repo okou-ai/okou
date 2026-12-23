@@ -9,7 +9,8 @@ import { ResizeSeam } from "../okou-page/resize-seam.tsx";
 import { projects$ } from "../../signals/projects/projects.ts";
 import {
   folderKey,
-  gitReaders$,
+  gitSummaries$,
+  gitPanelReader$,
   type Reader,
   type GitStatus,
   type GitSummary,
@@ -32,14 +33,6 @@ import {
 } from "../../signals/projects/project-git-split.ts";
 import { folderBasename } from "./composer-project.tsx";
 
-function Summary({ reader, base }: { reader: Reader; base: string }) {
-  const result = useLastLoadable(reader.summary$);
-  const status = result.state === "hasData" ? result.data : null;
-  if (!status || typeof status === "string") {
-    return <span className="truncate opacity-70">{base}</span>;
-  }
-  return <Branch status={status} />;
-}
 function Branch({ status }: { status: GitSummary }) {
   const { count } = status;
   const { t } = useTranslation();
@@ -75,7 +68,7 @@ export function ProjectGitSummary({
   project: Project;
   list: boolean;
 }) {
-  const reader = useGet(gitReaders$).get(folderKey(project));
+  const summary = useGet(gitSummaries$).get(folderKey(project))?.summary;
   const { t } = useTranslation();
   const base = folderBasename(project.path ?? "");
   return (
@@ -97,8 +90,8 @@ export function ProjectGitSummary({
         list ? "h-14 text-base" : "h-8 text-sm",
       )}
     >
-      {reader ? (
-        <Summary reader={reader} base={base} />
+      {summary ? (
+        <Branch status={summary} />
       ) : (
         <span className="truncate opacity-70">{base}</span>
       )}
@@ -337,7 +330,7 @@ export function ProjectGitPanel({
   const project = useGet(projects$).find((p) => {
     return p.id === projectId;
   });
-  const readers = useGet(gitReaders$);
+  const reader = useGet(gitPanelReader$);
   if (!project?.path || !project.connectionId) {
     return header(
       t(($) => {
@@ -345,7 +338,7 @@ export function ProjectGitPanel({
       }),
     );
   }
-  const reader = readers.get(folderKey(project));
+
   return (
     <>
       {header(

@@ -1,16 +1,17 @@
 import { activeRoute$ } from "../active-route.ts";
-import { pathParams$, searchParams$ } from "../route.ts";
+import { pathParams$, searchParams$, syncRoutePanel$ } from "../route.ts";
 import { command, computed, state, type Computed } from "ccstate";
 import { rootSignal$ } from "../root-signal.ts";
 import { animationFrame } from "signal-timers";
 import { array, number, object, string, type infer as Infer } from "zod";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import {
-  acquireControl$,
+  requestNodeFs$,
+  acquireDedicatedControl$,
   fetchNodeJson,
   errorCode,
 } from "../node-tunnel-transport.ts";
-import { onDomEventFn, resetSignal } from "../utils.ts";
+import { onDomEventFn } from "../utils.ts";
 
 const headSchema = object({
   branch: string().nullable(),
@@ -50,7 +51,7 @@ export interface Folder {
   readonly path: string;
 }
 
-export function folderKey(project: Project) {
+export function folderKey(project: Pick<Project, "connectionId" | "path">) {
   return JSON.stringify([project.connectionId, project.path]);
 }
 
@@ -64,15 +65,17 @@ function createRevision() {
   return { revision$, reload$ };
 }
 
-// One lease per visible folder. The existing Control pool shares the dial by device.
-const openFolder$ = command(({ set }, folder: Folder, parent: AbortSignal) => {
+// The panel owns one independent connection across file selections.
+const openFolder$ = command(({ set }, folder: Folder, signal: AbortSignal) => {
   const { revision$, reload$ } = createRevision();
-  const lifetime$ = resetSignal();
   const disconnected$ = state(false);
 
-  const signal = set(lifetime$, parent);
   const connect = async () => {
-    const lease = await set(acquireControl$, folder.connectionId, signal);
+    const lease = await set(
+      acquireDedicatedControl$,
+      folder.connectionId,
+      signal,
+    );
     signal.throwIfAborted();
     lease.signal.addEventListener(
       "abort",
@@ -99,19 +102,16 @@ const openFolder$ = command(({ set }, folder: Folder, parent: AbortSignal) => {
     return response?.status === 200 ? response.body : null;
   }
   const query = new URLSearchParams({ path: folder.path });
-  async function read<T>(
-    operation: "summary" | "status",
-    schema: { parse: (data: unknown) => T },
-  ): Promise<Snapshot<T>> {
+  async function read(): Promise<Snapshot<GitStatus>> {
     const response = await request(
-      "/v1/fs/git/" + operation + "?" + query.toString(),
+      "/v1/fs/git/status?" + query.toString(),
       signal,
     );
     if (!response) {
       return "offline";
     }
     if (response.status === 200) {
-      return schema.parse(response.body);
+      return statusSchema.parse(response.body);
     }
     if (response.status === 404 || response.status === 405) {
       return "unsupported";
@@ -128,17 +128,11 @@ const openFolder$ = command(({ set }, folder: Folder, parent: AbortSignal) => {
       }
     }
   }
-  const summary$ = computed(async (get): Promise<Snapshot<GitSummary>> => {
-    get(revision$);
-    return get(disconnected$)
-      ? "offline"
-      : await read("summary", summarySchema);
-  });
   const status$ = computed(async (get): Promise<Snapshot<GitStatus>> => {
     get(revision$);
-    return get(disconnected$) ? "offline" : await read("status", statusSchema);
+    return get(disconnected$) ? "offline" : await read();
   });
-  return { folder, summary$, status$, reload$, lifetime$, fileRequest };
+  return { folder, status$, reload$, fileRequest };
 });
 export type Reader = ReturnType<typeof openFolder$.write>;
 
@@ -148,15 +142,23 @@ interface GitWorkspace {
   readonly threadProjects$: Computed<Map<string, Project>>;
 }
 const boundWorkspace$ = state<GitWorkspace | null>(null);
-const workspace$ = computed((get) => {
-  const inputs = get(boundWorkspace$);
-  return (
-    inputs && {
-      ...inputs,
-      readers$: state<ReadonlyMap<string, Reader>>(new Map()),
-      scheduled$: state(false),
-    }
-  );
+// The sidebar retains plain snapshots only. Each FS request releases its
+// lease as soon as the summary arrives, even if the row stays visible.
+interface SummaryRow {
+  folder: Folder;
+  summary?: GitSummary;
+}
+const summaries$ = state<ReadonlyMap<string, SummaryRow>>(new Map());
+export const gitSummaries$ = computed((get) => {
+  return get(summaries$);
+});
+const scheduled$ = state(false);
+const panelReader$ = state<Reader | null>(null);
+export const gitPanelReader$ = computed((get) => {
+  return get(panelReader$);
+});
+export const hasGitConsumers$ = computed((get) => {
+  return get(summaries$).size > 0 || !!get(panelReader$);
 });
 
 export const gitProjectId$ = computed((get) => {
@@ -182,35 +184,51 @@ export const gitProjectId$ = computed((get) => {
     : null;
 });
 
-export const gitReaders$ = computed((get): ReadonlyMap<string, Reader> => {
-  const workspace = get(workspace$);
-  return workspace ? get(workspace.readers$) : new Map();
-});
+const readSummary$ = command(
+  async ({ get, set }, key: string, row: SummaryRow, signal: AbortSignal) => {
+    const query = new URLSearchParams({ path: row.folder.path });
+    const result = await set(
+      requestNodeFs$,
+      row.folder.connectionId,
+      "/v1/fs/git/summary?" + query.toString(),
+      signal,
+    );
+    signal.throwIfAborted();
+    const current = get(summaries$);
+    if (current.get(key) !== row) {
+      return;
+    }
+    const summary =
+      result.kind === "ok" ? summarySchema.parse(result.value) : undefined;
+    set(summaries$, new Map(current).set(key, { folder: row.folder, summary }));
+  },
+);
 
 export const bindGitWorkspace$ = command(
-  ({ get, set }, workspace: GitWorkspace, signal: AbortSignal) => {
+  ({ set }, workspace: GitWorkspace, signal: AbortSignal) => {
     set(boundWorkspace$, workspace);
     set(syncVisibleGitFolders$);
     signal.addEventListener(
       "abort",
       () => {
-        if (get(boundWorkspace$) === workspace) {
-          set(boundWorkspace$, null);
-        }
+        set(boundWorkspace$, null);
+        set(summaries$, new Map());
+        set(scheduled$, false);
       },
       { once: true },
     );
   },
 );
 
-// Only changes to the visible window own leases. Batch writes from the same
-// layout frame, e.g. closing the old pane and installing the new one.
 export const syncVisibleGitFolders$ = command(({ get, set }) => {
-  const workspace = get(workspace$);
+  if (get(gitProjectId$)) {
+    set(syncRoutePanel$);
+  }
+  const workspace = get(boundWorkspace$);
   if (
     !workspace ||
-    get(workspace.scheduled$) ||
-    (!get(workspace.hasLocalProjects$) && !get(workspace.readers$).size)
+    get(scheduled$) ||
+    (!get(workspace.hasLocalProjects$) && !get(summaries$).size)
   ) {
     return;
   }
@@ -218,60 +236,85 @@ export const syncVisibleGitFolders$ = command(({ get, set }) => {
   if (signal.aborted) {
     return;
   }
-  set(workspace.scheduled$, true);
+  set(scheduled$, true);
   animationFrame(
     onDomEventFn(async () => {
-      set(workspace.scheduled$, false);
+      set(scheduled$, false);
       const visible = get(workspace.visibleGitFolders$);
       const wanted = await visible;
       signal.throwIfAborted();
       if (
-        workspace !== get(workspace$) ||
+        workspace !== get(boundWorkspace$) ||
         visible !== get(workspace.visibleGitFolders$)
       ) {
         return;
       }
-      const previous = get(workspace.readers$);
-      const next = new Map<string, Reader>();
-      let changed = false;
+      const previous = get(summaries$);
+      const next = new Map<string, SummaryRow>();
+      const reads: Promise<void>[] = [];
       for (const [key, folder] of wanted) {
         const current = previous.get(key);
-        next.set(key, current ?? set(openFolder$, folder, signal));
-        changed ||= !current;
-      }
-      for (const [key, reader] of previous) {
-        if (!next.has(key)) {
-          set(reader.lifetime$);
-          changed = true;
+        const row = current ?? { folder };
+        next.set(key, row);
+        if (!current) {
+          reads.push(set(readSummary$, key, row, signal));
         }
       }
-      if (changed) {
-        set(workspace.readers$, next);
+      if (reads.length || next.size !== previous.size) {
+        set(summaries$, next);
       }
+      await Promise.all(reads);
     }),
     { signal },
   );
 });
 
-// Invalidate only live directories. A background run must never dial a device.
+export const setupGitPanel$ = command(
+  ({ set }, folder: Folder, signal: AbortSignal) => {
+    const reader = set(openFolder$, folder, signal);
+    set(panelReader$, reader);
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(panelReader$, null);
+      },
+      { once: true },
+    );
+  },
+);
+
 export const reloadThreadGit$ = command(
-  ({ get, set }, threadIds: Iterable<string>) => {
-    const readers = get(gitReaders$);
-    const workspace = get(workspace$);
-    if (!workspace || !readers.size) {
+  async ({ get, set }, threadIds: Iterable<string>, signal: AbortSignal) => {
+    const workspace = get(boundWorkspace$);
+    if (!workspace || !get(hasGitConsumers$)) {
       return;
     }
     const projects = get(workspace.threadProjects$);
-    const changed = new Set<Reader>();
+    const keys = new Set<string>();
     for (const threadId of threadIds) {
       const project = projects.get(threadId);
-      const reader = project && readers.get(folderKey(project));
-      if (reader) {
-        changed.add(reader);
+      if (project) {
+        keys.add(folderKey(project));
       }
     }
-    for (const reader of changed) {
-      set(reader.reload$);
+    const panel = get(panelReader$);
+    if (panel && keys.has(folderKey(panel.folder))) {
+      set(panel.reload$);
     }
+    const next = new Map(get(summaries$));
+    const reads: Promise<void>[] = [];
+    for (const key of keys) {
+      const current = next.get(key);
+      if (!current) {
+        continue;
+      }
+      const row = { ...current };
+      next.set(key, row);
+      reads.push(set(readSummary$, key, row, signal));
+    }
+    if (reads.length) {
+      set(summaries$, next);
+    }
+    await Promise.all(reads);
   },
 );

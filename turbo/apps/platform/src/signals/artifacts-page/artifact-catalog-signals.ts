@@ -366,18 +366,9 @@ export const closeArtifactCatalogPreview$ = command(({ get, set }) => {
   }
 });
 
-export const openArtifact$ = artifactCatalogSidebar.openArtifact$;
-
 export const openArtifactFromTrigger$ = command(
-  async (
-    { set },
-    artifactId: string,
-    trigger: HTMLElement,
-    signal: AbortSignal,
-  ) => {
-    signal.throwIfAborted();
+  ({ set }, artifactId: string, trigger: HTMLElement) => {
     set(internalPreviewTrigger$, trigger);
     set(changePanel$, { panel: "artifact", artifactId });
-    await set(openArtifact$, artifactId, signal);
   },
 );
