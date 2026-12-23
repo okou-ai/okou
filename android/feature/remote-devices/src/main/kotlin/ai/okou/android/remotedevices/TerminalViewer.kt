@@ -3,23 +3,38 @@ package ai.okou.android.remotedevices
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
-import ai.okou.android.SettingsChoiceRow
+import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSheet
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,7 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -76,7 +91,7 @@ internal fun ColumnScope.TerminalViewer(
             enabled = controlling,
         )
         ViewerIcon(
-            R.drawable.okou_ic_terminal,
+            UiR.drawable.okou_ic_terminal,
             R.string.computer_viewer_sessions,
             { panel = true },
             enabled = shells != null && !state.pending,
@@ -89,10 +104,32 @@ internal fun ColumnScope.TerminalViewer(
                 OkouActionButton(
                     stringResource(R.string.computer_viewer_sessions),
                     { panel = true },
+                    treatment = OkouActionTreatment.Outline,
                 )
             }
         } else ViewerConnecting()
     } else {
+        if (!controlling) {
+            // iOS `terminalBanner`: above the terminal, the viewing state at the leading edge and
+            // Take control at the trailing edge. Taking over is not a commit: the outline button.
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = OkouSpace.lg, vertical = OkouSpace.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+            ) {
+                Text(
+                    stringResource(R.string.computer_viewer_watching),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OkouActionButton(
+                    stringResource(R.string.computer_viewer_take),
+                    onClick = session::take,
+                    enabled = !state.pending,
+                    treatment = OkouActionTreatment.Outline,
+                )
+            }
+        }
         key(screen) {
             TerminalPane(
                 session,
@@ -104,14 +141,6 @@ internal fun ColumnScope.TerminalViewer(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
         }
-        if (!controlling) {
-            OkouActionButton(
-                stringResource(R.string.computer_viewer_take),
-                onClick = session::take,
-                enabled = !state.pending,
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 4.dp),
-            )
-        }
     }
     if (panel) {
         SettingsSheet(
@@ -120,28 +149,39 @@ internal fun ColumnScope.TerminalViewer(
             onDismiss = { panel = false },
         ) {
             if (state.unavailable) {
+                // A status, not a failed action: quiet, never red.
                 Text(
                     stringResource(R.string.computer_viewer_missing),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(vertical = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = OkouSpace.sm),
                 )
             }
-            shells.orEmpty().forEachIndexed { index, shell ->
-                key(shell.id) {
-                    SettingsChoiceRow(
-                        label = shell.label(index),
-                        selected = screen?.id == shell.id,
-                        enabled = !state.pending,
-                        onClick = {
-                            panel = false
-                            session.attach(shell.id)
-                        },
-                    )
+            if (!shells.isNullOrEmpty()) {
+                SettingsGroup {
+                    Column(Modifier.selectableGroup()) {
+                        shells.orEmpty().forEachIndexed { index, shell ->
+                            key(shell.id) {
+                                if (index > 0) {
+                                    SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                                }
+                                OkouCheckRow(
+                                    title = shell.label(index),
+                                    selected = screen?.id == shell.id,
+                                    enabled = !state.pending,
+                                    onClick = {
+                                        panel = false
+                                        session.attach(shell.id)
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
             FlowRow(
-                Modifier.fillMaxWidth().padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().padding(top = OkouSpace.md),
+                horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
             ) {
                 OkouActionButton(
                     stringResource(R.string.computer_viewer_new),
@@ -150,8 +190,13 @@ internal fun ColumnScope.TerminalViewer(
                         session.create()
                     },
                     enabled = !state.pending && shells.orEmpty().size < 16,
+                    treatment = OkouActionTreatment.Outline,
                     leadingIcon = {
-                        Icon(painterResource(UiR.drawable.okou_ic_add), null, Modifier.size(18.dp))
+                        Icon(
+                            painterResource(UiR.drawable.okou_ic_add),
+                            null,
+                            Modifier.size(OkouIconSize.inline),
+                        )
                     },
                 )
                 if (screen != null) {
@@ -263,13 +308,8 @@ private fun ColumnScope.TerminalPane(
             modifiers.clearTransients()
         }
 
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            OkouActionButton(
-                "Ctrl",
-                onClick = { modifiers.ctrl = !modifiers.ctrl },
-                treatment =
-                    if (modifiers.ctrl) OkouActionTreatment.Primary else OkouActionTreatment.Text,
-            )
+        ViewerKeyStrip {
+            Shortcut("Ctrl", latched = modifiers.ctrl) { modifiers.ctrl = !modifiers.ctrl }
             Shortcut("Esc") { dispatch(VTermKey.ESCAPE) }
             Shortcut("Tab") { dispatch(VTermKey.TAB) }
             Shortcut("←") { dispatch(VTermKey.LEFT) }
@@ -280,7 +320,48 @@ private fun ColumnScope.TerminalPane(
     }
 }
 
+/** The keyboard's shortcut keys in one sideways-scrolling row, as the iOS key accessory. */
 @Composable
-internal fun Shortcut(label: String, onClick: () -> Unit) {
-    OkouActionButton(label = label, onClick = onClick, treatment = OkouActionTreatment.Text)
+internal fun ViewerKeyStrip(content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = OkouSpace.sm, vertical = OkouSpace.xs),
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/**
+ * A shortcut key, as iOS draws it: a subheadline-medium label on a nested-fill key at the small
+ * radius, 48 dp square at least, as a themed Material button. The fill alone barely shows on the
+ * session's dark ground, so every key carries a 1 dp edge. A latching key such as Ctrl takes the
+ * pressed fill and a stronger edge while it is [latched], never the amber of a commit.
+ */
+@Composable
+internal fun Shortcut(label: String, latched: Boolean = false, onClick: () -> Unit) {
+    val okou = LocalOkouColors.current
+    Button(
+        onClick = onClick,
+        modifier =
+            Modifier.heightIn(min = OkouControl.minimumTarget)
+                .widthIn(min = OkouControl.minimumTarget),
+        shape = MaterialTheme.shapes.small,
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = if (latched) okou.fillPressed else okou.tonalFill,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+        // A latched key is a state, so it keeps a line of its own besides the deeper fill.
+        border =
+            if (latched) BorderStroke(OkouSpace.one, MaterialTheme.colorScheme.outline) else null,
+        contentPadding = PaddingValues(horizontal = OkouSpace.sm),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            maxLines = 1,
+        )
+    }
 }

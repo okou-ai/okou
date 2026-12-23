@@ -11,6 +11,7 @@ import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Job
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,7 +77,7 @@ class NativeTextSendTest {
                 )
             }
 
-            text(UiR.string.composer_new).click()
+            text(R.string.chat_new_message).click()
             activeEditor().click()
             activeEditor().text = "Native first message\n你好"
             awaitIme(scenario, true)
@@ -92,9 +93,10 @@ class NativeTextSendTest {
             assertEquals(0, fixture.inputs.size)
             desc(UiR.string.okou_back).click()
             device.awaitChatList(app)
-            // Only the New chat action should carry that label before creation completes.
-            assertEquals(1, device.findObjects(app.pkgText(UiR.string.composer_new)).size)
-            text(UiR.string.composer_new).click()
+            // No row may stand in for the chat, untitled, before its creation completes.
+            assertEquals(1, device.findObjects(app.pkgText(R.string.chat_new_message)).size)
+            assertFalse(device.hasObject(app.pkgText(UiR.string.composer_new)))
+            text(R.string.chat_new_message).click()
             text("Native first message\n你好")
             assertEquals(0, fixture.inputs.size)
             create.countDown()

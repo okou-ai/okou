@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
@@ -145,15 +146,20 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         tag("artifact_catalog").assertIsDisplayed()
         awaitSkeleton("artifact_row_skeleton")
         back()
-        desc("Switch workspace", substring = true).assertIsEnabled().performClick()
-        text("Switch workspace").assertIsDisplayed()
+        tag("search_type_All").assertIsSelected()
+        back()
+        // Nothing to list yet, so the switcher waits for the workspaces.
+        val switcher = desc("Switch workspace", substring = true).assertIsNotEnabled()
+        completeWorkspace()
+        switcher.assertIsEnabled().performClick()
+        tag("workspace_popup").assertIsDisplayed()
     }
 
     @Test
     fun projectFormKeepsFocusedInputAndSelectionUntilCreationIsReady() {
         desc("Filter").assertIsEnabled().performClick()
-        text("Inbox").assertIsNotEnabled()
-        text("New Project").assertIsEnabled().performClick()
+        text("Chats").assertIsNotEnabled()
+        text("New project").assertIsEnabled().performClick()
         val name = desc("Project name")
         name.performClick().performTextInput("Startup project")
         val selection = TextRange(2, 7)
@@ -186,11 +192,10 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
             ViewModelProvider(compose.activity)[SessionModel::class.java]
         }
         desc("Settings").performClick()
-        text(str(SettingsR.string.instructions_title)).performClick()
-        val skeleton = desc(str(SettingsR.string.instructions_loading))
-        advance(ContentReadFeedbackDelayMillis + 48)
+        text(label(SettingsR.string.instructions_title)).performScrollTo().performClick()
+        val skeleton = desc(label(SettingsR.string.instructions_loading))
+        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
         skeleton.assertIsDisplayed()
-
         compose.runWithManualClock {
             compose.runOnIdle { app.organizationResponse.complete(Unit) }
             compose.waitUntil(10_000) {
@@ -199,15 +204,14 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
             // Render the handoff without advancing through a fresh skeleton delay.
             repeat(6) {
                 shadowOf(Looper.getMainLooper()).idle()
-                advanceFrame()
+                compose.mainClock.advanceTimeByFrame()
             }
             waitMainIdle {
                 instructionsApp.instructionsRequested.isCompleted
             }
-            advanceFrame()
+            compose.mainClock.advanceTimeByFrame()
             skeleton.assertIsDisplayed()
         }
-
         compose.runOnIdle {
             instructionsApp.instructionsResponse.complete(
                 PersonalInstructions(
@@ -219,7 +223,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
                 ),
             )
         }
-        waitTag("instructions_editor")
+        compose.waitUntilExactlyOneExists(hasTestTag("instructions_editor"), 10_000)
         tag("instructions_editor").assertTextContains("Saved instructions")
         skeleton.assertDoesNotExist()
     }
@@ -266,7 +270,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Config(application = ScopedSearchColdStartEntryApplication::class)
     fun searchShowsReadFailureWhenAccessCheckStops() {
         val searchApp = app as ScopedSearchColdStartEntryApplication
-        waitTag("chat_$CHAT_PERSONAL")
+        compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
         tag("workspace_search_entry").performClick()
         val query = tag("chat_search_query")
         query.performTextReplacement("quarterly")
@@ -274,10 +278,10 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
         compose.waitUntil(10_000) { searchApp.artifactSearchStarted.isCompleted }
         failAccessCheck()
-        val failure = str(UiR.string.chat_list_first_load_failed)
-        waitExists(hasText(failure))
+        val failure = label(UiR.string.chat_list_first_load_failed)
+        compose.waitUntilExactlyOneExists(hasText(failure), 10_000)
         text(failure).assertIsDisplayed()
-        desc(str(R.string.chat_search_loading)).assertDoesNotExist()
+        text(label(R.string.chat_search_messages_loading)).assertDoesNotExist()
         query.assertTextContains("quarterly")
     }
 
@@ -323,11 +327,9 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         advance(ContentReadFeedbackDelayMillis + 48)
         assertDisplayed(text(title), loading)
         text("Close profile").assertDoesNotExist()
-
         authorizeWorkspace()
         assertDisplayed(text(title), loading)
         text("Close profile").assertDoesNotExist()
-
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
         waitExists(hasText("Close profile"))
         loading.assertDoesNotExist()
@@ -366,7 +368,6 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         val failure = str(R.string.auth_sign_out_failed)
         waitExists(hasText(failure))
         text(failure).performScrollTo().assertIsDisplayed()
-
         completeWorkspace()
         text(failure).performScrollTo().assertIsDisplayed()
         text(str(SettingsR.string.settings_account_security)).performScrollTo().performClick()
@@ -385,12 +386,10 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
             state.stage == SessionStage.Unavailable &&
                 state.opening is OpeningWorkspace.CheckingAccess
         }
-
         desc("Settings").performClick()
         val failure = str(UiR.string.chat_list_first_load_failed)
         val workspaceStatus = str(R.string.auth_unavailable)
         text(workspaceStatus).performScrollTo().assertIsDisplayed()
-
         listOf(
                 SettingsR.string.settings_model_accounts,
                 SettingsR.string.settings_credit_balance,
@@ -407,7 +406,6 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
                     tag("content-read-failure-illustration"),
                 )
                 assertMissing(text(workspaceStatus), text(str(UiR.string.okou_retry)))
-
                 back()
                 assertDisplayed(text("Settings"), text(title))
             }
@@ -419,25 +417,23 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         tag("workspace_search_entry").performClick()
         val query = tag("chat_search_query")
         query.performTextReplacement("quarterly")
-        val searching = str(R.string.chat_search_loading)
-        val loadingChats = str(R.string.chat_loading)
-        waitDesc(searching)
-
+        val searching = label(R.string.chat_search_messages_loading)
+        val loadingChats = label(R.string.chat_loading)
+        compose.waitUntilExactlyOneExists(hasText(searching), 10_000)
         failAccessCheck()
-        val workspaceFailure = str(R.string.auth_unavailable)
-        waitExists(hasText(workspaceFailure))
+        val workspaceFailure = label(R.string.auth_unavailable)
+        compose.waitUntilExactlyOneExists(hasText(workspaceFailure), 10_000)
         assertEquals(1, compose.onAllNodesWithText(workspaceFailure).fetchSemanticsNodes().size)
-        val searchBarBounds = tag("chat_search_bar").bounds()
-        assertMissing(desc(searching), desc(loadingChats))
-        text(str(UiR.string.chat_list_first_load_failed)).assertIsDisplayed()
-
+        val searchBarBounds = tag("chat_search_bar").getUnclippedBoundsInRoot()
+        text(searching).assertDoesNotExist()
+        text(loadingChats).assertDoesNotExist()
+        text(label(UiR.string.chat_list_first_load_failed)).assertIsDisplayed()
         tag("search_type_Chats").performScrollTo().performClick().assertIsSelected()
         assertEquals(1, compose.onAllNodesWithText(workspaceFailure).fetchSemanticsNodes().size)
-        assertEquals(searchBarBounds, tag("chat_search_bar").bounds())
-        desc(loadingChats).assertDoesNotExist()
-        text(str(R.string.chat_search_chats_failed)).assertIsDisplayed()
+        assertEquals(searchBarBounds, tag("chat_search_bar").getUnclippedBoundsInRoot())
+        text(loadingChats).assertDoesNotExist()
+        text(label(R.string.chat_search_chats_failed)).assertIsDisplayed()
         query.assertTextContains("quarterly")
-
         listOf(
                 "search_type_Workflows" to "workflow_loading",
                 "search_type_Connectors" to "connector-directory-skeleton-row",
@@ -445,21 +441,20 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
             )
             .forEach { (tabTag, skeletonTag) ->
                 tag(tabTag).performScrollTo().performClick().assertIsSelected()
-                advance(ContentReadFeedbackDelayMillis + 48)
+                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
                 assertEquals(
                     1,
                     compose.onAllNodesWithText(workspaceFailure).fetchSemanticsNodes().size,
                 )
-                assertEquals(searchBarBounds, tag("chat_search_bar").bounds())
+                assertEquals(searchBarBounds, tag("chat_search_bar").getUnclippedBoundsInRoot())
                 tag(skeletonTag).assertDoesNotExist()
             }
     }
 
-    private fun failAccessCheck(
-        error: Throwable = httpError(400, "BAD_REQUEST"),
-    ): Unit = compose.runOnIdle {
-        val _ = app.authorizationResponse.completeExceptionally(error)
-    }
+    private fun failAccessCheck(error: Throwable = httpError(400, "BAD_REQUEST")): Unit =
+        compose.runOnIdle {
+            val _ = app.authorizationResponse.completeExceptionally(error)
+        }
 
     private fun authorizeWorkspace() {
         compose.runOnIdle {
@@ -485,4 +480,6 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         val activity = compose.activity
         compose.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
     }
+
+    private fun label(id: Int) = str(id)
 }

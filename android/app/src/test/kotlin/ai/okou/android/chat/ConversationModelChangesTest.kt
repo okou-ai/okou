@@ -7,7 +7,6 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.testConfirmedChat
@@ -98,38 +97,7 @@ class ConversationModelChangesTest {
     }
 
     @Test
-    fun activePreviewUsesOptimisticEditsAndDisappearsOnRollbackOrCompletion() {
-        val history = transcript(input(1, "one", "original"))
-        val chat = testConfirmedChat(CHAT_PERSONAL, title = "Chat", selectedModel = "original")
-        assertNull(history.activeModelChange(chat))
-        val edit =
-            ConversationModelEdit(
-                SetThreadModelRequest(
-                    model = "next",
-                    eventId = "model-edit",
-                    serviceTierEventId = "tier-edit",
-                    codexServiceTier =
-                        CanonicalOptional.Present(SetThreadModelRequestCodexServiceTier.FAST),
-                ),
-                expectedModel = null,
-            )
-        val effective = chat.withModelEdits(ConversationModelEdits(listOf(edit)))
-        assertEquals(HistoryModelChangeKind.Model, history.activeModelChange(effective)?.kind)
-        assertTrue(checkNotNull(history.activeModelChange(effective)).selection.fast)
-        assertNull(history.activeModelChange(chat.withModelEdits(ConversationModelEdits())))
-        for (execution in
-            listOf(
-                HistoryExecution.Completed,
-                HistoryExecution.Cancelled,
-                HistoryExecution.Failed,
-            )) {
-            assertNull(history.copy(execution = execution).activeModelChange(effective))
-        }
-    }
-
-    @Test
-    fun effortOnlyKeepsFastModeUntilAnExplicitClearChangesTheNextRun() {
-        val history = transcript(input(1, "one", "gpt-model", "priority"))
+    fun effortOnlyKeepsFastModeUntilAnExplicitClear() {
         val chat =
             testConfirmedChat(
                 CHAT_PERSONAL,
@@ -153,36 +121,10 @@ class ConversationModelChangesTest {
         val adjusted = chat.withModelEdits(ConversationModelEdits(listOf(effort)))
         assertEquals("HIGH", adjusted.modelSettings?.get("gpt-model")?.effort?.name)
         assertEquals(chat.serviceTier, adjusted.serviceTier)
-        assertNull(history.activeModelChange(adjusted))
 
         val standard = chat.withModelEdits(ConversationModelEdits(listOf(effort, clear)))
         assertEquals(adjusted.modelSettings, standard.modelSettings)
         assertNull(standard.serviceTier)
-        assertEquals(HistoryModelChangeKind.FastMode, history.activeModelChange(standard)?.kind)
-    }
-
-    @Test
-    fun activeCaptureStaysWithItsFirstInputAndSpeedChangesHavePriorityOverFastMode() {
-        val history =
-            transcript(
-                input(1, "one", "gpt-model", "ultrafast"),
-                input(2, "one", "steer-model"),
-            )
-        val chat =
-            testConfirmedChat(
-                CHAT_PERSONAL,
-                title = null,
-                selectedModel = "gpt-model",
-                serviceTier = ChatArchiveChatThreadsItemServiceTier.PRIORITY,
-            )
-        assertEquals(HistoryModelChangeKind.Speed, history.activeModelChange(chat)?.kind)
-        assertTrue(checkNotNull(history.activeModelChange(chat)).selection.fast)
-        assertNull(
-            history.activeModelChange(
-                chat.copy(serviceTier = ChatArchiveChatThreadsItemServiceTier.ULTRAFAST),
-            ),
-        )
-        assertNull(transcript(input(1, null, "gpt-model")).activeModelChange(chat))
     }
 
     @Test

@@ -5,6 +5,9 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.markdown.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +44,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -58,9 +65,21 @@ import org.commonmark.ext.gfm.tables.TableBlock
 
 val MarkdownCardSpacing = 8.dp
 val MarkdownBlockSpacing = 12.dp
-private val MarkdownTableHorizontalPadding = 12.dp
+// iOS `OkouMarkdownStyle`: a heading opens 24dp below the text before it and 16dp above its own
+// text; a rule keeps 24dp on both sides.
+private val MarkdownHeadingTopSpacing = 24.dp
+private val MarkdownHeadingBottomSpacing = 16.dp
+private val MarkdownRuleSpacing = 24.dp
+// iOS `MessageTableLayout`: 13 x 6 dp inside a cell; a column never drops below its longest word,
+// up to 160 dp, and a table wider than the page shares up to one and a half pages.
+private val MarkdownTableHorizontalPadding = 13.dp
 private val MarkdownTableCellPadding =
-    PaddingValues(horizontal = MarkdownTableHorizontalPadding, vertical = 8.dp)
+    PaddingValues(horizontal = MarkdownTableHorizontalPadding, vertical = 6.dp)
+private val MarkdownTableWordMaximum = 160.dp
+private val MarkdownTableMediaWidth = 144.dp + MarkdownTableHorizontalPadding * 2
+private val MarkdownTableCardWidth = 240.dp
+private const val MarkdownTableOverflow = 1.5f
+private const val MarkdownTableWidthSamples = 3
 
 /** Only a document reader supplies this. Paths follow block, list item and cell indices. */
 val LocalMarkdownFind = compositionLocalOf<MarkdownFind?> { null }
@@ -210,18 +229,25 @@ private fun MarkdownBlockColumn(
     val showCards = embeds.renderCard != null && !compactReply
     val showInlineImages = embeds.renderImage != null
     val colors = MaterialTheme.colorScheme
+    val okouColors = LocalOkouColors.current
     val density = LocalDensity.current
     Column(modifier) {
         for ((index, block) in blocks.withIndex()) {
             val previous = blocks.getOrNull(index - 1)
+            val previousEndsWithCard =
+                previous?.endsWithVisibleCard(showCards) == true &&
+                    !previous.endsWithGallery(embeds.media["$path${index - 1}"])
+            val currentStartsWithCard = block.startsWithVisibleCard(showCards)
             val spacing =
-                if (
-                    previous?.endsWithVisibleCard(showCards) == true &&
-                        block.startsWithVisibleCard(showCards) &&
-                        !previous.endsWithGallery(embeds.media["$path${index - 1}"])
-                )
-                    MarkdownCardSpacing
-                else MarkdownBlockSpacing
+                when {
+                    previousEndsWithCard && currentStartsWithCard -> MarkdownCardSpacing
+                    block is MarkdownBlock.Divider || previous is MarkdownBlock.Divider ->
+                        MarkdownRuleSpacing
+                    compactReply -> MarkdownBlockSpacing
+                    block.isHeading() -> MarkdownHeadingTopSpacing
+                    previous?.isHeading() == true -> MarkdownHeadingBottomSpacing
+                    else -> MarkdownBlockSpacing
+                }
             val blockPath = "$path$index"
             val blockModifier =
                 highlights.applyModifier(
@@ -265,6 +291,7 @@ private fun MarkdownBlockColumn(
                     Box(blockModifier) {
                         HorizontalDivider(
                             modifier = Modifier.testTag("conversation_markdown_divider"),
+                            thickness = OkouSpace.hairline,
                             color =
                                 if (blockHighlighted) colors.onSecondaryContainer
                                 else colors.outlineVariant,
@@ -287,9 +314,10 @@ private fun MarkdownBlockColumn(
                             htmlBlockScope,
                         )
                     } else {
+                        // Web: a 3dp gray-300 rule, 10dp from muted-foreground text.
                         val borderColor =
                             if (blockHighlighted) colors.onSecondaryContainer
-                            else colors.outlineVariant
+                            else okouColors.tokens.gray300
                         val quoteStyle =
                             if (blockHighlighted) contentStyle
                             else contentStyle.copy(color = colors.onSurfaceVariant)
@@ -297,7 +325,7 @@ private fun MarkdownBlockColumn(
                             Box(
                                 Modifier.testTag("conversation_markdown_quote")
                                     .drawBehind {
-                                        val width = 2.dp.toPx()
+                                        val width = OkouSpace.three.toPx()
                                         val x =
                                             if (layoutDirection == LayoutDirection.Ltr) width / 2f
                                             else size.width - width / 2f
@@ -308,7 +336,7 @@ private fun MarkdownBlockColumn(
                                             width,
                                         )
                                     }
-                                    .padding(start = 12.dp),
+                                    .padding(start = OkouSpace.three + OkouSpace.ten),
                             ) {
                                 MarkdownBlockColumn(
                                     block.blocks,
@@ -435,19 +463,30 @@ private fun MarkdownBlockColumn(
                         }
                     }
                 is MarkdownBlock.Paragraph -> {
+                    // iOS `OkouMarkdownHeadingStyle`: H1 Title, H2 Title 2, deeper levels
+                    // Headline, all semibold; H6 steps back to muted-foreground.
+                    val typography = MaterialTheme.typography
+                    val headingColor =
+                        if (block.heading >= 6 && !blockHighlighted) colors.onSurfaceVariant
+                        else contentStyle.color
                     val blockStyle =
                         when {
                             block.heading == 0 -> contentStyle
-                            compactReply -> contentStyle.copy(fontWeight = FontWeight.Bold)
+                            compactReply -> contentStyle.copy(fontWeight = FontWeight.SemiBold)
                             block.heading == 1 ->
-                                MaterialTheme.typography.titleLarge.copy(
-                                    color = contentStyle.color,
-                                    fontWeight = FontWeight.Bold,
+                                typography.headlineMedium.copy(
+                                    color = headingColor,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
-                            block.heading in 2..6 ->
-                                MaterialTheme.typography.titleMedium.copy(
-                                    color = contentStyle.color,
-                                    fontWeight = FontWeight.Bold,
+                            block.heading == 2 ->
+                                typography.titleLarge.copy(
+                                    color = headingColor,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            block.heading in 3..6 ->
+                                typography.titleMedium.copy(
+                                    color = headingColor,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                             else -> contentStyle
                         }
@@ -603,7 +642,7 @@ private fun tableColumnWidths(
     links: ConversationLinkActions?,
 ): List<Dp> {
     val measurer = rememberTextMeasurer()
-    val body = MaterialTheme.typography.bodyMedium
+    val body = MaterialTheme.typography.bodyLarge
     val density = LocalDensity.current
     // Changes to focus and open callbacks do not affect link styling.
     val mailOnly = links?.takeUnless { it.canOpenNonMail }?.isNativeMail
@@ -618,98 +657,129 @@ private fun tableColumnWidths(
         mailOnly,
     ) {
         with(density) {
-            val maximum = 240.dp
+            val maximum = available * MarkdownTableOverflow
             val header = body.copy(fontWeight = FontWeight.SemiBold)
-            // Modifier.padding rounds each side separately.
-            val padding = MarkdownTableHorizontalPadding.roundToPx() * 2
-            val constraints = Constraints(maxWidth = maximum.roundToPx() - padding)
+            // Modifier.padding rounds each side separately; one more pixel keeps a width that is
+            // rounded to dp and back from wrapping its own text.
+            val padding = MarkdownTableHorizontalPadding.roundToPx() * 2 + 1
+            val constraints =
+                Constraints(maxWidth = (maximum.roundToPx() - padding).coerceAtLeast(1))
             fun width(text: AnnotatedString, style: TextStyle): Dp {
                 if (text.isEmpty()) return 0.dp
-                if (text.length > 96) return maximum
                 val textWidth =
                     measurer.conversationTextWidth(text, style, constraints, density, links)
                 return (textWidth + padding).toDp()
             }
-            // Bound extra text layout to the header and one body sample per column.
-            val preferred =
-                rows.first().mapIndexed { column, first ->
-                    var longest = AnnotatedString("")
-                    var image = false
-                    rows.forEachIndexed { index, row ->
-                        val content = row.getOrNull(column)?.content ?: return@forEachIndexed
+            val natural = mutableListOf<Dp>()
+            val floors = mutableListOf<Dp>()
+            for (column in rows.first().indices) {
+                val cells = rows.mapNotNull { it.getOrNull(column)?.content }
+                // Bound the extra text layout to the header and the longest body cells.
+                val samples =
+                    cells
+                        .drop(1)
+                        .map { it.text }
+                        .sortedByDescending { it.length }
+                        .take(MarkdownTableWidthSamples)
+                val word =
+                    cells.flatMap { it.text.words() }.maxByOrNull { it.length }
+                        ?: AnnotatedString("")
+                val media =
+                    when {
                         // Leave room for both labels between the thumbnail and chevron.
-                        if (showCards && content.cards.isNotEmpty()) return@mapIndexed maximum
-                        if (content.images.isNotEmpty()) image = true
-                        val text = content.text
-                        if (index > 0 && text.length > longest.length) longest = text
+                        showCards && cells.any { it.cards.isNotEmpty() } -> MarkdownTableCardWidth
+                        cells.any { it.images.isNotEmpty() } -> MarkdownTableMediaWidth
+                        else -> 0.dp
                     }
-                    maxOf(width(first.content.text, header), width(longest, body))
-                        .coerceIn(if (image) 168.dp else 64.dp, maximum)
-                }
-            // Grow proportionally until the widest column reaches its cap. Never shrink images.
-            val scale =
-                (available / preferred.fold(0.dp, Dp::plus)).coerceIn(1f, maximum / preferred.max())
-            preferred.map { it * scale }
+                val wanted =
+                    maxOf(
+                        cells.firstOrNull()?.let { width(it.text, header) } ?: 0.dp,
+                        samples.maxOfOrNull { width(it, body) } ?: 0.dp,
+                        media,
+                    )
+                val longestWord =
+                    minOf(
+                        width(word, header),
+                        MarkdownTableWordMaximum + MarkdownTableHorizontalPadding * 2,
+                    )
+                natural += wanted
+                floors += minOf(wanted, maxOf(longestWord, media))
+            }
+            sharedColumnWidths(natural, floors, available)
         }
     }
 }
 
+/** The words of a cell with their links, whose icons need room beside the letters. */
+private fun AnnotatedString.words(): List<AnnotatedString> =
+    WordPattern.findAll(text).map { subSequence(it.range.first, it.range.last + 1) }.toList()
+
+private val WordPattern = Regex("[^ \n]+")
+
+/** iOS `MessageTableLayout.columnWidths`: natural widths while they fit, otherwise shared slack. */
+internal fun sharedColumnWidths(natural: List<Dp>, floors: List<Dp>, available: Dp): List<Dp> {
+    val total = natural.fold(0.dp, Dp::plus)
+    if (total <= available) return natural
+    val floorTotal = floors.fold(0.dp, Dp::plus)
+    val target = minOf(total, maxOf(available * MarkdownTableOverflow, floorTotal))
+    val slackTotal = total - floorTotal
+    if (slackTotal <= 0.dp || target <= floorTotal) return floors
+    return natural.mapIndexed { column, width ->
+        floors[column] + (target - floorTotal) * ((width - floors[column]) / slackTotal)
+    }
+}
+
+/** Copies the whole table as Markdown, for a reader that cannot select across its cells. */
 @Composable
-private fun MarkdownTableCopyHeader(
+private fun rememberTableCopy(
     source: MarkdownSource,
     path: String,
     copy: ConversationCopyActions,
-    highlighted: Boolean,
     copyTable: (suspend (MarkdownSource, String) -> String?)?,
-) {
+): () -> Unit {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
     val latestInteractive by rememberUpdatedState(LocalDestinationInteractive.current)
     val latestCopyTable by rememberUpdatedState(copyTable)
-    ConversationBlockHeader(
-        stringResource(R.string.conversation_table),
-        UiR.string.conversation_table_copy,
-        onCopy = {
-            if (!latestInteractive) return@ConversationBlockHeader
-            copy.job.launch(scope) {
-                val customCopy = latestCopyTable
-                val text =
-                    if (customCopy != null) {
-                        customCopy(source, path)
-                    } else {
-                        withContext(Dispatchers.Default) {
-                            val document =
-                                if (mayContainUrlCandidate(source.text)) {
-                                    parseConversationMarkdownWithLinks(source.text)
-                                } else {
-                                    parseCodeMarkdownDocument(source.text)
-                                }
-                            (document.markdownBlockAt(path) as? TableBlock)?.markdownForCopy(
-                                MarkdownCopyHooks(imageLabel = ""),
-                                source.timeFormat,
-                            )
-                        }
-                    }
-                if (text == null) {
-                    copy.feedback(
-                        CopyFeedbackNotice(
-                            UiR.string.conversation_table_copy_failed,
-                            isError = true,
-                        ),
-                    )
+    return copyTable@{
+        if (!latestInteractive) return@copyTable
+        copy.job.launch(scope) {
+            val customCopy = latestCopyTable
+            val text =
+                if (customCopy != null) {
+                    customCopy(source, path)
                 } else {
-                    clipboard
-                        .copyPlainTextWithFeedback(
-                            text,
-                            UiR.string.conversation_table_copied,
-                            UiR.string.conversation_table_copy_failed,
+                    withContext(Dispatchers.Default) {
+                        val document =
+                            if (mayContainUrlCandidate(source.text)) {
+                                parseConversationMarkdownWithLinks(source.text)
+                            } else {
+                                parseCodeMarkdownDocument(source.text)
+                            }
+                        (document.markdownBlockAt(path) as? TableBlock)?.markdownForCopy(
+                            MarkdownCopyHooks(imageLabel = ""),
+                            source.timeFormat,
                         )
-                        ?.let(copy.feedback)
+                    }
                 }
+            if (text == null) {
+                copy.feedback(
+                    CopyFeedbackNotice(
+                        UiR.string.conversation_table_copy_failed,
+                        isError = true,
+                    ),
+                )
+            } else {
+                clipboard
+                    .copyPlainTextWithFeedback(
+                        text,
+                        UiR.string.conversation_table_copied,
+                        UiR.string.conversation_table_copy_failed,
+                    )
+                    ?.let(copy.feedback)
             }
-        },
-        highlighted = highlighted,
-    )
+        }
+    }
 }
 
 @Composable
@@ -727,62 +797,75 @@ private fun MarkdownTable(
     val rows = table.rows
     if (rows.firstOrNull().isNullOrEmpty()) return
     val colors = MaterialTheme.colorScheme
+    val okouColors = LocalOkouColors.current
     BoxWithConstraints(modifier) {
         val widths = tableColumnWidths(rows, maxWidth, showCards = showCards, links = links)
         val gridWidth = widths.fold(0.dp, Dp::plus)
+        val label = stringResource(R.string.conversation_table)
+        val copyLabel = stringResource(UiR.string.conversation_table_copy)
+        val copyTable =
+            LocalConversationCopy.current?.let {
+                rememberTableCopy(table.source, path, it, embeds.copyTable)
+            }
+        // Web `.wmde-markdown table`: a gray-400 hairline at an 8dp corner, the header row on the
+        // selected layer, every second row on the hover layer, and no cell dividers.
         Surface(
-            Modifier.width(gridWidth).conversationFrame(),
-            shape = RoundedCornerShape(12.dp),
+            Modifier.width(gridWidth).conversationFrame().testTag("conversation_table").semantics {
+                contentDescription = label
+                if (copyTable != null)
+                    customActions =
+                        listOf(
+                            CustomAccessibilityAction(copyLabel) {
+                                copyTable()
+                                true
+                            },
+                        )
+            },
+            shape = RoundedCornerShape(OkouRadius.small),
             color = if (highlighted) colors.secondaryContainer else colors.background,
             contentColor = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
-            border = BorderStroke(1.dp, colors.outlineVariant),
+            border = BorderStroke(OkouSpace.hairline, okouColors.tokens.gray400),
         ) {
-            Column {
-                LocalConversationCopy.current?.let { copy ->
-                    MarkdownTableCopyHeader(table.source, path, copy, highlighted, embeds.copyTable)
-                }
-                Column(
-                    Modifier.pagerAwareHorizontalScroll(rememberScrollState()).width(gridWidth),
-                ) {
-                    for ((index, row) in rows.withIndex()) {
-                        if (index != 0) HorizontalDivider(color = colors.outlineVariant)
-                        Row(
-                            when {
-                                highlighted -> Modifier
-                                index == 0 -> Modifier.background(colors.surfaceContainerHigh)
-                                index % 2 == 0 -> Modifier.background(colors.surfaceContainerLow)
-                                else -> Modifier
-                            },
-                        ) {
-                            for ((column, cell) in row.withIndex()) {
-                                val cellPath = "$path/$index/$column"
-                                val cellHighlighted = highlights.isHighlighted(cellPath)
-                                val cellStyle =
-                                    MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = if (index == 0) FontWeight.SemiBold else null,
-                                    )
-                                val cellModifier =
-                                    highlights
-                                        .applyModifier(
-                                            Modifier.width(widths[column]),
-                                            cellPath,
-                                            MarkdownTableCellPadding,
-                                        )
-                                        .padding(MarkdownTableCellPadding)
-                                MarkdownContentView(
-                                    cell.content,
-                                    if (cellHighlighted)
-                                        cellStyle.copy(color = colors.onSecondaryContainer)
-                                    else cellStyle,
-                                    "$focusPrefix/$index/$column",
-                                    links,
-                                    cellModifier,
-                                    embeds,
-                                    showCards,
-                                    cellPath,
-                                    alignment = cell.alignment,
+            Column(
+                Modifier.pagerAwareHorizontalScroll(rememberScrollState()).width(gridWidth),
+            ) {
+                for ((index, row) in rows.withIndex()) {
+                    Row(
+                        when {
+                            highlighted -> Modifier
+                            index == 0 -> Modifier.background(okouColors.fillSelected)
+                            index % 2 == 0 -> Modifier.background(okouColors.fillHover)
+                            else -> Modifier
+                        },
+                    ) {
+                        for ((column, cell) in row.withIndex()) {
+                            val cellPath = "$path/$index/$column"
+                            val cellHighlighted = highlights.isHighlighted(cellPath)
+                            val cellStyle =
+                                MaterialTheme.typography.bodyLarge.copy(
+                                    fontWeight = if (index == 0) FontWeight.SemiBold else null,
                                 )
-                            }
+                            val cellModifier =
+                                highlights
+                                    .applyModifier(
+                                        Modifier.width(widths[column]),
+                                        cellPath,
+                                        MarkdownTableCellPadding,
+                                    )
+                                    .padding(MarkdownTableCellPadding)
+                            MarkdownContentView(
+                                cell.content,
+                                if (cellHighlighted)
+                                    cellStyle.copy(color = colors.onSecondaryContainer)
+                                else cellStyle,
+                                "$focusPrefix/$index/$column",
+                                links,
+                                cellModifier,
+                                embeds,
+                                showCards,
+                                cellPath,
+                                alignment = cell.alignment,
+                            )
                         }
                     }
                 }
@@ -790,3 +873,5 @@ private fun MarkdownTable(
         }
     }
 }
+
+private fun MarkdownBlock.isHeading() = this is MarkdownBlock.Paragraph && heading > 0

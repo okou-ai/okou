@@ -14,4 +14,5 @@
     <string name="inline_reference_file">Archivo</string>
     <string name="inline_reference_folder">Carpeta</string>
     <string name="inline_reference_skill">Habilidad</string>
+    <string name="composer_suggestions_dismiss">Cerrar sugerencias</string>
 </resources>

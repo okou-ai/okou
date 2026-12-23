@@ -4,6 +4,7 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.feature.browser.R as BrowserR
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,7 +57,11 @@ fun BrowserAuthorizationCard(
                 followupStatusCopy(
                     entry.followup,
                     failedRes = UiR.string.conversation_action_access_followup_failed,
-                ) ?: ActionStatusNote(BrowserR.string.conversation_browser_allowed)
+                )
+                    ?: ActionStatusNote(
+                        BrowserR.string.conversation_browser_allowed,
+                        tone = ConversationNoteTone.Success,
+                    )
             ApprovalState.ReadFailed ->
                 ActionStatusNote(BrowserR.string.conversation_browser_read_failed)
             ApprovalState.ApplyFailed ->
@@ -64,48 +69,68 @@ fun BrowserAuthorizationCard(
             ApprovalState.Canceled -> ActionStatusNote(UiR.string.conversation_action_cancelled)
             else -> null
         }
-    ConversationActionCard(
-        BrowserR.string.conversation_browser_title,
-        modifier,
-        BrowserR.string.conversation_browser_description,
-        testTag = "conversation_browser_authorization",
-    ) {
-        if (entry.approval == ApprovalState.Reading) {
-            ConversationActionSkeleton(request, "conversation_browser_skeleton")
+    val applying = entry.approval == ApprovalState.Applying
+    val sending = entry.followup == FollowupState.Sending
+    val summary =
+        when {
+            entry.approval == ApprovalState.Reading ->
+                stringResource(UiR.string.conversation_approval_loading)
+            applying -> stringResource(BrowserR.string.conversation_browser_approving)
+            sending -> stringResource(UiR.string.composer_sending)
+            status != null -> stringResource(status.labelRes)
+            else -> stringResource(UiR.string.conversation_approval_waiting)
         }
-        status?.let { ConversationActionNote(it) }
-        if (showAllowActions || showContinueAction) {
-            val allowLabel = stringResource(BrowserR.string.conversation_browser_allow)
-            val approvingLabel = stringResource(BrowserR.string.conversation_browser_approving)
-            val continueLabel = stringResource(UiR.string.conversation_action_continue)
-            val sendingLabel = stringResource(UiR.string.composer_sending)
-            val applying = entry.approval == ApprovalState.Applying
-            val sending = entry.followup == FollowupState.Sending
-            val primaryLabel =
-                when {
-                    showContinueAction -> if (sending) sendingLabel else continueLabel
-                    applying -> approvingLabel
-                    else -> allowLabel
+    ConversationApprovalCard(
+        title = stringResource(BrowserR.string.conversation_browser_session_title),
+        icon = UiR.drawable.okou_ic_language,
+        status = summary,
+        testTag = "conversation_browser_authorization",
+        modifier = modifier,
+        enabled = entry.approval != ApprovalState.Reading,
+    ) { close ->
+        val allowLabel = stringResource(BrowserR.string.conversation_browser_allow)
+        val approvingLabel = stringResource(BrowserR.string.conversation_browser_approving)
+        val continueLabel = stringResource(UiR.string.conversation_action_continue)
+        val sendingLabel = stringResource(UiR.string.composer_sending)
+        ConversationApprovalSheet(
+            title = stringResource(BrowserR.string.conversation_browser_title),
+            onDismiss = close,
+            footer = {
+                if (!showAllowActions && !showContinueAction) {
+                    ConversationApprovalDone(close)
+                    return@ConversationApprovalSheet
                 }
-            val layoutLabels =
-                if (showContinueAction) listOf(continueLabel, sendingLabel)
-                else listOf(allowLabel, approvingLabel)
-            ConversationActionButtons {
-                OkouActionButton(
-                    label = primaryLabel,
-                    onClick = { model.allow(request) },
-                    enabled = readyToAllow || readyToContinue,
-                    layoutLabels = layoutLabels,
-                    pending = applying || sending,
-                )
-                if (showAllowActions) {
+                ConversationApprovalActions {
+                    if (showAllowActions) {
+                        OkouActionButton(
+                            label = stringResource(UiR.string.conversation_action_cancel_request),
+                            onClick = { model.cancel(request) },
+                            enabled = readyToAllow,
+                            treatment = OkouActionTreatment.Outline,
+                        )
+                    }
                     OkouActionButton(
-                        label = stringResource(UiR.string.settings_cancel),
-                        onClick = { model.cancel(request) },
-                        enabled = readyToAllow,
-                        treatment = OkouActionTreatment.Outline,
+                        label =
+                            when {
+                                showContinueAction -> if (sending) sendingLabel else continueLabel
+                                applying -> approvingLabel
+                                else -> allowLabel
+                            },
+                        onClick = { model.allow(request) },
+                        enabled = readyToAllow || readyToContinue,
+                        layoutLabels =
+                            if (showContinueAction) listOf(continueLabel, sendingLabel)
+                            else listOf(allowLabel, approvingLabel),
+                        pending = applying || sending,
                     )
                 }
+            },
+        ) {
+            status?.let { ConversationApprovalStatus(it) }
+            OkouApprovalSection {
+                ConversationApprovalText(
+                    stringResource(BrowserR.string.conversation_browser_description),
+                )
             }
         }
     }

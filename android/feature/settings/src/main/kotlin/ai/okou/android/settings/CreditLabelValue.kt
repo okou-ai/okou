@@ -17,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -32,7 +31,7 @@ internal fun CreditBreakdownRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val style = if (isHeading) typography.titleSmall else typography.bodyMedium
+    val style = if (isHeading) typography.titleSmall else typography.bodyLarge
     val stacked = settingsDetailsStacked()
     val inlineBalance = !stacked && !isHeading
     val dotSize = 10.dp
@@ -50,7 +49,7 @@ internal fun CreditBreakdownRow(
             val textModifier = Modifier.fillMaxWidth().then(inset)
             Box {
                 val position =
-                    if (inlineBalance) Modifier.padding(top = 5.dp)
+                    if (inlineBalance) Modifier.padding(top = 6.dp)
                     else Modifier.align(Alignment.CenterStart)
                 Box(position.size(dotSize).background(dotColor, CircleShape))
                 Text(label, modifier = textModifier, style = style, color = colors.onSurface)
@@ -68,7 +67,6 @@ internal fun CreditBreakdownRow(
             value,
             modifier = if (stacked) valueModifier.then(inset) else valueModifier,
             style = style.copy(fontFeatureSettings = "tnum"),
-            fontWeight = if (isHeading) null else FontWeight.Medium,
             color = colors.onSurface,
             textAlign = align,
         )

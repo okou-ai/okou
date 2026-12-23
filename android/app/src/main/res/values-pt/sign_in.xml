@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sign_in_welcome">Boas-vindas ao Okou</string>
+    <string name="sign_in_subtitle">Entre ou crie sua conta.</string>
+    <string name="sign_in_continue_with">Continuar com %1$s</string>
+    <string name="sign_in_or">ou</string>
+    <string name="sign_in_email">Endereço de e-mail</string>
+    <string name="sign_in_continue">Continuar</string>
+    <string name="sign_in_wait">Aguarde…</string>
+    <string name="sign_in_legal">Ao continuar, você concorda com os</string>
+    <string name="sign_in_terms">Termos de Serviço</string>
+    <string name="sign_in_and">e</string>
+    <string name="sign_in_privacy">Política de Privacidade</string>
+    <string name="sign_in_code_title">Confira seu e-mail</string>
+    <string name="sign_in_code_detail">Digite o código de verificação que enviamos para %1$s.</string>
+    <string name="sign_in_password_title">Digite sua senha</string>
+    <string name="sign_in_profile_title">Um pouco sobre você</string>
+    <string name="sign_in_profile_detail">Complete os dados da sua conta para continuar.</string>
+    <string name="sign_in_more_title">Mais uma etapa</string>
+    <string name="sign_in_more_detail">Sua conta precisa de uma etapa extra de verificação. Continue para concluir com segurança.</string>
+    <string name="sign_in_more_action">Continuar com segurança</string>
+    <string name="sign_in_change_email">Alterar e-mail</string>
+    <string name="sign_in_code">Código de verificação</string>
+    <string name="sign_in_code_hint">Código de 6 dígitos</string>
+    <string name="sign_in_verify">Verificar e continuar</string>
+    <string name="sign_in_use_password">Usar senha em vez do código</string>
+    <string name="sign_in_resend">Reenviar código</string>
+    <string name="sign_in_resend_in">Reenviar código em %1$ds</string>
+    <string name="sign_in_password">Senha</string>
+    <string name="sign_in_log_in">Entrar</string>
+    <string name="sign_in_password_help">Esqueceu a senha ou quer usar outro método?</string>
+    <string name="sign_in_first_name">Nome</string>
+    <string name="sign_in_last_name">Sobrenome</string>
+    <string name="sign_in_username">Nome de usuário</string>
+    <string name="sign_in_create_password">Crie uma senha</string>
+    <string name="sign_in_agree">Concordo com os Termos de Serviço e a Política de Privacidade</string>
+    <string name="sign_in_failed">O login não foi concluído. Tente novamente.</string>
+</resources>

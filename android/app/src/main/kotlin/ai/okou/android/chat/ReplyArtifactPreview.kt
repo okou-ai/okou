@@ -100,7 +100,7 @@ internal fun Sequence<Pair<String, MarkdownInsert>>.previewPages(
 }
     .toList()
 
-private fun ConversationLink.replyArtifact(): MessageArtifact? =
+internal fun ConversationLink.replyArtifact(): MessageArtifact? =
     if (this is ConversationLink.Web && !hasParentTraversal) parseMessageArtifact(url.toString())
     else null
 

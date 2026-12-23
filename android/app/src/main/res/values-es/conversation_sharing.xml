@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="conversation_share_snapshot_hint">Comparte una instantánea de los mensajes seleccionados con todas las opciones, los adjuntos y los artefactos enlazados. No incluye mensajes nuevos.</string>
-    <string name="conversation_share_title">Compartir conversación</string>
     <string name="conversation_share_all">Seleccionar todo</string>
     <string name="conversation_share_clear">Deseleccionar todo</string>
     <string name="conversation_share_preview">Vista previa</string>
@@ -20,4 +19,6 @@
     <string name="conversation_share_failed">No se pudo crear el enlace. Se conserva tu selección.</string>
     <string name="conversation_share_unconfirmed">No se pudo confirmar la creación del enlace. Usa «Crear enlace» para comprobar la solicitud original.</string>
     <string name="conversation_share_access_changed">El acceso cambió. Revisa quién puede abrir el enlace.</string>
+    <string name="conversation_share_action">Compartir</string>
+    <string name="conversation_share_only_selected">Solo se incluyen los mensajes seleccionados</string>
 </resources>

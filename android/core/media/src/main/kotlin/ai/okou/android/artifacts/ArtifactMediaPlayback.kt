@@ -15,7 +15,6 @@ import ai.okou.android.state.rememberArtifactMediaSpeed
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,8 +65,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -443,7 +441,12 @@ fun MediaPlaybackControlBar(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player = controller.player
     val timeStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
-    val speedStyle = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
+    // Reserved at the heavier weight, so changing the speed does not move the bar.
+    val speedStyle =
+        MaterialTheme.typography.labelLarge.copy(
+            fontWeight = FontWeight.SemiBold,
+            fontFeatureSettings = "tnum",
+        )
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val sampleTime =
@@ -582,9 +585,10 @@ fun MediaPlaybackControlBar(
                 R.string.artifact_playback_speed_normal,
                 formatArtifactPlaybackSpeed(1f),
             )
+        val changed = controller.playbackSpeed != 1f
         val speedColor =
-            if (controller.playbackSpeed == 1f) MaterialTheme.colorScheme.onSurfaceVariant
-            else MaterialTheme.colorScheme.primary
+            if (changed) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurfaceVariant
         Box {
             TextButton(
                 onClick = {
@@ -605,7 +609,9 @@ fun MediaPlaybackControlBar(
                 Text(
                     text = speedText,
                     modifier = Modifier.clearAndSetSemantics {},
-                    style = speedStyle,
+                    style =
+                        if (changed) speedStyle
+                        else speedStyle.copy(fontWeight = FontWeight.Medium),
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -729,26 +735,6 @@ fun MediaPlaybackControlBar(
                     }
             }
         }
-    }
-}
-
-@Composable
-fun VideoPlayBadge(
-    modifier: Modifier = Modifier,
-    size: Dp = 48.dp,
-    iconSize: Dp = 24.dp,
-) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        modifier.size(size).background(colors.secondaryContainer.copy(alpha = 0.92f), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painterResource(R.drawable.okou_ic_play_arrow),
-            contentDescription = null,
-            modifier = Modifier.size(iconSize),
-            tint = colors.onSecondaryContainer,
-        )
     }
 }
 

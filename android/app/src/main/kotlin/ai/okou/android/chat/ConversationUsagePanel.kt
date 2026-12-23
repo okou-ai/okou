@@ -1,17 +1,16 @@
 package ai.okou.android.chat
 
-import ai.okou.android.SettingsDetailRow
+import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.settings.CreditUsageDisplayEntry
 import ai.okou.android.settings.CreditUsageDisplayRow
 import ai.okou.android.settings.buildCreditUsageDisplayRows
 import ai.okou.android.settings.resolveCreditUsageDisplayLabel
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -22,7 +21,6 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 import kotlin.math.roundToLong
 
@@ -49,17 +47,21 @@ internal fun ConversationUsagePanel(usage: SettledRunUsage, onDismiss: () -> Uni
         LaunchedEffect(Unit) {
             if (inputMode.inputMode == InputMode.Keyboard) titleFocus.requestFocus()
         }
-        SettingsDetailRow(
-            stringResource(UiR.string.okou_total_credits),
-            formatRunCredits(usage.totalCredits),
-        )
+        SettingsGroup {
+            SettingsRow(
+                stringResource(UiR.string.okou_total_credits),
+                leading = null,
+                value = formatRunCredits(usage.totalCredits),
+            )
+        }
         if (rows.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                rows.forEach { row ->
-                    SettingsDetailRow(
+            SettingsGroup {
+                rows.forEachIndexed { index, row ->
+                    if (index > 0) SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                    SettingsRow(
                         resolveCreditUsageDisplayLabel(row.label),
-                        formatRunCredits(row.credits.roundToLong()),
+                        leading = null,
+                        value = formatRunCredits(row.credits.roundToLong()),
                     )
                 }
             }

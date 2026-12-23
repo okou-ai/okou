@@ -12,6 +12,7 @@ import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.httpError
 import ai.okou.android.assertMissing
+import ai.okou.android.bounds
 import ai.okou.android.completeOnExit
 import ai.okou.android.focus
 import ai.okou.android.httpStatusResponse
@@ -19,7 +20,6 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.press
 import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
-import ai.okou.android.runWithManualClock
 import ai.okou.android.withKeyboardInput
 import ai.okou.android.withViewModelStore
 import android.content.Intent
@@ -30,18 +30,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -49,7 +47,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.height
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -75,7 +73,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
@@ -86,7 +83,6 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         createAndroidComposeRule<ComponentActivity>(
             ComposeUiTestConfig(TestMotionDurationScale(animationScale)),
         )
-
     private val threadId = "10000000-0000-7000-8000-000000000001"
     private val authorizationId = "11111111-1111-4111-8111-111111111111"
     private val consentUrl =
@@ -96,8 +92,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
     private val spendMarkdown = "[Review purchase]($spendUrl)"
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun firstSpendReadShowsADelayedStaticSkeletonUntilApprovalArrives() {
+    fun firstSpendReadKeepsTheCardClosedUntilTheStatusArrives() {
         val approve = CountDownLatch(1)
         withHandoffFixture(
             "/api/wallet/spend/status",
@@ -106,31 +101,17 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 statusJson("approved")
             },
         ) { fixture, _ ->
-            val skeleton = tag("conversation_handoff_skeleton")
-            val fill = resolvePalette(OkouColorPalette.DEFAULT, dark = true).surfaceContainerHigh
-            fun skeletonFill() =
-                skeleton.captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2] }
-
-            compose.runWithManualClock {
-                releaseLatches(approve) {
-                    render(fixture, spendMarkdown, fontScale = 2f, dark = true)
-                    advance(224)
-                    text("Review purchase").assertIsDisplayed()
-                    assertMissing(text("Checking request…"), skeleton)
-
-                    advance(64)
-                    skeleton.assertContentDescriptionEquals("Checking request…").assertIsDisplayed()
-                    assertEquals(fill, skeletonFill())
-                    advance(800)
-                    assertEquals(fill, skeletonFill())
-
-                    compose.runOnIdle { animationScale.floatValue = 0f }
-                    advance(800)
-                    assertEquals(fill, skeletonFill())
-                }
+            releaseLatches(approve) {
+                render(fixture, spendMarkdown, fontScale = 2f, dark = true, open = false)
+                val card = tag("conversation_handoff")
+                card.assertIsDisplayed().assertHasNoClickAction()
+                val height = card.bounds().height
+                approve.countDown()
+                compose.waitForCardText("Approved · Continuing")
+                assertEquals(height, card.bounds().height)
+                compose.openApproval("conversation_handoff")
+                compose.onApprovalText("Approved · Continuing").assertIsDisplayed()
             }
-            compose.waitForCardText("Approved. Waiting to continue.")
-            skeleton.assertDoesNotExist()
         }
     }
 
@@ -139,7 +120,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         ChatListApiFixture().use { fixture ->
             val url = "https://HOOKS.stripe.com/3d_secure_2/hosted/example?signature=a%2Bb_%2f"
             render(fixture, "[Verify purchase]($url)")
-            compose.tapCardAction("Open Link")
+            compose.tapCardAction("Open in Link", fromDialog = true)
             assertCustomTabLaunched(url)
         }
 
@@ -152,7 +133,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             compose.assertStatusColor("Couldn’t check authorization.", colors.onSurfaceVariant)
             assertEquals(3, reads.get())
             text("Continue").assertDoesNotExist()
-            compose.tapCardAction("Open Link")
+            compose.tapCardAction("Open in Link", fromDialog = true)
             assertCustomTabLaunched(consentUrl)
         }
 
@@ -160,9 +141,9 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
     fun walletConsentShowsConfirmedProviderFailureInErrorColor() =
         withWalletConsent({ statusJson("failed") }) { fixture, _ ->
             render(fixture, consentMarkdown, dark = true)
-            compose.waitForCardText("Authorization not completed")
+            compose.waitForCardText("Authorization failed")
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
-            compose.assertStatusColor("Authorization not completed", colors.error)
+            compose.assertStatusColor("Authorization failed", colors.error)
         }
 
     @Test
@@ -178,12 +159,12 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         withWalletConsent { fixture, reads ->
             completeOnExit(releaseSend) {
                 render(fixture, consentMarkdown, composer)
-                compose.waitForCardText("Authorized")
-                compose.tapCardAction("Continue")
+                compose.waitForCardText("Link Wallet connected")
+                compose.tapCardAction("Continue", fromDialog = true)
                 waitIdle(10_000) { sent.isNotEmpty() }
-                compose.assertStatusColor("Authorized", colors.onSurfaceVariant)
-                text("Sending…").assertIsNotEnabled()
-                assertMissing(text("Checking request…"), tag("conversation_handoff_skeleton"))
+                compose.assertStatusColor("Link Wallet connected", colors.onSurfaceVariant)
+                compose.onApprovalText("Sending…").assertIsNotEnabled()
+                compose.onApprovalText("Checking request…").assertDoesNotExist()
             }
             val failed = "Couldn’t send the follow-up."
             compose.waitForCardText(failed)
@@ -214,15 +195,14 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             releaseLatches(releaseRefresh) {
                 render(fixture, spendMarkdown)
                 compose.waitForCardText("Couldn’t check authorization.")
-                compose.tapCardAction("Open Link")
+                compose.tapCardAction("Open in Link", fromDialog = true)
                 assertCustomTabLaunched(spendUrl)
-
                 compose.reenterForeground()
                 compose.waitForCardText("Checking request…")
-                text("Open Link").assertIsNotEnabled()
-                text("Couldn’t check authorization.").assertDoesNotExist()
+                text("Open in Link").assertIsNotEnabled()
+                compose.onApprovalText("Couldn’t check authorization.").assertDoesNotExist()
                 releaseRefresh.countDown()
-                compose.waitForCardText("Approved. Waiting to continue.")
+                compose.waitForCardText("Approved · Continuing")
             }
         }
     }
@@ -245,16 +225,13 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             releaseLatches(releaseRefresh) {
                 render(fixture, consentMarkdown)
                 compose.waitForCardText("Couldn’t check authorization.")
-                text("Open Link").assertIsDisplayed().assertIsEnabled()
-
+                text("Open in Link").assertIsDisplayed().assertIsEnabled()
                 compose.reenterForeground()
                 assertTrue(refreshStarted.await(5, TimeUnit.SECONDS))
                 compose.waitForCardText("Checking request…")
-                text("Open Link").assertIsDisplayed().assertIsNotEnabled()
-                tag("conversation_handoff_skeleton").assertDoesNotExist()
-
+                text("Open in Link").assertIsDisplayed().assertIsNotEnabled()
                 releaseRefresh.countDown()
-                compose.waitForCardText("Waiting for authorization")
+                compose.waitForCardText("Waiting for connection")
                 text("Authorize").assertIsDisplayed().assertIsEnabled()
             }
         }
@@ -264,20 +241,17 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
     fun visiblePlanShowsDisplayNamesAndRefreshesOnBillingChangeAndResync() =
         billingPlanTest("[Upgrade](/?settings=billing&billingView=plans)") { emitTier ->
             compose.waitForCardText("Current plan: Free")
-            text("Action unavailable").assertIsDisplayed()
-            text("Compare plans").assertDoesNotExist()
-
+            compose.onApprovalText("Action unavailable").assertIsDisplayed()
+            text("Compare plans on Web").assertDoesNotExist()
             emitTier("pro")
             compose.waitForCardText("Current plan: Pro")
-            text("Compare plans").assertIsEnabled()
-
+            text("Compare plans on Web").assertIsEnabled()
             emitTier("team", ChatChanges(resync = true))
             compose.waitForCardText("Current plan: Team")
-            text("Compare plans").assertIsEnabled()
-
+            text("Compare plans on Web").assertIsEnabled()
             emitTier(null)
             compose.waitForCardText("Couldn’t check the workspace plan.")
-            text("Current plan: Team").assertIsDisplayed()
+            compose.onApprovalText("Current plan: Team").assertIsDisplayed()
         }
 
     @Test
@@ -293,23 +267,20 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             assertMissing(
                 text("presentationPaywallRun", substring = true),
                 text("(", substring = true),
-                text("Action unavailable"),
+                compose.onApprovalText("Action unavailable"),
             )
-            text("Compare plans").assertIsEnabled()
-            compose.tapCardAction("Compare plans")
+            text("Compare plans on Web").assertIsEnabled()
+            compose.tapCardAction("Compare plans on Web", fromDialog = true)
             assertCustomTabLaunched(paywallUrl)
-
             emitTier("pro")
             compose.waitForCardText("Current plan: Pro")
-            text("Compare plans").assertIsEnabled()
-
+            text("Compare plans on Web").assertIsEnabled()
             emitTier("free")
             compose.waitForCardText("Current plan: Free")
-            text("Compare plans").assertIsEnabled()
-
+            text("Compare plans on Web").assertIsEnabled()
             emitTier(null)
             compose.waitForCardText("Action unavailable")
-            text("Compare plans").assertDoesNotExist()
+            text("Compare plans on Web").assertDoesNotExist()
         }
     }
 
@@ -320,17 +291,21 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         billingPlanTest("Free workspaces can create up to 12 slides.\n\n$malformedUrl") { emitTier
             ->
             compose.waitForCardText("Current plan: Free")
-            text("Action unavailable").assertIsDisplayed()
-            assertMissing(text("presentationPaywallRun", substring = true), text("Compare plans"))
-
+            compose.onApprovalText("Action unavailable").assertIsDisplayed()
+            assertMissing(
+                text("presentationPaywallRun", substring = true),
+                text("Compare plans on Web"),
+            )
             emitTier("free")
-            compose.waitUntilAtLeastOneExists(hasText("Compare plans") and isEnabled(), 10_000)
-            text("Current plan: Free").assertIsDisplayed()
-            text("Action unavailable").assertDoesNotExist()
-
+            compose.waitUntilAtLeastOneExists(
+                hasText("Compare plans on Web") and isEnabled(),
+                10_000,
+            )
+            compose.onApprovalText("Current plan: Free").assertIsDisplayed()
+            compose.onApprovalText("Action unavailable").assertDoesNotExist()
             emitTier("pro")
             compose.waitForCardText("Current plan: Pro")
-            compose.tapCardAction("Compare plans")
+            compose.tapCardAction("Compare plans on Web", fromDialog = true)
             assertCustomTabLaunched(malformedUrl)
         }
     }
@@ -340,9 +315,8 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         val history = MutableStateFlow(ConversationUiState())
         withWalletConsent { fixture, _ ->
             render(fixture, consentMarkdown, TestChatComposerService(), history = history)
-            compose.waitForCardText("Authorized")
+            compose.waitForCardText("Link Wallet connected")
             text("Continue").assertIsEnabled()
-
             compose.runOnIdle {
                 history.value = historyWithInput(threadId, authorizationId, FollowupDelivery.Sent)
             }
@@ -366,12 +340,11 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             }
         }) { fixture, reads ->
             render(fixture, consentMarkdown, composer)
-            compose.waitForCardText("Authorized")
-            compose.tapCardAction("Continue")
+            compose.waitForCardText("Link Wallet connected")
+            compose.tapCardAction("Continue", fromDialog = true)
             val failed = "Couldn’t send the follow-up."
             compose.waitForCardText(failed)
             text("Continue").assertIsEnabled()
-
             // Observe the refresh before waiting for the same error text to reappear.
             releaseLatches(releaseRefresh) {
                 compose.reenterForeground()
@@ -380,9 +353,9 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             }
             compose.waitForCardText(failed)
             assertTrue(reads.get() >= 2)
-            text(failed).assertIsDisplayed()
+            compose.onApprovalText(failed).assertIsDisplayed()
             text("Continue").assertIsEnabled()
-            text("Couldn’t check authorization.").assertDoesNotExist()
+            compose.onApprovalText("Couldn’t check authorization.").assertDoesNotExist()
         }
     }
 
@@ -419,8 +392,8 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             ) {
                 compose.onAllNodesWithTag("browser-session-card").assertCountEquals(0)
                 compose.runOnIdle { source.value += " " }
-                compose.waitForCardText("Live")
-                text("Research browser").assertIsDisplayed()
+                compose.waitUntilAtLeastOneExists(hasText("Live", substring = true), 5_000)
+                text("Research browser", substring = true).assertIsDisplayed()
                 tag("browser-session-card").performClick()
                 assertEquals(
                     "${BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
@@ -432,7 +405,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 }
                 waitGone(hasTestTag("browser-session-card"), 5_000)
                 compose.runOnIdle { source.value = "[Open](/browsers/$CHAT_PERSONAL)" }
-                compose.waitForCardText("Live")
+                compose.waitUntilAtLeastOneExists(hasText("Live", substring = true), 5_000)
                 compose.onAllNodesWithTag("browser-session-card").assertCountEquals(1)
             }
         }
@@ -466,10 +439,11 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                     ConversationCardOverlayHost(cards)
                 },
             ) {
-                compose.waitForCardText("Enter input")
+                compose.waitUntilAtLeastOneExists(hasTestTag("browser-user-action-card"), 5_000)
                 compose.onAllNodesWithTag("browser-user-action-card").assertCountEquals(1)
                 text("Open in browser").assertIsDisplayed().performFirstLinkClick()
                 assertTrue(opened.single() is ConversationLink.Web)
+                compose.waitUntil(5_000) { api.requests.any { it.method == "GET" } }
                 assertEquals(1, api.requests.count { it.method == "GET" })
             }
         }
@@ -486,12 +460,15 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                     }
                 },
             ) {
-                compose.waitForCardText("Select accounts")
-                text("Select accounts").focus().assertIsFocused().press(Key.Enter)
-                compose.waitForCardText("Allow access")
-                text("Cancel").performSemanticsAction(SemanticsActions.OnClick)
-                waitGone(hasText("Allow access"), 5_000)
-                text("Select accounts").assertIsFocused()
+                val card = hasTestTag("banking-action-card") and hasClickAction()
+                compose.waitUntilAtLeastOneExists(
+                    card and hasText("Select accounts to allow", substring = true),
+                    5_000,
+                )
+                node(card).focus().assertIsFocused().press(Key.Enter)
+                compose.waitForCardText("Allow selected accounts")
+                compose.closeApproval()
+                node(card).assertIsFocused()
             }
         }
 
@@ -511,7 +488,10 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 )
             },
         ) {
-            compose.waitForCardText("Select accounts")
+            compose.waitUntilAtLeastOneExists(
+                hasText("Select accounts to allow", substring = true),
+                5_000,
+            )
             compose.onAllNodesWithTag("banking-action-card").assertCountEquals(1)
             compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(0)
             text("Open bank").assertIsDisplayed().performFirstLinkClick()
@@ -543,8 +523,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 if (visible.value) BankingConversationCard(bankingBlock, "message")
             },
         ) {
-            compose.waitForCardText("Manage")
-            text("Manage").performClick()
+            compose.openApproval("banking-action-card")
             compose.waitForCardText("Repair")
             compose.runOnIdle { visible.value = false }
             tag("banking-action-card").assertDoesNotExist()
@@ -694,6 +673,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         invalidations: Flow<ChatChanges> = emptyFlow(),
         history: StateFlow<ConversationUiState>? = null,
         dark: Boolean = false,
+        open: Boolean = true,
     ) {
         compose.renderMarkdownActionCard(
             threadId = threadId,
@@ -714,5 +694,6 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                     ),
             )
         }
+        if (open) compose.openApproval("conversation_handoff")
     }
 }

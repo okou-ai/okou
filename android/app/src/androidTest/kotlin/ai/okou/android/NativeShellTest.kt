@@ -124,7 +124,7 @@ class NativeShellTest {
     @Test
     fun paletteAndLanguageChangesRecreateTheListAndReloadMemberPreferences() =
         onIsolatedDevice("member-preferences") {
-            val minChoiceHeight = (56 * app.resources.displayMetrics.density).roundToInt()
+            val minChoiceHeight = (48 * app.resources.displayMetrics.density).roundToInt()
             fun button(id: Int) =
                 reveal(
                     app.pkgSelector()
@@ -348,13 +348,22 @@ class NativeShellTest {
         // The first choice can leave the lazy list after a swipe.
         if (inPicker) selector.hasDescendant(app.pkgSelector().checkable(true))
         val scroll = SettingsScroll(device)
+        val barTop = navigationBarTop()
         var direction = if (inPicker) Direction.DOWN else Direction.UP
         return requireNotNull(
             device.waitFor {
                 try {
                     val item = findCurrent(target)
-                    if (item != null && !item.visibleBounds.isEmpty) return@waitFor item
-                    val container = findObject(selector) ?: return@waitFor null
+                    val container = findObject(selector)
+                    if (item != null && !item.visibleBounds.isEmpty) {
+                        // The page draws under the navigation bar, which takes the taps there.
+                        val clear = item.visibleBounds.centerY() < barTop
+                        if (clear || container?.canScroll(Direction.DOWN) != true) {
+                            return@waitFor item
+                        }
+                        direction = Direction.DOWN
+                    }
+                    if (container == null) return@waitFor null
                     // The overview can retain a scroll. Search back to the top first.
                     if (direction == Direction.UP && !container.canScroll(Direction.UP)) {
                         direction = Direction.DOWN
@@ -368,6 +377,15 @@ class NativeShellTest {
         ) {
             "Native preference control not reachable: $value (direction=$direction)"
         }
+    }
+
+    private fun navigationBarTop(): Int {
+        var bar = 0
+        requireNotNull(scenario).onActivity { activity ->
+            val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+            bar = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        }
+        return device.displayHeight - bar
     }
 
     // Compose exposes the label as a child of the native checkable option.
@@ -663,9 +681,36 @@ internal class NativeCaseScope(
             "Editor did not match enabled=$enabled focus=$requireFocus text=$expectedText"
         }
 
+    /** The types stand on one scrolling line, so a later one can start past the window's edge. */
+    fun chooseSearchType(id: Int) {
+        val type = app.pkgText(id)
+        val first = app.pkgText(UiR.string.chat_search_all)
+        val choice =
+            checkNotNull(
+                device.waitFor {
+                    try {
+                        val current = findObject(type)
+                        if (current != null && current.visibleBounds.right < displayWidth) {
+                            return@waitFor current
+                        }
+                        val row =
+                            generateSequence(findObject(first)) { it.parent }
+                                .firstOrNull { it.isScrollable }
+                        val _ = row?.scroll(Direction.RIGHT, 0.5f)
+                    } catch (_: StaleObjectException) {
+                        // Read the row again in its new position.
+                    }
+                    null
+                },
+            ) {
+                "Search type not reachable: ${app.getString(id)}"
+            }
+        choice.click()
+    }
+
     fun openArtifactFile(title: String) {
-        desc(R.string.chat_search_workspace).click()
-        text(R.string.chat_search_artifacts).click()
+        desc(R.string.chat_search_short).click()
+        chooseSearchType(R.string.chat_search_artifacts)
         desc(ArtifactsR.string.artifact_type_filter).click()
         text(ArtifactsR.string.artifact_filter_files).click()
         text(title).click()

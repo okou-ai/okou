@@ -9,56 +9,71 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.PackagedBuildCommit
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
-import ai.okou.android.SettingsDetailRow
+import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouListItem
+import ai.okou.android.designsystem.components.listsandrows.OkouRowCheckmark
+import ai.okou.android.designsystem.components.listsandrows.OkouRowLeading
+import ai.okou.android.designsystem.components.listsandrows.okouLeadingSize
+import ai.okou.android.designsystem.components.statusandfeedback.OkouUsageMeter
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.settings.R
 import ai.okou.android.formatClockTime
+import ai.okou.android.formatRemainingDuration
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.openWebLink
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFocusIfKeyboard
-import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.web.LocalAuthenticatedWebOpener
+import android.icu.text.MeasureFormat
 import android.icu.util.Calendar
 import android.icu.util.TimeZone as IcuTimeZone
+import android.text.format.DateFormat as AndroidDateFormat
 import androidx.activity.compose.LocalActivity
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,6 +97,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -91,8 +107,10 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -105,6 +123,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
@@ -504,10 +524,10 @@ fun DeveloperOptionsPage(
     SettingsGroup {
         SettingsRow(
             stringResource(R.string.settings_developer_build_commit),
-            leading = {},
+            leading = null,
             supportingText = commitSha,
             supportingTextStyle =
-                MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                MaterialTheme.typography.bodyMedium.copy(fontFamily = OkouMonoFontFamily),
             trailingIcon = UiR.drawable.okou_ic_open_in_new,
             onClick = settingsWebClick(commitUrl, snackbar),
         )
@@ -532,17 +552,24 @@ fun settingsWebClick(
     }
 }
 
+/**
+ * A page's scope or status line, announced when it changes. It is a note like every other on the
+ * page (`OkouSectionNote`): 13 sp on the row text's edge. Inside a card the block already carries
+ * that edge, so pass an [inset] of 0.
+ */
 @Composable
 fun SettingsDetailStatus(
     text: String,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    style: TextStyle = MaterialTheme.typography.bodySmall,
+    inset: Dp = OkouListDefaults.RowEdge,
 ) {
     Text(
         text,
-        modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        modifier.padding(horizontal = inset).semantics { liveRegion = LiveRegionMode.Polite },
         color = color,
-        style = MaterialTheme.typography.bodyMedium,
+        style = style,
     )
 }
 
@@ -555,6 +582,60 @@ fun SettingsReadError(
         Modifier.fillMaxWidth(),
         failureLayout,
     )
+}
+
+/**
+ * An empty result on a Settings page, drawn as iOS `OkouEmptyState`: a muted glyph on a soft
+ * circle, a medium title and a muted description at a readable width, centred and never red.
+ */
+@Composable
+internal fun SettingsEmptyState(
+    @DrawableRes icon: Int,
+    title: String,
+    description: String?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    Column(
+        modifier.fillMaxWidth().padding(OkouSpace.xxl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.lg),
+    ) {
+        Box(
+            Modifier.size(OkouControl.emptyStateMark)
+                .background(LocalOkouColors.current.tokens.stateHover, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                modifier = Modifier.size(OkouIconSize.emptyState),
+                tint = colors.onSurfaceVariant,
+            )
+        }
+        Column(
+            Modifier.widthIn(max = OkouControl.emptyStateWidth),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+        ) {
+            Text(
+                title,
+                style = typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            if (description != null) {
+                Text(
+                    description,
+                    style = typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -575,13 +656,46 @@ fun SettingsPlaceholder(
                         layoutReference()
                     }
                 }
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for (width in listOf(144.dp, 94.dp)) {
-                        OkouSkeletonBlock(Modifier.width(width).height(14.dp))
-                    }
-                }
+                SettingsRowPlaceholder()
             }
         }
+    }
+}
+
+/**
+ * One grouped row still loading, on the row's own parts and metrics: the leading graphic's 28 dp
+ * slot when the row [leading]s with one, a title line and a supporting line. The row that arrives
+ * takes the same place, so nothing moves.
+ */
+@Composable
+internal fun SettingsRowPlaceholder(
+    modifier: Modifier = Modifier,
+    leading: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    OkouListItem(
+        modifier = modifier.fillMaxWidth(),
+        leadingContent =
+            if (leading) {
+                {
+                    OkouRowLeading {
+                        OkouSkeletonBlock(Modifier.size(okouLeadingSize(OkouIconSize.standard)))
+                    }
+                }
+            } else null,
+        supportingContent = {
+            OkouSkeletonLine(
+                MaterialTheme.typography.bodySmall.lineHeight,
+                Modifier.padding(top = OkouSpace.one),
+                Modifier.width(164.dp),
+            )
+        },
+        trailingContent = trailing,
+    ) {
+        OkouSkeletonLine(
+            MaterialTheme.typography.bodyLarge.lineHeight,
+            barModifier = Modifier.width(112.dp),
+        )
     }
 }
 
@@ -654,14 +768,16 @@ fun ModelAccounts(
             R.string.settings_accounts_empty,
             viewportHeight,
             supportingText = R.string.settings_accounts_empty_help,
+            icon = UiR.drawable.okou_ic_cpu,
             leadingContent = {
                 SettingsDetailStatus(
                     stringResource(R.string.settings_accounts_scope_empty, workspace),
                 )
             },
-        ) {
-            ConnectAccountPicker(state, accountActionsEnabled) { connectAccount(it, null) }
-        }
+            action = {
+                ConnectAccountPicker(state, accountActionsEnabled) { connectAccount(it, null) }
+            },
+        )
         return
     }
     SettingsDetailStatus(stringResource(R.string.settings_accounts_scope, workspace))
@@ -689,16 +805,23 @@ fun ModelAccounts(
                 val linkingEnabled = state.isLinkingEnabled(provider)
                 if (group.isEmpty() && !linkingEnabled) continue
                 val providerName = stringResource(provider.title)
+                // iOS Subscriptions: one card per account under the provider's heading, the
+                // provider's Connect row in a card of its own after them.
                 SettingsSection(
                     providerName,
                     leading = { ModelAccountProviderIcon(provider) },
                 ) {
-                    SettingsGroup {
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(OkouSpace.lg),
+                    ) {
                         if (group.isNotEmpty()) {
-                            Column(Modifier.fillMaxWidth().selectableGroup()) {
+                            Column(
+                                Modifier.fillMaxWidth().selectableGroup(),
+                                verticalArrangement = Arrangement.spacedBy(OkouSpace.lg),
+                            ) {
                                 group.forEachIndexed { index, account ->
                                     key(account.id) {
-                                        if (index > 0) HorizontalDivider()
                                         val switch = state.switching[provider]
                                         ModelAccountRow(
                                             account,
@@ -732,13 +855,14 @@ fun ModelAccounts(
                             }
                         }
                         if (linkingEnabled) {
-                            if (group.isNotEmpty()) HorizontalDivider()
-                            ConnectModelAccountRow(
-                                provider = providerName,
-                                atLimit = group.size >= MODEL_ACCOUNT_LIMIT_PER_PROVIDER,
-                                enabled = accountActionsEnabled,
-                            ) {
-                                connectAccount(provider, null)
+                            SettingsGroup {
+                                ConnectModelAccountRow(
+                                    provider = providerName,
+                                    atLimit = group.size >= MODEL_ACCOUNT_LIMIT_PER_PROVIDER,
+                                    enabled = accountActionsEnabled,
+                                ) {
+                                    connectAccount(provider, null)
+                                }
                             }
                         }
                     }
@@ -788,8 +912,6 @@ private fun ModelAccountRow(
     val colors = MaterialTheme.colorScheme
     val selectionEnabled = actionsEnabled && !account.needsReconnect
     val foreground = colors.onSurface
-    val showStacked = settingsDetailsStacked()
-    val supportingStyle = MaterialTheme.typography.bodyMedium
     val resetCredits = account.availableResetCredits()
     val showReset = resetCredits != null
     val rowFocus = remember { FocusRequester() }
@@ -820,120 +942,142 @@ private fun ModelAccountRow(
             reconnectFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
-    CompositionLocalProvider(LocalContentColor provides foreground) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f)
-                    .focusRequester(rowFocus)
-                    .semantics {
-                        if (groupSwitching) disabled()
-                        if (visibleName == null) {
-                            contentDescription = accessibleName
-                        }
-                    }
-                    .updateFocusOutline(RoundedCornerShape(12.dp), foreground)
-                    .selectable(
-                        selected = isActive,
-                        interactionSource = null,
-                        indication = settingsRowRipple,
-                        enabled = selectionEnabled,
-                        role = Role.RadioButton,
-                        onClick = { if (!groupSwitching) activateAccount(account.id) },
-                    )
-                    .heightIn(min = 56.dp)
-                    .padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    if (visibleName != null) {
-                        Text(
-                            visibleName,
-                            color = foreground,
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    }
-                    if (plan != null || statusText != null) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            plan?.let {
-                                Text(
-                                    it,
-                                    style = supportingStyle,
-                                    color = colors.onSurfaceVariant,
-                                )
-                            }
-                            statusText?.let {
-                                Text(
-                                    it,
-                                    color = foreground,
-                                    style = supportingStyle,
-                                )
+    val okou = LocalOkouColors.current
+    // iOS Subscriptions: the account is one card. Its identity row comes first, then one row for
+    // each allowance meter (or the expired sign-in), then its credits and resets.
+    SettingsGroup {
+        CompositionLocalProvider(LocalContentColor provides foreground) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f)
+                        .focusRequester(rowFocus)
+                        .semantics {
+                            if (groupSwitching) disabled()
+                            if (visibleName == null) {
+                                contentDescription = accessibleName
                             }
                         }
-                    }
-                }
-                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                    if (switching) {
-                        val switchingDescription =
-                            stringResource(R.string.settings_account_switching)
-                        OkouCircularProgressIndicator(
-                            Modifier.size(20.dp).semantics {
-                                contentDescription = switchingDescription
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        RadioButton(
+                        .updateFocusOutline(RoundedCornerShape(12.dp), foreground)
+                        .selectable(
                             selected = isActive,
-                            onClick = null,
-                            enabled = selectionEnabled && !groupSwitching,
+                            interactionSource = null,
+                            indication = settingsRowRipple,
+                            enabled = selectionEnabled,
+                            role = Role.RadioButton,
+                            onClick = { if (!groupSwitching) activateAccount(account.id) },
                         )
+                        .heightIn(min = OkouControl.groupedRow)
+                        .padding(start = OkouSpace.lg, top = OkouSpace.sm, bottom = OkouSpace.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(OkouSpace.md),
+                ) {
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(OkouSpace.two),
+                    ) {
+                        // The email in body medium on one line, truncated in the middle.
+                        if (visibleName != null) {
+                            Text(
+                                visibleName,
+                                color = foreground,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.MiddleEllipsis,
+                            )
+                        }
+                        // The plan is a quiet capsule in caption medium on the nested fill.
+                        if (plan != null) {
+                            Text(
+                                plan,
+                                Modifier.background(okou.tokens.nestedFill, CircleShape)
+                                    .padding(horizontal = OkouSpace.six, vertical = OkouSpace.one),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = foreground,
+                            )
+                        }
+                    }
+                    Box(
+                        Modifier.size(OkouIconSize.large),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (switching) {
+                            val switchingDescription =
+                                stringResource(R.string.settings_account_switching)
+                            // Status is a quiet muted spinner (iOS `OkouLoadingRow`), not amber.
+                            OkouCircularProgressIndicator(
+                                Modifier.size(OkouIconSize.standard).semantics {
+                                    contentDescription = switchingDescription
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                                color = colors.onSurfaceVariant,
+                                strokeWidth = OkouSpace.two,
+                            )
+                        } else {
+                            OkouRowCheckmark(isActive)
+                        }
                     }
                 }
+                AccountMenu(
+                    providerName,
+                    accessibleName,
+                    accountActionsEnabled,
+                    reconnect,
+                    disconnect,
+                )
             }
-            AccountMenu(providerName, accessibleName, accountActionsEnabled, reconnect, disconnect)
         }
-    }
-
-    Column(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
-            .okouAnimateContentSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
         if (account.needsReconnect) {
-            OkouActionButton(
-                stringResource(UiR.string.okou_action_reconnect),
-                reconnect,
-                Modifier.focusRequester(reconnectFocus),
-                enabled = accountActionsEnabled,
-                treatment = OkouActionTreatment.Text,
-            )
+            // iOS: without a valid sign-in there is no usage to show; one red row says what to
+            // do and carries the Reconnect action.
+            SettingsDivider(startInset = OkouListDefaults.DividerInset)
+            Row(
+                Modifier.fillMaxWidth()
+                    .heightIn(min = OkouControl.groupedRow)
+                    .padding(start = OkouSpace.lg, end = OkouSpace.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+            ) {
+                Text(
+                    statusText.orEmpty(),
+                    Modifier.weight(1f),
+                    color = colors.error,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                OkouActionButton(
+                    stringResource(UiR.string.okou_action_reconnect),
+                    reconnect,
+                    Modifier.focusRequester(reconnectFocus),
+                    enabled = accountActionsEnabled,
+                    treatment = OkouActionTreatment.Text,
+                )
+            }
         } else {
             val quotas = account.quotas()
-            val revision = rememberSystemTimeFormatRevision()
-            val currentTime = remember(account, nowMillis, revision) { nowMillis() }
-            when {
-                quotas.isEmpty() ->
-                    SettingsDetailStatus(stringResource(R.string.settings_quota_unavailable))
-                showStacked ->
-                    quotas.forEach { QuotaView(it, Modifier.fillMaxWidth(), currentTime) }
-                else ->
-                    quotas.chunked(2).forEach { rowQuotas ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            for (quota in rowQuotas) {
-                                QuotaView(
-                                    quota,
-                                    Modifier.weight(1f),
-                                    currentTime,
-                                    paired = rowQuotas.size == 2,
-                                )
-                            }
-                        }
-                    }
+            val currentTime =
+                rememberResetClock(account, quotas.mapNotNull { it.resetAt }, nowMillis)
+            if (quotas.isEmpty()) {
+                // Unknown usage is one muted row.
+                SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                SettingsCardBlock {
+                    SettingsDetailStatus(
+                        stringResource(R.string.settings_quota_unavailable),
+                        style = MaterialTheme.typography.bodyLarge,
+                        inset = 0.dp,
+                    )
+                }
+            } else {
+                // One meter per row, full width, shortest window first (iOS `OkouUsageMeter`).
+                quotas.forEach { quota ->
+                    SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                    QuotaView(
+                        quota,
+                        Modifier.fillMaxWidth()
+                            .padding(OkouListDefaults.RowContentPadding)
+                            .okouAnimateContentSize(),
+                        currentTime,
+                    )
+                }
             }
             val observedAt = account.subscriptionUsageCachedAt?.let { Instant.parseOrNull(it) }
             if (observedAt != null && quotas.isNotEmpty()) {
@@ -961,20 +1105,21 @@ private fun ModelAccountRow(
                             stringResource(R.string.settings_credits_less_than, formatBalance(0.01))
                         else -> formatBalance(balance)
                     }
-                SettingsDetailRow(
-                    stringResource(R.string.settings_provider_credit_balance, providerName),
-                    value,
-                )
+                SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                SettingsCardBlock {
+                    SettingsValueLine(
+                        stringResource(R.string.settings_provider_credit_balance, providerName),
+                        value,
+                    )
+                }
             }
             if (resetCredits != null) {
-                HorizontalDivider()
                 ModelAccountResetSection(
                     credits = resetCredits,
                     expiresAt = account.resetCreditExpiresAt(currentTime),
                     nowMillis = currentTime,
                     resetting = resetting,
                     enabled = actionsEnabled && !resetting && !switching,
-                    stacked = showStacked,
                     resetButtonFocus = resetButtonFocus,
                     onResetFocusChanged = { resetFocused = it },
                     onRequestReset = { requestReset(resetFocused) },
@@ -984,6 +1129,10 @@ private fun ModelAccountRow(
     }
 }
 
+/**
+ * The account's reset credits as two rows of its card, as iOS draws "Reset usage": the count as a
+ * value row with its expiry under it, then the action as a row of its own.
+ */
 @Composable
 private fun ModelAccountResetSection(
     credits: Long,
@@ -991,7 +1140,6 @@ private fun ModelAccountResetSection(
     nowMillis: Long,
     resetting: Boolean,
     enabled: Boolean,
-    stacked: Boolean,
     resetButtonFocus: FocusRequester,
     onResetFocusChanged: (Boolean) -> Unit,
     onRequestReset: () -> Unit,
@@ -1000,21 +1148,30 @@ private fun ModelAccountResetSection(
     val typography = MaterialTheme.typography
     val locale = LocalLocale.current.platformLocale
     val countText = remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(credits)
-    val expiration: @Composable (Modifier) -> Unit = { modifier ->
+    SettingsDivider(startInset = OkouListDefaults.DividerInset)
+    SettingsCardBlock(verticalSpacing = OkouSpace.two) {
+        SettingsValueLine(stringResource(R.string.settings_account_reset_available), countText)
         if (expiresAt != null) {
             val expiringSoon = expiresAt.isResetCreditExpiringSoon(nowMillis)
             Text(
                 expiryLabel(expiresAt, locale, nowMillis),
-                modifier,
+                Modifier.fillMaxWidth(),
                 color = if (expiringSoon) colors.error else colors.onSurfaceVariant,
                 fontWeight = if (expiringSoon) FontWeight.Medium else null,
-                style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
             )
         }
     }
-    val action: @Composable () -> Unit = {
-        val resetLabelText = stringResource(R.string.settings_account_reset_action)
-        val resettingLabelText = stringResource(R.string.settings_account_resetting)
+    SettingsDivider(startInset = OkouListDefaults.DividerInset)
+    val resetLabelText = stringResource(R.string.settings_account_reset_action)
+    val resettingLabelText = stringResource(R.string.settings_account_resetting)
+    // The action row's text starts on the card's text edge (the text button's own 12 dp inset).
+    Box(
+        Modifier.fillMaxWidth()
+            .heightIn(min = OkouControl.groupedRow)
+            .padding(horizontal = OkouSpace.xs),
+        contentAlignment = Alignment.CenterStart,
+    ) {
         OkouActionButton(
             label = if (resetting) resettingLabelText else resetLabelText,
             onClick = onRequestReset,
@@ -1025,24 +1182,8 @@ private fun ModelAccountResetSection(
             modifier =
                 Modifier.focusRequester(resetButtonFocus)
                     .onFocusChanged { onResetFocusChanged(it.isFocused) }
-                    .heightIn(min = 48.dp),
+                    .heightIn(min = OkouControl.minimumTarget),
         )
-    }
-    SettingsDetailRow(stringResource(R.string.settings_account_reset_available), countText)
-    if (stacked) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            expiration(Modifier.fillMaxWidth())
-            action()
-        }
-    } else {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(Modifier.weight(1f)) { expiration(Modifier.fillMaxWidth()) }
-            action()
-        }
     }
 }
 
@@ -1069,6 +1210,16 @@ fun modelAccountQuotaLabel(quota: ModelAccountQuota): String {
     }
 }
 
+/** What is left of an allowance, in iOS's words: "64% remaining", or "Limit reached" at zero. */
+@Composable
+fun modelAccountRemainingLabel(remaining: Double): String {
+    if (remaining <= 0.0) return stringResource(R.string.settings_quota_limit_reached)
+    val percent =
+        NumberFormat.getPercentInstance(LocalLocale.current.platformLocale).format(remaining / 100)
+    return stringResource(R.string.settings_quota_remaining, percent)
+}
+
+/** One allowance: what is left and when it resets, on the shared meter. */
 @Composable
 private fun QuotaView(
     quota: ModelAccountQuota,
@@ -1076,64 +1227,69 @@ private fun QuotaView(
     nowMillis: Long,
     paired: Boolean = false,
 ) {
-    val typography = MaterialTheme.typography
-    val colors = MaterialTheme.colorScheme
-    val locale = LocalLocale.current.platformLocale
     val label = modelAccountQuotaLabel(quota)
+    val reset = quota.resetAt?.let { quotaResetLabel(it, nowMillis) }
     val remaining = quota.remaining
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            maxItemsInEachRow = if (paired) 1 else 2,
-        ) {
-            Text(label, style = typography.bodyMedium)
-            if (remaining != null) {
-                val percent =
-                    remember(locale) {
-                            NumberFormat.getPercentInstance(locale).apply {
-                                maximumFractionDigits = 1
-                            }
-                        }
-                        .format(remaining / 100)
-                Text(
-                    stringResource(R.string.settings_quota_remaining, percent),
-                    style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                )
-            }
-        }
-        if (remaining != null) {
-            LinearProgressIndicator(
-                progress = { (remaining / 100).toFloat() },
-                modifier =
-                    Modifier.fillMaxWidth().height(4.dp).semantics { contentDescription = label },
-                color = colors.primary,
-                trackColor = colors.secondaryContainer,
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-            )
-        }
-        if (quota.resetAt != null) {
-            Text(
-                resetLabel(quota.resetAt, locale, nowMillis),
-                style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                color = colors.onSurfaceVariant,
-            )
-        } else if (remaining == null) {
-            SettingsDetailStatus(stringResource(R.string.settings_quota_unavailable))
-        }
+    if (remaining != null) {
+        OkouUsageMeter(label, remaining, modelAccountRemainingLabel(remaining), modifier, reset)
+        return
+    }
+    // The window is known but its use is not: its name, and when it resets if that much is known.
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(OkouSpace.six)) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        SettingsDetailStatus(
+            reset ?: stringResource(R.string.settings_quota_unavailable),
+            inset = 0.dp,
+        )
     }
 }
 
+/** [nowMillis] for one account's allowances, read again each minute until the last one resets. */
 @Composable
-private fun resetLabel(value: Instant, locale: Locale, nowMillis: Long): String =
-    formatRelativeDateTime(
-        value,
-        locale,
-        nowMillis,
-        todayRes = R.string.settings_quota_resets_today,
-        otherRes = R.string.settings_quota_resets,
-    )
+private fun rememberResetClock(
+    account: ModelAccountSubscription,
+    resets: List<Instant>,
+    nowMillis: () -> Long,
+): Long =
+    key(account, nowMillis, rememberSystemTimeFormatRevision()) {
+        rememberExpiryClock(resets, now = { Instant.fromEpochMilliseconds(nowMillis()) })
+            .toEpochMilliseconds()
+    }
+
+/**
+ * iOS `OkouUsageMeter.resetText`: a wait under a day in hours and minutes, otherwise the weekday
+ * and time. Past a week, where a weekday would name the wrong day, the date.
+ */
+@Composable
+private fun quotaResetLabel(resetAt: Instant, nowMillis: Long): String {
+    val context = LocalContext.current
+    val locale = LocalLocale.current.platformLocale
+    val revision = rememberSystemTimeFormatRevision()
+    val wait = resetAt - Instant.fromEpochMilliseconds(nowMillis)
+    return when {
+        wait <= 1.minutes -> stringResource(R.string.settings_quota_resets_soon)
+        wait < 1.days -> {
+            val duration =
+                remember(wait, locale) {
+                    formatRemainingDuration(locale, wait, MeasureFormat.FormatWidth.SHORT)
+                }
+            stringResource(R.string.settings_quota_resets_in, duration)
+        }
+        else -> {
+            val withinWeek = wait < 7.days
+            val moment =
+                remember(context, resetAt, locale, withinWeek, revision) {
+                    val hour = if (AndroidDateFormat.is24HourFormat(context)) "Hm" else "hm"
+                    val skeleton = (if (withinWeek) "EEE" else "MMMd") + hour
+                    val pattern = AndroidDateFormat.getBestDateTimePattern(locale, skeleton)
+                    SimpleDateFormat(pattern, locale)
+                        .apply { timeZone = TimeZone.getDefault() }
+                        .format(Date(resetAt.toEpochMilliseconds()))
+                }
+            stringResource(R.string.settings_quota_resets, moment)
+        }
+    }
+}
 
 @Composable
 private fun expiryLabel(value: Instant, locale: Locale, nowMillis: Long): String =

@@ -9,11 +9,11 @@
   `Update` button. Show the current version and the reason for the block.
 - A server rejection (HTTP 426) blocks the installed version, including after
   returning from the store or restarting. Keep the session in its startup state
-  until the saved decision is available. A live rejection takes effect immediately.
-  Open the listing only on a tap.
-  If the Play app is unavailable, open the same listing in the browser.
-  Follow the [external link failure rules](../shared/layout-and-navigation.md#external-links)
-  when neither can open. Keep the action available for another attempt.
+  until the saved decision is available. A live rejection takes effect
+  immediately. Open the listing only on a tap. If the Play app is unavailable,
+  open the same listing in the browser. Follow the [external link failure
+  rules](../shared/layout-and-navigation.md#external-links) when neither can
+  open. Keep the action available for another attempt.
 
 ## Website APK and Debug
 
@@ -41,55 +41,68 @@ dismissal; verified packages are reused when eligible.
 
 ## Entry and presentation
 
-- **Home toolbar:** Occupies the first of two fixed `48dp` slots (`4dp` gap to
-  More, keeping search pill width fixed). When an update is known, render a
-  `FilledIconButton` (`Primary` / `OnPrimary`, matching search bar height,
-  `12dp` corners, `24dp` `download` when downloadable or `update` for install
+- **Inbox header:** When an update is known, its button stands at the end of
+  the Inbox header, `8dp` before the list menu, so the menu keeps its place.
+  Render a neutral [floating control](../shared/components.md#floating-controls)
+  (`48dp` wide and as tall as the header's controls) with an `OnSurface` glyph and
+  the unread dot on it while the update waits for the reader. It stays quiet:
+  amber is the `Install` commit in the sheet. Show a `20dp`
+  `download` when downloadable or `update` for install
   stages/incompatibility; during download show tabular `12sp` Bold localized
   percent capped at `16dp` per
-  [typography exceptions](../shared/foundations.md#registered-typography-exceptions)).
+  [typography exceptions](../shared/foundations.md#registered-typography-exceptions).
+  Without an action the glyph dims and the dot leaves; the keyboard focus ring is
+  the floating controls' own.
 - **Settings row:** Standard `On this device` row (`20dp` `update` icon,
-  `bodyMedium` supporting status stacking at narrow/large text, `8dp` `Primary`
-  dot `6dp` before `New version`; checking or failure takes precedence over
+  `bodyMedium` supporting status stacking at narrow/large text, the `8dp`
+  unread dot in `running` sky (amber is kept for a commit) `6dp` before
+  `New version`; checking or failure takes precedence over
   known update; omit status when never checked and no update is known).
 
 ### Detail panel
 
-Uses the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
-titled `App updates` (`bodyMedium` version, size, state, and error copy):
-installed version first, then a reserved two-line result block `8dp` below
-(target version and package size, condensed in short windows while preserving
-full accessible size—above status/error), and a pinned bottom row
-(`16dp` gap, `12dp` short) with `Close` (`>= 72dp`) and the primary action
-filling remaining width (`>= 48dp` tall, scrollable body + `PageUp`/`PageDown`
-keyboard scrolling in short windows).
+Uses the [shared adaptive
+panel](../shared/components.md#menus-panels-and-confirmation-dialogs) titled
+`App updates`. One grouped card lists the facts, a row each (label leading,
+value trailing in tabular figures): `Installed`, then `Available` and `Size`
+once an update is known. The status or error line stands `8dp` below the card on
+its rows' text edge, with one line always kept for it. The pinned actions are
+the shared form actions: `Close` and the update action at their natural widths
+at the trailing edge, `8dp` apart, `>= 48dp` tall. The action takes the room of
+its longest label, so it keeps its place from one state to the next. Facts that
+arrive grow the sheet upwards from its actions. The body scrolls, with
+`PageUp`/`PageDown` in short windows.
 
 ### Action and progress appearance
 
-Primary actions use a pill filled `Button`. During preparation and download,
-keep the same button frame with `SurfaceContainerHigh` and `OnSurface` text
-([color exceptions](../shared/foundations.md#color-exceptions)): show
+Download, `Retry download`, and install use a pill filled primary `Button`;
+`Check for updates`, `Retry check`, and `Check versions` are tonal (checking is
+not a commit). While it works—checking, preparing, downloading, installing, or
+waiting to install—the action has one look: the same frame with the
+`FloatingControl` fill and `OnSurface` text ([color
+exceptions](../shared/foundations.md#color-exceptions)). A download shows
 `Preparing…` until byte progress arrives, then tabular percent plus a `2dp`
-bottom progress line (`Primary` fill on `SecondaryContainer`, `2dp` inset
-focus outline). Use `OnSurfaceVariant` for check/download errors and `Error`
-for Android incompatibility and install errors.
+bottom progress line (`running` sky fill, the working colour, on
+`SecondaryContainer`, `2dp` inset focus outline). Use `OnSurfaceVariant` for
+check/download errors and `Error` for Android incompatibility and install
+errors.
 
 ## Check and download states
 
-| Phase                                            | Home and Settings                                                                | Update detail                                                                                                     |
-| ------------------------------------------------ | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Initial (no result or update)                    | Normal Home Filter + Settings; Settings row without status                       | Installed version, `Check for updates`                                                                            |
-| Checking                                         | Settings `Checking…` (retain confirmed version state)                            | Installed version, in-place `Checking…`                                                                           |
-| Up to date                                       | Settings `Up to date`                                                            | Installed version, `You are up to date`                                                                           |
-| Check failed                                     | Settings `Check failed`                                                          | Last confirmed version, failure reason, `Retry check`                                                             |
-| Compatible update available                      | `Download update` toolbar button; Settings dot + `New version`                   | Installed + target version & size, `Download update`                                                              |
-| Higher Android required                          | Update opens detail; rest of app stays usable while supported                    | Versions + `This update requires a newer version of Android.` (`Error`); `Check versions` / `Retry check`         |
-| Preparing & downloading                          | Toolbar shows immediate `0%` then live percent; Settings keeps `New version`     | `Preparing…` then `Downloading · <percent>` + `2dp` bottom bar                                                    |
-| Download failed or interrupted                   | Download icon opens detail; Settings keeps `New version`                         | `The download didn’t finish.` or `The download was interrupted.`, `Retry download`                                |
-| Could not save the update                        | Download icon opens detail; Settings keeps `New version`                         | `Couldn’t save the update.` (`Error`), `Retry download`                                                            |
-| Verified package, waiting for install            | Update icon (`Waiting to install`)                                               | `Waiting to install` until foreground handoff proceeds                                                            |
-| Deferred, install permission denied, or canceled | Update icon continues install                                                    | `Continue installation` (retaining verified package)                                                              |
-| Install failed                                   | Update icon opens continuation                                                   | `Android couldn’t install the update.` (`Error`); `Continue installation` if valid, else clear corrupt package    |
+| Phase                                            | Home and Settings                                                            | Update detail                                                                                                  |
+| ------------------------------------------------ | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Initial (no result or update)                    | Normal Home Filter + Settings; Settings row without status                   | Installed version, `Check for updates`                                                                         |
+| Checking                                         | Settings `Checking…` (retain confirmed version state)                        | Installed version, in-place `Checking…`                                                                        |
+| Up to date                                       | Settings `Up to date`                                                        | Installed version, `You are up to date`                                                                        |
+| Check failed                                     | Settings `Check failed`                                                      | Last confirmed version, failure reason, `Retry check`                                                          |
+| Compatible update available                      | `Download update` toolbar button; Settings dot + `New version`               | Installed + target version & size, `Download update`                                                           |
+| Higher Android required                          | Update opens detail; rest of app stays usable while supported                | Versions + `This update requires a newer version of Android.` (`Error`); `Check versions` / `Retry check`      |
+| Preparing & downloading                          | Toolbar shows immediate `0%` then live percent; Settings keeps `New version` | `Preparing…` then `Downloading · <percent>` + `2dp` bottom bar                                                 |
+| Download failed or interrupted                   | Download icon opens detail; Settings keeps `New version`                     | `The download didn’t finish.` or `The download was interrupted.`, `Retry download`                             |
+| Could not save the update                        | Download icon opens detail; Settings keeps `New version`                     | `Couldn’t save the update.` (`Error`), `Retry download`                                                        |
+| Verified package, waiting for install            | Update icon (`Waiting to install`)                                           | `Waiting to install` until foreground handoff proceeds                                                         |
+| Deferred, install permission denied, or canceled | Update icon continues install                                                | `Continue installation` (retaining verified package)                                                           |
+| Install failed                                   | Update icon opens continuation                                               | `Android couldn’t install the update.` (`Error`); `Continue installation` if valid, else clear corrupt package |
 
 `Retry check` and `Retry download` run immediately (superseding scheduled
 backoff while preventing concurrent attempts) and preserve focus in place.
@@ -100,8 +113,10 @@ for a manual retry. Keep the eligible version and any required update in place.
 
 When the installed version falls below the minimum supported floor, display the
 [full-screen entry screen](../shared/layout-and-navigation.md#full-screen-entry-screens)
-with pinned heading and bottom full-width action (scrollable explanation,
-versions, and errors; short title below `13em` height). If compatibility
+with its one action pinned full width (`52dp`) at the bottom. Heading,
+explanation, the facts card (`Installed`, `Available`, `Size`) and the status line
+start under the brand, left-aligned, and scroll together, so what arrives later
+never moves what is being read. If compatibility
 requires a newer Android release or no suitable target exists, explain clearly
 (`A suitable update is not available yet.`) with `Check versions`.
 
@@ -128,8 +143,9 @@ clean up old APKs, show the new installed version, and start fresh check state.
 
 - Verify 10-minute check cadence across visible/hidden windows, `Retry-After`
   handling, and manual `Retry check` / `Retry download` takeover.
-- Verify Home toolbar slot stability across no-update, immediate `0%`, live
-  percent, failed download, and ready-to-install states.
+- Verify the Inbox header stays stable across no-update, immediate `0%`, live
+  percent, failed download, and ready-to-install states, as a neutral
+  control with its dot in light and dark themes.
 - Verify automatic installation after returning to the app, both with and
   without system confirmation. Dismiss the prompt without a result, rotate,
   and explicitly continue. Only one installation session should be submitted.

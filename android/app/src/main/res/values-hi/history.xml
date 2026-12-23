@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="history_syncing">संदेश सिंक हो रहे हैं…</string>
     <string name="history_loading">बातचीत लोड हो रही है…</string>
     <string name="history_failed">यह बातचीत लोड नहीं हो सकी।</string>
     <string name="history_empty">अभी कोई संदेश नहीं है</string>

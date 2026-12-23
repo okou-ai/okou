@@ -1,6 +1,9 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.LocalChatCardActions
+import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -89,7 +92,9 @@ class OkouSharedPrimitivesTest {
             Column {
                 OkouSegmentedItem(
                     position = SegmentedRowPosition(0, 3),
-                    onClick = { clicks++ },
+                    onClick = {
+                        clicks++
+                    },
                     modifier = Modifier.testTag("padded_first"),
                 ) {
                     Text("First")
@@ -125,17 +130,14 @@ class OkouSharedPrimitivesTest {
                 }
             }
         }
-
         val first = tag("padded_first")
         val second = tag("padded_readonly")
         val unpadded = tag("unpadded_readonly")
-
         first.performClick()
         assertEquals(1, clicks)
         assertFalse(SemanticsProperties.Selected in first.fetchSemanticsNode().config)
         second.assertHasNoClickAction()
         unpadded.assertHasNoClickAction()
-
         val firstBounds = first.getUnclippedBoundsInRoot()
         val secondBounds = second.getUnclippedBoundsInRoot()
         val unpaddedBounds = unpadded.getUnclippedBoundsInRoot()
@@ -143,12 +145,10 @@ class OkouSharedPrimitivesTest {
         assertEquals(16.dp, secondBounds.left)
         assertEquals(ListItemDefaults.SegmentedGap, secondBounds.top - firstBounds.bottom)
         assertEquals(0.dp, unpaddedBounds.left)
-
         val selectable = tag("selectable_row")
         selectable.assertIsNotSelected()
         compose.runOnIdle { selected.value = true }
         selectable.assertIsSelected()
-
         tag("disabled_row").assertIsNotEnabled()
     }
 
@@ -165,41 +165,15 @@ class OkouSharedPrimitivesTest {
                 surfaceModifier = Modifier.testTag("shared_read_feedback"),
             )
         }
-
         val firstText = compose.activity.getString(older.message)
         val secondText = compose.activity.getString(newer.message)
         tag("shared_read_feedback").assertIsDisplayed()
         text(firstText).assertIsDisplayed()
         text(secondText).assertDoesNotExist()
-
         compose.mainClock.advanceTimeBy(5_300)
         text(secondText).assertIsDisplayed()
-
         compose.runOnIdle { notices.value = emptyList() }
         text(secondText).assertDoesNotExist()
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun okouSkeletonPrimitivesUseSurfaceContainerHighAndReserveLineHeight() {
-        val expected = defaultColors.surfaceContainerHigh
-        renderThemed {
-            val measurer = rememberTextMeasurer()
-            Column {
-                OkouSkeletonBlock(Modifier.width(120.dp).height(16.dp).testTag("block"))
-                Box(Modifier.width(200.dp).testTag("line_slot")) {
-                    OkouSkeletonLine(MaterialTheme.typography.headlineSmall.lineHeight)
-                }
-                Box(Modifier.width(200.dp).testTag("measured_slot")) {
-                    OkouMeasuredSkeletonLine(0.5f, measurer)
-                }
-            }
-        }
-
-        val pixels = tag("block").captureToImage().toPixelMap()
-        assertEquals(expected, pixels[pixels.width / 2, pixels.height / 2])
-        assertTrue(tag("line_slot").getUnclippedBoundsInRoot().height >= 30.dp)
-        assertTrue(tag("measured_slot").getUnclippedBoundsInRoot().height >= 14.dp)
     }
 
     @Test
@@ -221,11 +195,9 @@ class OkouSharedPrimitivesTest {
                 )
             }
         }
-
         val defaultBar = tag("default_bar")
         assertEquals(4.dp, defaultBar.getUnclippedBoundsInRoot().height)
         assertEquals(2.dp, tag("thin_bar").getUnclippedBoundsInRoot().height)
-
         val pixels = defaultBar.captureToImage().toPixelMap()
         val midY = pixels.height / 2
         assertEquals(expectedIndicator, pixels[pixels.width * 15 / 100, midY])
@@ -274,14 +246,12 @@ class OkouSharedPrimitivesTest {
                 )
             }
         }
-
         assertDrawsFocusOutline("single_chip", "unselected_chip_host", defaultColors.onSurface)
         assertDrawsFocusOutline(
             "selected_chip",
             "selected_chip_host",
             defaultColors.onSecondaryContainer,
         )
-
         val singleBounds = tag("single_chip").getUnclippedBoundsInRoot()
         val multiChip = tag("multi_chip")
         multiChip.assertIsNotSelected()
@@ -290,12 +260,10 @@ class OkouSharedPrimitivesTest {
             "multiSelect OkouFilterChip should reserve leading icon space while unselected",
             multiUnselectedBounds.width > singleBounds.width,
         )
-
         multiChip.performClick()
         assertEquals(1, multiClicks)
         multiChip.assertIsSelected()
         assertEquals(multiUnselectedBounds.width, multiChip.getUnclippedBoundsInRoot().width)
-
         tag("disabled_chip").assertIsNotEnabled()
     }
 
@@ -310,7 +278,9 @@ class OkouSharedPrimitivesTest {
                 FocusHost("primary_action_host") {
                     OkouActionButton(
                         label = if (pending.value) "Saving…" else "Save",
-                        onClick = { primaryClicks++ },
+                        onClick = {
+                            primaryClicks++
+                        },
                         modifier = Modifier.testTag("primary_action_btn"),
                         enabled = !pending.value,
                         treatment = OkouActionTreatment.Primary,
@@ -346,19 +316,16 @@ class OkouSharedPrimitivesTest {
                 )
             }
         }
-
         assertPillFocusOutline("outline_action_btn", "outline_action_host", defaultColors.onSurface)
         assertDrawsFocusOutline("text_action_btn", "text_action_host", defaultColors.onSurface)
-
         val primaryHost = tag("primary_action_host")
         val primaryButton = tag("primary_action_btn")
         val enabledPrimaryBitmap =
             assertPillFocusOutline(
                 "primary_action_btn",
                 "primary_action_host",
-                defaultColors.onPrimary,
+                OkouLightColors.onPrimaryAction,
             )
-
         primaryButton.performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle {
             assertEquals(1, primaryClicks)
@@ -376,17 +343,16 @@ class OkouSharedPrimitivesTest {
             "Returning from pending to enabled should restore the onPrimary focus outline",
             enabledPrimaryBitmap.sameAs(primaryHost.captureToImage().asAndroidBitmap()),
         )
-
         val fullHeightButton = tag("full_height_primary_btn")
         val beforeFullHeight = fullHeightButton.captureToImage().toPixelMap()
         val topBandPx = with(compose.density) { 4.dp.roundToPx() }
         fullHeightButton.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         val afterFullHeight = fullHeightButton.captureToImage().toPixelMap()
         assertTrue(
-            "48dp-tall Primary OkouActionButton should draw its onPrimary focus outline within the top/bottom 4dp pill edge",
+            "48dp-tall Primary OkouActionButton should draw its ink-label focus outline within the top/bottom 4dp pill edge",
             hasColorPixels(
                 afterFullHeight,
-                defaultColors.onPrimary.toArgb(),
+                OkouLightColors.onPrimaryAction.toArgb(),
                 beforeFullHeight,
                 topBandPx,
             ),
@@ -402,13 +368,14 @@ class OkouSharedPrimitivesTest {
                 confirm = "Close",
                 dismissLabel = null,
                 onDismiss = {},
-                onConfirm = { confirmed++ },
+                onConfirm = {
+                    confirmed++
+                },
             ) {
                 Text("This computer must be online to update remotely.")
             }
         }
         compose.waitForIdle()
-
         text("Update Mac Studio").assertIsDisplayed()
         text("Cancel").assertDoesNotExist()
         text("Close").assertIsDisplayed().performClick()
@@ -456,16 +423,13 @@ class OkouSharedPrimitivesTest {
             }
         }
         compose.waitForIdle()
-
         tag("field_radio_0").assertIsSelected()
         tag("field_radio_1").assertIsNotSelected().performClick()
         tag("field_radio_1").assertIsSelected()
         tag("field_radio_0").assertIsNotSelected()
-
         text("alice@okou.ai").assertIsDisplayed()
         tag("field_checkbox_enabled").assertIsOff().performClick()
         tag("field_checkbox_enabled").assertIsOn()
-
         tag("field_checkbox_disabled").assertIsNotEnabled()
     }
 
@@ -482,7 +446,6 @@ class OkouSharedPrimitivesTest {
                 )
             }
         }
-
         val row = tag("clipped_settings_row")
         val before = row.captureToImage().toPixelMap()
         val topLeftBefore = before[0, 0].toArgb()
@@ -515,7 +478,6 @@ class OkouSharedPrimitivesTest {
                 }
             }
         }
-
         assertDrawsFocusOutline(
             "plain_icon_button",
             "plain_icon_button_host",
@@ -553,7 +515,8 @@ class OkouSharedPrimitivesTest {
 
     @Composable
     private fun FocusHost(tag: String, padding: Dp = 4.dp, content: @Composable () -> Unit) {
-        Box(Modifier.padding(padding).testTag(tag)) { content() }
+        // The host captures the ground around its control, so an outline that spills out shows.
+        Box(Modifier.testTag(tag).padding(padding)) { content() }
     }
 
     private fun assertDrawsFocusOutline(targetTag: String, captureTag: String, color: Color) {
@@ -574,7 +537,7 @@ class OkouSharedPrimitivesTest {
         val buttonBefore = button.captureToImage().toPixelMap()
         val touchMarginPx = (hostBefore.height - buttonBefore.height) / 2
         assertTrue(
-            "$buttonTag host (${hostBefore.height}px) should wrap the centered 40dp pill (${buttonBefore.height}px) with a 4dp touch margin",
+            "$buttonTag host (${hostBefore.height}px) should wrap the centered 48dp button (${buttonBefore.height}px) with a 4dp touch margin",
             touchMarginPx >= expectedTouchMarginPx,
         )
         button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
@@ -584,7 +547,7 @@ class OkouSharedPrimitivesTest {
             hasColorPixels(button.captureToImage().toPixelMap(), color.toArgb(), buttonBefore),
         )
         assertFalse(
-            "$buttonTag focus outline must stay inside its centered 40dp pill",
+            "$buttonTag focus outline must stay inside its centered 48dp button",
             hasColorPixels(hostImage.toPixelMap(), color.toArgb(), hostBefore, touchMarginPx),
         )
         return hostImage.asAndroidBitmap()
@@ -648,10 +611,11 @@ class OkouSharedPrimitivesTest {
     private val rowSurface = defaultColors.surfaceContainerLow
     private val disabledContent = defaultColors.onSurface.copy(alpha = 0.38f)
     private val disabledOnRow = disabledContent.compositeOver(rowSurface)
-    private val disabledOnSelected = disabledContent.compositeOver(defaultColors.secondaryContainer)
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    // Lucide's 2-unit stroke is under two pixels at mdpi, too thin to hold a solid pixel.
+    @Config(qualifiers = "+xxhdpi")
     fun disabledSettingsRowCompositesEverySlotOnceInBothLayouts() {
         val stacked = mutableStateOf(false)
         var clicks = 0
@@ -661,7 +625,9 @@ class OkouSharedPrimitivesTest {
                 leading = { ColorSlot("leading") },
                 modifier = Modifier.testTag("row"),
                 value = "Confirmed model",
-                onClick = { clicks++ },
+                onClick = {
+                    clicks++
+                },
                 enabled = false,
                 valueLeading = { ColorSlot("value icon") },
                 supportingText = "Image generation is off",
@@ -702,87 +668,6 @@ class OkouSharedPrimitivesTest {
         compose.runOnIdle { checked.value = null }
         row.assertIsNotEnabled().assertHasNoClickAction()
         assertDisabledSlots(disabledOnRow, texts, listOf("switch icon"))
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun disabledRadioRetainsSelectionAndUsesOneColorOnBothSurfaces() {
-        val selected = mutableStateOf(false)
-        val enabled = mutableStateOf(true)
-        var clicks = 0
-        renderThemed(surfaceColor = rowSurface) {
-            SettingsRadioRow(
-                "Model option",
-                selected = selected.value,
-                enabled = enabled.value,
-                supportingText = "Restricted for this plan",
-                modifier = Modifier.testTag("radio"),
-                leading = { ColorSlot("radio icon") },
-                onClick = { clicks++ },
-            )
-        }
-        val row = tag("radio").assertIsEnabled().assertIsNotSelected()
-        assertSlotColor("radio icon", defaultColors.onSurfaceVariant)
-
-        compose.runOnIdle { selected.value = true }
-        row.assertIsEnabled().assertIsSelected()
-        assertSlotColor("radio icon", defaultColors.onSecondaryContainer)
-
-        val texts = listOf("Model option", "Restricted for this plan")
-        compose.runOnIdle { enabled.value = false }
-        row.assertIsNotEnabled().assertIsSelected()
-        row.performTouchInput { click() }
-        assertEquals(0, clicks)
-        assertDisabledSlots(
-            disabledOnSelected,
-            texts,
-            listOf("radio icon"),
-            row,
-            defaultColors.secondaryContainer,
-        )
-
-        compose.runOnIdle { selected.value = false }
-        row.assertIsNotEnabled().assertIsNotSelected()
-        assertDisabledSlots(disabledOnRow, texts, listOf("radio icon"), row, rowSurface)
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun choiceUsesTheSelectedColorsWhenEnabledAndDimsEverySlotWhenDisabled() {
-        val enabled = mutableStateOf(true)
-        renderThemed(surfaceColor = rowSurface) {
-            Column {
-                SettingsChoiceRow(
-                    "Current setting",
-                    selected = true,
-                    enabled = enabled.value,
-                    onClick = {},
-                    modifier = Modifier.testTag("check"),
-                    leading = { ColorSlot("check icon") },
-                    trailing = { Text("Details", color = it) },
-                )
-                SettingsChoiceRow(
-                    "Custom indicator",
-                    selected = true,
-                    enabled = enabled.value,
-                    onClick = {},
-                    selectionIndicator = { ColorSlot("custom mark", it) },
-                )
-            }
-        }
-        val row = tag("check").assertIsSelected().assertIsEnabled()
-        assertTextColor(defaultColors.onSecondaryContainer, "Current setting", "Details")
-        assertTrailingColor(row, defaultColors.onSecondaryContainer)
-        assertRowSurface(row, defaultColors.secondaryContainer)
-        compose.runOnIdle { enabled.value = false }
-        row.assertIsSelected().assertIsNotEnabled()
-        assertDisabledSlots(
-            disabledOnSelected,
-            listOf("Current setting", "Details", "Custom indicator"),
-            listOf("check icon", "custom mark"),
-            row,
-            defaultColors.secondaryContainer,
-        )
     }
 
     @Test
@@ -857,4 +742,187 @@ class OkouSharedPrimitivesTest {
         abs(expected.red - actual.red) <= 1.5f / 255 &&
             abs(expected.green - actual.green) <= 1.5f / 255 &&
             abs(expected.blue - actual.blue) <= 1.5f / 255
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun okouSkeletonPrimitivesUseTheSkeletonGreyAndReserveLineHeight() {
+        // Hold the clock so the shared shimmer band has not reached the sampled pixel.
+        compose.mainClock.autoAdvance = false
+        renderThemed {
+            val measurer = rememberTextMeasurer()
+            Column {
+                OkouSkeletonBlock(Modifier.width(120.dp).height(16.dp).testTag("block"))
+                Box(Modifier.width(200.dp).testTag("line_slot")) {
+                    OkouSkeletonLine(MaterialTheme.typography.headlineSmall.lineHeight)
+                }
+                Box(Modifier.width(200.dp).testTag("measured_slot")) {
+                    OkouMeasuredSkeletonLine(0.5f, measurer)
+                }
+            }
+        }
+        val pixels = tag("block").captureToImage().toPixelMap()
+        assertEquals(
+            OkouLightColors.tokens.skeleton,
+            pixels[pixels.width / 2, pixels.height / 2],
+        )
+        assertTrue(tag("line_slot").getUnclippedBoundsInRoot().height >= 30.dp)
+        assertTrue(tag("measured_slot").getUnclippedBoundsInRoot().height >= 14.dp)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun okouActionButtonInACardRowTakesCardMetricsAndKeepsPendingFocus() {
+        val pending = mutableStateOf(false)
+        var clicks = 0
+        renderThemed(keyboard = true) {
+            CompositionLocalProvider(LocalChatCardActions provides true) {
+                FocusHost("card_action_host", padding = 8.dp) {
+                    OkouActionButton(
+                        label = "Allow",
+                        onClick = {
+                            clicks++
+                        },
+                        modifier = Modifier.testTag("card_action_btn"),
+                        enabled = !pending.value,
+                        pending = pending.value,
+                    )
+                }
+            }
+        }
+        val host = tag("card_action_host")
+        val button = tag("card_action_btn")
+        assertEquals(
+            "A card action is iOS ChatCardButtonStyle's 44dp control",
+            44f,
+            button.getUnclippedBoundsInRoot().height.value,
+            0.5f,
+        )
+        assertDrawsFocusOutline(
+            "card_action_btn",
+            "card_action_host",
+            OkouLightColors.onPrimaryAction,
+        )
+        button.performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle {
+            assertEquals(1, clicks)
+            pending.value = true
+        }
+        button.assertIsFocused().assertIsNotEnabled()
+        assertTrue(
+            "A pending card action announces its progress",
+            SemanticsProperties.LiveRegion in button.fetchSemanticsNode().config,
+        )
+        val pendingBitmap = host.captureToImage().asAndroidBitmap()
+        button.performMouseInput {
+            moveTo(center)
+            press()
+        }
+        compose.mainClock.advanceTimeBy(150)
+        assertTrue(
+            "A pending card action should suppress hover and press ripples",
+            pendingBitmap.sameAs(host.captureToImage().asAndroidBitmap()),
+        )
+        button.performMouseInput {
+            release()
+            exit()
+        }
+        button.performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun disabledCheckRowRetainsSelectionAndDimsEverySlotWithoutAFill() {
+        val selected = mutableStateOf(false)
+        val enabled = mutableStateOf(true)
+        var clicks = 0
+        renderThemed(surfaceColor = rowSurface) {
+            OkouCheckRow(
+                "Model option",
+                selected = selected.value,
+                onClick = {
+                    clicks++
+                },
+                modifier = Modifier.testTag("radio"),
+                leading = { ColorSlot("radio icon") },
+                detail = "Restricted for this plan",
+                enabled = enabled.value,
+            )
+        }
+        // As on iOS the row has no fill: the checkmark alone carries the choice, and the graphic
+        // and title stay in the text colour.
+        val row = tag("radio").assertIsEnabled().assertIsNotSelected()
+        assertTextColor(defaultColors.onSurface, "Model option")
+        assertSlotColor("radio icon", defaultColors.onSurface)
+        assertNoTrailingMark(row)
+        assertRowSurface(row, rowSurface)
+        compose.runOnIdle { selected.value = true }
+        row.assertIsEnabled().assertIsSelected()
+        assertTextColor(defaultColors.onSurface, "Model option")
+        assertSlotColor("radio icon", defaultColors.onSurface)
+        assertTrailingColor(row, defaultColors.onSurface)
+        assertRowSurface(row, rowSurface)
+        val texts = listOf("Model option", "Restricted for this plan")
+        compose.runOnIdle { enabled.value = false }
+        row.assertIsNotEnabled().assertIsSelected()
+        row.performTouchInput { click() }
+        assertEquals(0, clicks)
+        assertDisabledSlots(disabledOnRow, texts, listOf("radio icon"), row, rowSurface)
+        compose.runOnIdle { selected.value = false }
+        row.assertIsNotEnabled().assertIsNotSelected()
+        assertDisabledSlots(disabledOnRow, texts, listOf("radio icon"))
+        assertNoTrailingMark(row)
+        assertRowSurface(row, rowSurface)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun choiceKeepsTheTextColourWhenSelectedAndDimsEverySlotWhenDisabled() {
+        val enabled = mutableStateOf(true)
+        renderThemed(surfaceColor = rowSurface) {
+            Column {
+                SettingsChoiceRow(
+                    "Current setting",
+                    selected = true,
+                    enabled = enabled.value,
+                    onClick = {},
+                    modifier = Modifier.testTag("check"),
+                    leading = { ColorSlot("check icon") },
+                    trailing = { Text("Details", color = it) },
+                )
+                SettingsChoiceRow(
+                    "Custom indicator",
+                    selected = true,
+                    enabled = enabled.value,
+                    onClick = {},
+                    selectionIndicator = { ColorSlot("custom mark", it) },
+                )
+            }
+        }
+        val texts = listOf("Current setting", "Details", "Custom indicator")
+        // As on iOS a chosen row has no fill: the checkmark alone carries the choice.
+        val row = tag("check").assertIsSelected().assertIsEnabled()
+        assertTextColor(defaultColors.onSurface, *texts.toTypedArray())
+        assertSlotColor("check icon", defaultColors.onSurface)
+        assertSlotColor("custom mark", defaultColors.onSurface)
+        assertTrailingColor(row, defaultColors.onSurface)
+        assertRowSurface(row, rowSurface)
+        compose.runOnIdle { enabled.value = false }
+        row.assertIsSelected().assertIsNotEnabled()
+        assertDisabledSlots(
+            disabledOnRow,
+            texts,
+            listOf("check icon", "custom mark"),
+            row,
+            rowSurface,
+        )
+    }
+
+    private fun assertNoTrailingMark(row: SemanticsNodeInteraction) {
+        val pixels = row.captureToImage().toPixelMap()
+        val slotWidth = with(compose.density) { 40.dp.roundToPx() }
+        for (x in pixels.width - slotWidth until pixels.width) {
+            for (y in 0 until pixels.height) assertEquals(rowSurface, pixels[x, y])
+        }
+    }
 }

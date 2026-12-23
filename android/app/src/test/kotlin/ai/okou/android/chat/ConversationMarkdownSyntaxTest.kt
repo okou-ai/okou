@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.ContentComposeFixture
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.assertMissing
@@ -32,7 +33,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -49,67 +50,46 @@ import org.robolectric.annotation.Implements
 
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
-
     @Test
     fun doubleTildeStrikethroughRendersLineThroughWhileSingleTildeStaysLiteral() {
         val source =
             "Keep ~~old price~~ and **~~bold strike~~** and ~~*italic strike*~~.\n\n" +
                 "Range ~100 to ~200 stays plain with ~~~.\n\n" +
                 "| Plan | Price |\n| --- | --- |\n| Pro | ~~$20~~ $15 |"
-
         renderMarkdown(source, "strike-basic")
-
         val firstText = text("Keep old price", substring = true).annotatedText()
         assertSpan(firstText, "old price") { it.textDecoration.hasStrike() }
         assertSpan(firstText, "bold strike") { it.textDecoration.hasStrike() }
-        assertSpan(firstText, "bold strike") { it.fontWeight == FontWeight.Bold }
+        assertSpan(firstText, "bold strike") { it.fontWeight == FontWeight.SemiBold }
         assertSpan(firstText, "italic strike") { it.textDecoration.hasStrike() }
         assertSpan(firstText, "italic strike") { it.fontStyle == FontStyle.Italic }
-
         val literalText = text("Range ~100 to ~200", substring = true).annotatedText()
         assertEquals("Range ~100 to ~200 stays plain with ~~~.", literalText.text)
         assertTrue(literalText.spanStyles.none { it.item.textDecoration.hasStrike() })
-
         val cellText = text("$20 $15").annotatedText()
         assertSpan(cellText, "$20") { it.textDecoration.hasStrike() }
     }
 
     @Test
-    fun strikethroughLinksCombineUnderlineAndLineThroughAndPreserveSingleTildeUrls() {
+    fun strikethroughLinksKeepTheLineWithoutAnUnderlineAndPreserveSingleTildeUrls() {
         val opened = mutableListOf<ConversationLink>()
         val source =
             "~~[Old docs](https://example.com/old)~~ and [keep ~~old~~ text](https://example.com/part).\n\n" +
                 "~~https://example.com/bare~~ and ~~https://example.com/~user~~ and https://example.com/~kept.\n\n" +
                 "Literal ~https://example.com/single~ stays plain."
-
         renderMarkdown(source, "strike-links", links = recordingLinks(opened))
-
         val firstParagraph = text("Old docs and keep old text.", substring = true).annotatedText()
-        assertLinkDecoration(firstParagraph, "Old docs", underline = true, lineThrough = true)
-        assertLinkDecoration(firstParagraph, "keep old text", underline = true, lineThrough = false)
-        assertSpan(firstParagraph, "old") {
-            it.textDecoration.hasUnderline() && it.textDecoration.hasStrike()
-        }
-
+        assertLinkStrike(firstParagraph, "Old docs", struck = true)
+        assertLinkStrike(firstParagraph, "keep old text", struck = false)
+        assertSpan(firstParagraph, "old") { it.textDecoration.hasStrike() }
         val secondParagraph = text("https://example.com/bare", substring = true).annotatedText()
         assertEquals(
             "https://example.com/bare and https://example.com/~user and https://example.com/~kept.",
             secondParagraph.text,
         )
         assertEquals(3, secondParagraph.getLinkAnnotations(0, secondParagraph.length).size)
-        assertLinkDecoration(
-            secondParagraph,
-            "https://example.com/bare",
-            underline = true,
-            lineThrough = true,
-        )
-        assertLinkDecoration(
-            secondParagraph,
-            "https://example.com/~user",
-            underline = true,
-            lineThrough = true,
-        )
-
+        assertLinkStrike(secondParagraph, "https://example.com/bare", struck = true)
+        assertLinkStrike(secondParagraph, "https://example.com/~user", struck = true)
         val singleTildeParagraph =
             text("Literal ~https://example.com/single~ stays plain.").annotatedText()
         assertTrue(
@@ -128,10 +108,8 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
             links = recordingLinks(),
             requireUrlTerminator = true,
         )
-
         val closed = text("https://example.com/done").annotatedText()
         assertEquals(1, closed.getLinkAnnotations(0, closed.length).size)
-
         val pending = text("~~https://example.com/pending").annotatedText()
         assertTrue(pending.getLinkAnnotations(0, pending.length).isEmpty())
     }
@@ -145,9 +123,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
                 "  - [x] Nested done\n\n" +
                 "1. [x] First ordered task\n" +
                 "2. [ ] Second ordered task"
-
         renderMarkdown(source, "tasks-ui")
-
         for (label in
             listOf(
                 "Ship strikethrough",
@@ -163,7 +139,6 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         }
         // Unordered task items replace the bullet with the checkbox icon.
         compose.onAllNodes(hasText("•")).assertCountEquals(0)
-
         val completedNodes = compose.onAllNodes(hasContentDescription("Completed"))
         completedNodes.assertCountEquals(4)
         completedNodes[0].assertHasNoClickAction()
@@ -186,35 +161,26 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
             )
         val source =
             (cases.map { it.first } +
-                    listOf(
-                        "开*(复核)*关",
-                        "前***「紧急」***后",
-                        "前**（外层 *内层*）**乙",
-                        "前~~「旧价」~~后",
-                    ))
+                    listOf("开*(复核)*关", "前***「紧急」***后", "前**（外层 *内层*）**乙", "前~~「旧价」~~后"))
                 .joinToString("\n\n")
-
         renderMarkdown(source, "cjk-positive")
-
         for ((_, expectedText, expectedBold) in cases) {
             val rendered = text(expectedText).annotatedText()
             assertEquals(expectedText, rendered.text)
-            assertSpan(rendered, expectedBold) { it.fontWeight == FontWeight.Bold }
+            assertSpan(rendered, expectedBold) { it.fontWeight == FontWeight.SemiBold }
         }
         assertSpan(text("甲「一和二」乙").annotatedText(), "二」") {
-            it.fontWeight == FontWeight.Bold
+            it.fontWeight == FontWeight.SemiBold
         }
         assertSpan(text("开(复核)关").annotatedText(), "(复核)") {
             it.fontStyle == FontStyle.Italic
         }
         val boldItalic = text("前「紧急」后").annotatedText()
-        assertSpan(boldItalic, "「紧急」") { it.fontWeight == FontWeight.Bold }
+        assertSpan(boldItalic, "「紧急」") { it.fontWeight == FontWeight.SemiBold }
         assertSpan(boldItalic, "「紧急」") { it.fontStyle == FontStyle.Italic }
-
         val nested = text("前（外层 内层）乙").annotatedText()
-        assertSpan(nested, "（外层 内层）") { it.fontWeight == FontWeight.Bold }
+        assertSpan(nested, "（外层 内层）") { it.fontWeight == FontWeight.SemiBold }
         assertSpan(nested, "内层") { it.fontStyle == FontStyle.Italic }
-
         assertSpan(text("前「旧价」后").annotatedText(), "「旧价」") {
             it.textDecoration.hasStrike()
         }
@@ -231,32 +197,27 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
                 "前**「见 https://example.org/in-cjk**」后\n\n" +
                 "开始**（预算草稿）*\n\n" +
                 "开始**（预算草稿）*）**后文"
-
         renderMarkdown(source, "cjk-negative", links = recordingLinks(opened))
-
         val mixed = text("内联 **样例** 及 *字面* 与 file*.csv 和 a*(b)*c").annotatedText()
-        assertSpan(mixed, "**样例**") { it.fontFamily == FontFamily.Monospace }
-        assertTrue(mixed.spanStyles.none { it.item.fontWeight == FontWeight.Bold })
+        assertSpan(mixed, "**样例**") { it.fontFamily == OkouMonoFontFamily }
+        assertTrue(mixed.spanStyles.none { it.item.fontWeight == FontWeight.SemiBold })
         assertTrue(mixed.spanStyles.none { it.item.fontStyle == FontStyle.Italic })
-
         val urls = text("链接 和 https://example.org/c*d").annotatedText()
         assertEquals(2, urls.getLinkAnnotations(0, urls.length).size)
-
         val boldUrl = text("https://example.org/bold-url（见下）").annotatedText()
         assertEquals(1, boldUrl.getLinkAnnotations(0, boldUrl.length).size)
-        assertSpan(boldUrl, "https://example.org/bold-url") { it.fontWeight == FontWeight.Bold }
-
+        assertSpan(boldUrl, "https://example.org/bold-url") { it.fontWeight == FontWeight.SemiBold }
         val cjkBareUrl = text("前「见 https://example.org/in-cjk」后").annotatedText()
         assertEquals(1, cjkBareUrl.getLinkAnnotations(0, cjkBareUrl.length).size)
-        assertSpan(cjkBareUrl, "「见 ") { it.fontWeight == FontWeight.Bold }
-        assertSpan(cjkBareUrl, "https://example.org/in-cjk") { it.fontWeight == FontWeight.Bold }
-
+        assertSpan(cjkBareUrl, "「见 ") { it.fontWeight == FontWeight.SemiBold }
+        assertSpan(cjkBareUrl, "https://example.org/in-cjk") {
+            it.fontWeight == FontWeight.SemiBold
+        }
         val partial = text("开始**（预算草稿）*").annotatedText()
-        assertTrue(partial.spanStyles.none { it.item.fontWeight == FontWeight.Bold })
+        assertTrue(partial.spanStyles.none { it.item.fontWeight == FontWeight.SemiBold })
         assertTrue(partial.spanStyles.none { it.item.fontStyle == FontStyle.Italic })
-
         assertSpan(text("开始（预算草稿）*）后文").annotatedText(), "（预算草稿）*）") {
-            it.fontWeight == FontWeight.Bold
+            it.fontWeight == FontWeight.SemiBold
         }
     }
 
@@ -279,10 +240,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
                         artifactTurnKey = "reply",
                         requireUrlTerminator = streaming.value,
                         actionContext =
-                            ConversationActionContext(
-                                "thread",
-                                htmlPreviewEnabled = enabled.value,
-                            ),
+                            ConversationActionContext("thread", htmlPreviewEnabled = enabled.value),
                         code = dummyCodeBody("reply"),
                     )
                 }
@@ -317,12 +275,10 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
     fun cjkEmphasisWorksWithFencedCodeBlocksAndCleanCopy() {
         val source = "前**「说明」**后\n\n```kotlin\nval x = 1 * 2\n```"
         renderMarkdown(source, "cjk-code", code = dummyCodeBody("cjk-code"))
-
         assertSpan(text("前「说明」后").annotatedText(), "「说明」") {
-            it.fontWeight == FontWeight.Bold
+            it.fontWeight == FontWeight.SemiBold
         }
         tag("conversation_code_card").assertIsDisplayed()
-
         val copied = conversationMarkdownForCopy(source, imageLabel = "Image")
         assertTrue(copied.startsWith("前「说明」后"))
         assertTrue(copied.contains("val x = 1 * 2"))
@@ -336,16 +292,13 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
                 "> - [x] Quoted task\n>\n" +
                 "> | Col | Val |\n> | --- | --- |\n> | A | 1 |\n>\n" +
                 "> > Nested quote paragraph"
-
         renderMarkdown(source, "quote-nested") { Box(Modifier.width(240.dp)) { it() } }
-
         compose.onAllNodes(hasTestTag("conversation_markdown_quote")).assertCountEquals(2)
         compose.onAllNodes(hasText("│", substring = true)).assertCountEquals(0)
         text("Quoted heading").assertIsDisplayed()
         text("First paragraph wrapping", substring = true).assertIsDisplayed()
         text("Quoted task").assertIsDisplayed()
         text("Nested quote paragraph").assertIsDisplayed()
-
         val copied = conversationMarkdownForCopy(source, imageLabel = "Image")
         assertTrue(copied.contains("│ "))
         assertTrue(copied.contains("[x] Quoted task"))
@@ -367,7 +320,6 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         val quoteFallback = message.workspaceSearchTarget(0..source.lastIndex, inlineImages = true)
         assertEquals("0", quoteFallback.markdownBlockPath)
         assertEquals(null, quoteFallback.markdownImage)
-
         renderMarkdown(
             source = "> - [x] RTL highlighted quote",
             id = "quote-rtl",
@@ -391,7 +343,6 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
                 Box(Modifier.width(320.dp)) { content() }
             }
         }
-
         tag("conversation_find_hit").assertIsDisplayed()
         tag("conversation_markdown_quote", useUnmergedTree = true).assertIsDisplayed()
         text("RTL highlighted quote", useUnmergedTree = true).assertIsDisplayed()
@@ -402,21 +353,15 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
     fun thematicBreakRendersMaterialHorizontalDividerAndReadableCopy() {
         val source = "Above\n\n---\n\nMiddle\n\n***\n\nBelow"
         renderMarkdown(source, "dividers")
-
         compose.onAllNodes(hasTestTag("conversation_markdown_divider")).assertCountEquals(2)
         compose.onAllNodes(hasText("────────", substring = true)).assertCountEquals(0)
         for (label in listOf("Above", "Middle", "Below")) {
             text(label).assertIsDisplayed()
         }
-
         val copied = conversationMarkdownForCopy(source, imageLabel = "Image")
         assertTrue(copied.contains("────────"))
         val passages =
-            conversationMarkdownFindPassages(
-                source,
-                artifactCards = false,
-                imageNames = emptyMap(),
-            )
+            conversationMarkdownFindPassages(source, artifactCards = false, imageNames = emptyMap())
         assertTrue(passages.none { it.text.contains("────────") })
     }
 
@@ -514,25 +459,18 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
 
     private fun TextDecoration?.hasStrike() = this?.contains(TextDecoration.LineThrough) == true
 
-    private fun TextDecoration?.hasUnderline() = this?.contains(TextDecoration.Underline) == true
-
-    private fun assertLinkDecoration(
-        text: AnnotatedString,
-        substring: String,
-        underline: Boolean,
-        lineThrough: Boolean,
-    ) {
+    /** A link's own style names no decoration, which would replace the text's strikethrough. */
+    private fun assertLinkStrike(text: AnnotatedString, substring: String, struck: Boolean) {
         val start = text.text.indexOf(substring)
-        val dec =
-            text
-                .getLinkAnnotations(start, start + substring.length)
-                .single()
-                .item
-                .styles
-                ?.style
-                ?.textDecoration
-        assertEquals(underline, dec.hasUnderline())
-        assertEquals(lineThrough, dec.hasStrike())
+        val end = start + substring.length
+        val link = text.getLinkAnnotations(start, end).single().item
+        assertNull(link.styles?.style?.textDecoration)
+        assertEquals(
+            struck,
+            text.spanStyles.any {
+                it.start <= start && it.end >= end && it.item.textDecoration.hasStrike()
+            },
+        )
     }
 
     private fun SemanticsNodeInteraction.annotatedText(): AnnotatedString =

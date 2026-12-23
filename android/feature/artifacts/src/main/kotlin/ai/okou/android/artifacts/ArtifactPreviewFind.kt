@@ -10,6 +10,9 @@ import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.committedSearchText
 import ai.okou.android.contentFade
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.searchClearAction
 import android.graphics.RectF
@@ -570,6 +573,7 @@ internal fun rememberSingleTextFind(
     fallbackHighlights: List<IntRange> = emptyList(),
 ): SingleTextFindResult {
     val colors = MaterialTheme.colorScheme
+    val okou = LocalOkouColors.current
     BindPreviewFindMode(
         find = find,
         enabled = active && find != null && enabled,
@@ -611,7 +615,7 @@ internal fun rememberSingleTextFind(
         }
     val activeMatchIndex = if (activeFind != null) activeFind.activeMatchIndex else -1
     val shownText =
-        remember(baseText, currentMatches, activeMatchIndex, colors) {
+        remember(baseText, currentMatches, activeMatchIndex, colors, okou) {
             if (currentMatches.isEmpty()) {
                 baseText
             } else {
@@ -621,8 +625,8 @@ internal fun rememberSingleTextFind(
                     activeIndex = activeMatchIndex,
                     matchBackground = colors.secondaryContainer,
                     matchForeground = colors.onSecondaryContainer,
-                    activeBackground = colors.primary,
-                    activeForeground = colors.onPrimary,
+                    activeBackground = okou.primaryAction,
+                    activeForeground = okou.onPrimaryAction,
                 )
             }
         }
@@ -708,6 +712,7 @@ fun PreviewFindToolbarHost(
         if (find.canFind) {
             { find.open(restoreTriggerFocus = inputModeManager.inputMode == InputMode.Keyboard) }
         } else null
+    PreviewPullLock(find.isOpen)
     Box(Modifier.fillMaxWidth().contentFade(target = find.isOpen, resetKey = resetKey)) {
         if (find.isOpen && find.mode != null) {
             PreviewFindBar(
@@ -1038,7 +1043,7 @@ fun PreviewFindBar(
                     }
                 }
             }
-            HorizontalDivider(color = colors.outlineVariant)
+            HorizontalDivider(thickness = OkouSpace.hairline, color = colors.outlineVariant)
         }
     }
 }
@@ -1063,7 +1068,7 @@ private fun FindNavigationButton(
         Icon(
             painterResource(icon),
             stringResource(label),
-            Modifier.size(24.dp),
+            Modifier.size(OkouIconSize.large),
         )
     }
 }

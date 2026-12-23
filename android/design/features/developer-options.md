@@ -18,7 +18,7 @@ explanatory footer:
 
 1. **Build & Feature switches group:**
    - `Build commit` row (no leading icon or reserved icon slot, trailing
-     `open_in_new`, 40-character lowercase monospace commit SHA wrapping without
+     `arrow-up-right`, 40-character lowercase monospace commit SHA wrapping without
      truncation at `320dp` / `200%`), opening the GitHub commit via
      [External links](../shared/layout-and-navigation.md#external-links).
    - `Feature switches` navigation row (no leading icon, standard chevron)
@@ -30,8 +30,10 @@ explanatory footer:
    local checks on entry and foreground return without triggering registration
    or sending pushes).
 3. **`Recent push records` group:** Shows `Registration result` and `Push
-   handling` separated by a divider (`bodyLarge` title, `bodyMedium` localized
-   time and outcome stacking under the shared rule; `No record` with no
+handling` separated by a divider (`bodyLarge` title, `bodyMedium` localized
+   time at the trailing edge in `trailingValue`, a step lighter than the title
+   as iOS draws a row's value, and the outcome below, stacking under the shared
+   rule; `No record` with no
    fabricated time when absent; preserving foreground skips and historical
    failures in `OnSurfaceVariant`; process-local and cleared on session change).
 
@@ -55,14 +57,16 @@ single-select `FilterChip` opening the maintainer choice panel).
   or uncertain outcome, keep confirmed values, re-enable controls, and show
   `Couldn’t confirm the feature switch changes.` (refresh failure with cache
   shows `Couldn’t refresh feature switches. Showing the last loaded feature
-  switches.`).
+switches.`).
 - **`Reset all` & disabling debug access:** Place `Reset all` in the top bar
-  overflow menu; confirm with the workspace name explaining it clears member
-  and shared workspace overrides regardless of active search/filter (without
-  turning every switch off; do not invent per-item reset or scope badges).
-  Before turning off debug access, explain that Developer options will
-  disappear from Settings and cannot be turned back on in the app. Ask for
-  confirmation and return to Settings Overview once access is disabled.
+  overflow menu as a destructive item (`Error` label); confirm with the
+  workspace name explaining it clears member and shared workspace overrides
+  regardless of active search/filter (without turning every switch off; do not
+  invent per-item reset or scope badges), with a destructive confirm button,
+  as iOS confirms an action that cannot be undone.
+  Before turning off debug access, explain that Developer options will disappear
+  from Settings and cannot be turned back on in the app. Ask for confirmation
+  and return to Settings Overview once access is disabled.
 
 ## Verification
 

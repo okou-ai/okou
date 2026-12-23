@@ -4,30 +4,23 @@ import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.FeedbackSideInset
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceFeedbackHost
-import ai.okou.android.api.generated.SendRequest
-import ai.okou.android.assertMissing
-import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.bounds
 import ai.okou.android.containsColor
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.focus
 import ai.okou.android.historyEventWire
-import ai.okou.android.own
 import ai.okou.android.resolvePalette
-import ai.okou.android.runWithCleanups
 import ai.okou.android.setOkouContent
 import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.ModelAccountType
 import ai.okou.android.showFeedbackFailure
-import ai.okou.android.testInputModeManager
 import ai.okou.android.textLayoutResult
 import android.content.Context
 import android.content.Intent
@@ -54,48 +47,34 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTouchHeightIsEqualTo
-import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.nio.file.Files
 import java.time.Instant
 import java.util.TimeZone
 import java.util.UUID
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -107,29 +86,11 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
-
     private fun setScaledContent(fontScale: () -> Float, content: @Composable () -> Unit) =
         compose.setContent {
             val density = Density(LocalDensity.current.density, fontScale())
             CompositionLocalProvider(LocalDensity provides density) { OkouTheme(content = content) }
         }
-
-    private fun setSurfaceContent(
-        dark: () -> Boolean = { false },
-        inputMode: InputModeManager? = null,
-        content: @Composable () -> Unit,
-    ) = compose.setContent {
-        val themed: @Composable () -> Unit = {
-            OkouTheme(dark = dark()) {
-                Surface(color = MaterialTheme.colorScheme.surface, content = content)
-            }
-        }
-        if (inputMode != null) {
-            CompositionLocalProvider(LocalInputModeManager provides inputMode, content = themed)
-        } else {
-            themed()
-        }
-    }
 
     @Composable
     private fun MessageRows(messages: List<HistoryMessage>) {
@@ -142,12 +103,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
 
     private fun assistantText(id: String, text: String) = testReply(text, id = id, runId = "run")
 
-    private fun outputErrorWire(
-        id: String,
-        seq: Long,
-        error: String,
-        run: String = HISTORY_RUN,
-    ) =
+    private fun outputErrorWire(id: String, seq: Long, error: String, run: String = HISTORY_RUN) =
         historyEventWire(
             id,
             seq,
@@ -165,23 +121,6 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
 
     private fun assertScrolledTextDisplayed(label: String) =
         text(label).performScrollTo().assertIsDisplayed()
-
-    private fun assertUsesOnlyOnSurfaceVariant(
-        node: SemanticsNodeInteraction,
-        dark: Boolean,
-        label: String,
-    ) {
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = dark)
-        val pixels = node.captureToImage().toPixelMap()
-        assertTrue(
-            "dark=$dark $label uses OnSurfaceVariant",
-            pixels.containsColor(colors.onSurfaceVariant, tolerance = 0f),
-        )
-        assertFalse(
-            "dark=$dark $label does not use full OnSurface",
-            pixels.containsColor(colors.onSurface, tolerance = 0f),
-        )
-    }
 
     private fun RecoveryUiHarness.awaitReady(
         description: String,
@@ -250,18 +189,17 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         val legacyTop = card.bounds().top
         text("Legacy error").assertExists()
         summary.assertDoesNotExist()
-
         show(legacy, failure("provider_request_timeout"))
         text("Legacy error").assertDoesNotExist()
         assertEquals(legacyTop, card.bounds().top)
         val headerBounds = header.bounds()
         val avatarBounds = avatar.bounds()
-        assertEquals(48.dp, headerBounds.bottom - headerBounds.top)
-        assertEquals(32.dp, avatarBounds.right - avatarBounds.left)
+        // iOS: the 28dp avatar alone on its line, 8dp over the card.
+        assertEquals(28.dp, headerBounds.bottom - headerBounds.top)
+        assertEquals(28.dp, avatarBounds.right - avatarBounds.left)
         assertEquals(8.dp, card.bounds().top - headerBounds.bottom)
         text("The model response timed out").assertExists()
         text("Try again in a moment, or choose another model to keep working.").assertExists()
-
         for ((reason, title, guidance) in
             listOf(
                 Triple(
@@ -290,7 +228,6 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             text(title).assertExists()
             guidance?.let { text(it).assertExists() }
         }
-
         val legacySafety =
             history(
                 historyEventWire(
@@ -303,17 +240,16 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             )
         show(legacySafety)
         text("Revise your request before sending it again.").assertExists()
-        assertTextsAbsent("Legacy diagnostic", "Continue")
+        assertTextsAbsent("Legacy diagnostic", "Continue", "Try again")
         text("Bad request", substring = true).assertDoesNotExist()
-
         show(history(historyEventWire(type = "run.cancelled", payload = "null")))
         header.assertExists()
-        text("Stopped").assertExists()
+        val stopped = tag("conversation_stopped").assertIsDisplayed().bounds()
         card.assertDoesNotExist()
         summary.assertDoesNotExist()
-        val stopped = tag("conversation_stopped").bounds()
         assertEquals(8.dp, stopped.top - header.bounds().bottom)
-        assertEquals(24.dp, stopped.bottom - stopped.top)
+        // The paused card starts on the avatar's edge, not on the reply text's.
+        assertEquals(header.bounds().left, stopped.left)
     }
 
     @Test
@@ -331,8 +267,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         val stopped = completed.copy(id = "stopped", status = "run.cancelled")
         val messages = mutableStateOf(listOf(reply, completed))
         compose.setOkouContent { MessageRows(messages.value) }
-        val avatar = tag("conversation_reply_avatar")
-        val header = tag("conversation_reply_header")
+        val avatar = compose.onNodeWithTag("conversation_reply_avatar")
+        val header = compose.onNodeWithTag("conversation_reply_header")
         val bounds = avatar.bounds()
         val headerBounds = header.bounds()
         val idle = avatar.captureToImage().asAndroidBitmap()
@@ -340,21 +276,23 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             compose.runOnIdle { messages.value = rows.toList() }
             assertEquals(bounds, avatar.bounds())
             assertEquals(headerBounds, header.bounds())
-            text(compose.activity.getString(UiR.string.app_name)).assertExists()
+            // The avatar names the speaker for TalkBack; no visible name label sits beside it.
+            avatar.assertContentDescriptionEquals(compose.activity.getString(UiR.string.app_name))
+            compose
+                .onNodeWithText(compose.activity.getString(UiR.string.app_name))
+                .assertDoesNotExist()
         }
-
         show(reply, failed)
         val failure = avatar.captureToImage().asAndroidBitmap()
         assertFalse(idle.sameAs(failure))
-        tag("message_reply").assertExists()
+        compose.onNodeWithTag("message_reply").assertExists()
         show(failed)
         assertTrue(failure.sameAs(avatar.captureToImage().asAndroidBitmap()))
-
         show(reply, stopped)
         val surprise = avatar.captureToImage().asAndroidBitmap()
         assertFalse(idle.sameAs(surprise))
         assertFalse(failure.sameAs(surprise))
-        tag("message_reply").assertExists()
+        compose.onNodeWithTag("message_reply").assertExists()
         show(stopped)
         assertTrue(surprise.sameAs(avatar.captureToImage().asAndroidBitmap()))
     }
@@ -395,17 +333,20 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         val regularLabel = label.bounds()
         val regularValue = value.bounds()
         assertEquals(12.dp, regularValue.left - regularLabel.right)
-        assertEquals(regularLabel.top, regularValue.top)
+        // iOS `OkouValueRow`: the label and its value share one vertical centre.
+        assertEquals(
+            (regularLabel.top + regularLabel.bottom).value / 2f,
+            (regularValue.top + regularValue.bottom).value / 2f,
+            1f,
+        )
         assertEquals(8.dp, nextLabel.bounds().top - maxOf(regularLabel.bottom, regularValue.bottom))
-
         fun assertStacked() {
             val stackedLabel = label.bounds()
             val stackedValue = value.bounds()
-            assertEquals(4.dp, stackedValue.top - stackedLabel.bottom)
+            assertEquals(2.dp, stackedValue.top - stackedLabel.bottom)
             assertEquals(stackedLabel.left, stackedValue.left)
             assertEquals(8.dp, nextLabel.bounds().top - stackedValue.bottom)
         }
-
         for ((nextWidth, nextScale) in listOf(311.dp to 1f, 312.dp to 1.31f)) {
             compose.runOnIdle {
                 width.value = nextWidth
@@ -443,12 +384,11 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 ConversationMessageRow(entry.value)
             }
         }
-
-        val summary = tag("conversation_reply_summary")
+        val summary = compose.onNodeWithTag("conversation_reply_summary")
         for (phase in listOf(ReplyPhase.Replying, ReplyPhase.Unknown)) {
             show(phase)
-            text("正在工作").assertExists()
-            summary.assertHasNoClickAction()
+            // Without a time or a step there is nothing to say beside the avatar.
+            summary.assertDoesNotExist()
         }
         for (phase in
             listOf(
@@ -458,25 +398,22 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 ReplyPhase.Continued,
             )) {
             show(phase)
-            text("已完成").assertExists()
-            summary.assertHasNoClickAction()
+            summary.assertDoesNotExist()
         }
         show(ReplyPhase.Completed, duration = 46_000)
-        text("共工作 46 秒").assertExists()
+        compose.onNodeWithText("共工作 46 秒").assertExists()
         summary.assertHasNoClickAction()
-
         show(ReplyPhase.Completed, steps = 1)
-        text("1 个步骤").assertExists()
-        val earlierReply = tag("message_first")
+        compose.onNodeWithText("1 个步骤").assertExists()
+        val earlierReply = compose.onNodeWithTag("message_first")
         earlierReply.assertDoesNotExist()
         summary.performClick()
         earlierReply.assertExists()
-        tag("message_latest").assertExists()
+        compose.onNodeWithTag("message_latest").assertExists()
         summary.performClick()
         earlierReply.assertDoesNotExist()
-
         show(ReplyPhase.Completed, duration = 83_500, steps = 2)
-        text("共工作 1 分钟 24 秒 · 2 个步骤").assertExists()
+        compose.onNodeWithText("共工作 1 分钟 · 2 个步骤").assertExists()
     }
 
     @Test
@@ -495,7 +432,6 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 }
             }
         }
-
         val summary = tag("conversation_reply_summary")
         val summaryBounds = summary.bounds()
         assertEquals(16.dp, summaryBounds.left)
@@ -513,121 +449,19 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun completionWithoutASuggestionShowsOnlyTheFinishMark() {
-        compose.setOkouContent { ConversationCompletionRow(null, onFollowup = {}) }
-        val mark = tag("conversation_finish_mark").bounds()
-        val footer = tag(ConversationCompletionKey).bounds()
-        assertEquals(8.dp, footer.bottom - mark.bottom)
-        assertMissing(tag("conversation_finish_time"), tag("conversation_followup"))
-    }
-
-    @Test
-    fun finishRowCentersTheMarkAndCompletionTimeTogetherAtBothWidths() {
-        val compact = mutableStateOf(false)
-        setScaledContent({ if (compact.value) 2f else 1f }) {
-            ConversationCompletionRow(
-                followup = null,
-                modifier = Modifier.width(if (compact.value) 160.dp else 350.dp),
-                completedAtMillis = 1_796_144_100_000L,
-                onFollowup = null,
-            )
-        }
-        val row = tag("conversation_finish_row")
-        val footer = tag(ConversationCompletionKey)
-        val mark = tag("conversation_finish_mark")
-        val timestamp = tag("conversation_finish_time").assertHasNoClickAction()
-        for (isCompact in listOf(false, true)) {
-            compose.runOnIdle { compact.value = isCompact }
-            val rowBounds = row.bounds()
-            val markBounds = mark.bounds()
-            val timeBounds = timestamp.bounds()
-            assertApproxDp(
-                8.dp,
-                footer.bounds().bottom - maxOf(markBounds.bottom, timeBounds.bottom),
-            )
-            assertTrue(timeBounds.left > markBounds.right)
-            assertApproxDp(
-                (rowBounds.left + rowBounds.right) / 2,
-                (markBounds.left + timeBounds.right) / 2,
-            )
-            assertApproxDp(
-                (markBounds.top + markBounds.bottom) / 2,
-                (timeBounds.top + timeBounds.bottom) / 2,
-            )
-        }
-    }
-
-    @Test
-    fun suggestionChipKeepsItsMinimumHeightAndPadsWrappedAndScaledText() {
-        val prompt = mutableStateOf("Review release")
-        val fontScale = mutableStateOf(1f)
-        setScaledContent({ fontScale.value }) {
-            ConversationCompletionRow(
-                ConversationFollowup(prompt.value, ConversationFollowupKind.Talk),
-                Modifier.width(350.dp),
-                onFollowup = {},
-            )
-        }
-
-        val footer = tag(ConversationCompletionKey)
-        val chip = tag("conversation_followup")
-        val finish = tag("conversation_finish_row")
-        chip.assertTouchHeightIsEqualTo(48.dp, tolerance = 1.dp)
-        val singleLineBounds = chip.getBoundsInRoot()
-        assertApproxDp(32.dp, singleLineBounds.bottom - singleLineBounds.top)
-
-        for (scale in listOf(1f, 2f)) {
-            for ((label, lines) in listOf("Review release" to 1, "Review\nrelease" to 2)) {
-                compose.runOnIdle {
-                    prompt.value = label
-                    fontScale.value = scale
-                }
-                val visibleChip = chip.getBoundsInRoot()
-                assertApproxDp(24.dp, visibleChip.top - finish.bounds().bottom)
-                assertApproxDp(8.dp, footer.bounds().bottom - visibleChip.bottom)
-                val layout = text(label, useUnmergedTree = true).textLayoutResult()
-                assertEquals(lines, layout.lineCount)
-                assertFalse(layout.didOverflowHeight)
-                val textHeight = with(layout.layoutInput.density) { layout.size.height.toDp() }
-                assertApproxDp(
-                    maxOf(32.dp, textHeight + 8.dp),
-                    visibleChip.bottom - visibleChip.top,
-                )
-            }
-        }
-    }
-
-    @Test
-    fun anEllipsizedSuggestionStillProvidesItsFullTextAndAction() {
-        val prompt =
-            "Summarize the release notes, include the deployment dates and flag follow-up tasks."
-        var selected: String? = null
-        compose.setOkouContent {
-            ConversationCompletionRow(
-                ConversationFollowup(prompt, ConversationFollowupKind.Talk),
-                Modifier.width(160.dp),
-            ) {
-                selected = it
-            }
-        }
-
-        val layout = text(prompt, useUnmergedTree = true).textLayoutResult()
-        assertEquals(2, layout.lineCount)
-        assertTrue(layout.isLineEllipsized(1))
-        node(hasText(prompt) and hasClickAction()).performClick()
-        compose.runOnIdle { assertEquals(prompt, selected) }
-    }
-
-    @Test
     fun activeSummaryUsesOneLineAndExposesItsFullLabelAtLargeFontScale() {
         val summary = "Checking the release schedule, checklist, dependencies, and rollout notes"
-        setScaledContent({ 2f }) { ConversationActivity(summary, Modifier.width(240.dp)) }
-
+        var bodyMedium: TextStyle? = null
+        setScaledContent({ 2f }) {
+            bodyMedium = MaterialTheme.typography.bodyMedium
+            ConversationActivity(summary, Modifier.width(240.dp))
+        }
         val layout = text(summary).textLayoutResult()
         assertEquals(1, layout.lineCount)
         assertTrue(layout.isLineEllipsized(0))
-        assertEquals(12.sp, layout.layoutInput.style.fontSize)
-        assertEquals(16.sp, layout.layoutInput.style.lineHeight)
+        // iOS activity line: Subheadline (bodyMedium).
+        assertEquals(bodyMedium?.fontSize, layout.layoutInput.style.fontSize)
+        assertEquals(bodyMedium?.lineHeight, layout.layoutInput.style.lineHeight)
     }
 
     @Test
@@ -647,12 +481,11 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                     Modifier.onGloballyPositioned { surfaceBounds = it.boundsInRoot() },
             )
         }
-
         text(message).assertExists()
         compose.runOnIdle {
             val outer = checkNotNull(outerBounds)
             val surface = checkNotNull(surfaceBounds)
-            val sideGap = with(compose.density) { 12.dp.roundToPx().toFloat() }
+            val sideGap = with(compose.density) { FeedbackSideInset.roundToPx().toFloat() }
             val bottomGap = with(compose.density) { 4.dp.roundToPx().toFloat() }
             assertEquals(
                 Rect(
@@ -663,114 +496,6 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 ),
                 surface,
             )
-        }
-    }
-
-    @Test
-    fun completionMarkUsesOnSurfaceVariantInLightAndDarkThemes() {
-        val dark = mutableStateOf(false)
-        setSurfaceContent(dark = { dark.value }) {
-            ConversationCompletionRow(
-                followup = null,
-                completedAtMillis = 1_796_144_100_000L,
-                onFollowup = null,
-            )
-        }
-        val mark = tag("conversation_finish_mark")
-        for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark.value = isDark }
-            assertUsesOnlyOnSurfaceVariant(mark, isDark, "completion mark")
-        }
-    }
-
-    @Test
-    fun inlineStopUsesOnSurfaceVariantAndKeepsItsSlotWhileStopping() {
-        val cacheDir = Files.createTempDirectory("stop-tint-test").toFile()
-        val cacheStore = ChatCacheStore(compose.activity, cacheDir)
-        val identity = WorkspaceIdentity("https://api.example.test", "user", "session", "workspace")
-        var lease: ChatCacheStore.Lease? = null
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val viewModelStore = ViewModelStore()
-        runWithCleanups(
-            { viewModelStore.clear() },
-            { scope.cancel() },
-            { lease?.close() },
-            { runBlocking { cacheStore.close() } },
-            { cacheDir.deleteRecursively() },
-        ) {
-            val activeLease = cacheStore.open(identity) { true }.also { lease = it }
-            val service =
-                object : RunControlService {
-                    override suspend fun historySnapshot(threadId: String) =
-                        error("Unexpected read")
-
-                    override suspend fun historyArchive(url: String) = error("Unexpected read")
-
-                    override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
-                        error("Unexpected read")
-
-                    override suspend fun threadDetail(threadId: String) = error("Unexpected read")
-
-                    override suspend fun markRead(threadId: String, throughEventId: String?) =
-                        error("Unexpected write")
-
-                    override suspend fun sendControl(request: SendRequest) =
-                        error("Unexpected write")
-                }
-            val history = ConversationHistoryModel(service, activeLease, scope, { true }, {}, {})
-            val runControlsModel =
-                viewModelStore.own(
-                    "controls",
-                    RunControlsModel(service, RunControlOwners(), identity, history, { true }, {}),
-                )
-            val stop =
-                RunControlIntent("stop", CHAT_PERSONAL, RunControlKind.Interrupt, HISTORY_RUN)
-            fun controls(state: RunControlsState) =
-                ConversationRunControls(
-                    runControlsModel,
-                    CHAT_PERSONAL,
-                    state,
-                    history = ConversationUiState(),
-                    displayedRunId = HISTORY_RUN,
-                    pending = state.pending,
-                    presentation = ConversationContent(emptyList(), emptyList(), null, false),
-                    output = RunOutputState(),
-                )
-            val ready = controls(RunControlsState())
-            val pending =
-                controls(RunControlsState(listOf(stop), mapOf(stop.id to RunControlPhase.Sending)))
-            val dark = mutableStateOf(false)
-            val stopPending = mutableStateOf(false)
-            setSurfaceContent(dark = { dark.value }) {
-                Box(Modifier.testTag("stop_inline")) {
-                    ConversationStopButton(if (stopPending.value) pending else ready)
-                }
-            }
-            val stopLabel = compose.activity.getString(R.string.controls_stop)
-            val slot = tag("stop_inline")
-            for (isDark in listOf(false, true)) {
-                val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
-                compose.runOnIdle {
-                    dark.value = isDark
-                    stopPending.value = false
-                }
-                desc(stopLabel)
-                    .assertHasClickAction()
-                    .assertWidthIsEqualTo(48.dp)
-                    .assertHeightIsEqualTo(48.dp)
-                assertUsesOnlyOnSurfaceVariant(slot, isDark, "enabled inline Stop")
-
-                compose.runOnIdle { stopPending.value = true }
-                desc(stopLabel).assertDoesNotExist()
-                slot.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
-                assertFalse(
-                    "dark=$isDark pending Stop has no visible glyph",
-                    slot
-                        .captureToImage()
-                        .toPixelMap()
-                        .containsColor(colors.onSurfaceVariant, tolerance = 0f),
-                )
-            }
         }
     }
 
@@ -807,8 +532,11 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                     onOpenModelAccounts = { restore -> opens += restore },
                 )
             }
-            waitIdle("Recovery selection settled") {
-                harness.recovery.uiState.value.selection?.failureId == RecoveryApiFixture.FAILURE
+            compose.waitUntil("Recovery selection settled", 10_000) {
+                compose.runOnIdle {
+                    harness.recovery.uiState.value.selection?.failureId ==
+                        RecoveryApiFixture.FAILURE
+                }
             }
             for (reason in
                 listOf(
@@ -818,26 +546,28 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                     "provider_insufficient_credits",
                 )) {
                 compose.runOnIdle { renderedReason.value = reason }
-                val cta = text("Open Model accounts").assertIsDisplayed()
+                val cta = compose.onNodeWithText("Open Subscriptions").assertIsDisplayed()
                 if (reason != "provider_insufficient_credits")
-                    text("Reconnect or update your account in Model accounts, then try again.")
+                    compose
+                        .onNodeWithText(
+                            "Reconnect or update your account in Subscriptions, then try again.",
+                        )
                         .assertIsDisplayed()
                 assertTextsAbsent(
                     "Loading recovery options…",
                     "Continue",
-                    "Retry",
+                    "Try again",
                     "Reset usage and continue",
                 )
                 cta.performClick()
             }
             compose.runOnIdle { assertEquals(listOf(false, false, false, false), opens) }
-
             compose.runOnIdle {
                 renderedReason.value = "reconnect_required"
                 renderedFailureId.value = "historical-failure-id"
             }
-            text("Reconnect your model account").assertIsDisplayed()
-            text("Open Model accounts").assertDoesNotExist()
+            compose.onNodeWithText("Reconnect your model account").assertIsDisplayed()
+            compose.onNodeWithText("Open Subscriptions").assertDoesNotExist()
         }
     }
 
@@ -871,9 +601,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 )
                 compose.runOnIdle { harness.composer.edit(harness.target, "Preserve draft") }
                 assertScrolledTextDisplayed(errorText)
-                val continueButton = assertScrolledTextDisplayed("Continue").assertIsEnabled()
-                assertTextsAbsent("Reset usage and continue", "Open Model accounts", "Retry")
-
+                val continueButton = assertScrolledTextDisplayed("Try again").assertIsEnabled()
+                assertTextsAbsent("Reset usage and continue", "Open Subscriptions", "Continue")
                 continueButton.performClick()
                 waitIdle("Continuation sent for $providerName") { harness.remote.inputs.size == 1 }
                 assertEquals(
@@ -911,14 +640,13 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 RecoveryTranscript(harness) { restore -> modelAccountsOpens += restore }
             }
             harness.awaitReady("Built-in output.error settled", builtInFailureId)
-            text("Built-in legacy error").assertIsDisplayed()
+            compose.onNodeWithText("Built-in legacy error").assertIsDisplayed()
             assertTextsAbsent(
                 "Continue",
-                "Retry",
-                "Open Model accounts",
+                "Try again",
+                "Open Subscriptions",
                 "Loading recovery options…",
             )
-
             // Historical standalone output.error remains plain LegacyFailureCard while a
             // newer run.failed turn keeps its Retry recovery action unchanged.
             val secondRunId = UUID.randomUUID().toString()
@@ -937,11 +665,10 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             harness.invalidateAndAwait("Newer run.failed settled", runFailedId, *secondRunEvents)
             assertScrolledTextDisplayed("Built-in legacy error")
             assertScrolledTextDisplayed("The model response timed out")
-            assertScrolledTextDisplayed("Retry").assertIsEnabled()
-            text("Continue").assertDoesNotExist()
-
+            assertScrolledTextDisplayed("Try again").assertIsEnabled()
+            compose.onNodeWithText("Continue").assertDoesNotExist()
             // Latest standalone output.error classified as FailureKind.Settings surfaces
-            // Open Model accounts alongside the legacy error text.
+            // Open Subscriptions alongside the legacy error text.
             val thirdRunId = UUID.randomUUID().toString()
             val settingsErrorId = UUID.randomUUID().toString()
             harness.invalidateAndAwait(
@@ -958,37 +685,9 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             )
             assertScrolledTextDisplayed("No model provider is available for this run")
             assertTextsAbsent("Loading recovery options…", "Retry")
-            assertScrolledTextDisplayed("Open Model accounts").performClick()
+            assertScrolledTextDisplayed("Open Subscriptions").performClick()
             compose.runOnIdle { assertEquals(listOf(false), modelAccountsOpens) }
         }
-    }
-
-    @Test
-    fun suggestionChipDrawsOnSurfaceKeyboardFocusOutline() {
-        val keyboard = testInputModeManager({ InputMode.Keyboard }) { true }
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        setSurfaceContent(inputMode = keyboard) {
-            ConversationCompletionRow(
-                ConversationFollowup("Review release", ConversationFollowupKind.Talk),
-                Modifier.width(350.dp),
-                onFollowup = {},
-            )
-        }
-        val chip = tag("conversation_followup")
-        val before = chip.assertIsDisplayed().captureToImage().toPixelMap()
-        chip.focus(assertSuccess = false).assertIsFocused()
-        val after = chip.captureToImage().toPixelMap()
-        val targetArgb = colors.onSurface.toArgb()
-        val added =
-            (0 until minOf(before.width, after.width)).any { x ->
-                (0 until minOf(before.height, after.height)).any { y ->
-                    after[x, y].toArgb() == targetArgb && before[x, y].toArgb() != targetArgb
-                }
-            }
-        assertTrue(
-            "SuggestionChip should draw an onSurface keyboard focus outline when focused",
-            added,
-        )
     }
 
     @Test
@@ -996,12 +695,69 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         val completedAt = Instant.parse("2026-02-02T18:30:00Z").toEpochMilli()
         checkTimestampRefresh(compose.activity.applicationContext) {
             compose.setOkouContent {
-                ConversationCompletionRow(
-                    followup = null,
-                    completedAtMillis = completedAt,
-                    onFollowup = null,
-                )
+                ConversationCompletionRow(completedAtMillis = completedAt, phraseSeed = 0)
             }
+        }
+    }
+
+    @Test
+    fun completionEndsEightDpUnderItsFinishMark() {
+        compose.setOkouContent { ConversationCompletionRow(null, phraseSeed = 0) }
+        val mark = tag("conversation_finish_mark").bounds()
+        val footer = tag(ConversationCompletionKey).bounds()
+        assertEquals(8.dp, footer.bottom - mark.bottom)
+    }
+
+    @Test
+    fun finishRowLeadsWithItsPhraseOnTheReplyTextEdgeAtBothWidths() {
+        val compact = mutableStateOf(false)
+        setScaledContent({ if (compact.value) 2f else 1f }) {
+            ConversationCompletionRow(
+                modifier = Modifier.width(if (compact.value) 160.dp else 350.dp),
+                completedAtMillis = 1_796_144_100_000L,
+                phraseSeed = 0,
+            )
+        }
+        val footer = tag(ConversationCompletionKey)
+        val mark = tag("conversation_finish_mark")
+        for (isCompact in listOf(false, true)) {
+            compose.runOnIdle { compact.value = isCompact }
+            val markBounds = mark.assertHasNoClickAction().bounds()
+            val row = footer.bounds()
+            assertApproxDp(8.dp, row.bottom - markBounds.bottom)
+            // iOS `ConversationDivider`: the label leads on the reply's text edge.
+            assertApproxDp(row.left + ReplyBodyInset, markBounds.left)
+        }
+    }
+
+    @Test
+    fun completionMarkIsMutedButReadableInLightAndDarkThemes() {
+        val dark = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme(dark = dark.value) {
+                Surface(color = MaterialTheme.colorScheme.surface) {
+                    ConversationCompletionRow(
+                        completedAtMillis = 1_796_144_100_000L,
+                        phraseSeed = 0,
+                    )
+                }
+            }
+        }
+        val mark = tag("conversation_finish_mark")
+        for (isDark in listOf(false, true)) {
+            compose.runOnIdle { dark.value = isDark }
+            // Muted-foreground at 80 %, the lightest step that keeps 4.5:1 on the page.
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
+            val expected = colors.onSurfaceVariant.copy(alpha = 0.8f).compositeOver(colors.surface)
+            val pixels = mark.captureToImage().toPixelMap()
+            assertTrue(
+                "dark=$isDark completion mark uses OnSurfaceVariant at 80 %",
+                pixels.containsColor(expected, tolerance = 2f / 255f),
+            )
+            assertFalse(
+                "dark=$isDark completion mark does not use full OnSurfaceVariant",
+                pixels.containsColor(colors.onSurfaceVariant),
+            )
         }
     }
 }
@@ -1015,13 +771,11 @@ internal fun ComposeRuleFixture.checkTimestampRefresh(context: Context, mount: (
         Settings.System.putString(context.contentResolver, setting, "24")
         mount()
         text("18:30", substring = true).assertIsDisplayed()
-
         compose.runOnIdle {
             TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
             context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
         }
         waitExists(hasText("10:30", substring = true), 3_000)
-
         compose.runOnIdle { Settings.System.putString(context.contentResolver, setting, "12") }
         waitExists(hasText("AM", substring = true), 3_000)
     } finally {

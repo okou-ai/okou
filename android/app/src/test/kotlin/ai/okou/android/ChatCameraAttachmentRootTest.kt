@@ -47,7 +47,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
@@ -159,9 +158,9 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             waitMainTag("for_you_entry")
             tag("for_you_entry").performClick()
-            val writeLabel = forYouApp.getString(R.string.for_you_write)
-            waitMainNode(hasText(writeLabel))
-            text(writeLabel).performScrollTo().performClick()
+            // The dock's capsule under the front card opens the direction editor.
+            waitMainTag("for_you_direction")
+            tag("for_you_direction").performClick()
             waitMainTag("chat-options-button")
             block(forYouApp, scenario)
         }
@@ -315,8 +314,8 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
     }
 
     private fun openNewChat() {
-        waitMainNode(hasText("New chat"))
-        text("New chat").performClick()
+        waitMainNode(hasText("New Message"))
+        text("New Message").performClick()
         waitMainTag("chat-options-button")
     }
 
@@ -378,15 +377,10 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             val photos = tag("chat-options-photos").assertIsDisplayed().bounds()
             val camera = tag("chat-options-camera").assertIsDisplayed().bounds()
             val files = tag("chat-options-files").assertIsDisplayed().bounds()
-            text(app.getString(R.string.chat_attachment_take_photo)).assertIsDisplayed()
-            assertTrue(
-                "Expected Take photo below Photos ($photos vs $camera)",
-                photos.top < camera.top,
-            )
-            assertTrue(
-                "Expected Take photo above Files ($camera vs $files)",
-                camera.top < files.top,
-            )
+            text(app.getString(R.string.chat_attachment_camera)).assertIsDisplayed()
+            // iOS: the camera tile leads the strip, then the photo and file rows.
+            assertTrue("Expected the camera above photos", camera.bottom <= photos.top)
+            assertTrue("Expected photos above files", photos.bottom <= files.top)
         }
     }
 
@@ -446,7 +440,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitMainNode(hasText("Personal chat"))
             text("Personal chat").performClick()
-            val forkButton = hasContentDescription("Fork from here")
+            val forkButton = hasContentDescription("More reply actions")
             waitMainNode(forkButton)
             // Existing chat exposes Take photo.
             tag("chat-options-button").performClick()
@@ -454,6 +448,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             dismissConnectorSheet()
             // Reply Fork exposes Take photo and renders unavailable Snackbar inside its sheet.
             node(forkButton).performClick()
+            text("Fork from here").performClick()
             val dialogOptions = hasTestTag("chat-options-button") and hasAnyAncestor(isDialog())
             waitMainNode(dialogOptions)
             node(dialogOptions).performClick()
@@ -695,7 +690,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
                     .assertIsDisplayed()
                     .assertIsEnabled()
                     .assertHeightIsAtLeast(48.dp)
-                text(app.getString(R.string.chat_attachment_take_photo)).assertIsDisplayed()
+                text(app.getString(R.string.chat_attachment_camera)).assertIsDisplayed()
             }
         }
 

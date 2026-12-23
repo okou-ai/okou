@@ -3,24 +3,23 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.auth.LocalWorkspaceAccount
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
-import ai.okou.android.entryTitleStyle
+import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.isAtLeastMediumWindowWidth
-import ai.okou.android.isShortWindowHeight
 import ai.okou.android.restoreFocusIfKeyboard
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
+import ai.okou.android.state.rememberTaglineDraw
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -39,28 +38,44 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.dp
+import kotlin.random.Random
 
 // Keep each control's existing hover and keyboard focus treatment.
 internal val ChatPressRipple = ripple(enableHoverIndication = false, enableFocusIndication = false)
 
 @Composable
-internal fun ConversationToolbarActionsButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).then(modifier)) {
-        Icon(
-            painterResource(UiR.drawable.okou_ic_more_horiz),
-            stringResource(R.string.chat_actions),
-        )
-    }
+internal fun ConversationToolbarActionsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    OkouFloatingIconButton(
+        icon = UiR.drawable.okou_ic_more_vert,
+        contentDescription = stringResource(R.string.chat_actions),
+        onClick = onClick,
+        modifier = modifier,
+    )
+}
+
+/**
+ * The soft edge under the chat header. iOS draws the system's `.soft` top scroll edge there, so
+ * text fades as it passes under the bar instead of being cut at a hard line, with no colour of its
+ * own. Android has no progressive blur, so a short fade into the page colour stands in for it.
+ */
+@Composable
+internal fun ConversationTopEdge(modifier: Modifier = Modifier) {
+    val page = MaterialTheme.colorScheme.background
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(OkouSpace.lg)
+            .background(Brush.verticalGradient(listOf(page, page.copy(alpha = 0f)))),
+    )
 }
 
 @Composable
@@ -109,7 +124,6 @@ internal fun ConversationToolbarActions(
                     thread?.id in listState.value.pendingRowActions
                 }
             }
-
         Box {
             ConversationToolbarActionsButton(
                 onClick = {
@@ -121,7 +135,8 @@ internal fun ConversationToolbarActions(
                         keyboardFocused = it.isFocused
                     },
             )
-            val readingActions =
+            // The chat's own tools follow iOS's group, before archiving and deleting.
+            val tools =
                 if (!menu) emptyList()
                 else
                     listOfNotNull(
@@ -138,7 +153,7 @@ internal fun ConversationToolbarActions(
                         openResources?.let { open ->
                             WorkspaceMenuItem(
                                 stringResource(ArtifactsR.string.chat_resources),
-                                UiR.drawable.okou_ic_folder,
+                                UiR.drawable.okou_ic_grid_view,
                             ) {
                                 menu = false
                                 open(restoreFocus)
@@ -164,23 +179,25 @@ internal fun ConversationToolbarActions(
                                 open()
                             }
                         },
-                        onShare
-                            ?.takeIf { canShare() }
-                            ?.let { share ->
-                                WorkspaceMenuItem(
-                                    stringResource(R.string.conversation_share_title),
-                                    UiR.drawable.okou_ic_share,
-                                ) {
-                                    menu = false
-                                    share(restoreFocus)
-                                    restoreFocus = false
-                                }
-                            },
                     )
+            val share =
+                onShare
+                    ?.takeIf { menu && canShare() }
+                    ?.let { share ->
+                        WorkspaceMenuItem(
+                            stringResource(R.string.conversation_share_chat),
+                            UiR.drawable.okou_ic_share,
+                        ) {
+                            menu = false
+                            share(restoreFocus)
+                            restoreFocus = false
+                        }
+                    }
             ChatActionMenu(
                 expanded = menu,
-                items = readingActions,
-                canManage = actions.isNotEmpty(),
+                items = if (share == null) emptyList() else listOf(share),
+                tools = tools,
+                canManage = menu && actions.isNotEmpty(),
                 enabled = !busy,
                 close = { menu = false },
                 manage = {
@@ -204,15 +221,50 @@ internal fun ConversationToolbarActions(
     }
 }
 
+/** The project a chat belongs to, under its title in the bar. */
+@Composable
+internal fun ConversationProjectSubtitle(project: String) {
+    Text(
+        project,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/**
+ * iOS `NewChatTagline`: one of the greetings, by name when it is known, drawn for each new chat.
+ */
+@Composable
+private fun newChatTagline(): String {
+    val index = rememberTaglineDraw { Random.nextInt(TaglineDraws) }
+    val name = LocalWorkspaceAccount.current?.firstName?.trim().orEmpty()
+    if (name.isEmpty()) {
+        val taglines = stringArrayResource(R.array.conversation_taglines)
+        return taglines[index % taglines.size]
+    }
+    val taglines = stringArrayResource(R.array.conversation_taglines_named)
+    return String.format(
+        LocalConfiguration.current.locales[0],
+        taglines[index % taglines.size],
+        name,
+    )
+}
+
+private const val TaglineDraws = 64
+
 @Composable
 internal fun NewConversationWelcome(modifier: Modifier = Modifier) {
     val window = currentWindowSizeDp()
     val wide = isAtLeastMediumWindowWidth(window.width)
-    val short = isShortWindowHeight(window.height)
-    val textAlignment = if (short) TextAlign.Start else TextAlign.Center
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            Modifier.fillMaxWidth()
+        // iOS NewChatGreeting: Okou's avatar over the tagline, stacked and centred, with the
+        // Web's word-by-word entrance.
+        ConversationGreeting(
+            newChatTagline(),
+            Modifier.testTag("new_chat_greeting")
+                .fillMaxWidth()
                 .layout { measurable, constraints ->
                     // A greeting is optional. Never leave just a slice of the avatar or title
                     // behind a growing composer.
@@ -222,29 +274,8 @@ internal fun NewConversationWelcome(modifier: Modifier = Modifier) {
                         if (greeting.height <= constraints.maxHeight) greeting.placeRelative(0, 0)
                     }
                 }
-                .padding(horizontal = if (wide) 32.dp else 24.dp)
-                .padding(vertical = 12.dp),
-            horizontalAlignment = if (short) Alignment.Start else Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            if (!short)
-                Image(
-                    painterResource(R.drawable.ic_okou_welcome_avatar),
-                    contentDescription = null,
-                    modifier = Modifier.padding(bottom = 22.dp).size(68.dp),
-                )
-            Text(
-                stringResource(R.string.conversation_welcome),
-                textAlign = textAlignment,
-                style = entryTitleStyle(short),
-            )
-            Text(
-                stringResource(R.string.conversation_welcome_detail),
-                Modifier.padding(top = if (short) 4.dp else 12.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = textAlignment,
-            )
-        }
+                .padding(horizontal = if (wide) OkouSpace.xxxl else OkouSpace.xxl)
+                .padding(vertical = OkouSpace.md),
+        )
     }
 }

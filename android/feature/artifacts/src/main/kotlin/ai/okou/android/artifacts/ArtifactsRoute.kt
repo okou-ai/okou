@@ -4,13 +4,14 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.feature.artifacts.R
+import ai.okou.android.pageBottomInset
+import ai.okou.android.pageGround
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactPageState
 import android.content.Intent
 import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -86,11 +87,12 @@ fun ArtifactDetailPane(
     if (selectedId != null) {
         val openingFallback = model == null || saveLauncher == null || previewRecovery != null
         Column(
-            modifier.fillMaxSize().let {
-                if (openingFullViewport && openingFallback) {
-                    it.background(MaterialTheme.colorScheme.surface)
-                } else it
-            },
+            modifier
+                .fillMaxSize()
+                .then(
+                    if (openingFallback) Modifier.pageGround(MaterialTheme.colorScheme.surface)
+                    else Modifier,
+                ),
         ) {
             val backLabel =
                 if (!fromAllSearch) R.string.artifact_return_list
@@ -136,8 +138,7 @@ fun ArtifactDetailPane(
                     onSave = null,
                     onShare = null,
                     onSource = null,
-                    links = null,
-                    scopeTitle = scopeTitle,
+                    title = scopeTitle,
                     imageActions = openingMode == ArtifactPreviewMode.Image,
                     wideDetailInset = !openingFullViewport,
                     startupBackFocus = startupBackFocus,
@@ -149,18 +150,13 @@ fun ArtifactDetailPane(
                         source = ViewerMediaSource.Artifact(preview = null, model = null),
                         position = rememberScrollState(),
                         wide = wide,
-                        sourceChat = null,
-                        restoreSourceFocus = false,
-                        onSourceFocusRestored = {},
-                        onSource = {},
                         chrome = ViewerPageChrome(startupLoading = startupPreviewLoading),
-                        onBrowserLaunchFailure = null,
                     )
                 } else {
                     ArtifactStartupPlaceholder(
                         mode = openingMode,
                         loading = startupPreviewLoading == true,
-                        modifier = Modifier.weight(1f).fillMaxSize(),
+                        modifier = Modifier.weight(1f).fillMaxSize().pageBottomInset(),
                     )
                 }
             }

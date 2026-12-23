@@ -3,7 +3,7 @@
     <string name="workflow_add_automation">ऑटोमेशन जोड़ें</string>
     <string name="workflow_automations">ऑटोमेशन</string>
     <string name="workflow_last_run">पिछली बार चला · %1$s</string>
-    <string name="workflow_view_rule">नियम देखें</string>
+    <string name="workflow_view_rule">ऑटोमेशन देखें</string>
     <string name="workflow_run_now">अभी चलाएँ</string>
     <string name="workflow_queueing">कतार में जोड़ा जा रहा है</string>
     <string name="workflow_queued">कतार में जोड़ा गया</string>
@@ -13,8 +13,8 @@
     <string name="workflow_calendar_id">कैलेंडर आईडी</string>
     <string name="workflow_chat">चैट</string>
     <string name="workflow_chat_finished">चैट रन पूरा हुआ</string>
-    <string name="workflow_connect_provider">इस नियम को चालू करने के लिए %1$s कनेक्ट करें।</string>
-    <string name="workflow_create_uncertain">बनाने की पुष्टि नहीं हो सकी। दोबारा कोशिश करने से पहले संपादक बंद करके नियम देखें।</string>
+    <string name="workflow_connect_provider">इस ऑटोमेशन को चालू करने के लिए %1$s कनेक्ट करें।</string>
+    <string name="workflow_create_uncertain">बनाने की पुष्टि नहीं हो सकी। दोबारा कोशिश करने से पहले संपादक बंद करके अपने ऑटोमेशन देखें।</string>
     <string name="workflow_daily">हर दिन</string>
     <string name="workflow_daily_schedule">हर दिन %1$s बजे</string>
     <string name="workflow_edit_automation">ऑटोमेशन संपादित करें</string>
@@ -48,7 +48,7 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">निर्देश</string>
     <string name="workflow_instructions_heading">वर्कफ़्लो के निर्देश</string>
-    <string name="workflow_rules_load_failed">ट्रिगर के नियम लोड नहीं हो सके।</string>
+    <string name="workflow_rules_load_failed">ऑटोमेशन लोड नहीं हो सके।</string>
     <string name="workflow_mail_from_contains">भेजने वाले में %1$s है</string>
     <string name="workflow_mail_field_body">संदेश का मुख्य भाग</string>
     <string name="workflow_mail_field_cc">प्रतिलिपि</string>
@@ -77,7 +77,7 @@
     <string name="workflow_name">प्रदर्शित नाम</string>
     <string name="workflow_name_required">प्रदर्शित नाम दर्ज करें।</string>
     <string name="workflow_field_too_long">अधिकतम %1$s वर्ण डालें।</string>
-    <string name="workflow_connect_to_save">इस नियम को सेव करने के लिए %1$s से कनेक्ट करें।</string>
+    <string name="workflow_connect_to_save">इस ऑटोमेशन को सेव करने के लिए %1$s से कनेक्ट करें।</string>
     <string name="workflow_needs_connection">कनेक्शन चाहिए</string>
     <string name="workflow_new">नया</string>
     <string name="workflow_next_run">अगला रन · %1$s</string>
@@ -91,10 +91,10 @@
     <string name="workflow_pause">रोकें</string>
     <string name="workflow_paused">ऑटोमेशन रुके हुए हैं</string>
     <string name="workflow_purpose">उद्देश्य</string>
-    <string name="workflow_resume_provider">इस नियम को फिर से चलाने के लिए %1$s कनेक्ट करें।</string>
+    <string name="workflow_resume_provider">इस ऑटोमेशन को फिर से चलाने के लिए %1$s कनेक्ट करें।</string>
     <string name="workflow_refresh_failed">रीफ़्रेश नहीं हो सका। पिछला लोड किया गया डेटा दिख रहा है।</string>
     <string name="workflow_rule_paused">रुका हुआ</string>
-    <string name="workflow_rule_stays_paused">आपके चालू करने तक यह नियम रुका रहेगा।</string>
+    <string name="workflow_rule_stays_paused">आपके चालू करने तक यह ऑटोमेशन रुका रहेगा।</string>
     <string name="workflow_rule_timezone">समय क्षेत्र · %1$s</string>
     <string name="workflow_schedule">शेड्यूल</string>
     <string name="workflow_scope_filter">वर्कफ़्लो के दायरे से फ़िल्टर करें</string>
@@ -109,20 +109,20 @@
     <string name="workflow_time">समय</string>
     <string name="workflow_transcript">Google Meet ट्रांसक्रिप्ट तैयार है</string>
     <string name="workflow_trigger">ट्रिगर</string>
-    <string name="workflow_trigger_rules">ट्रिगर के नियम</string>
+    <string name="workflow_trigger_rules">आपके ऑटोमेशन</string>
     <string name="workflow_unavailable">वर्कफ़्लो उपलब्ध नहीं है</string>
     <string name="workflow_use_in_chat">चैट में इस्तेमाल करें</string>
     <string name="workflow_view_connection">कनेक्शन देखें</string>
     <string name="workflow_webhook">वेबहुक मिला</string>
-    <string name="workflow_rule_id">नियम आईडी</string>
+    <string name="workflow_rule_id">ऑटोमेशन आईडी</string>
     <string name="workflow_weekday_schedule">कामकाजी दिनों में %1$s बजे</string>
     <string name="workflow_weekdays">कामकाजी दिन</string>
     <plurals name="workflow_enabled_count">
         <item quantity="one">%d ऑटोमेशन चालू</item>
         <item quantity="other">%d ऑटोमेशन चालू</item>
     </plurals>
-    <string name="workflow_rule_change_failed">यह नियम बदला नहीं जा सका।</string>
-    <string name="workflow_rule_network_failed">यह नियम बदला नहीं जा सका। अपना कनेक्शन जाँचें और फिर कोशिश करें।</string>
+    <string name="workflow_rule_change_failed">यह ऑटोमेशन बदला नहीं जा सका।</string>
+    <string name="workflow_rule_network_failed">यह ऑटोमेशन बदला नहीं जा सका। अपना कनेक्शन जाँचें और फिर कोशिश करें।</string>
     <string name="workflow_write_conflict">सहेजते समय यह वर्कफ़्लो बदल गया। आपके बदलाव सुरक्षित हैं।</string>
     <string name="workflow_catalog_refresh_failed">वर्कफ़्लो निर्देशिका रीफ़्रेश नहीं हो सकी। लोड किए गए वर्कफ़्लो दिख रहे हैं।</string>
     <string name="workflow_rule_checking">नतीजे की जाँच हो रही है…</string>

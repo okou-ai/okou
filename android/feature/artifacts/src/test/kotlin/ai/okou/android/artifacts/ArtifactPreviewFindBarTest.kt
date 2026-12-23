@@ -3,6 +3,8 @@ package ai.okou.android.artifacts
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouColors
+import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.resolvePalette
 import androidx.compose.foundation.ScrollState
@@ -11,7 +13,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -163,7 +164,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         onExpand: (() -> Unit)? = null,
         onBack: () -> Unit = {},
         saveEnabled: Boolean = false,
-        scopeTitle: String? = null,
+        title: String? = null,
     ) {
         ImageViewerToolbar(
             backLabel = UiR.string.okou_back,
@@ -175,7 +176,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
             onSave = null,
             onShare = null,
             onSource = null,
-            scopeTitle = scopeTitle,
+            title = title,
             imageActions = false,
             onFind = onFind,
         )
@@ -217,13 +218,14 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
 
     private fun assertSingleActiveHighlight(
         node: SemanticsNodeInteraction,
-        colors: ColorScheme,
+        colors: OkouColors,
         expectedText: String,
     ) {
         val annotated = node.textLayout().layoutInput.text
         val activeSpan =
             annotated.spanStyles.single {
-                it.item.background == colors.primary && it.item.color == colors.onPrimary
+                it.item.background == colors.primaryAction &&
+                    it.item.color == colors.onPrimaryAction
             }
         assertEquals(expectedText, annotated.text.substring(activeSpan.start, activeSpan.end))
     }
@@ -277,7 +279,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                                 onExpand = toggle,
                                 onBack = { exitCount += 1 },
                                 saveEnabled = true,
-                                scopeTitle = "Artifacts",
+                                title = "Artifacts",
                             )
                         }
                     },
@@ -294,24 +296,20 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                 }
             }
         }
-
         compose.tag("artifact_image_toolbar").assertIsDisplayed()
         compose.desc("More actions").performClick()
         compose.awaitText("Find")
         compose.text("Find").performClick()
-
         compose.awaitTag("artifact_find_bar")
         compose.tag("artifact_image_toolbar").assertDoesNotExist()
         assertTrue(expanded)
         assertTrue(controller.isOpen)
-
         // First Back closes Find, leaving wide fullscreen expanded.
         compose.pressBack()
         compose.awaitTag("artifact_image_toolbar")
         assertFalse(controller.isOpen)
         assertTrue(expanded)
         assertEquals(0, exitCount)
-
         // Second Back exits wide fullscreen.
         compose.pressBack()
         compose.waitUntil(5_000) { !expanded }
@@ -327,16 +325,13 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                 text = "alpha one alpha two alpha",
                 toolbar = { onFind -> TestViewerToolbar(onFind = onFind) },
             )
-
         openFindAndType(controller, barTag = "artifact_find_bar_single_row")
         findPrev().assertIsNotEnabled()
         findNext().assertIsNotEnabled()
-
         findInput().performTextInput("alpha")
         compose.awaitText("1 / 3")
         findPrev().assertIsEnabled()
         findNext().assertIsEnabled()
-
         findNext().performClick()
         compose.awaitText("2 / 3")
         findPrev().performClick()
@@ -355,7 +350,6 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                 dark = true,
                 fontScale = 2f,
             )
-
         openFindAndType(controller, query = "match", barTag = "artifact_find_bar_two_row")
         compose.awaitText("1 / 2")
         assertFindControlTargets()
@@ -390,22 +384,18 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                     find = find,
                 )
             }
-
         openFindAndType(controller, barTag = "artifact_find_bar")
         findPrev().assertDoesNotExist()
         findNext().assertDoesNotExist()
-
         findInput().performTextInput("auth")
         compose.awaitText("1 / 2")
         compose.tag("artifact_zip_entry_0").assertDoesNotExist()
         compose.tag("artifact_zip_entry_1").assertIsDisplayed().performClick()
         assertEquals(listOf(1), opened)
-
         // Empty filter state
         findInput().performTextInput("zzz")
         compose.awaitTag("artifact_zip_empty_filter")
         compose.text("No matching files").assertIsDisplayed()
-
         // Clear restores all entries immediately and keeps input focus
         compose.desc("Clear search").performClick()
         compose.awaitTag("artifact_zip_entry_0")
@@ -430,12 +420,10 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                 truncation = ArtifactTextTruncation(displayedRows = 2, totalBytes = 4_096),
                 canExport = true,
             )
-
         val grid = compose.tag("artifact_csv_table_grid")
         val initialWidth = grid.getUnclippedBoundsInRoot().width
         openFindAndType(controller, barTag = "artifact_find_bar")
         findPrev().assertDoesNotExist()
-
         findInput().performTextInput("bob")
         compose.awaitText("1 / 2")
         compose.text("Owner").assertIsDisplayed()
@@ -443,14 +431,12 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         compose.text("Ada").assertDoesNotExist()
         compose.tag("artifact_text_truncation_notice").assertIsDisplayed()
         assertEquals(initialWidth, grid.getUnclippedBoundsInRoot().width)
-
         // Copy table still copies full previewed table while filtered.
         compose.desc(compose.str(UiR.string.conversation_table_copy)).performClick()
         compose.waitUntil(5_000) { compose.clipboardText() != null }
         val copied = checkNotNull(compose.clipboardText())
         assertTrue(copied.contains("Ada"))
         assertTrue(copied.contains("Bob"))
-
         // Empty filter state beneath header
         findInput().performTextInput("nope")
         compose.awaitTag("artifact_csv_empty_filter")
@@ -461,7 +447,6 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     @Test
     fun rtlLayoutRendersFindBarWithoutOverlap() {
         val controller = renderTextFindPreview(pageKey = "rtl-1", text = "hello world", rtl = true)
-
         openFindAndType(controller, barTag = "artifact_find_bar")
         val closeBounds = compose.desc("Close find").getUnclippedBoundsInRoot()
         val inputBounds = findInput().getUnclippedBoundsInRoot()
@@ -483,11 +468,9 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                         } else false
                     },
             )
-
         openFindAndType(controller, query = "alpha")
         findInput().performImeAction()
         compose.awaitText("1 / 2")
-
         findInput().performKeyInput { pressKey(Key.Escape) }
         compose.waitUntil(5_000) { !controller.isOpen }
         assertFalse(parentObservedEscape)
@@ -512,7 +495,6 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                 scrollState = scrollState,
                 structured = kotlinCode(lines),
             )
-
         openFindAndType(controller, query = "needleFirst")
         compose.awaitText("1 / 1")
         compose.desc("Wrap lines").performClick()
@@ -528,10 +510,8 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     fun imeSearchWithPendingEditSearchesNewQueryInsteadOfNavigatingStaleMatches() {
         val controller =
             renderTextFindPreview(pageKey = "ime-pending", text = "alpha one alpha two beta")
-
         openFindAndType(controller, query = "alpha")
         compose.awaitText("1 / 2")
-
         findInput().performTextReplacement("beta")
         findInput().performImeAction()
         compose.awaitText("1 / 1")
@@ -544,6 +524,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         val headerLine = "fun keepSyntax(): Int = 42"
         val source = "$headerLine\n" + "val hit = \"alpha\"\n".repeat(1_010)
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val okou = okouColors(dark = false)
         val controller =
             renderTextFindPreview(
                 pageKey = "code-shared-find",
@@ -553,7 +534,6 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                 truncation = ArtifactTextTruncation(previewBytes = 1024, totalBytes = 8192),
                 canExport = true,
             )
-
         val codeNode = compose.text(headerLine, substring = true)
         compose.waitUntil(5_000) {
             codeNode
@@ -570,11 +550,9 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                 it.end <= headerLine.length && it.item.color != Color.Unspecified
             }
         assertTrue(syntaxSpansOnHeader.isNotEmpty())
-
         openFindAndType(controller, query = "hit")
         compose.awaitText("1 / 1,000+")
         compose.tag("artifact_text_truncation_notice").assertIsDisplayed()
-
         val highlighted = codeNode.textLayout().layoutInput.text.spanStyles
         assertPreservesSpans(
             syntaxSpansOnHeader,
@@ -583,7 +561,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         )
         assertTrue(
             highlighted.any {
-                it.item.background == colors.primary && it.item.color == colors.onPrimary
+                it.item.background == okou.primaryAction && it.item.color == okou.onPrimaryAction
             },
         )
         assertTrue(
@@ -592,20 +570,17 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                     it.item.color == colors.onSecondaryContainer
             },
         )
-
         findPrev().performClick()
         compose.awaitText("1,000 / 1,000+")
         findNext().performClick()
         compose.awaitText("1 / 1,000+")
-
         findInput().performTextReplacement("keepSyntax")
         compose.awaitText("1 / 1")
-        assertSingleActiveHighlight(codeNode, colors, "keepSyntax")
-
+        assertSingleActiveHighlight(codeNode, okou, "keepSyntax")
         compose.runOnIdle { controller.close() }
         compose.waitUntil(5_000) {
             codeNode.textLayout().layoutInput.text.spanStyles.none {
-                it.item.background == colors.primary ||
+                it.item.background == okou.primaryAction ||
                     it.item.background == colors.secondaryContainer
             }
         }
@@ -621,21 +596,18 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                     (0 until 1_010).joinToString("\n") { "line $it bulk" } +
                     "\nbottomNeedle",
             )
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val controller =
             renderTextFindPreview(
                 pageKey = "plain-shared-find",
                 textProvider = { docText },
                 scrollState = scrollState,
             )
-
         openFindAndType(controller, query = "bulk")
         compose.awaitText("1 / 1,000+")
         findPrev().performClick()
         compose.awaitText("1,000 / 1,000+")
         compose.waitUntil(5_000) { compose.runOnIdle { scrollState.value > 0 } }
         val bottomScroll = compose.runOnIdle { scrollState.value }
-
         // Rapid query replacement cancels the intermediate query and scrolls back to topNeedle.
         findInput().performTextReplacement("bottomNeedle")
         findInput().performTextReplacement("topNeedle")
@@ -643,10 +615,9 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         compose.waitUntil(5_000) { compose.runOnIdle { scrollState.value < bottomScroll } }
         assertSingleActiveHighlight(
             compose.tag("artifact_plain_text_source"),
-            colors,
+            okouColors(dark = false),
             "topNeedle",
         )
-
         // Updating plain text in place re-runs Find cleanly without stale ranges.
         compose.runOnIdle { docText = "fresh topNeedle and second topNeedle" }
         compose.awaitText("1 / 2")
@@ -657,12 +628,10 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     fun singleRowReservesFullCappedCounterKeepingMinimumPillWidthWithoutOverflow() {
         val controller =
             renderTextFindPreview(pageKey = "single-row-cap", text = "needle ".repeat(1_010))
-
         openFindAndType(controller, query = "needle", barTag = "artifact_find_bar_single_row")
         compose.awaitText("1 / 1,000+")
         findPrev().performClick()
         compose.awaitText("1,000 / 1,000+")
-
         compose.tag("artifact_find_bar_single_row").assertIsDisplayed()
         val inputWidth = findInput().getUnclippedBoundsInRoot().width
         assertTrue("Expected search pill >= 136dp, got $inputWidth", inputWidth >= 136.dp)
@@ -674,7 +643,6 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     fun narrow412dpReflowsProactivelyForFullCappedCounterBeforeTyping() {
         val controller =
             renderTextFindPreview(pageKey = "narrow-412-cap", text = "needle ".repeat(1_010))
-
         // At 412dp, "99 / 999" and "Searching…" would fit single-row, but reserving
         // "1,000 / 1,000+" leaves less than 136dp for the pill and reflows proactively.
         openFindAndType(controller, barTag = "artifact_find_bar_two_row")
@@ -682,7 +650,6 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         compose.awaitText("1 / 1,000+")
         findPrev().performClick()
         compose.awaitText("1,000 / 1,000+")
-
         assertFindCountFits()
         assertFindControlTargets()
     }
@@ -698,13 +665,11 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                     mode = PreviewFindMode.NavigateMatches,
                 )
             }
-
         openFindAndType(controller, query = "test", barTag = "artifact_find_bar_two_row")
         findInput().performImeAction()
         compose.runOnIdle { controller.updateStatus(PreviewFindStatus.Searching) }
         compose.awaitText(compose.str(R.string.artifact_find_searching))
         assertFindCountFits()
-
         val maxFormatted =
             NumberFormat.getIntegerInstance(Locale.FRANCE).format(MAX_PREVIEW_TEXT_MATCHES)
         val cappedMax = compose.str(R.string.artifact_find_count_capped, maxFormatted, maxFormatted)

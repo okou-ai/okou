@@ -115,7 +115,8 @@ class WindowSizeTest {
     @Test
     fun composerInsetsHonorWidthAndShortHeightBoundaries() {
         assertEquals(12.dp, composerHorizontalInset(IntSize(600, 479)))
-        assertEquals(20.dp, composerHorizontalInset(IntSize(599, 480)))
+        // The composer keeps the iOS chat page's 24 dp inset at every regular width.
+        assertEquals(24.dp, composerHorizontalInset(IntSize(599, 480)))
         assertEquals(24.dp, composerHorizontalInset(IntSize(600, 480)))
     }
 }

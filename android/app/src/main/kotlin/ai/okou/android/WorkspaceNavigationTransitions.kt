@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.chat.ChatDraftPreviewVisit
 import ai.okou.android.chat.ComposerTarget
@@ -469,6 +468,7 @@ internal enum class WorkspaceFallbackBackStep {
     CloseHubArtifactDetail,
     CloseHubConnectorDetail,
     CloseHubComputerDetail,
+    ShowAllSearch,
     CloseSearch,
     Back,
 }
@@ -478,6 +478,7 @@ internal fun resolveFallbackBackStep(
     searchActive: Boolean,
     selectedHubDetail: HubDetailKind?,
     searchOwnsFallbackBack: Boolean,
+    searchShowsAll: Boolean,
 ): WorkspaceFallbackBackStep =
     when {
         codeVisible -> WorkspaceFallbackBackStep.CloseCodeReader
@@ -487,7 +488,10 @@ internal fun resolveFallbackBackStep(
             WorkspaceFallbackBackStep.CloseHubConnectorDetail
         searchActive && selectedHubDetail == HubDetailKind.Computer ->
             WorkspaceFallbackBackStep.CloseHubComputerDetail
-        searchOwnsFallbackBack -> WorkspaceFallbackBackStep.CloseSearch
+        // A category is a step inside Search: Back returns to All before it leaves the page.
+        searchOwnsFallbackBack ->
+            if (searchShowsAll) WorkspaceFallbackBackStep.CloseSearch
+            else WorkspaceFallbackBackStep.ShowAllSearch
         else -> WorkspaceFallbackBackStep.Back
     }
 
@@ -551,6 +555,7 @@ internal fun isPhoneDetailReturnsToStart(
 
 internal fun isSearchPredictiveBackEnabled(
     searchOwnsFallbackBack: Boolean,
+    searchShowsAll: Boolean,
     selectedHubDetail: HubDetailKind?,
     showList: Boolean,
     hasActiveShare: Boolean,
@@ -563,6 +568,8 @@ internal fun isSearchPredictiveBackEnabled(
     workflowGuards: WorkspaceWorkflowGuards?,
 ): Boolean =
     searchOwnsFallbackBack &&
+        // The gesture previews the inbox, which Back reaches only from All.
+        searchShowsAll &&
         selectedHubDetail == null &&
         showList &&
         !hasActiveShare &&
@@ -924,7 +931,6 @@ internal fun resolveLinkReturnPage(
     hasChats: Boolean,
     retainedExternalImageId: () -> String?,
     activePreviewInitialLink: () -> String?,
-    knownArtifactKind: (String, String) -> ArtifactKind?,
     mainPage: (WorkspaceTarget) -> WorkspaceDetailPage.Main,
 ): WorkspaceDetailPage? {
     if (!hasVisibleChat(entry.threadId) || entry.threadId in unavailableHistoryThreads) {
@@ -956,15 +962,11 @@ internal fun resolveLinkReturnPage(
         val resolvedVisit = entry.preview?.takeIf { it.initialLink == resolvedLink }
         if (rawLink == MermaidChatImageSource && resolvedVisit == null) return null
         val stateKey = sourceNav.inlineArtifactPageKey() ?: return null
-        val opensImage =
-            resolvedVisit?.opensImage
-                ?: (knownArtifactKind(resolvedLink, entry.threadId) == ArtifactKind.Image)
         return WorkspaceDetailPage.InlineArtifact(
             stateKey = stateKey,
             link = resolvedLink,
             threadId = entry.threadId,
             visit = resolvedVisit,
-            opensImage = opensImage,
         )
     }
     return mainPage(WorkspaceTarget.Chat(entry.threadId))
@@ -1024,7 +1026,6 @@ internal fun resolveWorkspaceDetailPage(
     inlineArtifactLink: String?,
     inlineArtifactThreadId: String?,
     inlineArtifactVisit: ArtifactPreviewVisit?,
-    openingInlineImage: Boolean,
     draftPreviewVisit: ChatDraftPreviewVisit?,
     conversationMissing: Boolean,
     resourcesId: String?,
@@ -1041,7 +1042,6 @@ internal fun resolveWorkspaceDetailPage(
                 inlineArtifactLink,
                 inlineArtifactThreadId,
                 inlineArtifactVisit,
-                openingInlineImage,
             )
         draftPreviewVisit != null && !conversationMissing ->
             WorkspaceDetailPage.DraftPreview(

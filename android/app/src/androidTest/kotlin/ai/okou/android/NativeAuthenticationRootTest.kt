@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.core.ui.R as UiR
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertFalse
@@ -17,7 +16,7 @@ class NativeAuthenticationRootTest {
             val scenario = ActivityScenario.launch(MainActivity::class.java)
             onCleanup { scenario.close() }
             fun verify() {
-                text(UiR.string.app_name)
+                desc(R.string.auth_restoring_session)
                 assertFalse(device.hasObject(chatListRegion(app)))
                 assertFalse(device.hasObject(app.pkgText(R.string.settings)))
             }

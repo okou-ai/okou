@@ -2,24 +2,20 @@
 <resources>
     <string name="conversation_queue_count">Antrean (%1$d)</string>
     <string name="conversation_queue_empty">Tidak ada item dalam antrean</string>
-    <string name="conversation_run_queued">Menunggu untuk dimulai</string>
-    <string name="conversation_welcome">Apa yang ingin Anda kerjakan?</string>
-    <string name="conversation_welcome_detail">Beri tahu Okou apa yang ingin Anda lakukan.</string>
+    <string name="conversation_run_queued">Menunggu dalam antrean…</string>
     <string name="conversation_jump_latest">Ke pesan terbaru</string>
     <string name="conversation_new_reply">Balasan baru</string>
     <string name="conversation_view_progress">Lihat progres</string>
-    <string name="conversation_processing">Sedang memproses…</string>
+    <string name="conversation_processing">Sedang berpikir…</string>
     <string name="conversation_reply_summary">Ringkasan balasan</string>
     <string name="conversation_turn_continued">Dilanjutkan di giliran berikutnya</string>
     <string name="conversation_replying">Sedang membalas…</string>
     <string name="conversation_turn_done">Selesai</string>
-    <string name="conversation_work_ongoing">Sedang bekerja</string>
     <string name="conversation_work_elapsed">Sudah bekerja %1$s</string>
     <string name="conversation_work_total">Total bekerja %1$s</string>
     <string name="conversation_work_seconds">%1$d detik</string>
     <string name="conversation_work_minutes">%1$d menit</string>
     <string name="conversation_work_hours">%1$d jam</string>
-    <string name="conversation_work_minutes_seconds">%1$d menit %2$d detik</string>
     <string name="conversation_work_hours_minutes">%1$d jam %2$d menit</string>
     <plurals name="conversation_reply_steps">
         <item quantity="other">%d langkah</item>
@@ -84,4 +80,50 @@
     <string name="response_feedback_submit">Kirim masukan</string>
     <string name="response_feedback_load_failed">Masukan tidak dapat dimuat.</string>
     <string name="response_feedback_save_failed">Masukan tidak dapat disimpan.</string>
+    <string-array name="conversation_taglines">
+        <item>Selamat datang kembali.</item>
+        <item>Apa langkah selanjutnya?</item>
+        <item>Senang bertemu Anda.</item>
+        <item>Apa yang ada di pikiran Anda?</item>
+        <item>Siap mulai?</item>
+        <item>Siap membangun sesuatu?</item>
+        <item>Apa yang sedang kita kerjakan?</item>
+    </string-array>
+    <string-array name="conversation_taglines_named">
+        <item>Selamat datang kembali, %1$s.</item>
+        <item>Apa langkah selanjutnya, %1$s?</item>
+        <item>Senang bertemu dengan Anda, %1$s.</item>
+        <item>Apa yang ada di pikiran Anda, %1$s?</item>
+        <item>Satu lagi kemenangan hari ini, %1$s?</item>
+        <item>Siap membangun, %1$s?</item>
+        <item>%1$s telah bergabung di chat.</item>
+        <item>Sudah saya siapkan tempat Anda, %1$s.</item>
+        <item>Mari jadikan hari ini berarti, %1$s.</item>
+        <item>Kopinya sudah siap, %1$s.</item>
+        <item>Saya tahu Anda akan kembali, %1$s.</item>
+        <item>Ada apa, %1$s?</item>
+        <item>Ada ide baru hari ini, %1$s?</item>
+        <item>Pas sekali, %1$s.</item>
+        <item>Sedang mengerjakan apa, %1$s?</item>
+        <item>Yang biasa, %1$s?</item>
+    </string-array>
+    <string-array name="conversation_finish_phrases">
+        <item>Diselesaikan pada %1$s</item>
+        <item>Selesai — %1$s</item>
+        <item>Diserahkan pada %1$s</item>
+        <item>Selesai pada %1$s, siap melayani</item>
+        <item>Tuntas — %1$s</item>
+        <item>Misi selesai, %1$s</item>
+        <item>Ditutup pada %1$s</item>
+        <item>Selesai tuntas — %1$s</item>
+    </string-array>
+    <string name="conversation_run_paused">Proses dijeda — lanjutkan kapan saja.</string>
+    <string name="conversation_reply_more">Tindakan balasan lainnya</string>
+    <string name="conversation_delivery_retry">Periksa dan coba lagi</string>
+    <string name="conversation_stop_unconfirmed">Penghentian belum dikonfirmasi.</string>
+    <string name="conversation_stop_check">Periksa status</string>
+    <string name="conversation_stop_again">Hentikan lagi</string>
+    <string name="conversation_load_failed">Tidak dapat memuat chat</string>
+    <string name="conversation_load_failed_detail">Periksa koneksi Anda lalu coba lagi. Draf Anda masih ada.</string>
+    <string name="conversation_share_chat">Bagikan chat</string>
 </resources>

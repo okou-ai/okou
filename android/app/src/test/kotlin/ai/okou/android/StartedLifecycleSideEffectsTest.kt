@@ -236,7 +236,10 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                     assertEquals(0, artifactFixture.requestedReferences.size)
                 }
                 awaitCondition { model.active && artifactFixture.requestedReferences.isNotEmpty() }
+                // Paused is what a page under the finger is: it keeps its file until it stops.
                 lifecycle.pauseAndWait()
+                compose.runOnIdle { assertTrue(model.active) }
+                lifecycle.stopAndWait()
                 compose.runOnIdle { assertFalse(model.active) }
             }
         }
@@ -1024,6 +1027,11 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
 
         fun pauseAndWait() {
             compose.runOnIdle { maxState = Lifecycle.State.STARTED }
+            compose.waitForIdle()
+        }
+
+        fun stopAndWait() {
+            compose.runOnIdle { maxState = Lifecycle.State.CREATED }
             compose.waitForIdle()
         }
 

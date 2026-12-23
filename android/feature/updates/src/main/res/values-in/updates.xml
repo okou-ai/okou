@@ -10,14 +10,11 @@
     <string name="updates_required_incompatible">Perangkat ini tidak dapat memperbarui Okou</string>
     <string name="updates_newer_android_required">Pembaruan ini memerlukan versi Android yang lebih baru.</string>
     <string name="updates_required_incompatible_description">Versi Okou ini sudah tidak didukung. Perbarui Android, lalu periksa versi yang tersedia.</string>
-    <string name="updates_required_incompatible_short">Tidak dapat memperbarui</string>
     <string name="updates_ready">Lanjutkan instalasi</string>
     <string name="updates_downloading">Mengunduh · %1$s</string>
     <string name="updates_needed">Versi baru tersedia</string>
     <string name="updates_not_needed">Versi terbaru</string>
     <string name="updates_status_check_failed">Pemeriksaan gagal</string>
-    <string name="updates_package_size">Paket: %1$s</string>
-    <string name="updates_version">Versi baru: %1$s</string>
     <string name="updates_error_check">Tidak dapat memeriksa pembaruan.</string>
     <string name="updates_error_download">Unduhan belum selesai.</string>
     <string name="updates_error_integrity">Paket tidak dapat diverifikasi.</string>
@@ -33,4 +30,7 @@
     <string name="updates_later">Nanti</string>
     <string name="updates_allow_install">Izinkan pemasangan pembaruan</string>
     <string name="updates_permission">Android memerlukan izin untuk menginstal pembaruan ini. Izinkan Okou sebagai sumber pemasangan di Setelan, lalu kembali untuk menginstal.</string>
+    <string name="updates_fact_installed">Terpasang</string>
+    <string name="updates_fact_available">Tersedia</string>
+    <string name="updates_fact_size">Ukuran</string>
 </resources>

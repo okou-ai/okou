@@ -3,7 +3,6 @@
     <string name="artifact_scope_reply_content">返信の内容</string>
     <string name="artifact_scope_message_attachments">メッセージの添付ファイル</string>
     <string name="artifact_scope_unsent_images">未送信の画像</string>
-    <string name="artifact_search">成果物を検索</string>
     <string name="artifact_return_preview">成果物のプレビューに戻る</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>

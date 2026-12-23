@@ -1,7 +1,12 @@
 package ai.okou.android.chat
 
+import ai.okou.android.designsystem.foundations.OkouMotion
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 enum class RunOutputPhase {
     Waiting,
@@ -20,6 +25,7 @@ internal fun RunOutputState.runIdsFor(thread: String?): List<String> =
 
 /** Workspace-owned optimistic text, projected for the visible conversation on Main. */
 class RunOutputModel(
+    private val scope: CoroutineScope,
     private val history: () -> ConversationUiState,
     private val authorized: () -> Boolean,
     private val catchUp: () -> Unit,
@@ -35,6 +41,7 @@ class RunOutputModel(
     private var closed = false
     private var epoch = 0L
     private var ownerGeneration = -1L
+    private var flush: Job? = null
 
     fun visible(value: Boolean) {
         if (closed || visible == value) return
@@ -110,7 +117,7 @@ class RunOutputModel(
         buffers[delta.eventId] =
             Buffer(delta.threadId, delta.runId, previous?.text.orEmpty() + delta.delta)
         mutable.value = mutable.value.copy(phase = RunOutputPhase.Live)
-        publish()
+        publishSoon()
     }
 
     private fun discontinuity() {
@@ -127,6 +134,15 @@ class RunOutputModel(
                 buffers.values.filter { it.threadId == current.thread?.id }.map { it.runId },
             )
             .lastOrNull()
+    }
+
+    /** Every chunk would lay the growing reply out again, so chunks share about eight a second. */
+    private fun publishSoon() {
+        if (flush?.isActive == true) return
+        flush = scope.launch {
+            delay(OkouMotion.streamFlushMillis.toLong())
+            publish()
+        }
     }
 
     private fun publish() {
@@ -149,6 +165,7 @@ class RunOutputModel(
 
     fun close() {
         closed = true
+        flush?.cancel()
         demand.value = null
         buffers.clear()
         mutable.value = RunOutputState()

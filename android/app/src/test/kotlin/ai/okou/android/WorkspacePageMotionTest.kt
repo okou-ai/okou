@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -49,6 +50,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -74,14 +76,12 @@ private const val TITLE_CHAT_A = "11111111-1111-4111-8111-111111111111"
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspacePageMotionTest : ComposeRuleFixture {
     private val motion = TestMotionDurationScale()
-
     @get:Rule
     override val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
     @Test
     fun reversingAfterATitleUpdateKeepsTheLatestDepartingTitle() {
         data class Page(val depth: Int, val title: String)
-
         val stack = mutableStateOf(listOf(Page(0, "Batch")))
         compose.setContent {
             MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
@@ -113,7 +113,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             advance(32)
             text("Sent email", useUnmergedTree = true).assertExists()
             text("Draft", useUnmergedTree = true).assertDoesNotExist()
-            advance(250)
+            advance(480)
             text("Sent email", useUnmergedTree = true).assertDoesNotExist()
             val _ = text("Batch").assertExists()
         }
@@ -150,7 +150,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             text("Outer Detail").assertExists()
             assertMissing(text("Child A"), text("Child B"))
             assertEquals(0, innerTransitions)
-            advance(250)
+            advance(480)
             text("Outer Detail").assertExists()
             assertEquals(0, innerTransitions)
         }
@@ -182,7 +182,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         fun roundTrip() =
             repeat(2) {
                 toggle.performClick()
-                advance(300)
+                advance(480)
                 compose.waitForIdle()
             }
         text("Count 0").performClick()
@@ -192,7 +192,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             advance(48)
             text("Count 1").assertDoesNotExist()
             toggle.performClick()
-            advance(250)
+            advance(480)
             text("Count 1").assertExists()
             roundTrip()
             text("Count 1").assertExists()
@@ -247,12 +247,10 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             navigate(toDetail = true)
             advanceFrame()
             assertSettled(isDetail = true)
-
             compose.runOnIdle { hostEnabled.value = true }
             compose.waitForIdle()
             pumpFrames(1)
             assertEquals(Marker(settled.center, 1f), marker(detail = true))
-
             navigate(toDetail = false)
             var sample: Marker? = null
             repeat(16) {
@@ -267,52 +265,52 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 "Expected pop opaque exiting detail right of ${settled.center}, saw $moving",
                 moving.center > settled.center && moving.strength > 0.98f,
             )
-            advance(250)
+            advance(480)
             assertSettled(isDetail = false)
         }
     }
 
     @Test
-    fun imageOpeningAndInterruptedCloseRemainCenteredInLtr() {
+    fun aPreviewRisesOverItsSourceAndAnInterruptedOneLeavesDownward() {
         val preview = mutableStateOf(false)
-        compose.setOkouContent {
-            OkouNavDisplay(
-                backStack = if (preview.value) listOf(false, true) else listOf(false),
-                modifier = Modifier.size(240.dp).testTag("viewport"),
-                transition = { _, opening, _ ->
-                    artifactPreviewTransition(
-                        if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                        openingImage = true,
+        compose.setContent {
+            OkouTheme(false) {
+                OkouNavDisplay(
+                    backStack = if (preview.value) listOf(false, true) else listOf(false),
+                    modifier = Modifier.size(240.dp).testTag("viewport"),
+                    transition = { _, opening, _ ->
+                        artifactPreviewTransition(
+                            if (opening) WorkspacePageDirection.Push
+                            else WorkspacePageDirection.Pop,
+                        )
+                    },
+                ) { opened ->
+                    Box(
+                        Modifier.fillMaxSize()
+                            .background(if (opened) Color.Blue else Color.Red)
+                            .testTag(if (opened) "viewer" else "source")
+                            .clickable {},
                     )
-                },
-            ) { image ->
-                Box(
-                    Modifier.fillMaxSize()
-                        .background(if (image) Color.Blue else Color.Red)
-                        .testTag(if (image) "viewer" else "source")
-                        .clickable {},
-                )
+                }
             }
         }
         compose.runWithManualClock {
             assertEquals(Color.Red, pixels("viewport").center())
             compose.runOnIdle { preview.value = true }
-            val opening = transitionFrame("viewport") { it.blue in 0.05f..0.95f }
-            assertEquals(Color.Red, opening[0, opening.height / 2])
-            assertEquals(Color.Red, opening[opening.width - 1, opening.height / 2])
-            tag("source").assertDoesNotExist()
-
+            // The page covers the middle on its way up, while its source still shows above it.
+            val opening = transitionFrame("viewport") { it.blue > 0.95f }
+            assertEquals(0f, opening[opening.width / 2, 0].blue)
+            assertEquals(Color.Blue, opening[0, opening.height - 1])
+            assertEquals(Color.Blue, opening[opening.width - 1, opening.height - 1])
+            compose.onNodeWithTag("source").assertDoesNotExist()
             compose.runOnIdle { preview.value = false }
-            advanceFrame()
-            tag("viewer").assertDoesNotExist()
-            val reversing = pixels("viewport").center().blue
-            assertTrue(
-                "Expected the live opening to reverse, saw $reversing",
-                reversing in 0.05f..0.95f,
-            )
-            advance(48)
-            assertTrue(pixels("viewport").center().blue < reversing)
-            advance(OkouMotion.Short4.toLong())
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("viewer").assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(48)
+            val leaving = pixels("viewport")
+            assertEquals(0f, leaving[leaving.width / 2, 0].blue)
+            assertEquals(Color.Blue, leaving[leaving.width / 2, leaving.height - 1])
+            compose.mainClock.advanceTimeBy(480)
             assertEquals(Color.Red, pixels("viewport").center())
         }
     }
@@ -340,7 +338,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             assertTrue(blended.red > blended.green)
             actions.assertDoesNotExist()
             assertEquals(bounds, tag("share actions").bounds())
-
             compose.runOnIdle {
                 motion.scaleFactor = 0f
                 sharing.value = false
@@ -391,15 +388,15 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             pixels("viewport")
             assertEquals(initialMeasurements, compose.runOnIdle { measurements })
             assertEquals(fieldBounds, field.bounds())
-
             field.performTextReplacement("release")
             advance(32)
             assertEquals(Color.Red, pixels("viewport").center())
-
             val artifacts = tag("search_type_Artifacts")
             compose.runOnIdle {
                 motion.scaleFactor = 0f
                 search.selectType(WorkspaceSearchType.Artifacts)
+                // The held clock does not deliver a write made outside of composition by itself.
+                Snapshot.sendApplyNotifications()
             }
             advance(32)
             artifacts.assertIsSelected()
@@ -428,7 +425,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         val start = text("New chat").bounds().left
         assertEquals(64.dp, start)
         val initial = bitmap("bar")
-
         compose.runWithManualClock {
             compose.runOnIdle { title.value = "Release notes" }
             advanceUntil("top bar switches to Release notes") { hasAny(hasText("Release notes")) }
@@ -436,7 +432,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             text("Release notes")
                 .assertIsDisplayed()
                 .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-
             val frames = sampleBitmaps("bar")
             advance(300)
             val settled = bitmap("bar")
@@ -446,7 +441,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 frames.any { !it.sameAs(initial) && !it.sameAs(settled) },
             )
             assertEquals(start, text("Release notes").bounds().left)
-
             compose.runOnIdle { title.value = "Draft title" }
             advanceUntil("top bar switches to Draft title") { hasAny(hasText("Draft title")) }
             advance(48)
@@ -465,7 +459,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 "Expected reversed top bar pixels to match settled",
                 settled.sameAs(reversed),
             )
-
             compose.runOnIdle {
                 motion.scaleFactor = 0f
                 title.value = "Final title"
@@ -491,7 +484,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             }
         }
         val initial = bitmap("bar")
-
         compose.runWithManualClock {
             compose.runOnIdle {
                 slot.value = "slot-2"
@@ -509,14 +501,12 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         val rowTag = "chat_$TITLE_CHAT_A"
         tag(rowTag).assertIsDisplayed().assertTextContains("New chat")
         val initial = bitmap(rowTag)
-
         compose.runWithManualClock {
             val updated = hasTestTag(rowTag) and hasText("Build status")
             compose.runOnIdle { uiState.value = titleListState(title = "Build status") }
             advanceUntil("chat row switches to Build status") { hasAny(updated) }
             tag(rowTag).assertIsDisplayed().assertTextContains("Build status")
             node(hasTestTag(rowTag) and hasText("New chat")).assertDoesNotExist()
-
             val frames = sampleBitmaps(rowTag)
             advance(300)
             val settled = bitmap(rowTag)
@@ -525,7 +515,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 "Expected animated intermediate list-row title frames",
                 frames.any { !it.sameAs(initial) && !it.sameAs(settled) },
             )
-
             val renamed = hasTestTag(rowTag) and hasText("Renamed chat")
             compose.runOnIdle {
                 motion.scaleFactor = 0f
@@ -564,12 +553,10 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         compose.runOnIdle { conversationId.value = TITLE_CHAT_A }
         val afterPromotion = checkNotNull(compose.runOnIdle { activeToken })
         assertSame(beforePromotion, afterPromotion)
-
         compose.runWithManualClock {
             compose.runOnIdle { sharing.value = true }
             val blended = transitionFrame("chrome") { it.blue in 0.05f..0.95f }.center()
             assertTrue("Expected blended share frame, saw $blended", blended.red > blended.green)
-
             compose.runOnIdle {
                 slotKey.value = "slot-2"
                 conversationId.value = "22222222-2222-4222-8222-222222222222"
@@ -664,7 +651,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
 
     private fun transitionFrame(tag: String, expected: (Color) -> Boolean): PixelMap {
         val samples = mutableListOf<Color>()
-        repeat(12) {
+        repeat(24) {
             advanceFrame()
             val frame = pixels(tag)
             val color = frame.center()

@@ -8,13 +8,11 @@
     <string name="conversation_browser_allow_failed">Impossibile consentire l’accesso al browser cloud.</string>
     <string name="conversation_browser_allowed">Accesso al browser cloud consentito</string>
     <string name="conversation_browser_session_title">Browser cloud</string>
-    <string name="conversation_browser_session_live">Attivo</string>
     <string name="conversation_browser_session_stopped">Arrestato</string>
     <string name="conversation_browser_session_authorization">Autorizzazione richiesta</string>
     <string name="conversation_browser_session_read_failed">Impossibile caricare i dettagli del browser.</string>
     <string name="conversation_browser_session_loading">Caricamento dei dettagli del browser…</string>
     <string name="browser_input_title">Richiesta di dati del browser</string>
-    <string name="browser_input_enter">Inserisci dati</string>
     <string name="browser_input_apply">Applica dati</string>
     <string name="browser_input_expired">La richiesta di dati del browser è scaduta.</string>
     <string name="browser_input_write_failed">Impossibile aggiornare la richiesta. Riprova.</string>
@@ -45,4 +43,8 @@
     <string name="browser_input_choose_date">Scegli la data</string>
     <string name="browser_input_choose_time">Scegli l’ora</string>
     <string name="browser_input_picker_confirm">Seleziona</string>
+    <string name="browser_input_website">Sito web</string>
+    <string name="browser_input_private_note">I valori vengono inseriti direttamente nel modulo del browser e non vengono mai inviati alla chat.</string>
+    <string name="browser_input_requested">Dati richiesti</string>
+    <string name="conversation_browser_session_open">In diretta · Apri visualizzatore</string>
 </resources>

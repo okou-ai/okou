@@ -10,14 +10,11 @@
     <string name="updates_required_incompatible">इस डिवाइस पर Okou अपडेट नहीं हो सकता</string>
     <string name="updates_newer_android_required">इस अपडेट के लिए Android का नया वर्शन चाहिए।</string>
     <string name="updates_required_incompatible_description">Okou का यह वर्शन अब समर्थित नहीं है। Android अपडेट करें, फिर देखें कि कोई वर्शन उपलब्ध है या नहीं।</string>
-    <string name="updates_required_incompatible_short">अपडेट नहीं हो सकता</string>
     <string name="updates_ready">इंस्टॉलेशन जारी रखें</string>
     <string name="updates_downloading">डाउनलोड हो रहा है · %1$s</string>
     <string name="updates_needed">नया वर्शन उपलब्ध है</string>
     <string name="updates_not_needed">नवीनतम वर्शन</string>
     <string name="updates_status_check_failed">जाँच विफल रही</string>
-    <string name="updates_package_size">पैकेज: %1$s</string>
-    <string name="updates_version">नया वर्शन: %1$s</string>
     <string name="updates_error_check">अपडेट नहीं जाँचे जा सके।</string>
     <string name="updates_error_download">डाउनलोड पूरा नहीं हुआ।</string>
     <string name="updates_error_integrity">पैकेज की पुष्टि नहीं हो सकी।</string>
@@ -33,4 +30,7 @@
     <string name="updates_later">बाद में</string>
     <string name="updates_allow_install">अपडेट इंस्टॉल करने की अनुमति दें</string>
     <string name="updates_permission">इस अपडेट को इंस्टॉल करने के लिए Android को आपकी अनुमति चाहिए। सेटिंग में Okou को ऐप इंस्टॉल करने की अनुमति दें, फिर वापस आएँ।</string>
+    <string name="updates_fact_installed">इंस्टॉल किया गया</string>
+    <string name="updates_fact_available">उपलब्ध</string>
+    <string name="updates_fact_size">आकार</string>
 </resources>

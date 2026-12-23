@@ -1,36 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="for_you">Para ti</string>
-    <string name="for_you_directions">¿Qué quieres hacer?</string>
     <string name="for_you_write">Escribe tu propia indicación</string>
-    <string name="for_you_hide_editor">Cerrar el editor</string>
-    <string name="for_you_feedback">Comentarios</string>
-    <string name="for_you_feedback_title">¿Te ha resultado útil esta sugerencia?</string>
-    <string name="for_you_feedback_done">Ya lo he hecho</string>
-    <string name="for_you_feedback_not_planned">No tengo previsto hacerlo</string>
-    <string name="for_you_feedback_dismiss">Descartar esta sugerencia</string>
-    <string name="for_you_automation_paused">Se ha pausado %1$s</string>
-    <string name="for_you_automation_recovery">Okou intentará reactivar la automatización automáticamente.</string>
-    <string name="for_you_enable">Reactivar</string>
-    <string name="for_you_action_processing">Procesando…</string>
-    <string name="for_you_dismiss_reminder">Descartar este aviso</string>
-    <string name="for_you_previous">Tarjeta anterior</string>
-    <string name="for_you_next">Tarjeta siguiente</string>
-    <string name="for_you_position_description">Tarjeta %1$d de %2$d</string>
-    <string name="for_you_empty">Por ahora no hay novedades</string>
+    <string name="for_you_feedback_title">Dile a Okou por qué. Así mejora lo que viene después.</string>
+    <string name="for_you_feedback_done">Listo</string>
+    <string name="for_you_feedback_not_planned">No lo haré</string>
+    <string name="for_you_feedback_dismiss">Solo descartar</string>
+    <string name="for_you_automation_paused">Automatización en pausa</string>
+    <string name="for_you_automation_recovery">Se programó un intento de recuperación automática.</string>
+    <string name="for_you_enable">Activar</string>
+    <string name="for_you_empty">Todo al día</string>
     <string name="for_you_read_failed">No se pudo cargar Para ti</string>
     <string name="for_you_chat_failed">No se pudo abrir este chat</string>
     <string name="for_you_action_failed">No se pudo completar la acción</string>
     <string name="for_you_pending_action">Vuelve a intentar la acción anterior para confirmar su resultado</string>
     <string name="for_you_automation_enabled">Automatización activada</string>
-    <string name="for_you_empty_detail">Las nuevas sugerencias y noticias de automatización aparecerán aquí.</string>
+    <string name="for_you_empty_detail">Okou traerá aquí lo siguiente cuando haya algo que merezca tu tiempo.</string>
     <string name="for_you_source">Ver origen</string>
     <string name="for_you_source_named">Ver origen · %1$s</string>
     <string name="for_you_note">¿Qué tienes en mente?</string>
     <string name="for_you_later">Más tarde</string>
     <string name="for_you_feedback_less">Menos como esta</string>
     <string name="for_you_loading">Cargando sugerencias</string>
-    <string name="for_you_position">%1$d / %2$d</string>
     <string name="for_you_draft_option">Preparar un borrador en el chat existente</string>
     <string name="for_you_new_option">Enviar a un chat nuevo</string>
     <plurals name="for_you_unread">
@@ -38,14 +29,15 @@
         <item quantity="many">%s tarjetas sin leer</item>
         <item quantity="other">%s tarjetas sin leer</item>
     </plurals>
-    <plurals name="for_you_automation_failures">
-        <item quantity="one">En pausa tras %d fallo consecutivo.</item>
-        <item quantity="many">En pausa tras %d fallos consecutivos.</item>
-        <item quantity="other">En pausa tras %d fallos consecutivos.</item>
-    </plurals>
+    <plurals name="for_you_automation_failures"><item quantity="one">Pausamos esta automatización porque %d ejecución seguida no se completó correctamente. Así tienes tiempo de revisar qué pasó antes de que vuelva a ejecutarse.</item><item quantity="many">Pausamos esta automatización porque %d ejecuciones seguidas no se completaron correctamente. Así tienes tiempo de revisar qué pasó antes de que vuelva a ejecutarse.</item><item quantity="other">Pausamos esta automatización porque %d ejecuciones seguidas no se completaron correctamente. Así tienes tiempo de revisar qué pasó antes de que vuelva a ejecutarse.</item></plurals>
     <string name="for_you_credit_expiry_week">Tus créditos comprados caducan en los próximos 7 días</string>
     <string name="for_you_credit_expiry_last_day">Tus créditos comprados caducan en las próximas 24 horas</string>
     <string name="for_you_credit_expiry_acknowledge">Entendido</string>
     <string name="for_you_credit_expiry_acknowledge_failed">No se pudo confirmar el aviso de caducidad de créditos</string>
     <string name="for_you_credit_expiry_balance">Tu saldo a punto de caducar es de %1$s créditos. Úsalo antes de %2$s.</string>
+    <string name="for_you_subtitle">Lo que Okou eligió para ti</string>
+    <string name="for_you_back_to_chats">Volver a los chats</string>
+    <string name="for_you_dismiss">Descartar</string>
+    <string name="for_you_automation_system">Aviso del sistema</string>
+    <string name="for_you_automation_paused_on">En pausa desde el %1$s</string>
 </resources>

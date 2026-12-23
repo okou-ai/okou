@@ -19,10 +19,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -149,7 +146,6 @@ class AuthenticatedWebActivity : AppCompatActivity() {
                             profileStore = app.authenticatedWebProfileStore,
                             sessionTransfer = app.authenticatedWebSessionTransfer,
                             onClose = ::finish,
-                            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
                             webViewFactory = app::createAuthenticatedWebView,
                         )
                     }

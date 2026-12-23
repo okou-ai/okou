@@ -2,6 +2,8 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.ScopedEntryLifecycleOwner
+import ai.okou.android.designsystem.foundations.OkouLightColors
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
 import android.graphics.Bitmap
@@ -66,7 +68,6 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -91,7 +92,6 @@ class ImageViewerAnimatedTest {
             override val scaleFactor: Float
                 get() = motionScale.floatValue
         }
-
     @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
     @get:Rule val temporary = TemporaryFolder()
 
@@ -287,19 +287,13 @@ class ImageViewerAnimatedTest {
             val sourceFile =
                 pinnedFile("active.gif", AnimatedImageTestFixtures.animatedGif, "active-gif")
             val zoom =
-                setViewerContent(
-                    sourceFile,
-                    "Animated clip",
-                    maxLifecycle = { maxLifecycle.value },
-                )
+                setViewerContent(sourceFile, "Animated clip", maxLifecycle = { maxLifecycle.value })
             val animatable =
                 recorder.awaitPlaying("Expected active animated image to start playing")
             assertTrue(recorder.requests.contains(true))
             assertNull(zoom().subsampling.subsamplingImage)
-
             applyAndIdle { maxLifecycle.value = Lifecycle.State.STARTED }
             assertFalse(animatable.isRunning)
-
             applyAndIdle { maxLifecycle.value = Lifecycle.State.RESUMED }
             assertTrue(animatable.isRunning)
         }
@@ -315,17 +309,14 @@ class ImageViewerAnimatedTest {
                 description = "Animated WebP",
                 animationScale = { viewerScale.floatValue },
             )
-
         recorder.awaitFrameZeroCached(
             "reduced-webp",
             "Expected reduced-motion animated WebP to cache frame 0",
         )
         assertNull(zoom().subsampling.subsamplingImage)
-
         // Enabling viewer scale while normal motion is active starts playback.
         applyAndIdle { viewerScale.floatValue = 1f }
         val animatable = recorder.awaitPlaying("Expected animated playback after enabling scale")
-
         // Flipping system reduced motion stops playback and holds static frame 0.
         applyAndIdle { motionScale.floatValue = 0f }
         awaitCondition(recorder, "Expected animation to stop under system reduced motion") {
@@ -344,7 +335,6 @@ class ImageViewerAnimatedTest {
             val sourceFile =
                 pinnedFile("adjacent.gif", AnimatedImageTestFixtures.animatedGif, cacheKey)
             setViewerContent(sourceFile, "Gallery GIF", active = { active.value })
-
             val (memoryCache, frameZeroKey) =
                 recorder.awaitFrameZeroCached(
                     cacheKey,
@@ -352,7 +342,6 @@ class ImageViewerAnimatedTest {
                 )
             assertNull(memoryCache[MemoryCache.Key(cacheKey, mapOf("viewport" to "320x240"))])
             assertNotNull(memoryCache[frameZeroKey])
-
             applyAndIdle { active.value = true }
             recorder.awaitPlaying("Expected animated playback when page becomes active")
             assertTrue(recorder.requests.contains(true))
@@ -362,7 +351,6 @@ class ImageViewerAnimatedTest {
     fun staticPngDecodesStaticallyAndEnablesZoomSubsampling() = withRecordedDecodes { recorder ->
         val sourceFile = pinnedFile("static.png", AnimatedImageTestFixtures.staticPng, "static-png")
         val zoom = setViewerContent(sourceFile, "Static photo")
-
         awaitCondition(recorder, "Expected static PNG to configure zoom subsampling") {
             zoom().subsampling.subsamplingImage != null
         }
@@ -380,7 +368,6 @@ class ImageViewerAnimatedTest {
                 }
             }
         }
-
         compose.onNodeWithText("GIF").assertDoesNotExist()
         assertUnclippedText("GIF")
     }
@@ -430,18 +417,15 @@ class ImageViewerAnimatedTest {
         val originalBitmap = mutableStateOf<Bitmap?>(null)
         val zoom =
             renderBitmapViewer(thumbnail = thumbnail, fallbackBitmap = { originalBitmap.value })
-
         val expectedRelativeScale = zoom.zoomable.mediumScale / zoom.zoomable.minScale
         val zoomIn = customAction("Zoom in")
         assertFalse(hasCustomAction("Fit image"))
-
         withManualClock {
             compose.runOnIdle { assertTrue(zoomIn.action()) }
             assertFalse(zoom.zoomable.isZoomed)
             stepSnapshot { originalBitmap.value = original }
         }
         compose.waitForIdle()
-
         assertTrue(zoom.zoomable.isZoomed)
         assertEquals(
             expectedRelativeScale,
@@ -461,19 +445,16 @@ class ImageViewerAnimatedTest {
                 width = { viewportWidth.value },
                 height = 240.dp,
             )
-
         val zoomIn = customAction("Zoom in")
         applyAndIdle { assertTrue(zoomIn.action()) }
         assertTrue(zoom.zoomable.isZoomed)
         val fitImage = customAction("Fit image")
-
         withManualClock {
             compose.runOnIdle { assertTrue(fitImage.action()) }
             assertTrue(zoom.zoomable.isZoomed)
             stepSnapshot { viewportWidth.value = 320.dp }
         }
         compose.waitForIdle()
-
         assertFalse(zoom.zoomable.isZoomed)
         assertFalse(hasCustomAction("Fit image"))
         assertTrue(hasCustomAction("Zoom in"))
@@ -483,16 +464,13 @@ class ImageViewerAnimatedTest {
     fun keyPlusZoomsAndKeyZeroFitsReadyImage() = withTestBitmaps {
         val thumbnail = solid(160, 80, Color.BLUE)
         val zoom = renderBitmapViewer(thumbnail = thumbnail)
-
         val image = compose.onNodeWithTag("artifact_image_transform")
         image.assertIsFocused()
         assertTrue(hasCustomAction("Zoom in"))
-
         image.performKeyInput { pressKey(Key.Plus) }
         compose.waitForIdle()
         assertTrue(zoom.zoomable.isZoomed)
         assertTrue(hasCustomAction("Fit image"))
-
         image.performKeyInput { pressKey(Key.Zero) }
         compose.waitForIdle()
         assertFalse(zoom.zoomable.isZoomed)
@@ -563,10 +541,9 @@ class ImageViewerAnimatedTest {
             }
             compose.mainClock.advanceTimeBy(352)
             assertLoading("Loading image…", visible = false)
-            assertPulses()
+            assertShimmers()
             stepSnapshot { open.value = false }
             skeleton.assertDoesNotExist()
-
             setScale(0f)
             stepSnapshot(352) { open.value = true }
             assertLoading("Loading image…", visible = true)
@@ -574,7 +551,7 @@ class ImageViewerAnimatedTest {
         }
 
     @Test
-    fun videoViewerSkeletonPulsesWhenActiveAndStaysStaticWhenAdjacentOrReducedMotion() =
+    fun videoViewerSkeletonShimmersWhenActiveAndStaysStaticWhenAdjacentOrReducedMotion() =
         withMotionSetting("artifact_video_loading_skeleton") {
             val active = mutableStateOf(false)
             compose.setContent {
@@ -596,11 +573,9 @@ class ImageViewerAnimatedTest {
             val label = "Loading video…"
             compose.onNodeWithText(label, useUnmergedTree = true).assertDoesNotExist()
             compose.onNodeWithContentDescription(label).assertDoesNotExist()
-
             stepSnapshot(352) { active.value = true }
             assertLoading(label, visible = false)
-            assertPulses()
-
+            assertShimmers()
             setScale(0f)
             compose.runOnIdle { shadowOf(Looper.getMainLooper()).idle() }
             compose.mainClock.advanceTimeByFrame()
@@ -617,6 +592,7 @@ class ImageViewerAnimatedTest {
     private inner class MotionScope(tag: String) {
         private val resolver = RuntimeEnvironment.getApplication().contentResolver
         val colors = lightColorScheme()
+        private val fill = OkouLightColors.fillHover
         val skeleton = compose.onNodeWithTag(tag)
 
         fun setScale(scale: Float) {
@@ -625,16 +601,20 @@ class ImageViewerAnimatedTest {
 
         fun sampleColor() = skeleton.captureToImage().toPixelMap().let { it[it.width / 2, 4] }
 
-        fun assertPulses() {
-            val firstShade = sampleColor()
-            compose.mainClock.advanceTimeBy(600)
-            assertNotEquals(firstShade, sampleColor())
+        /** The band crosses the skeleton once in every pass of the shared shimmer. */
+        fun assertShimmers() {
+            val shades =
+                List(8) {
+                    compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 8L)
+                    sampleColor()
+                }
+            assertTrue("The skeleton did not change: $shades", shades.toSet().size > 1)
         }
 
         fun assertStatic() {
-            assertEquals(colors.surfaceContainerHigh, sampleColor())
+            assertEquals(fill, sampleColor())
             compose.mainClock.advanceTimeBy(800)
-            assertEquals(colors.surfaceContainerHigh, sampleColor())
+            assertEquals(fill, sampleColor())
         }
     }
 

@@ -1,7 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.artifacts.label
 import ai.okou.android.rememberDestinationResumed
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,6 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import kotlinx.coroutines.flow.first
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.LinkReferenceDefinition
@@ -183,9 +187,10 @@ internal class ReplyMarkdown(
                 requireUrlTerminator = requireUrlTerminator,
                 parseHooks =
                     conversationParseHooks(
-                        actionContext,
-                        // Share already supplies the original message/block key.
-                        if (readOnlyOptions != null) messageId else messageId?.let { "$it/$index" },
+                        actionContext, // A shared snapshot already supplies the original
+                        // message/block key.
+                        if (readOnlyOptions != null && messageId?.contains('/') == true) messageId
+                        else messageId?.let { "$it/$index" },
                         readOnlyOptions,
                         optionsPreviewHooks = SharePreviewHooks,
                         gmailAttachment = gmailAttachment,
@@ -219,7 +224,6 @@ internal class ReplyMarkdown(
         compactReply: Boolean,
         code: ConversationCodeBody?,
         restoreLinkReply: (() -> Unit)?,
-        onHighlightedContainer: Boolean = false,
     ) =
         key(messageId) {
             val blocks = parsed[index]
@@ -230,14 +234,7 @@ internal class ReplyMarkdown(
                     blocks.indexedImages().any { it.first == path }
                 }
             if (layoutCurrent) {
-                RestoreMarkdownFocus(
-                    blocks,
-                    messageId,
-                    artifacts,
-                    links,
-                    code,
-                    restoreLinkReply,
-                )
+                RestoreMarkdownFocus(blocks, messageId, artifacts, links, code, restoreLinkReply)
             }
             val renderedArtifacts =
                 if (layoutCurrent) artifacts else artifacts?.copy(restoreKey = null)
@@ -257,7 +254,7 @@ internal class ReplyMarkdown(
                 compactReply,
                 findImage,
                 code = code,
-                parentHighlighted = whole?.target?.highlighted == true || onHighlightedContainer,
+                parentHighlighted = whole?.target?.highlighted == true,
             )
         }
 }
@@ -385,7 +382,6 @@ internal fun HistoryMarkdown(
         compactReply,
         code,
         restoreLinkReply,
-        onHighlightedContainer,
     )
 }
 
@@ -653,10 +649,7 @@ private fun List<ReplyArtifact>.afterLatestReply(
         }
         endsWithCard = markdown.lastOrNull()?.endsWithVisibleCard(showArtifactCards = true) == true
     }
-    return ReplyArtifactGroup(
-        filterNot { it.identity in latestIdentities },
-        endsWithCard,
-    )
+    return ReplyArtifactGroup(filterNot { it.identity in latestIdentities }, endsWithCard)
 }
 
 internal fun conversationMarkdownForCopy(

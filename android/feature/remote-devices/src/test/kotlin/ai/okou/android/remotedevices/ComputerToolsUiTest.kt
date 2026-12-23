@@ -93,7 +93,7 @@ internal class ComputerToolsUiTest {
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose
-            .onNodeWithText("This device can’t open this type of session.")
+            .onNodeWithText("This computer can’t open this type of session.")
             .assertTextColor(colors.onSurfaceVariant)
         compose.onNodeWithText("Try again").performClick()
         compose.onNodeWithText("42%").assertExists()

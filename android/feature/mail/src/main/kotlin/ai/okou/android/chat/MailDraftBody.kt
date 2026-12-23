@@ -6,6 +6,8 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.mail.R as MailR
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
@@ -23,7 +25,6 @@ import android.text.style.UnderlineSpan
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -31,7 +32,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.MaterialTheme
@@ -391,7 +391,7 @@ fun MailDraftBody(
         CompositionLocalProvider(LocalUriHandler provides uriHandler) {
             val bodyContent: @Composable () -> Unit = {
                 Column {
-                    val style = MaterialTheme.typography.bodyMedium
+                    val style = MaterialTheme.typography.bodyLarge
                     var start = 0
                     for (part in parts) {
                         if (start < part.start)
@@ -506,15 +506,15 @@ private fun MailInlineImageLoading(cacheKey: String) {
 @Composable
 private fun MailInlineImageUnavailable() {
     val interactive = LocalDestinationInteractive.current
-    val shape = RoundedCornerShape(8.dp)
+    val shape = MaterialTheme.shapes.small
+    // iOS `OkouPictureLoading`: the neutral ground, never a tint.
     Box(
         Modifier.fillMaxWidth()
             .heightIn(min = MailInlineImagePlaceholderHeight)
             .testTag("mail_inline_image_unavailable")
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .padding(16.dp),
+            .background(LocalOkouColors.current.fieldFill)
+            .padding(OkouSpace.lg),
         contentAlignment = Alignment.Center,
     ) {
         Text(

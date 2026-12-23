@@ -3,6 +3,7 @@ package ai.okou.android.settings
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsChoiceSheet
+import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsPickerRow
@@ -11,6 +12,7 @@ import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.api.generated.settings.imageToolOptions
 import ai.okou.android.api.generated.settings.publicImageToolOptions
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.feature.settings.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
@@ -18,9 +20,7 @@ import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -36,12 +36,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -64,12 +61,15 @@ fun BuiltInToolsPage(
             onDispose { model?.setForeground(false) }
         }
     }
-    Text(
-        stringResource(R.string.settings_tool_scope, workspace),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    SettingsSection(stringResource(R.string.settings_common_tools)) {
+    SettingsDetailStatus(stringResource(R.string.settings_tool_scope, workspace))
+    // iOS: a switch's explanation is the note under its card, not a line inside the row.
+    SettingsSection(
+        stringResource(R.string.settings_common_tools),
+        footer =
+            stringResource(R.string.settings_tool_web_search_detail) +
+                "\n" +
+                stringResource(R.string.settings_tool_image_generation_detail),
+    ) {
         SettingsGroup {
             ToolSwitch(
                 webSearchTool,
@@ -78,8 +78,36 @@ fun BuiltInToolsPage(
                 state,
                 model,
                 actionsEnabled,
-                supportingText = stringResource(R.string.settings_tool_web_search_detail),
             )
+            SettingsDivider()
+            val generationFocus = remember { FocusRequester() }
+            ToolSwitch(
+                imageGenerationTool,
+                stringResource(R.string.settings_tool_image_generation),
+                R.drawable.okou_ic_add_photo_alternate,
+                state,
+                model,
+                actionsEnabled,
+                modifier = Modifier.focusRequester(generationFocus),
+            )
+            SettingsDivider()
+            ImageModelPicker(
+                state,
+                model,
+                snackbar,
+                onFeedbackInOverlay,
+                actionsEnabled,
+                generationFocus,
+            )
+        }
+        if (state.enabled(imageGenerationTool) == true) {
+            if (state.imageUnavailable) {
+                SettingsDetailStatus(stringResource(R.string.settings_tools_unavailable))
+            } else if (state.imagePlanUnavailable) {
+                SettingsDetailStatus(
+                    stringResource(R.string.settings_tool_image_plan_unavailable),
+                )
+            }
         }
     }
     SettingsSection(stringResource(R.string.settings_data_tools)) {
@@ -102,7 +130,7 @@ fun BuiltInToolsPage(
                     SettingsGroup {
                         families.forEachIndexed { index, family ->
                             key(family.id) {
-                                if (index > 0) HorizontalDivider()
+                                if (index > 0) SettingsDivider()
                                 ToolSwitch(
                                     family.id,
                                     family.title[locale] ?: family.title["en-US"] ?: family.id,
@@ -127,32 +155,8 @@ fun BuiltInToolsPage(
             }
         }
     }
-    SettingsSection(stringResource(R.string.settings_tool_image_generation)) {
-        SettingsGroup {
-            val generationFocus = remember { FocusRequester() }
-            ToolSwitch(
-                imageGenerationTool,
-                stringResource(R.string.settings_tool_image_generation),
-                R.drawable.okou_ic_add_photo_alternate,
-                state,
-                model,
-                actionsEnabled,
-                modifier = Modifier.focusRequester(generationFocus),
-                supportingText = stringResource(R.string.settings_tool_image_generation_detail),
-            )
-            HorizontalDivider()
-            ImageModelPicker(
-                state,
-                model,
-                snackbar,
-                onFeedbackInOverlay,
-                actionsEnabled,
-                generationFocus,
-            )
-        }
-    }
     if ((startupReadFailed || state.preferencesUnavailable) && state.disabled == null)
-        ToolStatus(stringResource(R.string.settings_tools_unavailable))
+        SettingsDetailStatus(stringResource(R.string.settings_tools_unavailable))
 }
 
 private fun familyIcon(id: String): Int =
@@ -213,6 +217,8 @@ private fun ImageModelPicker(
         leading = { SettingsIcon(UiR.drawable.okou_ic_memory) },
         enabled = enabled,
         fallbackFocus = generationFocus,
+        // Title and model name are both long; side by side they wrap in every language.
+        valueBelowTitle = true,
     ) { dismiss ->
         val routeFeedback by rememberUpdatedState(onFeedbackInOverlay)
         DisposableEffect(Unit) {
@@ -235,6 +241,7 @@ private fun ImageModelPicker(
             options.indexOf(selected?.takeIf(state::canChooseImage)),
             { it.id },
             snackbar = snackbar,
+            dividerInset = OkouListDefaults.DividerInsetWithLeading,
         ) { option, position ->
             val canChoose = state.canChooseImage(option)
             val rowModifier =
@@ -273,20 +280,4 @@ private fun ImageModelPicker(
             )
         }
     }
-    if (state.imageUnavailable && imageEnabled)
-        ToolStatus(stringResource(R.string.settings_tools_unavailable))
-    else if (state.imagePlanUnavailable && imageEnabled)
-        ToolStatus(stringResource(R.string.settings_tool_image_plan_unavailable))
-}
-
-@Composable
-private fun ToolStatus(message: String) {
-    Text(
-        message,
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics {
-            liveRegion = LiveRegionMode.Polite
-        },
-        color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodyMedium,
-    )
 }

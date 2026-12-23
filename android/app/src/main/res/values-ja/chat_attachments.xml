@@ -1,19 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_attachments">添付ファイル</string>
-    <string name="chat_attachment_photos">写真と動画</string>
-    <string name="chat_attachment_take_photo">写真を撮る</string>
+    <string name="chat_attachment_photos">すべての写真</string>
     <string name="chat_attachment_camera_unavailable">カメラアプリを開けませんでした</string>
-    <string name="chat_attachment_files">ファイル</string>
+    <string name="chat_attachment_files">ファイルを選択</string>
     <string name="chat_attachment_count">添付ファイル %1$d 件</string>
     <string name="chat_attachment_done">完了</string>
     <string name="chat_attachment_remove">%1$s を削除</string>
     <string name="chat_attachment_uploading">アップロード中 %1$d%%</string>
-    <string name="chat_attachment_waiting">アップロード待ち</string>
+    <string name="chat_attachment_waiting">アップロード待ち…</string>
     <string name="chat_attachment_failed">アップロードに失敗しました</string>
     <string name="chat_attachment_reselect">ファイルを選び直す</string>
     <string name="chat_attachment_too_large">ファイルが 512 MiB を超えています</string>
     <string name="chat_attachment_type_image">画像</string>
     <string name="chat_attachment_type_text">テキスト</string>
     <string name="chat_attachment_preview_unavailable">プレビューを表示できません</string>
+    <string name="chat_attachment_camera">カメラ</string>
+    <string name="chat_attachment_checking">アップロードしたファイルを確認中…</string>
+    <string name="chat_attachment_retry">添付ファイルを再試行</string>
 </resources>

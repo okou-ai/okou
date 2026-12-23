@@ -6,9 +6,10 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveTransitionContent
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
-import ai.okou.android.OkouLinearProgressIndicator
-import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.ShareLinkAccess
@@ -16,37 +17,56 @@ import ai.okou.android.ShareLinkChoice
 import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkPanelActions
 import ai.okou.android.ShareLinkScopeChoices
-import ai.okou.android.ShareLinkTextInset
 import ai.okou.android.WithButtonFocusOutline
+import ai.okou.android.WorkspaceMenu
+import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouActionRow
+import ai.okou.android.designsystem.components.listsandrows.OkouGroupedItem
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouAvatarSize
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.shareLinkScopeLabel
+import ai.okou.android.state.rememberCopiedShareLink
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -58,21 +78,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.ensureActive
 
@@ -86,53 +111,115 @@ internal fun ConversationShareSelectAll(visit: ConversationShareVisit) {
                 if (all) R.string.conversation_share_clear else R.string.conversation_share_all,
             ),
         onClick = visit::toggleAll,
-        enabled = state.rows.isNotEmpty() && state.progress == null && state.panel == null,
+        enabled = state.rows.isNotEmpty() && state.canChoose,
         treatment = OkouActionTreatment.Text,
     )
 }
 
+/**
+ * iOS `ChatSharingRow`: the message as it stands in the chat, with a selection mark where the
+ * avatar was. The whole row is one checkbox, so nothing inside it can be opened while choosing.
+ */
 @Composable
 internal fun ConversationShareChoice(
     message: HistoryMessage,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    entry: ConversationMessage = ConversationMessage(message),
+    artifactActions: ChatArtifactActions? = null,
     optionsText: OptionsText? = null,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val shape = MaterialTheme.shapes.medium
-    WithButtonFocusOutline(if (selected) colors.onSecondaryContainer else colors.onSurface) {
-        Surface(
-            modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .heightIn(min = 48.dp)
-                .toggleable(
-                    value = selected,
-                    interactionSource = null,
-                    indication = ripple(focusRingShape = shape),
-                    role = Role.Checkbox,
-                    onValueChange = { onClick() },
-                )
-                .testTag("conversation_share_choice_${message.id}"),
-            color = if (selected) colors.secondaryContainer else colors.background,
-            contentColor = if (selected) colors.onSecondaryContainer else colors.onBackground,
-            shape = shape,
-        ) {
-            Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Checkbox(checked = selected, onCheckedChange = null)
-                ConversationShareMessage(
-                    message,
-                    Modifier.weight(1f),
-                    selected = selected,
-                    optionsText = optionsText,
-                )
-            }
+    val okou = LocalOkouColors.current
+    val shape = RoundedCornerShape(OkouRadius.chat)
+    val speaker =
+        stringResource(
+            if (message.role == HistoryRole.User) R.string.conversation_find_you
+            else UiR.string.app_name,
+        )
+    val description =
+        remember(message, speaker) {
+            (listOf(speaker) +
+                    message.blocks.mapNotNull { block ->
+                        block.text.ifBlank { block.title }?.takeIf(String::isNotBlank)
+                    })
+                .joinToString("\n")
         }
+    Box(modifier.fillMaxWidth().padding(bottom = OkouSpace.sm)) {
+        // The selected ground reaches past the message, so the text keeps the page's margin.
+        if (selected)
+            Box(
+                Modifier.matchParentSize()
+                    .extendBy(OkouSpace.sm)
+                    .background(okou.fillSelected, shape),
+            )
+        Box(
+            Modifier.fillMaxWidth()
+                .heightIn(min = OkouControl.minimumTarget)
+                .focusProperties { canFocus = false }
+                .clearAndSetSemantics {},
+        ) {
+            ConversationMessageRow(
+                entry,
+                artifactActions = artifactActions,
+                optionsText = optionsText,
+                avatarInset = OkouAvatarSize.message + OkouSpace.sm,
+            )
+        }
+        Box(Modifier.size(OkouAvatarSize.message), contentAlignment = Alignment.Center) {
+            ConversationShareMark(selected)
+        }
+        WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
+            Box(
+                Modifier.matchParentSize()
+                    .clip(shape)
+                    .toggleable(
+                        value = selected,
+                        interactionSource = null,
+                        indication = ripple(focusRingShape = shape),
+                        enabled = enabled,
+                        role = Role.Checkbox,
+                        onValueChange = { onClick() },
+                    )
+                    .semantics { contentDescription = description }
+                    .testTag("conversation_share_choice_${message.id}"),
+            )
+        }
+    }
+}
+
+/** Draws past the measured bounds by [space] on every side. */
+private fun Modifier.extendBy(space: Dp): Modifier = layout { measurable, constraints ->
+    val extra = space.roundToPx()
+    val placeable = measurable.measure(constraints.offset(extra * 2, extra * 2))
+    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-extra, -extra) }
+}
+
+/** iOS `OkouSelectionIndicator`: a round mark, amber with an ink check once selected. */
+@Composable
+private fun ConversationShareMark(selected: Boolean) {
+    val okou = LocalOkouColors.current
+    Box(
+        Modifier.size(OkouControl.selectionMark)
+            .background(
+                if (selected) okou.primaryAction else MaterialTheme.colorScheme.background,
+                CircleShape,
+            )
+            .border(
+                OkouSpace.hairline,
+                if (selected) okou.primaryAction else okou.tokens.controlBorder,
+                CircleShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected)
+            Icon(
+                painterResource(UiR.drawable.okou_ic_check),
+                null,
+                Modifier.size(OkouIconSize.badge),
+                tint = okou.onPrimaryAction,
+            )
     }
 }
 
@@ -140,15 +227,14 @@ internal fun ConversationShareChoice(
 internal fun ConversationShareMessage(
     message: HistoryMessage,
     modifier: Modifier = Modifier,
-    selected: Boolean = false,
     sharedNames: Map<String, String> = emptyMap(),
     optionsText: OptionsText? = null,
     htmlPreviewEnabled: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
-    val mutedForeground = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
-    val quoteBorderColor = if (selected) colors.onSecondaryContainer else colors.outlineVariant
+    val foreground = colors.onSurface
+    val mutedForeground = colors.onSurfaceVariant
+    val quoteBorderColor = colors.outlineVariant
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             stringResource(
@@ -214,7 +300,6 @@ internal fun ConversationShareMessage(
                                 readOnlyLabels = true,
                                 readOnlyOptions = optionsText,
                                 readOnlyHtmlPreview = htmlPreviewEnabled,
-                                onHighlightedContainer = selected,
                             )
                         } else {
                             Text(
@@ -252,6 +337,10 @@ internal fun ConversationShareMessage(
     }
 }
 
+/**
+ * iOS `ChatSharingFooter`: who can open the link and the button that makes it, on the selection
+ * itself. The created link opens over it.
+ */
 @Composable
 internal fun ConversationShareActions(
     visit: ConversationShareVisit,
@@ -260,68 +349,114 @@ internal fun ConversationShareActions(
     onDone: () -> Unit,
 ) {
     val state = visit.state.collectAsStateWithLifecycle().value
-    val inputMode = LocalInputModeManager.current
-    val previewFocus = remember { FocusRequester() }
-    var previewFocused by remember { mutableStateOf(false) }
-    var restorePreviewFocus by remember { mutableStateOf(false) }
-    LaunchedWhenInteractive(state.panel, restorePreviewFocus) {
-        if (state.panel == null && restorePreviewFocus) {
-            restorePreviewFocus = false
-            previewFocus.requestFocus()
-        }
-    }
-    Column(Modifier.widthIn(max = ConversationContentMaxWidth).fillMaxWidth()) {
-        HorizontalDivider()
-        if (state.progress == ConversationShareProgress.Preparing) {
-            OkouLinearProgressIndicator(
-                Modifier.fillMaxWidth().height(4.dp).semantics {
-                    liveRegion = LiveRegionMode.Polite
-                },
-            )
-        }
-        if (state.panel == null) {
-            val issue =
-                state.problem?.label()
-                    ?: R.string.conversation_share_empty.takeIf {
-                        state.rows.isEmpty() && state.progress == null
-                    }
-            issue?.let {
-                Text(
-                    stringResource(it),
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).semantics {
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+    val creating =
+        state.panel == null &&
+            (state.progress == ConversationShareProgress.Creating ||
+                state.progress == ConversationShareProgress.Checking)
+    val note =
+        state.problem?.label()
+            ?: when {
+                state.rows.isEmpty() && state.progress == null -> R.string.conversation_share_empty
+                else -> R.string.conversation_share_only_selected
             }
-        }
+    Column(
+        Modifier.widthIn(max = ConversationContentMaxWidth)
+            .fillMaxWidth()
+            .padding(horizontal = OkouSpace.lg, vertical = OkouSpace.sm),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+    ) {
+        Text(
+            stringResource(note),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.labelMedium,
+            color =
+                if (state.problem != null && !state.outcomeUnconfirmed)
+                    MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
         ) {
-            Text(
-                stringResource(R.string.conversation_share_selected, state.selected.size),
-                Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.bodyMedium,
+            ConversationShareAudienceMenu(
+                state.audience,
+                enabled = state.canSelectAudience,
+                visit::selectAudience,
+                Modifier.weight(1f),
             )
             OkouActionButton(
-                label = stringResource(R.string.conversation_share_preview),
-                onClick = {
-                    restorePreviewFocus =
-                        previewFocused && inputMode.inputMode == InputMode.Keyboard
-                    visit.review()
-                },
-                modifier =
-                    Modifier.focusRequester(previewFocus)
-                        .onFocusChanged { previewFocused = it.isFocused }
-                        .testTag("conversation_share_preview"),
-                enabled = state.selected.isNotEmpty() && state.progress == null,
+                label =
+                    stringResource(
+                        when {
+                            creating -> R.string.conversation_share_creating
+                            state.outcomeUnconfirmed -> R.string.conversation_share_create
+                            else -> R.string.conversation_share_action
+                        },
+                    ),
+                onClick = visit::create,
+                modifier = Modifier.testTag("conversation_share_create"),
+                enabled = state.canCreate,
+                pending = creating,
             )
         }
     }
     ConversationShareSheet(visit, workspaceName, chatFormsEnabled, onDone)
 }
+
+@Composable
+private fun ConversationShareAudienceMenu(
+    audience: ConversationShareVisibilityAudience,
+    enabled: Boolean,
+    select: (ConversationShareVisibilityAudience) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        OkouActionButton(
+            label = stringResource(audience.label()),
+            onClick = { open = true },
+            modifier = Modifier.testTag("conversation_share_audience"),
+            enabled = enabled,
+            treatment = OkouActionTreatment.Text,
+            contentPadding = PaddingValues(),
+            leadingIcon = {
+                Icon(painterResource(audience.icon()), null, Modifier.size(OkouIconSize.inline))
+            },
+        )
+        WorkspaceMenu(
+            open && enabled,
+            ConversationShareVisibilityAudience.entries.reversed().map { choice ->
+                WorkspaceMenuItem(
+                    stringResource(choice.label()),
+                    choice.icon(),
+                    selected = choice == audience,
+                ) {
+                    open = false
+                    select(choice)
+                }
+            },
+            close = { open = false },
+            alignment = Alignment.Start,
+        )
+    }
+}
+
+@StringRes
+private fun ConversationShareVisibilityAudience.label() =
+    when (this) {
+        ConversationShareVisibilityAudience.PRIVATE -> UiR.string.okou_access_only_me
+        ConversationShareVisibilityAudience.ORGANIZATION -> R.string.conversation_share_workspace
+        ConversationShareVisibilityAudience.PUBLIC -> UiR.string.okou_link_public
+    }
+
+@DrawableRes
+private fun ConversationShareVisibilityAudience.icon() =
+    when (this) {
+        ConversationShareVisibilityAudience.PRIVATE -> UiR.drawable.okou_ic_lock
+        ConversationShareVisibilityAudience.ORGANIZATION -> UiR.drawable.okou_ic_group
+        ConversationShareVisibilityAudience.PUBLIC -> UiR.drawable.okou_ic_language
+    }
 
 @Composable
 internal fun ConversationShareChrome(
@@ -340,9 +475,9 @@ internal fun ConversationShareChrome(
         }
     LiveTransitionContent(
         transition,
-        enterMillis = OkouMotion.Short3,
+        enterMillis = OkouMotion.pressMillis,
         enterDelayMillis = 0,
-        exitMillis = OkouMotion.Short3,
+        exitMillis = OkouMotion.pressMillis,
         contentAlignment = alignment,
         fillMaxSize = false,
         content = content,
@@ -380,6 +515,7 @@ internal fun ConversationShareSheet(
             onDone
         else visit::backFromPanel
     val back = if (panel == ConversationSharePanel.Access) visit::backFromPanel else null
+    var copiedLink by rememberCopiedShareLink()
     var linkNotice by remember(panel, state.link?.id) { mutableStateOf<ShareLinkNotice?>(null) }
     val actionLabels =
         when (panel) {
@@ -413,10 +549,7 @@ internal fun ConversationShareSheet(
                     UiR.string.okou_link_unavailable,
                 )
             ConversationSharePanel.Access ->
-                listOf(
-                    UiR.string.okou_link_save_failed,
-                    R.string.conversation_share_access_changed,
-                )
+                listOf(UiR.string.okou_link_save_failed, R.string.conversation_share_access_changed)
         }
     val label =
         when {
@@ -439,7 +572,7 @@ internal fun ConversationShareSheet(
                     ConversationSharePanel.Review -> R.string.conversation_share_preview
                     ConversationSharePanel.Link ->
                         if (state.link != null) R.string.conversation_share_link_ready
-                        else R.string.conversation_share_title
+                        else R.string.conversation_share_chat
                     ConversationSharePanel.Access -> UiR.string.okou_manage_access
                 },
             ),
@@ -517,27 +650,28 @@ internal fun ConversationShareSheet(
                     ) {
                         item { scopeChoices() }
                         item {
-                            HorizontalDivider()
                             ShareLinkNote(
                                 stringResource(R.string.conversation_share_snapshot_hint),
                                 Modifier.padding(vertical = 8.dp),
                             )
                         }
-                        items(selected, key = { it.message.id }) { row ->
-                            CompositionLocalProvider(
-                                LocalMarkdownTimeFormat provides markdownTimeFormat,
-                                LocalHtmlViewport provides htmlViewport,
-                            ) {
-                                ConversationShareMessage(
-                                    row.message,
-                                    Modifier.fillMaxWidth()
-                                        .padding(horizontal = ShareLinkTextInset, vertical = 8.dp),
-                                    sharedNames = sharedNames,
-                                    optionsText = optionsText,
-                                    htmlPreviewEnabled = htmlViewport != null,
-                                )
+                        itemsIndexed(selected, key = { _, it -> it.message.id }) { index, row ->
+                            OkouGroupedItem(index, selected.size) {
+                                CompositionLocalProvider(
+                                    LocalMarkdownTimeFormat provides markdownTimeFormat,
+                                    LocalHtmlViewport provides htmlViewport,
+                                ) {
+                                    ConversationShareMessage(
+                                        row.message,
+                                        Modifier.fillMaxWidth()
+                                            .padding(horizontal = OkouSpace.lg)
+                                            .padding(vertical = OkouSpace.md),
+                                        sharedNames = sharedNames,
+                                        optionsText = optionsText,
+                                        htmlPreviewEnabled = htmlViewport != null,
+                                    )
+                                }
                             }
-                            HorizontalDivider()
                         }
                     }
                 }
@@ -552,8 +686,12 @@ internal fun ConversationShareSheet(
                         ConversationShareResult(
                             link,
                             workspaceName,
+                            copyOnOpen = copiedLink != link.id,
                             visit::manageAccess,
-                            showNotice = { linkNotice = it },
+                            showNotice = {
+                                copiedLink = link.id
+                                linkNotice = it
+                            },
                         )
                     }
                 }
@@ -620,6 +758,7 @@ private data class ShareLinkNotice(@param:StringRes val message: Int, val isErro
 private fun ConversationShareResult(
     link: ConversationShareLink,
     workspaceName: String?,
+    copyOnOpen: Boolean,
     manage: () -> Unit,
     showNotice: (ShareLinkNotice?) -> Unit,
 ) {
@@ -629,82 +768,83 @@ private fun ConversationShareResult(
     val copyJob = remember { LatestCopyJob() }
     val reportNotice by rememberUpdatedState(showNotice)
     val url = remember(link.id) { conversationShareUrl(link.id).toString() }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ShareLinkAccess(link.scopeLabel(workspaceName), link.accessConfirmed)
-        if (link.accessConfirmed) {
-            ConfirmedShareLink(url)
-            if (link.audience == ConversationShareVisibilityAudience.PRIVATE) {
-                ShareLinkNote(stringResource(R.string.conversation_share_private_hint))
-            }
-            OkouActionButton(
-                label = stringResource(UiR.string.okou_copy_link),
-                onClick = {
-                    copyJob.launch(scope) {
-                        val notice =
-                            clipboard.copyPlainTextWithFeedback(
-                                url,
-                                UiR.string.okou_link_copied,
-                                UiR.string.okou_link_copy_failed,
-                            )
-                        ensureActive()
-                        reportNotice(notice?.let { ShareLinkNotice(it.message, it.isError) })
-                    }
-                },
-                treatment = OkouActionTreatment.Text,
-            )
-            if (link.audience != ConversationShareVisibilityAudience.PRIVATE)
-                OkouActionButton(
-                    label = stringResource(UiR.string.okou_share_link),
-                    onClick = {
-                        copyJob.cancel()
-                        val intent =
-                            Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, url)
-                            }
-                        val handoffFailed =
-                            try {
-                                context.startActivity(Intent.createChooser(intent, null))
-                                false
-                            } catch (_: ActivityNotFoundException) {
-                                true
-                            } catch (_: SecurityException) {
-                                true
-                            }
-                        reportNotice(
-                            if (handoffFailed) {
-                                ShareLinkNotice(
-                                    UiR.string.okou_link_handoff_failed,
-                                    isError = true,
-                                )
-                            } else null,
-                        )
-                    },
-                    treatment = OkouActionTreatment.Text,
+    fun copy() {
+        copyJob.launch(scope) {
+            val notice =
+                clipboard.copyPlainTextWithFeedback(
+                    url,
+                    UiR.string.okou_link_copied,
+                    UiR.string.okou_link_copy_failed,
                 )
+            ensureActive()
+            reportNotice(notice?.let { ShareLinkNotice(it.message, it.isError) })
         }
-        OkouActionButton(
-            label = stringResource(UiR.string.okou_manage_access),
-            onClick = {
-                copyJob.cancel()
-                manage()
-            },
-            treatment = OkouActionTreatment.Text,
-        )
+    }
+    // iOS puts a new link on the clipboard as soon as it exists.
+    LaunchedEffect(link.id, copyOnOpen) { if (copyOnOpen) copy() }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OkouSpace.md)) {
+        if (link.accessConfirmed) ConfirmedShareLink(url)
+        else ShareLinkAccess(link.scopeLabel(workspaceName), confirmed = false)
+        SettingsGroup {
+            SettingsRow(
+                stringResource(R.string.conversation_share_who_can_view),
+                leading = null,
+                value = link.scopeLabel(workspaceName).takeIf { link.accessConfirmed },
+                onClick = {
+                    copyJob.cancel()
+                    manage()
+                },
+                modifier = Modifier.testTag("conversation_share_access"),
+            )
+            if (link.accessConfirmed) {
+                SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                OkouActionRow(
+                    stringResource(UiR.string.okou_copy_link),
+                    UiR.drawable.okou_ic_content_copy,
+                    onClick = ::copy,
+                )
+                if (link.audience != ConversationShareVisibilityAudience.PRIVATE) {
+                    SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                    OkouActionRow(
+                        stringResource(UiR.string.okou_share_link),
+                        UiR.drawable.okou_ic_share,
+                        onClick = {
+                            copyJob.cancel()
+                            val intent =
+                                Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, url)
+                                }
+                            val handoffFailed =
+                                try {
+                                    context.startActivity(Intent.createChooser(intent, null))
+                                    false
+                                } catch (_: ActivityNotFoundException) {
+                                    true
+                                } catch (_: SecurityException) {
+                                    true
+                                }
+                            reportNotice(
+                                if (handoffFailed) {
+                                    ShareLinkNotice(
+                                        UiR.string.okou_link_handoff_failed,
+                                        isError = true,
+                                    )
+                                } else null,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+        ShareLinkNote(stringResource(R.string.conversation_share_snapshot_hint))
     }
 }
 
 @Composable
 private fun ConversationShareLink.scopeLabel(workspaceName: String?): String {
-    val label =
-        when (audience) {
-            ConversationShareVisibilityAudience.PRIVATE -> UiR.string.okou_access_only_me
-            ConversationShareVisibilityAudience.ORGANIZATION ->
-                R.string.conversation_share_workspace
-            ConversationShareVisibilityAudience.PUBLIC -> UiR.string.okou_link_public
-        }
     return shareLinkScopeLabel(
-        label,
+        audience.label(),
         workspaceName.takeIf { audience == ConversationShareVisibilityAudience.ORGANIZATION },
     )
 }

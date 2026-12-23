@@ -520,7 +520,7 @@ class RealtimeRoutingTest {
                 updates.foreground(true)
                 model.uiState.first {
                     it.threads.any { row -> row.title == "External title" } &&
-                        it.indicatorsRetryProgressVisible
+                        it.indicatorsPhase != ChatReadPhase.Ready
                 }
                 assertEquals(HistoryPhase.Loading, history.uiState.value.phase)
                 api.events = { request ->
@@ -555,10 +555,9 @@ class RealtimeRoutingTest {
                             } == true
                     }
                 assertEquals(1, confirmed.transcript!!.messages.count { it.id == added })
-                assertTrue(model.uiState.value.indicatorsRetryProgressVisible)
+                assertNotEquals(ChatReadPhase.Ready, model.uiState.value.indicatorsPhase)
                 api.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
                 model.uiState.first { it.indicatorsPhase == ChatReadPhase.Ready }
-                assertFalse(model.uiState.value.indicatorsRetryProgressVisible)
             }
         }
 }

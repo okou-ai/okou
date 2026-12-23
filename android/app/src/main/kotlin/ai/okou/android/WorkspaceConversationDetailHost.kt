@@ -15,10 +15,10 @@ import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatDraftPreviewViewer
 import ai.okou.android.chat.ChatDraftPreviewVisit
 import ai.okou.android.chat.ChatModelPickerState
-import ai.okou.android.chat.ChatModelSubtitle
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeVisit
+import ai.okou.android.chat.ConversationComposerLink
 import ai.okou.android.chat.ConversationContent
 import ai.okou.android.chat.ConversationContentMaxWidth
 import ai.okou.android.chat.ConversationFailureCard
@@ -27,6 +27,8 @@ import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.ConversationModelControls
+import ai.okou.android.chat.ConversationPageInset
+import ai.okou.android.chat.ConversationProjectSubtitle
 import ai.okou.android.chat.ConversationQueueButton
 import ai.okou.android.chat.ConversationRoute
 import ai.okou.android.chat.ConversationShareActions
@@ -34,44 +36,59 @@ import ai.okou.android.chat.ConversationShareChrome
 import ai.okou.android.chat.ConversationShareSelectAll
 import ai.okou.android.chat.ConversationShareSheet
 import ai.okou.android.chat.ConversationShareVisit
+import ai.okou.android.chat.ConversationStopNotice
 import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationToolbarActionsButton
+import ai.okou.android.chat.ConversationTopEdge
 import ai.okou.android.chat.ConversationUiState as HistoryConversationUiState
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.LocalConversationComposerLink
+import ai.okou.android.chat.LocalSendMotion
 import ai.okou.android.chat.NewConversationWelcome
+import ai.okou.android.chat.SendFlightOverlay
+import ai.okou.android.chat.SendMotion
 import ai.okou.android.chat.WorkspaceRenameTarget
-import ai.okou.android.chat.chatModelSelector
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.conversationAttachmentPickerAction
 import ai.okou.android.chat.rememberChatModelPicker
 import ai.okou.android.chat.rememberConversationQueueCount
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.foryou.ForYouDirectionMinHeight
 import ai.okou.android.foryou.ForYouModel
+import ai.okou.android.foryou.ForYouScene
 import ai.okou.android.foryou.ForYouScreen
+import ai.okou.android.foryou.ForYouSubtitle
+import ai.okou.android.foryou.forYouBarGround
+import ai.okou.android.foryou.rememberForYouScene
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.rememberConversationQueueFlag
 import ai.okou.android.workflows.ChatAutomationsPage
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
@@ -88,10 +105,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -101,7 +120,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 internal data class WorkspaceDetailBarMetrics(
     val projectSubtitle: String?,
     val modelPicker: ChatModelPickerState?,
-    val barModel: ChatModelPickerState?,
     val conversationTitleStyle: TextStyle,
     val appBarHeight: Dp,
     val compactForYouEditor: Boolean,
@@ -155,19 +173,14 @@ internal fun rememberWorkspaceDetailBarMetrics(
             session.newTarget,
             models.composerInput,
         )
-    val barModel = modelPicker?.takeIf {
-        target != WorkspaceTarget.ForYou &&
-            state.workspaceReady &&
-            it.visible &&
-            it.selectionKnown &&
-            (session.newTarget != null || session.pendingNewChat == null)
-    }
     val baseConversationTitleStyle = MaterialTheme.typography.titleMedium
+    // iOS Headline (17 semibold), the role of a bar's inline title.
     val conversationTitleStyle =
         remember(baseConversationTitleStyle) {
             baseConversationTitleStyle.copy(
-                fontSize = 18.sp,
-                lineHeight = 24.sp,
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.sp,
             )
         }
@@ -177,18 +190,18 @@ internal fun rememberWorkspaceDetailBarMetrics(
         } else {
             MaterialTheme.typography.titleLarge.lineHeight
         }
-    val subtitleLineHeight = MaterialTheme.typography.labelMedium.lineHeight
+    val subtitleLineHeight = MaterialTheme.typography.bodySmall.lineHeight
     val appBarHeight =
         with(LocalDensity.current) {
             val textHeight =
-                if (session.shareVisit != null || (projectSubtitle == null && barModel == null)) {
+                if (session.shareVisit == null && target == WorkspaceTarget.ForYou) {
+                    titleLineHeight.toDp() + OkouSpace.two + subtitleLineHeight.toDp()
+                } else if (session.shareVisit != null || projectSubtitle == null) {
                     titleLineHeight.toDp()
                 } else {
                     titleLineHeight.toDp() + subtitleLineHeight.toDp()
                 }
-            val selectorPadding =
-                if (session.shareVisit == null && barModel != null) DetailTitleGap * 2 else 0.dp
-            maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + selectorPadding + 16.dp)
+            maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + 16.dp)
         }
     val compactForYouEditor =
         if (state.forYouVisible && WindowInsets.isImeVisible) {
@@ -211,7 +224,6 @@ internal fun rememberWorkspaceDetailBarMetrics(
     return WorkspaceDetailBarMetrics(
         projectSubtitle = projectSubtitle,
         modelPicker = modelPicker,
-        barModel = barModel,
         conversationTitleStyle = conversationTitleStyle,
         appBarHeight = appBarHeight,
         compactForYouEditor = compactForYouEditor,
@@ -300,7 +312,6 @@ internal fun rememberWorkspaceQueueState(
 
 internal data class WorkspaceDetailChromeSnapshot(
     val title: String,
-    val barModel: ChatModelPickerState?,
     val projectSubtitle: String?,
     val queueCount: Int,
     val hasToolbarActions: Boolean,
@@ -489,12 +500,29 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
     }
 }
 
+/** The bar's side inset; For You's is iOS `ForYouHeader`'s. */
+private fun detailBarInset(conversation: Boolean, forYou: Boolean): Dp =
+    when {
+        conversation -> ConversationPageInset
+        forYou -> OkouSpace.lg
+        else -> OkouSpace.md
+    }
+
+/** The space between Back and the title; For You's is iOS `ForYouHeader`'s. */
+private fun detailBarTitleGap(conversation: Boolean, forYou: Boolean): Dp =
+    when {
+        conversation -> OkouSpace.md
+        forYou -> OkouSpace.ten
+        else -> DetailTitleGap
+    }
+
 @Composable
 internal fun WorkspaceDetailBarHost(
     transitionKey: Any,
     findMatch: Boolean,
     state: WorkspaceState,
     frame: WorkspaceFrameSnapshot,
+    forYouScene: ForYouScene? = null,
 ) {
     val session = frame.session
     val detailBarMetrics = frame.detailBarMetrics
@@ -522,19 +550,21 @@ internal fun WorkspaceDetailBarHost(
     ) { sharing ->
         val visit = retainLivePageContent(shareVisit != null, shareVisit)
         val conversationTitle = !sharing && target != WorkspaceTarget.ForYou
-        val titleModel = detailBarMetrics.barModel.takeUnless { sharing }
+        val showsForYou = !sharing && target == WorkspaceTarget.ForYou
         WorkspaceDetailTopBar(
             title =
-                if (sharing) stringResource(R.string.conversation_share_title)
+                if (sharing)
+                    stringResource(
+                        R.string.conversation_share_selected,
+                        visit?.state?.collectAsStateWithLifecycle()?.value?.selected?.size ?: 0,
+                    )
                 else detailTitle(target, frame.thread, session.wideWelcome),
             titleTransitionKey =
                 transitionKey.takeUnless { sharing || target == WorkspaceTarget.ForYou },
-            titleActionModifier =
-                titleModel?.let {
-                    Modifier.chatModelSelector(it) { session.openModelDirectly = true }
-                },
             subtitle = {
-                if (!sharing) ChatModelSubtitle(titleModel, detailBarMetrics.projectSubtitle)
+                if (forYouScene != null && !sharing) ForYouSubtitle()
+                else if (!sharing)
+                    detailBarMetrics.projectSubtitle?.let { ConversationProjectSubtitle(it) }
             },
             titleStyle =
                 if (conversationTitle) detailBarMetrics.conversationTitleStyle
@@ -558,8 +588,18 @@ internal fun WorkspaceDetailBarHost(
             backIcon = if (sharing) UiR.drawable.okou_ic_close else UiR.drawable.okou_ic_arrow_back,
             backModifier =
                 if (sharing) Modifier.focusRequester(chrome.shareCloseFocus) else Modifier,
-            horizontalInset = if (conversationTitle && frame.windowWidthDp < 360) 8.dp else 12.dp,
+            horizontalInset = detailBarInset(conversationTitle, forYou = showsForYou),
+            titleGap = detailBarTitleGap(conversationTitle, forYou = showsForYou),
             noBackTitleStartInset = if (frame.listWidth == 344) 40.dp else 32.dp,
+            showDivider = sharing,
+            floatingBack = !sharing,
+            modifier =
+                if (forYouScene != null && !sharing) Modifier.forYouBarGround(forYouScene)
+                else Modifier,
+            containerColor =
+                if (forYouScene != null && !sharing) Color.Transparent
+                else MaterialTheme.colorScheme.background,
+            windowInsets = PageBarInsets,
             actions =
                 if (sharing) ({ if (visit != null) ConversationShareSelectAll(visit) })
                 else ({ WorkspaceDetailActionsHost(state, frame) }),
@@ -783,7 +823,7 @@ internal fun WorkspaceConversationSubpageHost(
         }
         is WorkspaceDetailPage.Find -> {
             val visit = page.visit
-            Box(Modifier.fillMaxSize().imePadding()) {
+            Box(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
                 ConversationFind(
                     visit,
                     htmlPreviewEnabled = models.htmlPreviewEnabled,
@@ -862,7 +902,6 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
         if (currentMain) {
             WorkspaceDetailChromeSnapshot(
                 title = detailTitle(target, frame.thread, session.wideWelcome),
-                barModel = detailBarMetrics.barModel.takeIf { liveBarActive },
                 projectSubtitle = detailBarMetrics.projectSubtitle.takeIf { liveBarActive },
                 queueCount = if (liveBarActive) queue.countState?.value ?: 0 else 0,
                 hasToolbarActions = liveBarActive && session.actionableThread != null,
@@ -875,21 +914,24 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             ?: rememberUnderlayChromeSnapshot(
                 pageTarget = page.target,
                 pageThread = pageThread,
-                pageDraft = pageDraft,
                 frame = frame,
             )
-    if (
+    // For You's page and its bar are drawn on one ground and move on one progress.
+    val forYouScene =
+        if (page.target == WorkspaceTarget.ForYou) rememberForYouScene(models.forYouState) else null
+    val showsBar =
         (page.target != WorkspaceTarget.List || session.wideWelcome) &&
             !(page.target == WorkspaceTarget.ForYou && detailBarMetrics.compactForYouEditor)
-    ) {
+    if (showsBar) {
         if (currentMain) {
-            WorkspaceDetailBarHost(route.key, page.findMatch, state, frame)
+            WorkspaceDetailBarHost(route.key, page.findMatch, state, frame, forYouScene)
         } else {
             WorkspaceDetailTopBar(
                 title = pageChrome.title,
-                titleActionModifier =
-                    pageChrome.barModel?.let { Modifier.chatModelSelector(it) {} },
-                subtitle = { ChatModelSubtitle(pageChrome.barModel, pageChrome.projectSubtitle) },
+                subtitle = {
+                    if (forYouScene != null) ForYouSubtitle()
+                    else pageChrome.projectSubtitle?.let { ConversationProjectSubtitle(it) }
+                },
                 titleStyle =
                     if (pageConversationTitle) detailBarMetrics.conversationTitleStyle
                     else MaterialTheme.typography.titleLarge,
@@ -898,8 +940,15 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                     else null,
                 backLabel = stringResource(pageBackLabel),
                 horizontalInset =
-                    if (pageConversationTitle && frame.windowWidthDp < 360) 8.dp else 12.dp,
+                    detailBarInset(pageConversationTitle, forYou = forYouScene != null),
+                titleGap = detailBarTitleGap(pageConversationTitle, forYou = forYouScene != null),
                 noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
+                modifier =
+                    if (forYouScene != null) Modifier.forYouBarGround(forYouScene) else Modifier,
+                containerColor =
+                    if (page.target == WorkspaceTarget.ForYou) Color.Transparent
+                    else MaterialTheme.colorScheme.background,
+                windowInsets = PageBarInsets,
                 actions =
                     if (pageChrome.queueCount > 0 || pageChrome.hasToolbarActions) {
                         {
@@ -914,15 +963,25 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             )
         }
     }
+    val safeInsets = WindowInsets.safeDrawing
     Column(
-        Modifier.fillMaxWidth().weight(1f).imePadding(),
+        Modifier.fillMaxWidth()
+            .weight(1f)
+            .then( // The bar's own color already fills the status bar.
+                if (showsBar) Modifier.consumeWindowInsets(safeInsets.only(WindowInsetsSides.Top))
+                else Modifier,
+            )
+            .then( // For You's cover runs edge to edge under its content.
+                if (page.target == WorkspaceTarget.ForYou) Modifier
+                else Modifier.windowInsetsPadding(safeInsets),
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) detail@{
         if (page.target == WorkspaceTarget.ForYou) {
             val forYou = models.forYou
             val forYouState = models.forYouState
             val composer = models.composer
-            if (forYou != null && forYouState != null && composer != null) {
+            if (forYou != null && forYouState != null && composer != null && forYouScene != null) {
                 ForYouScreen(
                     forYou,
                     forYouState,
@@ -938,6 +997,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                         else detailBarMetrics.appBarHeight,
                     openUploadedAttachment = frame.openComposerAttachment,
                     attachmentImages = models.chatArtifacts?.inlineImages,
+                    scene = forYouScene,
                 )
             }
             return@detail
@@ -973,28 +1033,45 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 pageShareChromeConversation = pageShareChromeConversation,
             )
         var followup by remember(chatTarget, confirmedTarget) { mutableStateOf<String?>(null) }
-        WorkspaceConversationTranscriptHost(
-            state = state,
-            frame = frame,
-            pageContext = pageContext,
-            onFollowup = { followup = it },
-            modifier = Modifier.fillMaxWidth().weight(1f),
-        )
-        if (pageReplyShare != null) {
-            ConversationShareSheet(
-                pageReplyShare,
-                models.workspaceName,
-                chatFormsEnabled = models.chatFormsEnabled,
-                onDone = { state.actions.finishShare(pageReplyShare) },
+        val sendMotion = remember { SendMotion() }
+        val composerLink = remember(pageThread?.id) { ConversationComposerLink() }
+        CompositionLocalProvider(
+            LocalSendMotion provides sendMotion.takeUnless { rememberReducedMotion() },
+            LocalConversationComposerLink provides composerLink,
+        ) {
+            WorkspaceConversationTranscriptHost(
+                state = state,
+                frame = frame,
+                pageContext = pageContext,
+                onFollowup = { followup = it },
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
+            if (pageReplyShare != null) {
+                ConversationShareSheet(
+                    pageReplyShare,
+                    models.workspaceName,
+                    chatFormsEnabled = models.chatFormsEnabled,
+                    onDone = { state.actions.finishShare(pageReplyShare) },
+                )
+            }
+            val runControlModel = session.runControlModel
+            val runHistory = session.runHistory
+            if (runControlModel != null && runHistory != null && confirmedTarget?.threadId != null)
+                ConversationStopNotice(
+                    runControlModel,
+                    runHistory,
+                    confirmedTarget.threadId,
+                    Modifier.align(Alignment.CenterHorizontally),
+                )
+            WorkspaceConversationBottomBar(
+                state = state,
+                frame = frame,
+                pageContext = pageContext,
+                followup = followup,
+                onFollowupInserted = { followup = null },
             )
         }
-        WorkspaceConversationBottomBar(
-            state = state,
-            frame = frame,
-            pageContext = pageContext,
-            followup = followup,
-            onFollowupInserted = { followup = null },
-        )
+        SendFlightOverlay(sendMotion)
     }
 }
 
@@ -1002,7 +1079,6 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
 private fun rememberUnderlayChromeSnapshot(
     pageTarget: WorkspaceTarget,
     pageThread: ConfirmedChat?,
-    pageDraft: ComposerTarget?,
     frame: WorkspaceFrameSnapshot,
 ): WorkspaceDetailChromeSnapshot {
     val models = frame.models
@@ -1013,30 +1089,6 @@ private fun rememberUnderlayChromeSnapshot(
         models.projectsState.value.firstOrNull { it.id == id }?.name
             ?: session.awaitingProjectChildrenState.value[id]?.name
     }
-    val underlayConversationModel =
-        if (models.chats != null && pageThread != null) {
-            val edits by
-                remember(models.listState, pageThread.id) {
-                    derivedStateOf(structuralEqualityPolicy()) {
-                        models.listState.value.conversationModelEdits[pageThread.id]
-                    }
-                }
-            ConversationModelControls(models.chats, pageThread, edits)
-        } else null
-    val underlayBarModel =
-        rememberChatModelPicker(
-                models.defaultModel,
-                underlayConversationModel,
-                pageDraft,
-                models.composerInput,
-            )
-            ?.takeIf {
-                pageTarget != WorkspaceTarget.ForYou &&
-                    frame.workspaceReady &&
-                    it.visible &&
-                    it.selectionKnown &&
-                    (pageDraft != null || session.pendingNewChat == null)
-            }
     val underlayQueueCount =
         if (session.runControlModel != null && session.runHistory != null && pageThread != null) {
             rememberConversationQueueCount(
@@ -1048,7 +1100,6 @@ private fun rememberUnderlayChromeSnapshot(
         } else 0
     return WorkspaceDetailChromeSnapshot(
         title = detailTitle(pageTarget, pageThread, session.wideWelcome),
-        barModel = underlayBarModel,
         projectSubtitle = underlayProjectSubtitle,
         queueCount = underlayQueueCount,
         hasToolbarActions = pageThread != null,
@@ -1373,6 +1424,7 @@ private fun WorkspaceConversationTranscriptHost(
                 )
             }
         }
+        if (threadId != null) ConversationTopEdge(Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -1421,6 +1473,7 @@ private fun WorkspaceConversationBottomBar(
                     modifier = Modifier.widthIn(max = ConversationContentMaxWidth),
                     followup = followup,
                     onFollowupInserted = onFollowupInserted,
+                    conversationLink = LocalConversationComposerLink.current,
                     beforeSend = {
                         if (session.wideWelcome) {
                             actions.startNewChat(null, resetDestination = false)

@@ -1,14 +1,22 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentSettingsSheetSnackbarClearance
 import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.designsystem.components.actions.OkouFloatingSurface
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.isShortWindowHeight
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -79,29 +88,37 @@ internal fun ConversationQueueButton(
 ) {
     val label = stringResource(R.string.conversation_queue_count, count)
     val badge = if (count > 99) "99+" else count.toString()
-    IconButton(
+    // It sits beside the chat's floating "…" control, so it is the same floating circle; its count
+    // is neutral ink, since amber is kept for a primary commit.
+    OkouFloatingSurface(
         onClick,
         modifier
             .padding(horizontal = 4.dp)
-            .size(48.dp)
+            .size(OkouControl.minimumTarget)
             .semantics { contentDescription = label }
             .testTag("open_conversation_queue"),
     ) {
-        BadgedBox(
-            badge = {
-                Badge(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ) {
-                    Text(
-                        badge,
-                        Modifier.semantics { hideFromAccessibility() },
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
-            },
-        ) {
-            Icon(painterResource(UiR.drawable.okou_ic_schedule), null, Modifier.size(24.dp))
+        Box(contentAlignment = Alignment.Center) {
+            BadgedBox(
+                badge = {
+                    Badge(
+                        containerColor = MaterialTheme.colorScheme.onSurface,
+                        contentColor = MaterialTheme.colorScheme.surface,
+                    ) {
+                        Text(
+                            badge,
+                            Modifier.semantics { hideFromAccessibility() },
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                },
+            ) {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_schedule),
+                    null,
+                    Modifier.size(OkouIconSize.toolbar),
+                )
+            }
         }
     }
 }
@@ -145,14 +162,13 @@ internal fun ConversationQueueModal(
                 )
             },
     ) {
-        if (entries.isEmpty()) {
+        if (entries.isEmpty())
             Text(
                 stringResource(R.string.conversation_queue_empty),
-                Modifier.padding(horizontal = 12.dp, vertical = 20.dp),
+                Modifier.padding(horizontal = OkouSpace.xxxl, vertical = OkouSpace.xl),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
-        }
         ConversationQueue(entries, controls, titleFocus, position)
     }
 }
@@ -192,33 +208,39 @@ private fun ConversationQueue(
     }
     if (entries.isEmpty()) return
     val label = stringResource(R.string.conversation_queue)
-    LazyColumn(
-        Modifier.fillMaxWidth().testTag("conversation_queue").semantics {
-            contentDescription = label
-        },
-        state = position,
-        contentPadding = PaddingValues(bottom = currentSettingsSheetSnackbarClearance()),
-    ) {
-        itemsIndexed(entries, key = { _, entry -> entry.message.id }) { index, entry ->
-            val id = entry.message.id
-            val focus = remember { FocusRequester() }
-            DisposableEffect(id, focus) {
-                requesters[id] = focus
-                onDispose { requesters.remove(id, focus) }
+    SettingsGroup {
+        LazyColumn(
+            Modifier.fillMaxWidth().testTag("conversation_queue").semantics {
+                contentDescription = label
+            },
+            state = position,
+            contentPadding = PaddingValues(bottom = currentSettingsSheetSnackbarClearance()),
+        ) {
+            itemsIndexed(entries, key = { _, entry -> entry.message.id }) { index, entry ->
+                val id = entry.message.id
+                val focus = remember { FocusRequester() }
+                DisposableEffect(id, focus) {
+                    requesters[id] = focus
+                    onDispose { requesters.remove(id, focus) }
+                }
+                if (index > 0)
+                    SettingsDivider(startInset = OkouListDefaults.DividerInsetWithLeading)
+                QueueRow(
+                    entry,
+                    controls,
+                    modifier =
+                        Modifier.focusRequester(focus)
+                            .onFocusChanged { state ->
+                                if (state.hasFocus) focused = QueueFocus(id, index, entries)
+                                else if (
+                                    focused?.id == id && latestEntries.any { it.message.id == id }
+                                )
+                                    focused = null
+                            }
+                            .focusable(),
+                    beforeAction = { if (focused?.id == id) focus.requestFocus() },
+                )
             }
-            QueueRow(
-                entry,
-                controls,
-                modifier =
-                    Modifier.focusRequester(focus)
-                        .onFocusChanged { state ->
-                            if (state.hasFocus) focused = QueueFocus(id, index, entries)
-                            else if (focused?.id == id && latestEntries.any { it.message.id == id })
-                                focused = null
-                        }
-                        .focusable(),
-                beforeAction = { if (focused?.id == id) focus.requestFocus() },
-            )
         }
     }
 }
@@ -246,7 +268,11 @@ private fun QueueRow(
                 disabledContainerColor = Color.Transparent,
             ),
         leadingContent = {
-            Icon(painterResource(UiR.drawable.okou_ic_schedule), null, Modifier.size(24.dp))
+            Icon(
+                painterResource(UiR.drawable.okou_ic_schedule),
+                null,
+                Modifier.size(OkouIconSize.standard),
+            )
         },
         supportingContent =
             if (summary.isNotBlank()) {
@@ -260,11 +286,15 @@ private fun QueueRow(
                 },
                 enabled = skip != null,
                 modifier =
-                    Modifier.size(48.dp).semantics {
+                    Modifier.size(OkouControl.minimumTarget).semantics {
                         contentDescription = "$action, ${summary.ifBlank { metadata }}"
                     },
             ) {
-                Icon(painterResource(UiR.drawable.okou_ic_close), null, Modifier.size(24.dp))
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_close),
+                    null,
+                    Modifier.size(OkouIconSize.toolbar),
+                )
             }
         },
     ) {

@@ -6,6 +6,7 @@ import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberImageViewerExpanded
@@ -267,7 +268,7 @@ fun LocalFilePreviewScreen(
                         links = null,
                         restoreSourceFocus = find.pendingRestoreTriggerFocus,
                         onSourceFocusRestored = find::consumeRestoreTriggerFocus,
-                        scopeTitle = scopeTitle,
+                        title = selectedItem.filename.ifBlank { scopeTitle },
                         imageActions = selectedItem.kind == LocalFilePreviewKind.Image,
                         wideDetailInset = !selectedItem.kind.isFullViewport,
                         onOpenWith = openSelectedExternally,
@@ -294,7 +295,30 @@ fun LocalFilePreviewScreen(
                     opening = pageOpening,
                     shareSnackbar = pageSnackbar,
                     onFeedback = export::reportFeedback.takeIf { index == selectedIndex },
+                    recovery =
+                        ViewerRecovery(
+                            openWith = openSelectedExternally.takeIf { index == selectedIndex },
+                            openWithEnabled = export.enabled,
+                        ),
                 )
+            // Pictures have a fuller sheet of their own.
+            if (
+                index == selectedIndex &&
+                    item.kind != LocalFilePreviewKind.Image &&
+                    pageFile is LocalFileState.Ready
+            ) {
+                val generic = inspection.genericFileType
+                PreviewDetailsAction(
+                    item.filename,
+                    listOf(
+                        PreviewDetail(
+                            R.string.artifact_details_kind,
+                            if (generic != null) summary(generic, item.size, "")
+                            else summary(pageMediaType, item.size, item.filename),
+                        ),
+                    ),
+                )
+            }
             val pagePagingFocus = ViewerPagingFocus(actions = pagingActions)
             key(item.accessKey, item.kind) {
                 when (item.kind) {
@@ -337,8 +361,6 @@ fun LocalFilePreviewScreen(
                         )
                     LocalFilePreviewKind.Audio ->
                         LocalAudioPreviewPage(
-                            filename = item.filename,
-                            metadata = summary(pageMediaType, item.size, item.filename),
                             file = pageFile,
                             active = index == selectedIndex,
                             paging = paging,
@@ -352,7 +374,6 @@ fun LocalFilePreviewScreen(
                     LocalFilePreviewKind.Document ->
                         LocalDocumentPreviewPage(
                             filename = item.filename,
-                            metadata = summary(pageMediaType, item.size, item.filename),
                             markdown = markdown,
                             mediaType = pageMediaType,
                             size = item.size,
@@ -375,9 +396,6 @@ fun LocalFilePreviewScreen(
                         val active = index == selectedIndex
                         val focus = if (active) overlays.returnFocusFor(item.accessKey) else null
                         LocalInspectedFilePage(
-                            item = item,
-                            summary = summary,
-                            mediaType = pageMediaType,
                             file = pageFile,
                             inspection = inspection.takeIf { active },
                             active = active,
@@ -443,8 +461,6 @@ private fun rememberVerifiedLocalFile(state: LocalFileState): LocalFileState =
 
 @Composable
 private fun LocalAudioPreviewPage(
-    filename: String,
-    metadata: String,
     file: LocalFileState,
     active: Boolean,
     paging: Boolean,
@@ -459,12 +475,6 @@ private fun LocalAudioPreviewPage(
     val ready = file is LocalFileState.Ready
     val showLoading = rememberPreparationSkeleton(loading)
     ArtifactReadingPreviewFrame(
-        header =
-            ArtifactReadingPreviewHeader(
-                icon = UiR.drawable.okou_ic_audio_file,
-                title = filename,
-                metadata = metadata,
-            ),
         wide = wideDetail,
         saveResult = saveResult,
         sharing = sharing,
@@ -485,7 +495,11 @@ private fun LocalAudioPreviewPage(
                 }
             !ready ->
                 Box(surface) {
-                    PreviewStatus(MediaR.string.artifact_preview_unavailable, ratio = false)
+                    PreviewStatus(
+                        MediaR.string.artifact_preview_unavailable,
+                        ratio = false,
+                        icon = UiR.drawable.okou_ic_audio_file,
+                    )
                 }
             else ->
                 AudioMediaPreview(
@@ -568,7 +582,6 @@ private fun readBoundedLocalText(file: File): LocalTextRead {
 @Composable
 private fun LocalDocumentPreviewPage(
     filename: String,
-    metadata: String,
     markdown: ReadOnlyPreviewMarkdown,
     mediaType: String,
     size: Long?,
@@ -636,12 +649,6 @@ private fun LocalDocumentPreviewPage(
         DisablePreviewFind(find)
     }
     ArtifactReadingPreviewFrame(
-        header =
-            ArtifactReadingPreviewHeader(
-                icon = UiR.drawable.okou_ic_description,
-                title = filename,
-                metadata = metadata,
-            ),
         wide = wideDetail,
         saveResult = saveResult,
         sharing = sharing,
@@ -675,7 +682,7 @@ private fun LocalDocumentPreviewPage(
                         MediaR.string.artifact_preview_unsupported,
                         onOpenWith = onOpenWith,
                         openWithEnabled = openWithEnabled,
-                        openWithFocusable = interactiveActive,
+                        actionsFocusable = interactiveActive,
                     )
                 }
             LocalDocumentLoadState.Loading ->
@@ -717,9 +724,6 @@ private fun rememberFileInspection(
 
 @Composable
 private fun LocalInspectedFilePage(
-    item: LocalFilePreviewItem,
-    summary: @Composable (String, Long?, String) -> String,
-    mediaType: String,
     file: LocalFileState,
     inspection: ArtifactContent.FilePreview?,
     active: Boolean,
@@ -743,21 +747,7 @@ private fun LocalInspectedFilePage(
     ) {
         DisablePreviewFind(find)
     }
-    val generic = inspection.genericFileType
     ArtifactReadingPreviewFrame(
-        header =
-            ArtifactReadingPreviewHeader(
-                icon =
-                    when {
-                        generic != null -> UiR.drawable.okou_ic_description
-                        item.kind == LocalFilePreviewKind.Zip -> UiR.drawable.okou_ic_folder_zip
-                        else -> UiR.drawable.okou_ic_database
-                    },
-                title = item.filename,
-                metadata =
-                    if (generic != null) summary(generic, item.size, "")
-                    else summary(mediaType, item.size, item.filename),
-            ),
         wide = wideDetail,
         saveResult = chrome.saveResult,
         sharing = chrome.sharing,

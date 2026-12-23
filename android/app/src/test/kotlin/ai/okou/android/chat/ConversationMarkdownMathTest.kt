@@ -1,9 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.instructions.styleInstructionsMarkdown
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import org.commonmark.node.Block
@@ -349,7 +349,7 @@ class ConversationMarkdownMathTest {
         val styled = styleInstructionsMarkdown(source)
         assertEquals(source, styled.text)
 
-        assertExactSpan(styled, "[x] ") { it.fontFamily == FontFamily.Monospace }
+        assertExactSpan(styled, "[x] ") { it.fontFamily == OkouMonoFontFamily }
         assertExactSpan(styled, "~~Old rule~~") { it.textDecoration.hasStrike() }
         assertExactSpan(styled, "[link](https://example.com)") {
             it.textDecoration.hasUnderline() && it.textDecoration.hasStrike()

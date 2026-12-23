@@ -69,16 +69,17 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/** Long enough for the no-bounce disclosure spring to come to rest. */
+private const val DisclosureSettleMillis = 600L
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OkouOutlinedTextFieldTest {
     private val motion = TestMotionDurationScale()
     private val composeScale = motion.state
-
     @get:Rule
     val compose = createComposeRule(ComposeUiTestConfig(motion, inputMode = InputMode.Keyboard))
-
     private val wrappedError =
         "This validation error is long enough to wrap across multiple supporting lines inside " +
             "the shared outlined text field."
@@ -115,7 +116,6 @@ class OkouOutlinedTextFieldTest {
                 reserveSupportingSpace = false,
             )
         }
-
         val labeledAt1x = heightOf("labeled_text")
         val secretAt1x = heightOf("labeled_secret")
         val bareAt1x = heightOf("bare_text")
@@ -123,7 +123,6 @@ class OkouOutlinedTextFieldTest {
         assertAtLeast("secure field", secretAt1x, expectedLabeledMin)
         assertTrue(bareAt1x >= OutlinedTextFieldDefaults.MinHeight)
         assertTrue(bareAt1x < labeledAt1x)
-
         trigger { fontScale.floatValue = 2f }
         val labeledAt2x = heightOf("labeled_text")
         val secretAt2x = heightOf("labeled_secret")
@@ -156,12 +155,10 @@ class OkouOutlinedTextFieldTest {
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
             )
         }
-
         val field = compose.onNodeWithTag("multiline_field")
         val initialHeight = field.height()
         val initialSupport = measuredSupport
         assertAtLeast("initial multiline", initialHeight, expectedMin(initialSupport))
-
         trigger { supporting.value = wrappedError }
         val expandedHeight = field.height()
         val expandedSupport = measuredSupport
@@ -202,24 +199,20 @@ class OkouOutlinedTextFieldTest {
                 isError = isError.value,
             )
         }
-
         val textField = compose.onNodeWithTag("text_field")
         val hiddenLabelField = compose.onNodeWithTag("hidden_label_field")
         val secretField = compose.onNodeWithTag("secret_field")
-
         textField.assertContentDescriptionEquals("Email")
         hiddenLabelField.assertContentDescriptionEquals("One-time code")
         secretField.assertContentDescriptionEquals("Password")
         textField.assertError(null)
         secretField.assertError(null)
-
         trigger {
             supporting.value = "Invalid value"
             isError.value = true
         }
         textField.assertError("Invalid value")
         secretField.assertError("Invalid value")
-
         trigger {
             supporting.value = null
             isError.value = false
@@ -243,7 +236,6 @@ class OkouOutlinedTextFieldTest {
                 isError = errorMessage.value != null,
             )
         }
-
         val field = compose.onNodeWithTag("stable_field")
         val idleHeight = field.height()
         trigger { errorMessage.value = referenceError }
@@ -264,7 +256,6 @@ class OkouOutlinedTextFieldTest {
                 isError = errorMessage.value != null,
             )
         }
-
         assertAnimatesThenSnaps(
             node = compose.onNodeWithTag("animated_field"),
             platformScale = platformScale,
@@ -289,7 +280,6 @@ class OkouOutlinedTextFieldTest {
         }
         val box = compose.onNodeWithTag("size_box")
         assertEquals(40.dp, box.height())
-
         assertAnimatesThenSnaps(
             node = box,
             platformScale = platformScale,
@@ -314,7 +304,7 @@ class OkouOutlinedTextFieldTest {
         val setting = Settings.Global.ANIMATOR_DURATION_SCALE
         val saved = Settings.Global.getString(resolver, setting)
         val open = mutableStateOf(false)
-        val colors = lightColorScheme(primary = Color.Red, surface = Color.White)
+        val colors = lightColorScheme(onSurfaceVariant = Color.Red, surface = Color.White)
         val inActivity = compose.onNodeWithTag("activity_progress")
         val inDialog = compose.onNodeWithTag("dialog_progress")
         try {
@@ -346,7 +336,8 @@ class OkouOutlinedTextFieldTest {
             val still = inActivity.captureToImage()
             val pixels = still.toPixelMap()
             val mid = pixels.width / 2
-            assertEquals(colors.primary, pixels[pixels.width - 2, mid])
+            // The spinner is iOS's muted system spinner, `onSurfaceVariant`, not ink `primary`.
+            assertEquals(colors.onSurfaceVariant, pixels[pixels.width - 2, mid])
             assertEquals(colors.surface, pixels[5, 5])
             inActivity.assert(
                 SemanticsMatcher.expectValue(
@@ -354,14 +345,12 @@ class OkouOutlinedTextFieldTest {
                     ProgressBarRangeInfo.Indeterminate,
                 ),
             )
-
             compose.runOnIdle { open.value = true }
             inDialog
                 .assertIsDisplayed()
                 .assert(
                     SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Static"),
                 )
-
             compose.runOnIdle {
                 open.value = false
                 composeScale.floatValue = 0f
@@ -371,7 +360,6 @@ class OkouOutlinedTextFieldTest {
             assertTrue(
                 still.asAndroidBitmap().sameAs(inActivity.captureToImage().asAndroidBitmap()),
             )
-
             compose.withManualClock {
                 compose.runOnIdle { composeScale.floatValue = 1f }
                 compose.mainClock.advanceTimeBy(352)
@@ -413,13 +401,11 @@ class OkouOutlinedTextFieldTest {
                 }
             }
         }
-
         compose.runOnIdle { assertTrue(scroll.canScrollForward) }
         compose.onNodeWithTag("child_input").assertIsFocused()
         val readingBox = compose.onNodeWithTag("reading_box")
         val childFocused = readingBox.captureToImage().toPixelMap()
         assertEquals(Color.White, childFocused[2, childFocused.height / 2])
-
         readingBox.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         val containerFocused = readingBox.captureToImage().toPixelMap()
         assertEquals(Color.Red, containerFocused[2, containerFocused.height / 2])
@@ -476,8 +462,7 @@ class OkouOutlinedTextFieldTest {
                     compose.drawFrame()
                     node.height()
                 }
-
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
+            compose.mainClock.advanceTimeBy(DisclosureSettleMillis)
             compose.waitForIdle()
             val settledHeight = node.height()
             if (expectedExpanded != null) assertEquals(expectedExpanded, settledHeight)
@@ -490,7 +475,6 @@ class OkouOutlinedTextFieldTest {
                 "Expected animated height between $initialHeight and $settledHeight, saw $heights",
                 heights.any { it > initialHeight && it < settledHeight },
             )
-
             // Keep Compose's MotionDurationScale at 1f so only rememberReducedMotion() snaps.
             trigger {
                 platformScale.floatValue = 0f

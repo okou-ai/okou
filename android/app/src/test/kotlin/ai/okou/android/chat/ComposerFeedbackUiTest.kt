@@ -12,8 +12,12 @@ import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.bounds
 import ai.okou.android.clipboardManager
 import ai.okou.android.containsColor
+import ai.okou.android.copyTable
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.focus
+import ai.okou.android.hasTableCopy
 import ai.okou.android.resolvePalette
 import ai.okou.android.setOkouContent
 import ai.okou.android.testInputModeManager
@@ -381,11 +385,9 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             compose.setOkouContent {
                 val themeColors = MaterialTheme.colorScheme
                 disabledQuoteRemoveTint =
-                    IconButtonDefaults.iconButtonColors(
-                            contentColor = themeColors.onSurfaceVariant,
-                        )
+                    IconButtonDefaults.iconButtonColors(contentColor = themeColors.onSurfaceVariant)
                         .disabledContentColor
-                        .compositeOver(themeColors.surfaceContainerLow)
+                        .compositeOver(LocalOkouColors.current.composerFill)
                 val providers = buildList {
                     add(LocalDestinationInteractive provides true)
                     if (inputMode != null) add(LocalInputModeManager provides inputMode)
@@ -459,26 +461,22 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 .assertHeightIsAtLeast(48.dp)
             tag("composer_quote_count").assertDoesNotExist()
             desc(compose.activity.getString(UiR.string.composer_send)).assertIsEnabled()
-
             tag("composer_quote_note_q-1").performTextInput("Tighten phrasing")
             waitMainIdle(5_000) {
                 model.uiState.value.draft(target)?.feedbackBlocks?.single()?.noteText ==
                     "Tighten phrasing"
             }
-
             compose.runOnIdle {
                 assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Second excerpt")))
             }
             waitMainIdle(5_000) { model.uiState.value.draft(target)?.feedbackBlocks?.size == 2 }
             compose.waitForIdle()
             assertDisplayed(tag("composer_quote_count"), text("2 quotes"))
-
             val secondId = model.uiState.value.draft(target)!!.feedbackBlocks[1].id
             tag("composer_quote_remove_q-1").performClick()
             waitMainIdle(5_000) { model.uiState.value.draft(target)?.feedbackBlocks?.size == 1 }
             compose.waitForIdle()
             tag("composer_quote_count").assertDoesNotExist()
-
             tag("composer_quote_remove_$secondId").performClick()
             waitMainIdle(5_000) { !model.uiState.value.hasFeedback(target) }
             compose.waitForIdle()
@@ -534,8 +532,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             val note = tag("composer_quote_note_q")
             for ((editor, type) in listOf(gap to "Chat", note to "Project")) {
                 val layout = editor.textLayoutResult()
-                assertEquals(16.sp, layout.layoutInput.style.fontSize)
-                assertEquals(24.sp, layout.layoutInput.style.lineHeight)
+                assertEquals(17.sp, layout.layoutInput.style.fontSize)
+                assertEquals((17 * OkouLineHeightRatio).sp, layout.layoutInput.style.lineHeight)
                 assertEquals(
                     raw,
                     editor.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
@@ -606,7 +604,6 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val reply = assistantReply(text, seqId = 7)
         var quoted: ComposerFeedbackSelection? = null
         var forked: Pair<HistoryMessage, ComposerFeedbackSelection>? = null
-
         val (provider, items) =
             openReplyMenu(
                 reply,
@@ -629,13 +626,11 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 ConversationTextContextMenuKeys.SelectAll,
             )
         assertFalse(items.hasKey(TextContextMenuKeys.SelectAllKey))
-
         invokeMenuItem(provider, quoteItem)
         val capturedQuote = checkNotNull(quoted)
         assertEquals(CHAT_EVENT, capturedQuote.eventId)
         val range = checkNotNull(capturedQuote.range)
         assertEquals(capturedQuote.quote, text.substring(range.start, range.end))
-
         invokeMenuItem(
             provider,
             longClickMenu(provider, text).item(ConversationTextContextMenuKeys.Fork),
@@ -688,7 +683,6 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val (_, streamingItems) =
             openReplyMenu(assistantReply(text, seqId = 1, streaming = true), text)
         assertNativeOnlyMenu(streamingItems, processTextLabel = "Translate")
-
         val errorReply =
             assistantReply(
                 "Error fallback text.",
@@ -705,7 +699,6 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val nonForkable = assistantReply(text, seqId = null)
         assertTrue(nonForkable.canQuoteSelection())
         assertFalse(nonForkable.canFork())
-
         val (_, items) = openReplyMenu(nonForkable, text)
         assertTrue(items.hasKey(ConversationTextContextMenuKeys.Quote))
         assertFalse(items.hasKey(ConversationTextContextMenuKeys.Fork))
@@ -716,7 +709,6 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val text = "Forkable unsupported reply."
         val reply = assistantReply(text, seqId = 9)
         var forked: Pair<HistoryMessage, ComposerFeedbackSelection>? = null
-
         val (provider, items) =
             openReplyMenu(
                 reply,
@@ -818,9 +810,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             keyboardItems
                 .item(ConversationTextContextMenuKeys.SelectAll)
                 .onClick
-                .invoke(
-                    keyboardSession,
-                )
+                .invoke(keyboardSession)
         }
         compose.waitForIdle()
         assertTrue(keyboardSession.closed)
@@ -857,7 +847,6 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         assertFalse(items.any { it.key is ProcessTextKey })
         assertFalse(items.any { it.label == "Private" })
         assertFalse(items.any { it.label == "Protected" })
-
         val session = FakeSession()
         compose.runOnIdle { ordered.last().onClick.invoke(session) }
         compose.waitForIdle()
@@ -927,7 +916,6 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val quoted = mutableListOf<ComposerFeedbackSelection>()
         val forked = mutableListOf<ComposerFeedbackSelection>()
         val openedFullCode = mutableListOf<ConversationCodeTarget>()
-
         val provider =
             renderMarkdownReply(
                 reply,
@@ -942,23 +930,20 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                     true
                 },
             )
-        awaitText("Show source")
+        awaitText("Diagram source")
         awaitText("Couldn’t render this diagram")
-
         val expectedContent =
             listOf("Intro paragraph.", "Metric", "Value", "Latency", "42ms", "Outro paragraph.")
         val forbiddenLabels =
             listOf(
                 "Kotlin",
-                "Mermaid",
+                "Diagram",
                 "Table",
-                "Show source",
-                "Hide source",
+                "Diagram source",
                 "Couldn’t render this diagram",
                 "Showing 12 / 16 lines",
                 "View full code",
             )
-
         fun assertCleanSelection(selected: String) {
             for (token in expectedContent) {
                 assertTrue("Expected '$token' in: $selected", selected.contains(token))
@@ -970,16 +955,9 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 )
             }
         }
-
         // Control labels themselves cannot start a text selection toolbar.
         for (controlText in
-            listOf(
-                "Kotlin",
-                "Mermaid",
-                "Table",
-                "Couldn’t render this diagram",
-                "Showing 12 / 16 lines",
-            )) {
+            listOf("Kotlin", "Diagram", "Couldn’t render this diagram", "Showing 12 / 16 lines")) {
             compose.onAllNodesWithText(controlText)[0].performScrollTo().performTouchInput {
                 longClick()
             }
@@ -987,7 +965,6 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             shadowOf(Looper.getMainLooper()).idle()
             assertNull("Expected no selection toolbar on '$controlText'", provider.dataProvider)
         }
-
         fun assertCopyAndQuoteClean(includeFork: Boolean = false) {
             assertCleanSelection(selectAllAndCopy(provider, "Intro paragraph."))
             selectAllAndInvoke(provider, "Intro paragraph.", ConversationTextContextMenuKeys.Quote)
@@ -1001,15 +978,14 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 assertCleanSelection(forked.last().quote)
             }
         }
-
         // Collapsed Mermaid state: Select all -> Copy, Quote, and Fork exclude all controls.
         assertCopyAndQuoteClean(includeFork = true)
-
-        // Expand Mermaid source -> Hide source still excluded, expanded source directly copyable.
-        text("Show source").performScrollTo().performClick()
-        awaitText("Hide source")
+        // Expand Mermaid source -> its label still excluded, expanded source directly copyable.
+        val mermaidSource =
+            hasTestTag("conversation_code_source") and hasText("flowchart LR", substring = true)
+        text("Diagram source").performScrollTo().performClick()
+        waitMainIdle(5_000) { hasAny(mermaidSource) }
         assertCopyAndQuoteClean()
-
         // Direct selection inside expanded Mermaid source and Kotlin code card stays copyable.
         for ((needle, source, label) in
             listOf(
@@ -1022,22 +998,19 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 token.isNotBlank() && source.contains(token),
             )
         }
-
-        // Dedicated Copy code, Copy table, Hide source, and View full code actions remain intact.
+        // Dedicated Copy code, Copy table, Diagram source, and View full code actions stay intact.
         resetClipboard()
         compose.onAllNodesWithContentDescription("Copy code")[0].performScrollTo().performClick()
         assertEquals(kotlinSource, awaitClipboardUpdate())
-
         resetClipboard()
-        desc("Copy table").performScrollTo().performClick()
+        val table = node(hasTableCopy)
+        compose.runOnIdle { table.copyTable() }
         assertEquals("Metric\tValue\nLatency\t42ms", awaitClipboardUpdate())
-
         text("View full code").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(1, openedFullCode.size)
-
-        text("Hide source").performScrollTo().performClick()
-        awaitText("Show source")
+        text("Diagram source").performScrollTo().performClick()
+        waitMainIdle(5_000) { !hasAny(mermaidSource) }
     }
 
     @Test
@@ -1077,14 +1050,12 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 "Enabled quote-remove icon should tint with onSurfaceVariant",
                 unfocusedPixels.containsColor(colors.onSurfaceVariant, tolerance = 0.04f),
             )
-
             removeButton.focus(assertSuccess = false).assertIsFocused()
             val focusedPixels = removeButton.captureToImage().toPixelMap()
             assertTrue(
                 "Focused quote-remove button should draw an onSurface keyboard focus outline",
                 hasAddedColorPixels(unfocusedPixels, focusedPixels, colors.onSurface.toArgb()),
             )
-
             compose.runOnIdle { editAvailable.value = false }
             compose.waitForIdle()
             removeButton.assertIsNotEnabled()

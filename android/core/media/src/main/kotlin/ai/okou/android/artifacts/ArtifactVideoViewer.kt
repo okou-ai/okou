@@ -1,7 +1,8 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ContentReadFailure
 import ai.okou.android.core.media.R
+import ai.okou.android.designsystem.components.content.OkouPlayMark
+import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberSystemAnimationScale
@@ -176,6 +177,8 @@ fun VideoViewerPage(
             onFocusRestored = pagingFocus.onViewportFocusRestored,
         )
 
+    // A known frame stands in while the video is found, as iOS shows the thumbnail first.
+    val posterKnown = localPosterPainter != null || posterBitmap != null
     val posterDescription = description?.takeIf { it.isNotBlank() && !needsViewportFocus }
     val posterContent: @Composable () -> Unit = {
         Box(
@@ -206,23 +209,34 @@ fun VideoViewerPage(
                     )
             }
             if (!controller.opened && hasPlayableSource && failureLabel == null) {
-                VideoPlayBadge(
-                    modifier = Modifier.testTag("artifact_video_play_overlay"),
-                    size = 56.dp,
-                    iconSize = 28.dp,
-                )
+                OkouPlayMark(Modifier.testTag("artifact_video_play_overlay"))
             }
         }
     }
 
-    Column(modifier.fillMaxSize().then(pagingModifier)) {
+    Column(modifier.fillMaxSize().pageBottomInset().then(pagingModifier)) {
         BoxWithConstraints(
             Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("artifact_preview_surface"),
             contentAlignment = Alignment.Center,
         ) {
             when {
-                failureLabel != null -> ContentReadFailure(failureLabel, Modifier.fillMaxSize())
-                !hasPlayableSource -> {
+                failureLabel != null ->
+                    ViewerReadFailure(
+                        failureLabel,
+                        chrome.recovery.copy(
+                            retry =
+                                chrome.recovery.retry?.let { readAgain ->
+                                    {
+                                        failedRead = null
+                                        failedWithoutRemote = false
+                                        readAgain()
+                                    }
+                                },
+                        ),
+                        Modifier.fillMaxSize(),
+                        canRetry = !source.unsupported && source.problem.canRetry,
+                    )
+                !hasPlayableSource && !posterKnown -> {
                     if (showMetadataSkeleton) {
                         ViewerLoadingSkeleton(
                             ratio = 16f / 9f,
@@ -245,7 +259,7 @@ fun VideoViewerPage(
                 }
                 else -> {
                     val tapToPlay =
-                        if (active && !paging && !controller.opened)
+                        if (hasPlayableSource && active && !paging && !controller.opened)
                             Modifier.clickable(
                                 role = Role.Button,
                                 onClickLabel = stringResource(R.string.artifact_play),
@@ -282,6 +296,7 @@ fun VideoViewerPage(
                 .testTag("artifact_video_controls"),
             contentAlignment = Alignment.Center,
         ) {
+            if (active) ViewerBottomControls(videoControlsReservedHeight(maxWidth))
             Box(
                 Modifier.fillMaxWidth()
                     .heightIn(min = videoControlsReservedHeight(maxWidth))

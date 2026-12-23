@@ -111,31 +111,40 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
 
     @Test
     fun inlineFormulaRespectsTableColumnAlignment() {
+        // The header sets the column's width, well past the drawing's own.
+        val header =
+            "Formula of the column with a header that makes it wider than the drawing in it"
         val source =
             """
-            | Left |
+            | $header |
             | :--- |
             | \(x\) |
 
-            | Center |
+            | $header |
             | :---: |
             | \(x\) |
 
-            | Right |
+            | $header |
             | ---: |
             | \(x\) |
             """
                 .trimIndent()
         setMathContent { Box(Modifier.width(240.dp)) { MathMarkdown(source) } }
         val formulas = inlineFormulaNodes()
-        val left = formulas[0].getUnclippedBoundsInRoot().left
-        val center = formulas[1].getUnclippedBoundsInRoot().left
-        val right = formulas[2].getUnclippedBoundsInRoot().left
-        assertTrue(
-            "The right-aligned formula should sit toward the right edge",
-            right - left > 120.dp,
+        val tables = compose.onAllNodesWithTag("conversation_table", useUnmergedTree = true)
+        val (left, center, right) =
+            List(3) {
+                formulas[it].getUnclippedBoundsInRoot() to tables[it].getUnclippedBoundsInRoot()
+            }
+        val inset = left.first.left - left.second.left
+        assertTrue("The left-aligned formula should start at the cell inset", inset in 1.dp..24.dp)
+        assertEquals(inset.value, (right.second.right - right.first.right).value, 1f)
+        assertEquals(
+            (center.first.left - center.second.left).value,
+            (center.second.right - center.first.right).value,
+            1f,
         )
-        assertEquals((left.value + right.value) / 2f, center.value, 1f)
+        assertTrue(center.first.left - center.second.left > inset)
     }
 
     @Test
@@ -212,11 +221,11 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
     }
 
     @Test
-    fun selectedShareUsesSelectionInkAndRendersFencesWithoutCodeActions() {
+    fun sharedReplyRendersFencesInItsOwnInkWithoutCodeActions() {
         var ink = 0
         val renderer = setMathContent {
-            ink = MaterialTheme.colorScheme.onSecondaryContainer.toArgb()
-            ConversationShareChoice(reply("```math\nx^2\n```"), selected = true, onClick = {})
+            ink = MaterialTheme.colorScheme.onSurface.toArgb()
+            ConversationShareMessage(reply("```math\nx^2\n```"))
         }
         tag("conversation_math_block", useUnmergedTree = true).assertIsDisplayed()
         compose.runOnIdle {

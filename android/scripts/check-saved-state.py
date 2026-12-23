@@ -10,6 +10,7 @@ from kotlin_source import code_only, main_source_files
 
 BOUNDARIES = frozenset(
     {
+        Path("app/src/debug/kotlin/ai/okou/android/state/CatalogSavedState.kt"),
         Path("app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/state/MediaSavedState.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt"),

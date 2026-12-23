@@ -23,7 +23,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
@@ -82,6 +81,8 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         IntRect(0, 120, 200, 160),
                         100,
                         tag = "suggestion_popup",
+                        title = "Suggestions",
+                        onDismiss = {},
                     ) {
                         Box(Modifier.size(40.dp))
                     }
@@ -141,33 +142,21 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     }
 
     @Test
-    fun inactiveDirectoryCardReturnPreservesKeyboardFocusUntilInteractive() {
-        var returnType by mutableStateOf<WorkspaceSearchType?>(WorkspaceSearchType.Workflows)
+    fun inactiveCategoryReturnPreservesKeyboardFocusUntilInteractive() {
+        val search = ChatSearchState().apply { requestTypeFocus() }
         renderNav(LocalInputModeManager provides keyboardMode) {
-            WorkspaceSearchDirectoryEntries(
-                listOf(WorkspaceSearchDirectory.Workflows),
-                workflowCount = 2,
-                connectedServiceCount = null,
-                enabled = true,
-                returnType = returnType,
-                onReturnHandled = { returnType = null },
-                onSelect = {},
-            )
+            WorkspaceSearchScreen(ChatListUiState(confirmedAt = 1L), search, onOpen = {})
         }
         drag()
-        compose.runOnIdle { assertEquals(WorkspaceSearchType.Workflows, returnType) }
+        compose.runOnIdle { assertTrue(search.typeFocusRequested) }
         commitBack()
-        compose.runOnIdle { assertNull(returnType) }
-        tag("search_directory_Workflows").assertIsFocused()
+        compose.runOnIdle { assertFalse(search.typeFocusRequested) }
+        tag("search_type_All").assertIsFocused()
     }
 
     @Test
     fun inactiveArtifactReturnFocusDefersUntilLayerBecomesInteractive() {
         var toolbarRestored = 0
-        var previewRestored = 0
-        val source = ArtifactSourceChat(id = "source-chat", title = "Source chat")
-        val preview =
-            ArtifactPreviewState("art-1", ArtifactItem("art-1", "Summary", ArtifactKind.File, null))
         renderNav {
             Column(Modifier.fillMaxSize()) {
                 ImageViewerToolbar(
@@ -184,29 +173,12 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                     restoreSourceFocus = toolbarRestored == 0,
                     onSourceFocusRestored = { toolbarRestored++ },
                 )
-                ArtifactPreview(
-                    ViewerMediaSource.Artifact(preview, model = null),
-                    rememberScrollState(),
-                    wide = false,
-                    sourceChat = source,
-                    restoreSourceFocus = previewRestored == 0,
-                    onSourceFocusRestored = { previewRestored++ },
-                    onSource = {},
-                    chrome = ViewerPageChrome(),
-                    onBrowserLaunchFailure = null,
-                )
             }
         }
         drag()
-        compose.runOnIdle {
-            assertEquals(0, toolbarRestored)
-            assertEquals(0, previewRestored)
-        }
+        compose.runOnIdle { assertEquals(0, toolbarRestored) }
         commitBack()
-        compose.runOnIdle {
-            assertEquals(1, toolbarRestored)
-            assertEquals(1, previewRestored)
-        }
+        compose.runOnIdle { assertEquals(1, toolbarRestored) }
     }
 
     @Test
@@ -236,7 +208,6 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
         compose.runOnIdle { scope.launch { snackbar.showSnackbar("Saved") } }
         compose.waitForIdle()
         assertWindows(present = true)
-
         pushAndPopDetail {
             compose.runOnIdle { assertEquals(setOf(false, true), owners.keys) }
             assertWindows(present = false)
@@ -269,11 +240,9 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 compose.waitUntil(5_000) { keyboardShows == 1 }
                 val message = desc(compose.activity.getString(R.string.composer_message))
                 message.assertIsFocused()
-
                 compose.runOnIdle { assertTrue(otherFocus.requestFocus()) }
                 tag("other_control").assertIsFocused()
                 message.assertIsNotFocused()
-
                 pushAndPopDetail()
                 compose.runOnIdle { assertEquals(1, keyboardShows) }
                 message.assertIsNotFocused()
@@ -307,20 +276,17 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
         compose.runOnIdle { assertTrue(triggerFocus.requestFocus()) }
         tag("settings_trigger").assertIsFocused().performClick()
         compose.runOnIdle { assertNotNull(dismissTrigger) }
-
         pushAndPopDetail {
             compose.runOnIdle { checkNotNull(dismissTrigger)() }
             advanceFrameAndIdle()
         }
         tag("settings_trigger").assertIsFocused()
-
         val updatesTitle = compose.activity.getString(UiR.string.updates_title)
         text(updatesTitle)
             .performSemanticsAction(SemanticsActions.RequestFocus)
             .assertIsFocused()
             .performClick()
         compose.runOnIdle { assertTrue(updateDetailsOpen) }
-
         pushAndPopDetail {
             compose.runOnIdle { updateDetailsOpen = false }
             advanceFrameAndIdle()
@@ -499,6 +465,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                             appBarHeight = 0.dp,
                             openUploadedAttachment = null,
                             attachmentImages = null,
+                            scene = rememberForYouScene(state),
                         )
                     }
                 }
@@ -506,11 +473,9 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             compose.waitForIdle()
             val title = tag("for_you_card_title")
             title.assertIsFocused()
-
             compose.runOnIdle { assertTrue(otherFocus.requestFocus()) }
             tag("other_control").assertIsFocused()
             title.assertIsNotFocused()
-
             pushAndPopDetail()
             title.assertIsNotFocused()
         }
@@ -630,15 +595,12 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
                 sibling.assertIsFocused()
             }
-
             photo.assertIsFocused()
             focusSibling()
             photo.assertIsNotFocused()
-
             // Cancelling a transition must not re-run initial entry focus.
             cycleInactive { interactive = it }
             photo.assertIsNotFocused()
-
             // Returning from source onto an already-mounted failed page must still restore focus.
             compose.runOnIdle {
                 interactive = false
@@ -650,13 +612,11 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             compose.waitForIdle()
             compose.runOnIdle { assertEquals(1, restored) }
             photo.assertIsFocused()
-
             // Becoming unavailable later moves focus once without re-stealing on later cycles.
             focusSibling()
             compose.runOnIdle { localFile = LocalFileState.Unavailable }
             compose.waitForIdle()
             unavailable.assertIsFocused()
-
             focusSibling()
             cycleInactive { interactive = it }
             val _ = unavailable.assertIsNotFocused()
@@ -729,11 +689,9 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                     }
                     val summaryNode = desc(fixture.summary.title)
                     summaryNode.assertIsFocused()
-
                     // Clearing focus while inactive must not re-trigger entry focus on return.
                     cycleInactive { interactive = it }
                     summaryNode.assertIsNotFocused()
-
                     // Source return with a missing source still restores viewport focus and
                     // finishes.
                     compose.runOnIdle {
@@ -907,7 +865,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
         compose.runWithManualClock {
             setDetailAndAdvance(true, 80)
             compose.runOnIdle(midTransition)
-            advance(300)
+            advance(480)
             compose.waitForIdle()
             compose.runOnIdle(afterDispose)
         }
@@ -1063,10 +1021,7 @@ internal abstract class OkouLiveTransitionFixture : ActivityFileFixture() {
             override suspend fun historyArchive(url: String): List<HistoryEvent> =
                 error("No archive")
 
-            override suspend fun historyRows(
-                threadId: String,
-                cursor: HistoryCursor,
-            ): HistoryPage {
+            override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
                 val decoded = events(threadId)
                 val last = decoded.last()
                 if (cursor.seqId >= last.seqId) return HistoryPage(emptyList(), cursor, false)
@@ -1075,10 +1030,7 @@ internal abstract class OkouLiveTransitionFixture : ActivityFileFixture() {
 
             override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
 
-            override suspend fun markRead(
-                threadId: String,
-                throughEventId: String?,
-            ): ReadState {
+            override suspend fun markRead(threadId: String, throughEventId: String?): ReadState {
                 onMarkRead()
                 return ReadState(CHAT_DATE)
             }

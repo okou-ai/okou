@@ -3,7 +3,6 @@
     <string name="artifact_scope_reply_content">Antwortinhalt</string>
     <string name="artifact_scope_message_attachments">Nachrichtenanhänge</string>
     <string name="artifact_scope_unsent_images">Ungesendete Bilder</string>
-    <string name="artifact_search">Artefakte suchen</string>
     <string name="artifact_return_preview">Zurück zur Vorschau</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>

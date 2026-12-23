@@ -23,6 +23,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
@@ -75,17 +76,14 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
             compose.waitUntilNodeCount(mailCard, 2, 10_000)
             waitNode(hasText("Release campaign"))
             compose.onAllNodes(mailCard).assertCountEquals(2)
-
             text("Read the inline draft here.").performFirstLinkClick()
             assertDisplayed(tag("mail-review-panel"), text("Review this email before sending."))
             desc("Back").performClick()
             tag("mail-review-panel").assertDoesNotExist()
-
             text("In a list").performFirstLinkClick()
             assertDisplayed(tag("mail-review-panel"), text("Review this email before sending."))
             desc("Back").performClick()
             tag("mail-review-panel").assertDoesNotExist()
-
             openBatch()
             tag("mail-review-panel").assertIsDisplayed()
             waitNode(hasText("Quarterly follow-up"))
@@ -165,14 +163,17 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
                 waitDisplayed(mailCard and hasText("Reconnect required"))
                 openBatch()
                 node(batchRow and hasText("Reconnect required")).assertIsDisplayed().performClick()
-                node(hasText("Reconnect required") and inPanel).assertIsDisplayed()
+                compose
+                    .onAllNodes(hasText("Reconnect required") and inPanel)
+                    .onFirst()
+                    .assertIsDisplayed()
                 text("Reconnect").assertIsDisplayed()
                 text("Check status").assertIsDisplayed()
                 text("Draft details are unavailable.").performScrollTo().assertIsDisplayed()
                 assertMissing(
                     "Queued to send shortly. Status updates automatically once sent.",
                     "Send",
-                    "Delete",
+                    "Discard",
                 )
             }
         }
@@ -198,14 +199,14 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
                     fixture.setFirstDraft(mailDraft().copy(status = MailDraftStatus.QUEUED))
                     fixture.invalidateFirstDraft()
                 }
-                waitNode(hasText("Queued") and inPanel)
+                waitNode(hasText("Queued to send") and inPanel)
                 text("Queued to send shortly. Status updates automatically once sent.")
                     .assertIsDisplayed()
                 text("Check status").assertIsDisplayed()
                 assertMissing("Reconnect", "Send")
                 release.complete(Unit)
                 waitNode(hasText("Review this email before sending."))
-                node(hasText("Queued") and inPanel).assertIsDisplayed()
+                node(hasText("Queued to send") and hasText("Status") and inPanel).assertExists()
                 assertMissing("Send")
             }
         }
@@ -314,7 +315,6 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
                         node(hasText("Reconnect") and hasClickAction() and inPanel)
                     reconnectButton.assertIsDisplayed().performClick()
                     waitNode(hasText("Draft mailbox") and inSheet)
-
                     compose.runOnIdle {
                         fixture.setFirstDraft(reconnectDraft(status = MailDraftStatus.DELETED))
                         fixture.invalidateFirstDraft()
@@ -323,7 +323,7 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
                     compose.waitUntil(5_000) {
                         compose.onAllNodes(inSheet).fetchSemanticsNodes().isEmpty()
                     }
-                    waitNode(hasText("Deleted") and inPanel)
+                    waitNode(hasText("Discarded") and inPanel)
                     node(hasText("Reconnect") and hasClickAction() and inPanel).assertDoesNotExist()
                 }
             }

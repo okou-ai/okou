@@ -208,16 +208,21 @@ class NativeRealtimeTest {
             val reply = app.pkgSelector().textContains("Native history")
             assertNotNull(device.waitObject(reply))
             assertFalse(device.hasObject(label(app.getString(UiR.string.okou_retry))))
-            val editor = editor(enabled = true)
-            editor.click()
-            editor.text = "Keep this draft"
+            editor(enabled = true).click()
             ime(true)
-            val expectedDraft = "Keep this draft\n$followupPrompt"
-            step = "Tap the follow-up in the reply footer"
-            text(followupPrompt).click()
-            condition("The suggestion fills a new line and focuses the draft") {
+            // The composer offers the follow-up in the place of Send while its draft is empty.
+            step = "Accept the suggested follow-up in the composer"
+            val accept = app.pkgDesc(R.string.composer_accept_followup)
+            checkNotNull(device.waitObject(accept)).click()
+            condition("The suggestion fills the draft and focuses it") {
                 val input = device.findObject(editText())
-                input?.text == expectedDraft && input.isFocused
+                input?.text == followupPrompt && input.isFocused
+            }
+            condition("Accept gives its place back to Send") { !device.hasObject(accept) }
+            val expectedDraft = "$followupPrompt\nKeep this draft"
+            editor(enabled = true).text = expectedDraft
+            condition("The suggestion stays editable") {
+                device.findObject(editText())?.text == expectedDraft
             }
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             ime(false)
@@ -227,7 +232,9 @@ class NativeRealtimeTest {
             condition("Disconnect keeps the conversation visible without a retry action") {
                 updates?.phase?.value == RealtimePhase.Unavailable &&
                     device.findObject(reply)?.visibleBounds == replyBounds &&
-                    !device.hasObject(label(app.getString(UiR.string.okou_retry)))
+                    listOf(UiR.string.okou_retry, R.string.recovery_retry).none {
+                        device.hasObject(label(app.getString(it)))
+                    }
             }
 
             val sequence = AtomicLong(41)
@@ -509,6 +516,14 @@ class NativeRealtimeTest {
                     state.persistence == ComposerPersistence.Durable &&
                     state.sync(target) == ComposerSync.Saved
             }
+            // Stop takes the place of Send only while the draft is empty.
+            condition("A draft keeps Send in place of Stop") { !device.hasObject(stopAction) }
+            checkNotNull(device.findObject(editText())).setText("")
+            condition("The emptied draft is durable") {
+                val state = composer?.uiState?.value ?: return@condition false
+                state.entry(target).text.isEmpty() &&
+                    state.persistence == ComposerPersistence.Durable
+            }
             clickStop()
             condition("Single interrupt reaches transport while the response is held") {
                 controlPosts.get() == 1 &&
@@ -517,12 +532,20 @@ class NativeRealtimeTest {
                     controls?.uiState?.value?.phases?.values?.singleOrNull() ==
                         RunControlPhase.Sending
             }
+            condition("Stop stays in place, disabled, while its request is held") {
+                generateSequence(device.findObject(stopAction)) { it.parent }
+                    .take(2)
+                    .any { !it.isEnabled }
+            }
+            checkNotNull(device.findObject(editText())).setText("Keep this draft")
             condition("Only the Stop action leaves the running layout") {
                 !device.hasObject(stopAction)
             }
             reveal("Native follow-up")
             reveal(app.getString(R.string.conversation_processing))
-            assertFalse(device.hasObject(label(app.getString(R.string.controls_stop_failed))))
+            assertFalse(
+                device.hasObject(label(app.getString(R.string.conversation_stop_unconfirmed))),
+            )
             assertEquals(
                 activeRun,
                 interrupted.get()!!.getValue("interruptsRunId").jsonPrimitive.content,
@@ -543,7 +566,7 @@ class NativeRealtimeTest {
                     changes = ChatChanges(resync = true),
                 )
             condition { controls?.uiState?.value?.pending?.isEmpty() == true }
-            reveal(app.getString(R.string.history_cancelled))
+            reveal(app.getString(R.string.conversation_run_paused))
             reveal("Native follow-up")
             reveal(app.getString(R.string.conversation_run_queued))
             assertEquals(1, controlPosts.get())
@@ -583,8 +606,8 @@ class NativeRealtimeTest {
                     it.id == RecoveryApiFixture.FAILURE && it.status == "run.failed"
                 } == true
             }
-            reveal(app.getString(R.string.recovery_retry))
-            text(app.getString(R.string.recovery_retry)).click()
+            reveal(app.getString(UiR.string.okou_retry))
+            text(app.getString(UiR.string.okou_retry)).click()
             condition { recovery.inputs.size == 1 }
             assertEquals(
                 "continue",

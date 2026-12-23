@@ -4,26 +4,22 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedback
 import ai.okou.android.ContentReadFeedbackDelayMillis
-import ai.okou.android.ContentReadProgress
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
-import ai.okou.android.OkouMeasuredSkeletonLine
-import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.R
-import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchBackButton
-import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.WorkspaceSearchToolbar
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.artifactVisit
+import ai.okou.android.artifacts.icon
 import ai.okou.android.artifacts.label
 import ai.okou.android.awaitUserDrag
 import ai.okou.android.connectors.ConnectorDirectoryStatus
@@ -31,12 +27,20 @@ import ai.okou.android.connectors.customConnectorSubtitle
 import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchLoadingRow
+import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchResultDefaults
+import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchResultRow
+import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchResultSupporting
+import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchSectionTitle
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.observeReturnFocus
+import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentReadFeedbackAfter
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
+import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.remotedevices.iconResource
 import ai.okou.android.remotedevices.remoteDeviceSummaryText
@@ -47,6 +51,7 @@ import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchControlHeight
 import ai.okou.android.workspaceSearchEmptyBottomPadding
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,7 +73,6 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -102,7 +106,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -114,7 +118,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -168,7 +171,7 @@ internal fun WorkspaceHubSearchField(
     Box(modifier.testTag("chat_search_bar")) {
         WorkspaceSearchInput(
             state = search.input,
-            label = stringResource(search.type.searchHint),
+            label = stringResource(R.string.chat_search_short),
             onClear = searchClearAction(inputFocus.requester, search::clearQuery),
             enabled = enabled,
             modifier =
@@ -250,9 +253,6 @@ internal fun WorkspaceSearchScreen(
     startupRecovery: (@Composable () -> Unit)? = null,
     includeToolbar: Boolean = true,
     searchInputFocus: WorkspaceSearchInputFocus = remember { WorkspaceSearchInputFocus() },
-    workflowCount: Int? = null,
-    connectedServiceCount: Int? = null,
-    computerCount: Int? = null,
     artifactsTab: @Composable (clearQuery: () -> Unit, fallbackFocus: FocusRequester) -> Unit =
         { _, _ ->
         },
@@ -419,44 +419,12 @@ internal fun WorkspaceSearchScreen(
         return true
     }
 
-    val directoryEntries: (@Composable () -> Unit)? =
-        if (search.type == WorkspaceSearchType.All && search.keyword.isEmpty()) {
-            val directories = buildList {
-                if (onOpenWorkflow != null) add(WorkspaceSearchDirectory.Workflows)
-                if (onOpenConnector != null) add(WorkspaceSearchDirectory.Connectors)
-                if (onOpenArtifact != null) add(WorkspaceSearchDirectory.Artifacts)
-                if (onOpenComputer != null) add(WorkspaceSearchDirectory.Computers)
-            }
-            val returnType = search.directoryCardReturnType
-            val resumed = rememberDestinationResumed()
-            if (
-                resumed &&
-                    returnType != null &&
-                    (!typesEnabled || directories.none { it.type == returnType })
-            ) {
-                SideEffect { search.clearDirectoryCardReturn() }
-            }
-            if (directories.isEmpty()) null
-            else {
-                {
-                    WorkspaceSearchDirectoryEntries(
-                        directories = directories,
-                        workflowCount = workflowCount,
-                        connectedServiceCount = connectedServiceCount,
-                        computerCount = computerCount,
-                        enabled = typesEnabled,
-                        returnType = returnType,
-                        onReturnHandled = search::clearDirectoryCardReturn,
-                        onSelect = { type ->
-                            if (selectType(type) && inputMode.inputMode == InputMode.Keyboard) {
-                                search.rememberDirectoryCard(type)
-                                typeFocus.getValue(type).requestFocus()
-                            }
-                        },
-                    )
-                }
-            }
-        } else null
+    LaunchedWhenInteractive(search.typeFocusRequested) {
+        if (search.typeFocusRequested) {
+            search.typeFocusHandled()
+            typeFocus.getValue(search.type).requestFocus()
+        }
+    }
 
     Column(
         Modifier.fillMaxSize()
@@ -481,7 +449,7 @@ internal fun WorkspaceSearchScreen(
             )
         }
         Row(
-            contentWidth.padding(end = if (trailingFilter != null) 12.dp else 0.dp),
+            contentWidth.padding(end = if (trailingFilter != null) 16.dp else 0.dp),
             horizontalArrangement =
                 Arrangement.spacedBy(if (trailingFilter != null) 8.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -493,7 +461,6 @@ internal fun WorkspaceSearchScreen(
                 contentPadding =
                     PaddingValues(start = 16.dp, end = if (trailingFilter != null) 0.dp else 16.dp),
                 enabled = typesEnabled,
-                counts = counts,
                 onSelect = { selectType(it) },
             )
             if (trailingFilter != null) {
@@ -539,6 +506,7 @@ internal fun WorkspaceSearchScreen(
                             resultRecents,
                             matchingChats,
                             chatsById,
+                            counts,
                             Modifier.weight(1f).fillMaxWidth(),
                             onOpen,
                             onOpenMessage,
@@ -553,7 +521,6 @@ internal fun WorkspaceSearchScreen(
                             resultComputerStart,
                             guardResultNavigation = guardResultNavigation,
                             actionErrors = actionErrors,
-                            directoryEntries = directoryEntries,
                             onSelectType = { type ->
                                 if (
                                     selectType(type) &&
@@ -583,18 +550,8 @@ private fun SearchTypes(
     modifier: Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
     enabled: Boolean = true,
-    counts: Map<WorkspaceSearchType, SearchCount>,
     onSelect: (WorkspaceSearchType) -> Unit,
 ) {
-    val locale = LocalConfiguration.current.locales[0]
-    val formatter = remember(locale) { NumberFormat.getIntegerInstance(locale) }
-    val numbers = counts.mapValues { formatter.format(it.value.value) }
-    val announcements = counts.mapValues { (type, count) ->
-        stringResource(
-            if (count.hasMore) R.string.chat_search_count_at_least else R.string.chat_search_count,
-            numbers.getValue(type),
-        )
-    }
     WorkspaceFilterRow(
         WorkspaceSearchType.entries,
         selectedType,
@@ -603,26 +560,9 @@ private fun SearchTypes(
         modifier = modifier,
         contentPadding = contentPadding,
         optionModifier = {
-            val announcement = announcements[it]
-            Modifier.focusRequester(typeFocus.getValue(it))
-                .testTag("search_type_${it.name}")
-                .semantics { if (announcement != null) stateDescription = announcement }
+            Modifier.focusRequester(typeFocus.getValue(it)).testTag("search_type_${it.name}")
         },
         enabled = enabled,
-        labelSuffix =
-            if (numbers.isEmpty()) null
-            else
-                { type ->
-                    val number = numbers[type]
-                    if (number != null) {
-                        Text(
-                            if (counts.getValue(type).hasMore) "$number+" else number,
-                            modifier = Modifier.clearAndSetSemantics {},
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                        )
-                    }
-                },
         onSelect = onSelect,
     )
 }
@@ -712,17 +652,14 @@ private fun <T> SearchRead<T>?.whilePreparingWorkspace(
 private sealed interface SearchItem {
     val key: String
     val isResult
-        get() = this !is Group && this != Directories
-
-    data object Directories : SearchItem {
-        override val key = "search_directories"
-    }
+        get() = this !is Group && this !is Loading
 
     data class Group(
         val type: WorkspaceSearchType,
         @StringRes val title: Int,
         val more: Boolean,
         val separated: Boolean,
+        val count: SearchCount? = null,
     ) : SearchItem {
         override val key = "$GroupKeyPrefix${type.name}"
     }
@@ -732,8 +669,13 @@ private sealed interface SearchItem {
             get() = chat.id
     }
 
-    data class Message(val message: SearchMessageHit, val chat: ConfirmedChat) : SearchItem {
-        override val key = "$MessageKeyPrefix${message.threadId}:${message.seqId}"
+    /** A chat's best match, which the row opens, and how many of its messages match. */
+    data class Message(
+        val message: SearchMessageHit,
+        val chat: ConfirmedChat,
+        val matches: Int,
+    ) : SearchItem {
+        override val key = "$MessageKeyPrefix${message.threadId}"
     }
 
     data class Workflow(val workflow: SearchWorkflowHit) : SearchItem {
@@ -751,6 +693,10 @@ private sealed interface SearchItem {
     data class Computer(val computer: SearchComputerHit) : SearchItem {
         override val key = "$ComputerKeyPrefix${computer.id}"
     }
+
+    data class Loading(@StringRes val label: Int) : SearchItem {
+        override val key = "search_loading"
+    }
 }
 
 private fun <T> MutableList<SearchItem>.addGroup(
@@ -759,6 +705,7 @@ private fun <T> MutableList<SearchItem>.addGroup(
     rows: List<T>,
     compact: Boolean,
     more: Boolean = false,
+    count: SearchCount? = null,
     item: (T) -> SearchItem,
 ) {
     if (rows.isEmpty()) return
@@ -767,11 +714,39 @@ private fun <T> MutableList<SearchItem>.addGroup(
             type,
             title,
             more = compact && (more || rows.size > GroupedSearchResultLimit),
-            separated = isNotEmpty() && last() != SearchItem.Directories,
+            separated = isNotEmpty(),
+            count = count,
         ),
     )
-    val count = if (compact) minOf(rows.size, GroupedSearchResultLimit) else rows.size
-    for (index in 0 until count) add(item(rows[index]))
+    val shown = if (compact) minOf(rows.size, GroupedSearchResultLimit) else rows.size
+    for (index in 0 until shown) add(item(rows[index]))
+}
+
+/** The rows with [loading] in the section it stands for: Messages, or the end of the list. */
+private fun List<SearchItem>.withLoading(
+    loading: SearchItem.Loading?,
+    inMessages: Boolean,
+): List<SearchItem> {
+    if (loading == null) return this
+    if (!inMessages) return this + loading
+    val messages = indexOfLast { it is SearchItem.Message }
+    if (messages >= 0) return take(messages + 1) + loading + drop(messages + 1)
+    // The heading stands where the group will, after the matches found so far in chats.
+    val index =
+        indexOfFirst { it is SearchItem.Group && it.type > WorkspaceSearchType.Messages }
+            .takeIf { it >= 0 } ?: size
+    val heading =
+        SearchItem.Group(
+            WorkspaceSearchType.Messages,
+            R.string.chat_search_messages,
+            more = false,
+            separated = index > 0,
+        )
+    val following =
+        drop(index).mapIndexed { offset, item ->
+            if (offset == 0 && item is SearchItem.Group) item.copy(separated = true) else item
+        }
+    return take(index) + heading + loading + following
 }
 
 @Composable
@@ -786,6 +761,7 @@ private fun SearchResults(
     recentlyOpened: List<String>,
     matchingChats: List<ConfirmedChat>,
     chatsById: Map<String, ConfirmedChat>,
+    counts: Map<WorkspaceSearchType, SearchCount>,
     modifier: Modifier,
     onOpen: (ConfirmedChat) -> Unit,
     onOpenMessage: (SearchMessageHit) -> Unit,
@@ -800,7 +776,6 @@ private fun SearchResults(
     computerReadStartedAt: TimeMark?,
     guardResultNavigation: (() -> Unit) -> Unit,
     actionErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?>,
-    directoryEntries: (@Composable () -> Unit)?,
     onSelectType: (WorkspaceSearchType) -> Unit,
 ) {
     val keyword = search.keyword
@@ -866,11 +841,14 @@ private fun SearchResults(
     val messageHits = (messageRead as? SearchRead.Ready)?.rows.orEmpty()
     val messages =
         remember(messageHits, chatsById) {
-            messageHits.mapNotNull { hit ->
-                chatsById[hit.threadId]
-                    ?.takeUnless { it.hidden == true }
-                    ?.let { SearchItem.Message(hit, it) }
-            }
+            // One row per chat, in the order the chats first match.
+            messageHits
+                .groupBy { it.threadId }
+                .mapNotNull { (threadId, hits) ->
+                    chatsById[threadId]
+                        ?.takeUnless { it.hidden == true }
+                        ?.let { SearchItem.Message(hits.first(), it, hits.size) }
+                }
         }
     val missingMessageChats =
         remember(messageHits, chatsById) {
@@ -895,7 +873,10 @@ private fun SearchResults(
     val artifactCursor = artifactPage?.nextCursor
     val connectors = (connectorRead as? SearchRead.Ready)?.rows.orEmpty()
     val computers = (computerRead as? SearchRead.Ready)?.rows.orEmpty()
-    val computerDates = if (computers.isNotEmpty()) rememberLocalActivityDates() else null
+    val dates =
+        if (computers.isNotEmpty() || messages.any { it.message.sentAt != null }) {
+            rememberLocalActivityDates()
+        } else null
     val computerExpiries =
         remember(computers) {
             if (computers.isEmpty()) emptyList()
@@ -907,8 +888,7 @@ private fun SearchResults(
             if (grouped) topSearchMatches(keyword, workflows, connectors, computers)
             else emptyList()
         }
-    val hasDirectories = directoryEntries != null
-    val items =
+    val groups =
         remember(
             grouped,
             keyword,
@@ -919,12 +899,10 @@ private fun SearchResults(
             artifactCursor,
             connectors,
             computers,
-            recent.isNotEmpty(),
-            hasDirectories,
             topMatches,
+            counts,
         ) {
             buildList {
-                if (hasDirectories) add(SearchItem.Directories)
                 addGroup(
                     WorkspaceSearchType.All,
                     R.string.chat_search_top_match,
@@ -932,17 +910,13 @@ private fun SearchResults(
                     compact = false,
                     item = { it },
                 )
-                val chatHeading =
-                    when {
-                        keyword.isNotEmpty() -> R.string.chat_list_title
-                        recent.isNotEmpty() -> R.string.chat_search_recently_opened
-                        else -> R.string.chat_search_recent
-                    }
                 addGroup(
                     WorkspaceSearchType.Chats,
-                    chatHeading,
+                    if (keyword.isEmpty()) R.string.chat_search_recent
+                    else R.string.chat_list_title,
                     chats,
                     grouped,
+                    count = counts[WorkspaceSearchType.Chats],
                     item = { SearchItem.Chat(it) },
                 )
                 addGroup(
@@ -950,6 +924,7 @@ private fun SearchResults(
                     R.string.chat_search_messages,
                     messages,
                     grouped,
+                    count = counts[WorkspaceSearchType.Messages],
                     item = { it },
                 )
                 addGroup(
@@ -958,6 +933,7 @@ private fun SearchResults(
                     workflows.filter { SearchItem.Workflow(it) !in topMatches },
                     grouped,
                     more = topMatches.any { it is SearchItem.Workflow },
+                    count = counts[WorkspaceSearchType.Workflows],
                     item = { SearchItem.Workflow(it) },
                 )
                 addGroup(
@@ -966,6 +942,7 @@ private fun SearchResults(
                     artifacts,
                     grouped,
                     more = artifactCursor != null,
+                    count = counts[WorkspaceSearchType.Artifacts],
                     item = { SearchItem.Artifact(it) },
                 )
                 addGroup(
@@ -974,6 +951,7 @@ private fun SearchResults(
                     connectors.filter { SearchItem.Connector(it) !in topMatches },
                     grouped,
                     more = topMatches.any { it is SearchItem.Connector },
+                    count = counts[WorkspaceSearchType.Connectors],
                     item = { SearchItem.Connector(it) },
                 )
                 addGroup(
@@ -982,6 +960,7 @@ private fun SearchResults(
                     computers.filter { SearchItem.Computer(it) !in topMatches },
                     grouped,
                     more = topMatches.any { it is SearchItem.Computer },
+                    count = counts[WorkspaceSearchType.Computers],
                     item = { SearchItem.Computer(it) },
                 )
             }
@@ -1017,7 +996,7 @@ private fun SearchResults(
         needsChatList && (listFailed || workspacePreparationFailed && !confirmedChats)
     val messageChatsUnavailable = needsMessageChats && !waitingForList
     val readFailed = chatRefreshFailed || messageChatsUnavailable || reads.any { it.hasFailure }
-    val hasResults = items.any { it.isResult }
+    val hasResults = groups.any { it.isResult }
     val confirmedEmpty =
         !hasResults &&
             (!needsChatList || confirmedChats) &&
@@ -1025,13 +1004,6 @@ private fun SearchResults(
             !readFailed &&
             reads.all { it == null || it is SearchRead.Ready }
     val showFailure = readFailed && !pending && !hasResults
-    // While refreshing, retain the empty state already presented for this query and tab.
-    var hadConfirmedEmpty by remember(keyword, type) { mutableStateOf(false) }
-    val canRetainEmpty = !hasResults && !showFailure && reads.none { it == SearchRead.AccessLost }
-    val showEmpty = confirmedEmpty || canRetainEmpty && hadConfirmedEmpty
-    SideEffect {
-        hadConfirmedEmpty = showEmpty
-    }
     val activeReadStart =
         listOfNotNull(
                 currentRemote?.messagesReadStartedAt.takeIf { messageRead.isReading },
@@ -1056,7 +1028,6 @@ private fun SearchResults(
                 startedAt = feedbackStart,
             )
         }
-    val showSkeleton = showDelayedFeedback && !hasResults && !showEmpty
     val listRetryDelay = if (scopeStartedAt == null) 0L else ContentReadFeedbackDelayMillis
     val showListRetryProgress =
         rememberContentReadFeedbackAfter(
@@ -1066,7 +1037,30 @@ private fun SearchResults(
             readScope = scopeStartedAt,
             startedAt = scopeStartedAt,
         )
-    val showProgress = (hasResults || showEmpty) && (showDelayedFeedback || showListRetryProgress)
+    // iOS puts one loading line in the section still searching, and none anywhere else.
+    val searchingMessages = messageRead.isPending || waitingForMessageMetadata
+    val loading =
+        if (showDelayedFeedback || showListRetryProgress && !showFailure) {
+            SearchItem.Loading(
+                when {
+                    searchingMessages -> R.string.chat_search_messages_loading
+                    remotePending -> R.string.chat_search_loading
+                    else -> R.string.chat_loading
+                },
+            )
+        } else null
+    val items =
+        remember(groups, loading, searchingMessages) {
+            groups.withLoading(loading, inMessages = searchingMessages)
+        }
+    // While a refresh is too young to show, retain the empty state already presented for this
+    // query and tab.
+    var hadConfirmedEmpty by remember(keyword, type) { mutableStateOf(false) }
+    val canRetainEmpty = !hasResults && !showFailure && reads.none { it == SearchRead.AccessLost }
+    val showEmpty = loading == null && (confirmedEmpty || canRetainEmpty && hadConfirmedEmpty)
+    SideEffect {
+        hadConfirmedEmpty = showEmpty
+    }
     val failureLabel =
         if (chatRefreshFailed && showChats && !grouped) R.string.chat_search_chats_failed
         else UiR.string.chat_list_first_load_failed
@@ -1126,8 +1120,7 @@ private fun SearchResults(
                         previousPosition.offset,
                     )
                 // LazyColumn tracks the key of its first item, which can be a group heading.
-                previousPosition.key != firstResult.key &&
-                    previousPosition.key != SearchItem.Directories.key ->
+                previousPosition.key != firstResult.key ->
                     position.requestScrollToItem(index, -firstResult.offset)
             }
         }
@@ -1183,9 +1176,9 @@ private fun SearchResults(
             }
         }
     }
-    val segmentPositions = remember(items) { searchSegmentPositions(items) }
-    BoxWithConstraints(modifier) {
-        val viewportHeight = maxHeight
+    val bottomInset = rememberPageBottomInset()
+    BoxWithConstraints(modifier.then(bottomInset.modifier)) {
+        val viewportHeight = maxHeight - bottomInset.height
         LazyColumn(
             Modifier.fillMaxSize()
                 .focusRequester(resultFocus)
@@ -1197,10 +1190,10 @@ private fun SearchResults(
                 .testTag("chat_search_results"),
             state = search.position,
             contentPadding =
-                if (showFailure && accessFailure == null && !hasDirectories)
-                    PaddingValues(horizontal = 16.dp)
+                if (showFailure && accessFailure == null)
+                    bottomInset.contentPadding(horizontal = 16.dp)
                 else
-                    PaddingValues(
+                    bottomInset.contentPadding(
                         bottom =
                             if (showEmpty) workspaceSearchEmptyBottomPadding
                             else workspaceHubListBottomPadding,
@@ -1208,12 +1201,13 @@ private fun SearchResults(
         ) {
             itemsIndexed(
                 items,
-                key = { _, it -> it.key },
-                contentType = { _, it -> it.isResult },
+                key = { _, row -> row.key },
+                contentType = { _, row -> row.isResult },
             ) { index, row ->
+                val separator = items.getOrNull(index + 1)?.isResult == true
                 when (row) {
-                    SearchItem.Directories -> directoryEntries?.invoke()
                     is SearchItem.Group -> SearchGroup(row) { onSelectType(row.type) }
+                    is SearchItem.Loading -> OkouSearchLoadingRow(stringResource(row.label))
                     is SearchItem.Chat -> {
                         val chat = row.chat
                         val project = projectNames[chat.projectId]
@@ -1224,10 +1218,10 @@ private fun SearchResults(
                         SearchResult(
                             search,
                             row.key,
-                            checkNotNull(segmentPositions[index]),
                             activeRestoreResultFocus,
                             highlightedSearchText(chat.searchTitle(untitled), keyword),
-                            icon = UiR.drawable.okou_ic_chat.takeIf { grouped },
+                            icon = UiR.drawable.okou_ic_chat,
+                            separator = separator,
                             metadata = metadata,
                         ) {
                             guardResultNavigation {
@@ -1241,18 +1235,26 @@ private fun SearchResults(
                         val chat = row.chat
                         val metadata =
                             listOfNotNull(
-                                    projectNames[chat.projectId],
-                                    archived.takeIf { chat.archived },
+                                    hit.sentAt?.let { time ->
+                                        dates?.let { it.dayLabel(it.dayOf(time)) }
+                                    },
+                                    if (row.matches > 1) {
+                                        pluralStringResource(
+                                            R.plurals.chat_search_matches,
+                                            row.matches,
+                                            row.matches,
+                                        )
+                                    } else null,
                                 )
                                 .joinToString(" · ")
                                 .ifEmpty { null }
                         SearchResult(
                             search,
                             row.key,
-                            checkNotNull(segmentPositions[index]),
                             activeRestoreResultFocus,
                             highlightedSearchText(chat.searchTitle(untitled), keyword),
-                            icon = UiR.drawable.okou_ic_chat_bubble.takeIf { grouped },
+                            icon = UiR.drawable.okou_ic_chat,
+                            separator = separator,
                             snippet =
                                 if (hit.content.isBlank()) null
                                 else {
@@ -1271,10 +1273,10 @@ private fun SearchResults(
                         SearchResult(
                             search,
                             row.key,
-                            checkNotNull(segmentPositions[index]),
                             activeRestoreResultFocus,
                             highlightedSearchText(hit.title, keyword),
                             icon = UiR.drawable.okou_ic_account_tree,
+                            separator = separator,
                             badge =
                                 if (row in topMatches) R.string.chat_search_workflow_match
                                 else null,
@@ -1299,10 +1301,10 @@ private fun SearchResults(
                         SearchResult(
                             search,
                             row.key,
-                            checkNotNull(segmentPositions[index]),
                             activeRestoreResultFocus,
                             highlightedSearchText(hit.title, keyword),
-                            icon = UiR.drawable.okou_ic_description,
+                            icon = hit.kind.icon(),
+                            separator = separator,
                             metadata = stringResource(hit.kind.label()),
                         ) {
                             val visit =
@@ -1334,10 +1336,10 @@ private fun SearchResults(
                         SearchResult(
                             search,
                             row.key,
-                            checkNotNull(segmentPositions[index]),
                             activeRestoreResultFocus,
                             highlightedSearchText(hit.name, keyword),
                             icon = R.drawable.ic_extension,
+                            separator = separator,
                             badge =
                                 if (row in topMatches) R.string.chat_search_connector_match
                                 else null,
@@ -1375,16 +1377,16 @@ private fun SearchResults(
                                     device = hit.device,
                                     presence = hit.presence,
                                     now = checkNotNull(computerNow),
-                                    dates = checkNotNull(computerDates),
+                                    dates = checkNotNull(dates),
                                 )
                                 .ifEmpty { null }
                         SearchResult(
                             search,
                             row.key,
-                            checkNotNull(segmentPositions[index]),
                             activeRestoreResultFocus,
                             highlightedSearchText(hit.displayName, keyword),
                             icon = hit.device.iconResource(),
+                            separator = separator,
                             badge =
                                 when {
                                     row !in topMatches -> null
@@ -1401,22 +1403,12 @@ private fun SearchResults(
                     }
                 }
             }
-            if (showSkeleton) {
-                item(key = "search_loading") {
-                    SearchResultSkeleton(
-                        if (remotePending) R.string.chat_search_loading else R.string.chat_loading,
-                        supporting = keyword.isNotEmpty() && type != WorkspaceSearchType.Chats,
-                    )
-                }
-            }
             if (showFailure) {
                 item(key = "search_status") {
                     if (accessFailure == null) {
                         ContentReadFailure(
                             failureLabel,
-                            Modifier.fillMaxWidth()
-                                .heightIn(min = viewportHeight)
-                                .padding(horizontal = if (hasDirectories) 16.dp else 0.dp),
+                            Modifier.fillMaxWidth().heightIn(min = viewportHeight),
                         )
                     } else {
                         ContentReadFeedback(
@@ -1427,29 +1419,16 @@ private fun SearchResults(
                 }
             } else if (showEmpty) {
                 item(key = "search_empty") {
-                    if (keyword.isEmpty()) {
-                        Text(
-                            stringResource(R.string.chat_search_enter_keyword),
-                            Modifier.padding(16.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    } else {
-                        SearchEmpty(
-                            type,
-                            (viewportHeight - workspaceSearchEmptyBottomPadding).coerceAtLeast(
-                                0.dp,
-                            ),
-                            onSelectType,
-                        )
-                    }
+                    SearchEmpty(
+                        type,
+                        blank = keyword.isEmpty(),
+                        (viewportHeight - workspaceSearchEmptyBottomPadding).coerceAtLeast(0.dp),
+                        onSelectType,
+                    )
                 }
             }
         }
-        key(keyword, type, scopeStartedAt) {
-            ContentReadProgress(R.string.chat_search_loading, visible = showProgress)
-        }
-        Box(Modifier.align(Alignment.BottomCenter)) {
+        Box(Modifier.align(Alignment.BottomCenter).pageBottomInset()) {
             WorkspaceFeedbackHost(
                 snackbar,
                 Modifier.padding(bottom = 8.dp),
@@ -1458,25 +1437,6 @@ private fun SearchResults(
             )
         }
     }
-}
-
-private fun searchSegmentPositions(items: List<SearchItem>): List<SegmentedRowPosition?> {
-    val result = arrayOfNulls<SegmentedRowPosition>(items.size)
-    var start = 0
-    while (start < items.size) {
-        if (!items[start].isResult) {
-            start++
-            continue
-        }
-        var end = start + 1
-        while (end < items.size && items[end].isResult) end++
-        val count = end - start
-        for (i in start until end) {
-            result[i] = SegmentedRowPosition(i - start, count)
-        }
-        start = end
-    }
-    return result.asList()
 }
 
 @Composable
@@ -1494,12 +1454,28 @@ private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WorkspaceSearchGroupHeading(
-            label,
+        Row(
             Modifier.weight(1f),
-            topPadding = 0.dp,
-            bottomPadding = 0.dp,
-        )
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+        ) {
+            val count = group.count?.let { searchCountLabel(it) }
+            val announcement = group.count?.let { searchCountAnnouncement(it) }
+            OkouSearchSectionTitle(
+                label,
+                Modifier.alignByBaseline().semantics {
+                    if (announcement != null) stateDescription = announcement
+                },
+            )
+            if (count != null) {
+                Text(
+                    count,
+                    Modifier.alignByBaseline().clearAndSetSemantics {},
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                )
+            }
+        }
         if (group.more) {
             OkouActionButton(
                 label = stringResource(R.string.chat_search_view_all),
@@ -1515,13 +1491,30 @@ private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
 }
 
 @Composable
+private fun searchCountNumber(count: SearchCount): String {
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(count.value)
+}
+
+@Composable
+private fun searchCountLabel(count: SearchCount): String =
+    searchCountNumber(count).let { if (count.hasMore) "$it+" else it }
+
+@Composable
+private fun searchCountAnnouncement(count: SearchCount): String =
+    stringResource(
+        if (count.hasMore) R.string.chat_search_count_at_least else R.string.chat_search_count,
+        searchCountNumber(count),
+    )
+
+@Composable
 private fun SearchResult(
     search: ChatSearchState,
     key: String,
-    position: SegmentedRowPosition,
     restoreResultFocus: Boolean,
     title: AnnotatedString,
-    icon: Int? = null,
+    @DrawableRes icon: Int,
+    separator: Boolean,
     @StringRes badge: Int? = null,
     snippet: @Composable (() -> Unit)? = null,
     metadata: String? = null,
@@ -1542,94 +1535,69 @@ private fun SearchResult(
             )
         }
     }
-    OkouSegmentedItem(
-        position = position,
+    // iOS `ChatSearchView` rows: plain rows on the page, a hairline between a section's rows.
+    OkouSearchResultRow(
         onClick = onOpen,
         modifier = Modifier.focusRequester(rowFocus),
-        leadingContent =
-            icon?.let {
-                {
-                    Icon(
-                        painterResource(it),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            },
-        overlineContent =
+        separator = separator,
+        leading = { OkouSearchResultDefaults.Icon(icon) },
+        overline =
             badge?.let {
                 { Text(stringResource(it), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             },
-        supportingContent =
-            when {
-                metadata == null -> snippet
-                snippet == null -> {
-                    { Text(metadata, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                }
-                else -> {
-                    {
-                        Column {
-                            snippet()
-                            Text(metadata, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
+        supporting =
+            if (snippet == null && metadata == null) null
+            else {
+                { OkouSearchResultSupporting(snippet, metadata) }
             },
     ) {
         Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-@Composable
-private fun SearchResultSkeleton(@StringRes loadingLabel: Int, supporting: Boolean) {
-    val label = stringResource(loadingLabel)
-    val textMeasurer = rememberTextMeasurer()
-    val count = 6
-    Column(Modifier.semantics { contentDescription = label }) {
-        val widths = listOf(.56f, .70f, .44f)
-        repeat(count) { index ->
-            OkouSegmentedItem(
-                position = SegmentedRowPosition(index, count),
-                topOffset = 8.dp,
-                supportingContent =
-                    if (supporting) {
-                        { OkouMeasuredSkeletonLine(.4f, textMeasurer) }
-                    } else null,
-            ) {
-                OkouMeasuredSkeletonLine(widths[index % widths.size], textMeasurer)
-            }
-        }
-    }
-}
-
+/**
+ * The page's one empty state: a category that only searches before anything is typed, or no match.
+ */
 @Composable
 private fun SearchEmpty(
     type: WorkspaceSearchType,
+    blank: Boolean,
     viewportHeight: Dp,
     onSelectType: (WorkspaceSearchType) -> Unit,
 ) {
+    val blankMessages = blank && type == WorkspaceSearchType.Messages
     val recovery: (@Composable () -> Unit)? =
-        if (type == WorkspaceSearchType.All) null
+        if (blank || type == WorkspaceSearchType.All) null
         else {
             {
                 OkouActionButton(
                     label = stringResource(R.string.chat_search_all_types),
                     onClick = { onSelectType(WorkspaceSearchType.All) },
                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                    treatment = OkouActionTreatment.Text,
+                    treatment = OkouActionTreatment.Outline,
                 )
             }
         }
-    val emptyLabel =
-        when (type) {
-            WorkspaceSearchType.Chats -> R.string.chat_search_empty
-            WorkspaceSearchType.Messages -> R.string.chat_search_no_messages
-            else -> UiR.string.chat_search_no_results
-        }
     ContentEmpty(
-        emptyLabel,
+        when {
+            blankMessages -> R.string.chat_search_messages_hint
+            blank -> R.string.chat_search_enter_keyword
+            else -> UiR.string.chat_search_no_results
+        },
         viewportHeight,
         modifier = Modifier.padding(horizontal = 16.dp),
+        supportingText =
+            when {
+                blankMessages -> R.string.chat_search_messages_blank
+                blank -> null
+                // Where messages are searched, say why a recent one may be missing.
+                type.includes(WorkspaceSearchType.Messages) ->
+                    R.string.chat_search_no_results_messages
+                else -> R.string.chat_search_no_results_retry
+            },
+        icon =
+            if (blankMessages) UiR.drawable.okou_ic_messages_square
+            else UiR.drawable.okou_ic_search,
         action = recovery,
     )
 }
@@ -1641,23 +1609,10 @@ internal val WorkspaceSearchType.label: Int
             WorkspaceSearchType.All -> UiR.string.chat_search_all
             WorkspaceSearchType.Chats -> R.string.chat_list_title
             WorkspaceSearchType.Messages -> R.string.chat_search_messages
-            WorkspaceSearchType.Artifacts -> R.string.chat_search_artifacts
             WorkspaceSearchType.Workflows -> R.string.chat_search_workflows
+            WorkspaceSearchType.Artifacts -> R.string.chat_search_artifacts
             WorkspaceSearchType.Connectors -> ConnectorsR.string.connector_title
             WorkspaceSearchType.Computers -> R.string.chat_search_computers
-        }
-
-@get:StringRes
-private val WorkspaceSearchType.searchHint: Int
-    get() =
-        when (this) {
-            WorkspaceSearchType.All -> R.string.chat_search_workspace
-            WorkspaceSearchType.Chats -> R.string.chat_search_chats
-            WorkspaceSearchType.Messages -> R.string.chat_search_messages_hint
-            WorkspaceSearchType.Artifacts -> R.string.artifact_search
-            WorkspaceSearchType.Workflows -> R.string.workflow_search
-            WorkspaceSearchType.Connectors -> R.string.connector_search
-            WorkspaceSearchType.Computers -> R.string.computer_search
         }
 
 @Composable

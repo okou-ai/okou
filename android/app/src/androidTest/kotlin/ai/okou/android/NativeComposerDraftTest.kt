@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.chat.plainText
-import ai.okou.android.core.ui.R as UiR
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -47,7 +46,7 @@ class NativeComposerDraftTest {
             fun await(condition: () -> Boolean) = assertTrue(device.waitCondition { condition() })
             val enabledEditText = editText(enabled = true)
             fun activeEditor() = editor(enabled = true)
-            text(UiR.string.composer_new).click()
+            text(R.string.chat_new_message).click()
             await { requested.count == 0L }
             val draft = "Native edit\nWhile loading"
             val emptyEditor = activeEditor()

@@ -2,23 +2,18 @@
 <resources>
     <string name="voice_record">Record voice</string>
     <string name="voice_message">Voice message</string>
-    <string name="voice_short">Voice</string>
-    <string name="voice_loading">Loading</string>
-    <string name="voice_clip_position">%1$d / %2$d</string>
+    <string name="voice_loading">Loading voice recording</string>
     <string name="voice_recording">Recording</string>
     <string name="voice_time">%1$02d / %2$d s</string>
-    <string name="voice_seconds">%1$02d s</string>
     <string name="voice_text">To text</string>
     <string name="voice_release_draft">Release to save draft</string>
     <string name="voice_release_text">Release to transcribe</string>
     <string name="voice_release_send">Release to send</string>
-    <string name="voice_stop">Stop and save voice draft</string>
-    <string name="voice_play">Play voice message</string>
-    <string name="voice_pause">Pause voice message</string>
-    <string name="voice_delete">Delete voice draft</string>
+    <string name="voice_play">Play voice recording</string>
+    <string name="voice_pause">Pause voice recording</string>
+    <string name="voice_delete">Remove voice draft</string>
     <string name="voice_clip">Clip %1$d of %2$d</string>
-    <string name="voice_converting">Transcribing…</string>
-    <string name="voice_dismiss">Dismiss</string>
+    <string name="voice_converting">Preparing text…</string>
     <string name="voice_permission">Allow microphone access to record audio.</string>
     <string name="voice_hold_again">Hold the mic again to record.</string>
     <string name="voice_record_failed">Couldn’t record audio. Try again.</string>
@@ -32,4 +27,9 @@
     <string name="dictation_no_speech">No speech detected.</string>
     <string name="dictation_failed">Couldn’t transcribe.</string>
     <string name="dictation_changed">The text changed.</string>
+    <string name="voice_discard">Discard recording</string>
+    <string name="voice_send_recording">Send recording</string>
+    <string name="voice_transcribe">Transcribe recording</string>
+    <string name="voice_uploading">Uploading recording…</string>
+    <string name="voice_retry">Retry voice recording</string>
 </resources>

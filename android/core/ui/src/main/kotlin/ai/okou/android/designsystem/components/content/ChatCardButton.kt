@@ -4,7 +4,6 @@ import ai.okou.android.designsystem.components.actions.okouPressedFill
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,8 +11,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 
 /** iOS `ChatCardButtonStyle.Emphasis`. */
 enum class ChatCardButtonEmphasis {
-    /** The web's small outline button: a gray-400 hairline on the page fill. */
+    /** A small neutral button: `tonalFill` with no line. */
     Standard,
 
     /** A bare text action. */
@@ -62,13 +62,13 @@ object ChatCardButtonDefaults {
 val LocalChatCardActions = staticCompositionLocalOf { false }
 
 /**
- * iOS `ChatCardButtonStyle` on Material 3's `Button` (primary, amber), `OutlinedButton` (standard)
- * and `TextButton` (detail): 8 dp corners, 12 × 8 dp padding, a 44 dp control in a 48 dp target, a
- * medium Subheadline label, no elevation, and half opacity while disabled. Pressed, the fill
- * deepens as every Okou button's does. A [destructive] action (Discard, Deny) keeps its treatment
- * and turns its label red. While [pending] the button keeps its look and focus, ignores clicks and
- * reads as disabled; [layoutLabels] reserve the widest label so the button does not resize when its
- * label changes.
+ * iOS `ChatCardButtonStyle` on Material 3's `Button` (primary, amber), `FilledTonalButton`
+ * (standard) and `TextButton` (detail): 8 dp corners, 12 × 8 dp padding, a 44 dp control in a 48 dp
+ * target, a medium Subheadline label, no elevation, and half opacity while disabled. Pressed, the
+ * fill deepens as every Okou button's does. A [destructive] action (Discard, Deny) keeps its
+ * treatment and turns its label red. While [pending] the button keeps its look and focus, ignores
+ * clicks and reads as disabled; [layoutLabels] reserve the widest label so the button does not
+ * resize when its label changes.
  */
 @Composable
 fun ChatCardButton(
@@ -93,13 +93,14 @@ fun ChatCardButton(
     val container =
         when (emphasis) {
             ChatCardButtonEmphasis.Primary -> okou.primaryAction
-            ChatCardButtonEmphasis.Standard -> okou.tokens.background
+            ChatCardButtonEmphasis.Standard -> okou.tonalFill
             ChatCardButtonEmphasis.Detail -> Color.Transparent
         }
     val pressedContainer =
         when (emphasis) {
             ChatCardButtonEmphasis.Primary -> okou.primaryActionPressed
-            ChatCardButtonEmphasis.Standard -> okou.fillPressed
+            ChatCardButtonEmphasis.Standard ->
+                okou.tokens.statePressed.compositeOver(okou.tonalFill)
             ChatCardButtonEmphasis.Detail -> container
         }
     val interactions = remember { MutableInteractionSource() }
@@ -143,14 +144,13 @@ fun ChatCardButton(
                 ChatCardButtonLabel(label, layoutLabels)
             }
         ChatCardButtonEmphasis.Standard ->
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = click,
                 modifier = buttonModifier,
                 enabled = enabled || pending,
                 shape = ChatCardButtonDefaults.shape,
                 colors = colors,
                 elevation = flat,
-                border = BorderStroke(OkouSpace.hairline, okou.tokens.gray400),
                 contentPadding = ChatCardButtonDefaults.contentPadding,
                 interactionSource = interactions,
             ) {

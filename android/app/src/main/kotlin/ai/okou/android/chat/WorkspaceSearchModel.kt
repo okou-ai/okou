@@ -52,12 +52,13 @@ internal const val RecentSearchChatLimit = 8
 internal const val GroupedSearchResultLimit = 2
 private const val SearchDebounceMillis = 300L
 
+/** The page's categories, in the order its chips show them. */
 internal enum class WorkspaceSearchType {
     All,
     Chats,
     Messages,
-    Artifacts,
     Workflows,
+    Artifacts,
     Connectors,
     Computers;
 
@@ -71,6 +72,7 @@ data class SearchMessageHit(
     val ranges: List<IntRange>,
     // Navigation uses the indexed source, while ranges describe the readable excerpt.
     internal val sourceRange: IntRange? = ranges.minByOrNull { it.first },
+    val sentAt: Long? = null,
 )
 
 internal data class SearchMessageAnchor(val sequence: Long, val range: IntRange?)

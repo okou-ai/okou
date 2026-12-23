@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
@@ -60,6 +61,8 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -89,8 +92,9 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     private fun buildModel(service: RemoteDeviceDirectoryService) =
         RemoteDeviceDirectoryModel(
             service = service,
-            authorized = { true },
-            // Compose drives the feedback delay. Host execution time must not consume it.
+            authorized = {
+                true
+            }, // Compose drives the feedback delay. Host execution time must not consume it.
             snapshotClock = TestTimeSource(),
             onSessionFailure = {},
         )
@@ -179,7 +183,6 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             )
         val model = buildModel(StubDirectoryService(listOf(device)))
         val showDetail = mutableStateOf(true)
-        var newChats = 0
         compose.setOkouContent(dark = true) {
             OkouNavDisplay(
                 backStack = if (showDetail.value) listOf(false, true) else listOf(false),
@@ -196,15 +199,12 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                         detailAnnouncements = remember { PaneReadAnnouncements() },
                         onBack = { showDetail.value = false },
                         onDeleted = {},
-                        onNewChat = { _, _ ->
-                            newChats++
-                            false
-                        },
+                        onNewChat = { _, _ -> false },
                     )
                 } else Text("Computers")
             }
         }
-        val labels = listOf("Remote terminal", "System usage", "New chat")
+        val labels = listOf("Computer access", "Sharing")
         val colors = labels.associateWith { label ->
             text(label).assertIsEnabled()
             text(label, useUnmergedTree = true).textLayoutResult().layoutInput.style.color
@@ -217,11 +217,11 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 text(label).assertDoesNotExist()
                 text(label, useUnmergedTree = true).assertTextColor(color)
             }
-            text("New chat", useUnmergedTree = true).performTouchInput { click() }
+            text("Sharing", useUnmergedTree = true).performTouchInput { click() }
             advance(300)
         }
-        text("New chat", useUnmergedTree = true).assertDoesNotExist()
-        compose.runOnIdle { assertEquals(0, newChats) }
+        text("Sharing", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("computer-sharing-sheet").assertDoesNotExist()
     }
 
     @Test
@@ -242,8 +242,9 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 },
             )
         }
-        text("System usage").assertIsNotEnabled()
-        text("New chat").performScrollTo().performClick()
+        tag("computer-manage").performClick()
+        text("System usage").assertDoesNotExist()
+        text("New chat").performClick()
         text("Couldn’t open a new chat. Try again.").assertExists()
         compose.runOnIdle {
             org.junit.Assert.assertEquals(device.id to device.displayName, selected)
@@ -317,6 +318,67 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             text("Connect").assertIsFocused()
         }
 
+    @Test
+    fun renameDialogShowsInlineErrorClearsOnEditPreservesInFlightEditsAndRestoresFocus() =
+        compose.withKeyboardInput {
+            var failFirst = true
+            val secondRenameGate = CompletableDeferred<String>()
+            var attempts = 0
+            val model =
+                buildModel(
+                    StubDirectoryService(
+                        renameHandler = { _, name ->
+                            attempts++
+                            if (failFirst) {
+                                failFirst = false
+                                throw ApiFailure.Http(500, null, "boom", null)
+                            }
+                            if (attempts == 2) secondRenameGate.await() else name
+                        },
+                    ),
+                )
+            compose.setContent {
+                OkouTheme(false) {
+                    WorkspaceHubStandalone(
+                        initialType = WorkspaceSearchType.Computers,
+                        computers = model,
+                        initialComputerId = "dev-owned",
+                        currentUserId = "user-1",
+                    )
+                }
+            }
+            compose.waitForIdle()
+            compose.onNodeWithTag("computer-manage").performClick()
+            compose.onNodeWithText("Rename computer").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("computer-rename-input").performTextClearance()
+            compose.onNodeWithTag("computer-rename-input").performTextInput("Studio Pro")
+            compose.onNodeWithText("Save").performClick()
+            compose.waitForIdle()
+            // Failure keeps the dialog open with inline supporting text, cleared on next edit.
+            compose.onNodeWithTag("computer-rename-input").assertIsDisplayed()
+            compose.onNodeWithText("Couldn’t save. Your changes are kept.").assertIsDisplayed()
+            compose.onNodeWithTag("computer-rename-input").performTextInput(" 2")
+            compose.waitForIdle()
+            compose.onNodeWithText("Couldn’t save. Your changes are kept.").assertDoesNotExist()
+            // Start a second save, edit the field while it is in flight, and verify the dialog
+            // stays
+            // open with the newer edit preserved when the save succeeds.
+            compose.onNodeWithText("Save").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("computer-rename-input").performTextInput(" Draft")
+            compose.waitForIdle()
+            secondRenameGate.complete("Studio Pro 2")
+            compose.waitForIdle()
+            compose.onNodeWithTag("computer-rename-input").assertIsDisplayed()
+            compose.onNodeWithTag("computer-rename-input").assertTextContains("Studio Pro 2 Draft")
+            // Saving the final edit closes the dialog and restores focus to the menu it came from.
+            compose.onNodeWithText("Save").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("computer-rename-input").assertDoesNotExist()
+            compose.onNodeWithTag("computer-manage").assertIsFocused()
+        }
+
     private fun attachDetail(model: RemoteDeviceDirectoryModel) {
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
@@ -339,7 +401,8 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 ),
             )
         attachDetail(model)
-        tag("computer-rename-row").performScrollTo().performClick()
+        tag("computer-manage").performClick()
+        compose.onNodeWithText("Rename computer").performClick()
         val input = tag("computer-rename-input")
         input.performTextReplacement("New Mac")
         input.performImeAction()
@@ -369,7 +432,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             )
         attachDetail(model)
         tag("computer-sharing-row").performScrollTo().performClick()
-        text("Specific members").performClick()
+        text("Selected members").performClick()
         text("Alice").performClick()
         compose.activityRule.scenario.recreate()
         attachDetail(model)
@@ -383,64 +446,6 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         tag("computer-sharing-sheet").assertDoesNotExist()
         assertEquals(listOf(RemoteDeviceSharingAudience.Members(listOf("user-2"))), writes)
     }
-
-    @Test
-    fun renameSheetShowsInlineErrorClearsOnEditPreservesInFlightEditsAndRestoresFocus() =
-        compose.withKeyboardInput {
-            var failFirst = true
-            val secondRenameGate = CompletableDeferred<String>()
-            var attempts = 0
-            val model =
-                buildModel(
-                    StubDirectoryService(
-                        renameHandler = { _, name ->
-                            attempts++
-                            if (failFirst) {
-                                failFirst = false
-                                throw httpError(500, message = "boom")
-                            }
-                            if (attempts == 2) secondRenameGate.await() else name
-                        },
-                    ),
-                )
-            compose.setContent {
-                ComputersHub(model, selected = "dev-owned")
-            }
-            compose.waitForIdle()
-
-            tag("computer-rename-row").performScrollTo().performClick()
-            compose.waitForIdle()
-            tag("computer-rename-input").performTextClearance()
-            tag("computer-rename-input").performTextInput("Studio Pro")
-            text("Save").performClick()
-            compose.waitForIdle()
-
-            // Failure keeps the sheet open with inline supporting text, cleared on next edit.
-            tag("computer-rename-sheet").assertIsDisplayed()
-            text("Couldn’t save. Your changes are kept.").assertIsDisplayed()
-
-            tag("computer-rename-input").performTextInput(" 2")
-            compose.waitForIdle()
-            text("Couldn’t save. Your changes are kept.").assertDoesNotExist()
-
-            // Start a second save, edit the field while it is in flight, and verify the sheet stays
-            // open with the newer edit preserved when the save succeeds.
-            text("Save").performClick()
-            compose.waitForIdle()
-            tag("computer-rename-input").performTextInput(" Draft")
-            compose.waitForIdle()
-            secondRenameGate.complete("Studio Pro 2")
-            compose.waitForIdle()
-
-            tag("computer-rename-sheet").assertIsDisplayed()
-            tag("computer-rename-input").assertTextContains("Studio Pro 2 Draft")
-
-            // Saving the final edit closes the sheet and restores focus to Rename.
-            text("Save").performClick()
-            compose.waitForIdle()
-            tag("computer-rename-sheet").assertDoesNotExist()
-            tag("computer-rename-row").assertIsFocused()
-        }
 
     @Test
     fun sharingSheetUsesDelayedSkeletonShowsInlineErrorAndRestoresFocus() =
@@ -463,22 +468,19 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 ComputersHub(model, selected = "dev-owned")
             }
             compose.waitForIdle()
-
             tag("computer-sharing-row").performScrollTo()
             compose.mainClock.autoAdvance = false
             tag("computer-sharing-row").performClick()
             advanceFrame()
-            text("Specific members").performClick()
+            text("Selected members").performClick()
             advanceFrame()
             advance(150)
-
             // Before 250ms, no loading skeleton or spinner flashes.
             val skeleton = tag("computer-sharing-members-skeleton")
             skeleton.assertDoesNotExist()
             advance(150)
             compose.mainClock.autoAdvance = true
             skeleton.assertIsDisplayed()
-
             membersGate.complete(
                 listOf(WorkspaceMemberSummary("user-2", "alice@okou.ai", "Alice", null, "", false)),
             )
@@ -486,16 +488,13 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             text("Alice").assertIsDisplayed().performClick()
             text("Save").performClick()
             compose.waitForIdle()
-
             // Save failure stays inline inside the sheet footer and clears when editing or
             // retrying.
             tag("computer-sharing-sheet").assertIsDisplayed()
             text("Still closing previous access. Try again shortly.").assertIsDisplayed()
-
-            text("Whole organization").performClick()
+            text("Workspace").performClick()
             compose.waitForIdle()
             text("Still closing previous access. Try again shortly.").assertDoesNotExist()
-
             text("Save").performClick()
             compose.waitForIdle()
             tag("computer-sharing-sheet").assertDoesNotExist()
@@ -517,23 +516,21 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 ComputersHub(model, selected = "dev-owned")
             }
             compose.waitForIdle()
-
-            tag("computer-delete-row").performScrollTo().performClick()
+            tag("computer-manage").performClick()
+            compose.onNodeWithText("Delete computer").performClick()
             compose.waitForIdle()
             node(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
             compose.waitForIdle()
-
-            node(hasText("Delete computer?") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+            node(hasText("Delete Mac Studio?") and hasAnyAncestor(isDialog())).assertIsDisplayed()
             node(
                     hasText("Still closing previous access. Try again shortly.") and
                         hasAnyAncestor(isDialog()),
                 )
                 .assertIsDisplayed()
-
             node(hasText("Cancel") and hasAnyAncestor(isDialog())).performClick()
             compose.waitForIdle()
-            node(hasText("Delete computer?") and hasAnyAncestor(isDialog())).assertDoesNotExist()
-            tag("computer-delete-row").assertIsFocused()
+            node(hasText("Delete Mac Studio?") and hasAnyAncestor(isDialog())).assertDoesNotExist()
+            tag("computer-manage").assertIsFocused()
         }
 
     @Test
@@ -548,7 +545,6 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             ComputersHub(model)
         }
         compose.waitForIdle()
-
         text("Couldn’t load computers.").assertIsDisplayed()
     }
 
@@ -603,7 +599,6 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 )
             }
             compose.waitForIdle()
-
             // Return from chat-1 while a directory refresh is still in flight: focus restores to
             // chat-1.
             compose.runOnIdle {
@@ -611,13 +606,12 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                     activeCloudChatRowKey("chat-1"),
                     InputMode.Keyboard,
                     keyboardOnly = false,
-                    previousIndex = 2,
+                    previousIndex = 4,
                     rowOffset = 0,
                 )
             }
             compose.waitForIdle()
             tag(activeCloudChatRowKey("chat-1")).assertIsFocused()
-
             // chat-1 stops running while the refresh finishes: focus transfers to chat-2 instead
             // of getting dropped by a stale activeChats capture on disposal.
             compose.runOnIdle {
@@ -665,18 +659,14 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 override suspend fun historySnapshot(threadId: String) =
                     throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", message = "Not archived")
 
-                override suspend fun historyRows(
-                    threadId: String,
-                    cursor: HistoryCursor,
-                ) = HistoryPage(emptyList(), HistoryCursor(null, 0L), false)
+                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+                    HistoryPage(emptyList(), HistoryCursor(null, 0L), false)
 
                 override suspend fun threadDetail(threadId: String) =
                     ThreadDetail(lastReadAt = null)
 
-                override suspend fun markRead(
-                    threadId: String,
-                    throughEventId: String?,
-                ) = ReadState(lastReadAt = CHAT_DATE)
+                override suspend fun markRead(threadId: String, throughEventId: String?) =
+                    ReadState(lastReadAt = CHAT_DATE)
             }
         val cache = ChatCacheStore(app, temporary.newFolder(), Dispatchers.Unconfined)
         val owners = ViewModelStore()
@@ -754,7 +744,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             // Open Search -> Computers -> active cloud chat -> Back restores focus to row.
             tag("workspace_search_entry").performClick()
             compose.waitForIdle()
-            tag("search_directory_Computers").performClick()
+            tag("search_type_Computers").performScrollTo().performClick()
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose
                     .onAllNodesWithTag(activeCloudChatRowKey(CHAT_PERSONAL))
@@ -766,7 +756,6 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             desc("Back").performClick()
             compose.waitForIdle()
             tag(activeCloudChatRowKey(CHAT_PERSONAL)).assertIsDisplayed().assertIsFocused()
-
             // Opening the active cloud chat then navigating to an unrelated new chat
             // clears the Computers return chat key instead of replaying stale focus later.
             tag(activeCloudChatRowKey(CHAT_PERSONAL)).performClick()
@@ -781,7 +770,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             compose.waitForIdle()
             tag("workspace_search_entry").assertIsDisplayed().performClick()
             compose.waitForIdle()
-            tag("search_directory_Computers").performClick()
+            tag("search_type_Computers").performScrollTo().performClick()
             compose.waitForIdle()
             tag(activeCloudChatRowKey(CHAT_PERSONAL)).assertIsDisplayed().assertIsNotFocused()
         }
@@ -796,7 +785,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             compose.waitForIdle()
             tag("workspace_search_entry").performClick()
             compose.waitForIdle()
-            tag("search_directory_Computers").performClick()
+            tag("search_type_Computers").performScrollTo().performClick()
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose
                     .onAllNodesWithTag(computerRowKey("dev-owned"))
@@ -804,7 +793,6 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                     .isNotEmpty()
             }
             compose.waitForIdle()
-
             // Deleting the unrelated right-pane chat triggers returnToList() while Search is
             // already Open on Computers; it must not hijack focus onto Computers rows.
             compose.runOnIdle { chats.performRowAction(CHAT_IN_PROJECT, ChatRowAction.Delete) }

@@ -2,24 +2,20 @@
 <resources>
     <string name="conversation_queue_count">キュー（%1$d）</string>
     <string name="conversation_queue_empty">キューに項目はありません</string>
-    <string name="conversation_run_queued">開始待ち</string>
-    <string name="conversation_welcome">今日は何を進めますか？</string>
-    <string name="conversation_welcome_detail">やりたいことを Okou に伝えましょう。</string>
+    <string name="conversation_run_queued">順番待ち…</string>
     <string name="conversation_jump_latest">最新に戻る</string>
     <string name="conversation_new_reply">新しい返信</string>
     <string name="conversation_view_progress">進捗を確認</string>
-    <string name="conversation_processing">処理中…</string>
+    <string name="conversation_processing">考え中…</string>
     <string name="conversation_reply_summary">返信の要約</string>
     <string name="conversation_turn_continued">次のターンに引き継ぎ</string>
     <string name="conversation_replying">返信中…</string>
     <string name="conversation_turn_done">完了</string>
-    <string name="conversation_work_ongoing">作業中</string>
     <string name="conversation_work_elapsed">%1$s作業中</string>
     <string name="conversation_work_total">作業時間 %1$s</string>
     <string name="conversation_work_seconds">%1$d秒</string>
     <string name="conversation_work_minutes">%1$d分</string>
     <string name="conversation_work_hours">%1$d時間</string>
-    <string name="conversation_work_minutes_seconds">%1$d分%2$d秒</string>
     <string name="conversation_work_hours_minutes">%1$d時間%2$d分</string>
     <plurals name="conversation_reply_steps">
         <item quantity="other">%dステップ</item>
@@ -84,4 +80,50 @@
     <string name="response_feedback_submit">フィードバックを送信</string>
     <string name="response_feedback_load_failed">フィードバックを読み込めませんでした。</string>
     <string name="response_feedback_save_failed">フィードバックを保存できませんでした。</string>
+    <string-array name="conversation_taglines">
+        <item>おかえりなさい。</item>
+        <item>次は何をしますか？</item>
+        <item>お会いできてうれしいです。</item>
+        <item>何を考えていますか？</item>
+        <item>準備はいいですか？</item>
+        <item>何か作ってみませんか？</item>
+        <item>今日は何に取り組みますか？</item>
+    </string-array>
+    <string-array name="conversation_taglines_named">
+        <item>おかえりなさい、%1$sさん。</item>
+        <item>%1$sさん、次は何をしますか？</item>
+        <item>%1$sさん、お会いできてうれしいです。</item>
+        <item>%1$sさん、何を考えていますか？</item>
+        <item>%1$sさん、今日もひとつ成果を出しますか？</item>
+        <item>%1$sさん、作る準備はいいですか？</item>
+        <item>%1$sさんがチャットに参加しました。</item>
+        <item>%1$sさんの席を取っておきました。</item>
+        <item>%1$sさん、今日を実りある一日にしましょう。</item>
+        <item>%1$sさん、コーヒーが入りました。</item>
+        <item>%1$sさん、戻ってくると思っていました。</item>
+        <item>%1$sさん、何を企んでいますか？</item>
+        <item>%1$sさん、今日の新しいアイデアは？</item>
+        <item>%1$sさん、ちょうどいいタイミングです。</item>
+        <item>%1$sさん、今日は何に取り組みますか？</item>
+        <item>%1$sさん、いつものにしますか？</item>
+    </string-array>
+    <string-array name="conversation_finish_phrases">
+        <item>%1$s に完了</item>
+        <item>すべて完了 — %1$s</item>
+        <item>%1$s にお届けしました</item>
+        <item>%1$s に完了、いつでもどうぞ</item>
+        <item>これにて終了 — %1$s</item>
+        <item>ミッション完了、%1$s</item>
+        <item>%1$s に作業を終えました</item>
+        <item>きれいに片付きました — %1$s</item>
+    </string-array>
+    <string name="conversation_run_paused">実行を一時停止しました。いつでも再開できます。</string>
+    <string name="conversation_reply_more">返信のその他の操作</string>
+    <string name="conversation_delivery_retry">確認して再試行</string>
+    <string name="conversation_stop_unconfirmed">停止はまだ確認されていません。</string>
+    <string name="conversation_stop_check">ステータスを確認</string>
+    <string name="conversation_stop_again">もう一度停止</string>
+    <string name="conversation_load_failed">チャットを読み込めません</string>
+    <string name="conversation_load_failed_detail">接続を確認して、もう一度お試しください。下書きはそのまま残っています。</string>
+    <string name="conversation_share_chat">チャットを共有</string>
 </resources>

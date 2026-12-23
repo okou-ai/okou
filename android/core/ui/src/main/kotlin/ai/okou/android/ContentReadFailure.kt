@@ -1,11 +1,12 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
-import android.graphics.BlurMaskFilter
-import android.graphics.Paint
+import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateDefaults
+import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateMark
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -15,16 +16,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -34,15 +27,18 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
-import androidx.core.graphics.scale
-import kotlin.math.roundToInt
 
 val workspaceSearchEmptyBottomPadding = 24.dp
 val workspaceHubListBottomPadding = 20.dp
+
+/** The glyph a failed read shows by default: Lucide `circle-alert`. */
+@DrawableRes val ContentReadFailureIcon: Int = R.drawable.okou_ic_circle_alert
+
+/** The glyph a search without results shows, as on iOS. A list with nothing in it names its own. */
+@DrawableRes val ContentEmptyIcon: Int = R.drawable.okou_ic_search
 
 @Composable
 fun ContentReadFeedback(@StringRes message: Int, modifier: Modifier = Modifier) {
@@ -60,15 +56,20 @@ enum class ContentIllustrationLayout {
     Panel,
 }
 
+/**
+ * A failed read in a screen or panel, drawn as iOS `OkouEmptyState`: the glyph on its 52 dp
+ * `state-hover` circle, a 17 sp medium title and the Try again [action] 16 dp below. Never red.
+ */
 @Composable
 fun ContentReadFailure(
     @StringRes message: Int,
     modifier: Modifier = Modifier,
     failureLayout: ContentIllustrationLayout = ContentIllustrationLayout.Viewport,
+    @DrawableRes icon: Int = ContentReadFailureIcon,
     action: (@Composable () -> Unit)? = null,
 ) {
     ContentIllustration(
-        R.drawable.okou_load_failed,
+        icon,
         "content-read-failure-illustration",
         message,
         modifier,
@@ -77,6 +78,12 @@ fun ContentReadFailure(
     )
 }
 
+/**
+ * An empty list or page, drawn as iOS `OkouEmptyState`: the glyph on its 52 dp `state-hover`
+ * circle, a 17 sp medium title, an optional 15 sp muted [supportingText] and an [action], centred
+ * in the viewport. Where the viewport has no room for the glyph, the text stands alone at the
+ * leading edge, as iOS's empty list rows.
+ */
 @Composable
 fun ContentEmpty(
     @StringRes message: Int,
@@ -86,10 +93,12 @@ fun ContentEmpty(
     @StringRes supportingText: Int? = null,
     horizontalInset: Dp = 0.dp,
     leadingContent: (@Composable () -> Unit)? = null,
+    @DrawableRes icon: Int = ContentEmptyIcon,
+    picture: (@Composable () -> Unit)? = null,
     action: (@Composable () -> Unit)? = null,
 ) {
     ContentIllustration(
-        R.drawable.okou_content_empty,
+        icon,
         "content-empty-illustration",
         message,
         modifier,
@@ -100,6 +109,7 @@ fun ContentEmpty(
         action,
         textOnlyIfNeeded = true,
         horizontalInset = horizontalInset,
+        picture = picture,
     )
 }
 
@@ -108,11 +118,12 @@ private enum class IllustrationSlot {
     Label,
     Action,
     Art,
+    Picture,
 }
 
 @Composable
 private fun ContentIllustration(
-    @DrawableRes artwork: Int,
+    @DrawableRes icon: Int,
     tag: String,
     @StringRes message: Int,
     modifier: Modifier,
@@ -123,16 +134,14 @@ private fun ContentIllustration(
     action: (@Composable () -> Unit)? = null,
     textOnlyIfNeeded: Boolean = false,
     horizontalInset: Dp = 0.dp,
+    picture: (@Composable () -> Unit)? = null,
 ) {
     val fillsViewport = illustrationLayout == ContentIllustrationLayout.Viewport
     val panel = illustrationLayout == ContentIllustrationLayout.Panel
-    val compact = panel || isShortWindowHeight()
-    val bitmap = ImageBitmap.imageResource(artwork)
-    val aspectRatio = bitmap.width.toFloat() / bitmap.height
     val title = stringResource(message)
     val summary = supportingText?.let { stringResource(it) }
-    val titleStyle = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.Center)
-    val supportingStyle = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Center)
+    val titleStyle = OkouEmptyStateDefaults.titleStyle
+    val supportingStyle = OkouEmptyStateDefaults.descriptionStyle
     val colors = MaterialTheme.colorScheme
     val textMeasurer = if (textOnlyIfNeeded) rememberTextMeasurer(cacheSize = 2) else null
     SubcomposeLayout(modifier) { constraints ->
@@ -148,16 +157,20 @@ private fun ContentIllustration(
             subcompose(IllustrationSlot.Leading) { Box { it() } }.single().measure(loose)
         }
         val leadingHeight = leading?.height ?: 0
-        val inset = if (panel && textOnlyIfNeeded) 0 else 16.dp.roundToPx()
+        val inset = if (panel && textOnlyIfNeeded) 0 else OkouSpace.lg.roundToPx()
         val sideInset = horizontalInset.roundToPx().coerceAtMost(loose.maxWidth / 2)
         val contentBounds = loose.copy(maxWidth = loose.maxWidth - 2 * sideInset)
+        // iOS keeps the title and description within 300 dp.
+        val readable = OkouControl.emptyStateWidth.roundToPx().coerceAtMost(contentBounds.maxWidth)
+        val centredBounds = contentBounds.copy(maxWidth = readable)
         val labelBounds =
             if (constraints.hasBoundedHeight) {
-                contentBounds.copy(
+                centredBounds.copy(
                     maxHeight =
-                        (contentBounds.maxHeight - leadingHeight - 2 * inset).coerceAtLeast(0),
+                        (centredBounds.maxHeight - leadingHeight - 2 * inset).coerceAtLeast(0),
                 )
-            } else contentBounds
+            } else centredBounds
+        val descriptionGap = OkouSpace.xs.roundToPx()
         fun measureLabel(plain: Boolean) =
             subcompose(IllustrationSlot.Label) {
                     Column(
@@ -176,7 +189,7 @@ private fun ContentIllustration(
                                 else titleStyle,
                         )
                         if (summary != null) {
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(OkouSpace.xs))
                             Text(
                                 summary,
                                 color = colors.onSurfaceVariant,
@@ -193,11 +206,12 @@ private fun ContentIllustration(
         val button = action?.let {
             subcompose(IllustrationSlot.Action) { Box { it() } }.single().measure(contentBounds)
         }
-        val buttonGap = 8.dp.roundToPx()
-        val buttonSpace = if (button == null) 0 else buttonGap + button.height
+        // iOS spaces the glyph, the text and the actions 16 dp apart.
+        val gap = OkouSpace.lg.roundToPx()
+        val buttonSpace = if (button == null) 0 else gap + button.height
         val failureLabel = if (textOnlyIfNeeded) null else measureLabel(plain = false)
-        // Reserve the centered text before choosing an art size. The displayed label and action
-        // each have a single composition, including when the layout switches to text only.
+        // Reserve the centered text before deciding whether the glyph fits. The displayed label
+        // and action each have a single composition, including when the layout is text only.
         val labelHeight =
             if (textMeasurer == null) checkNotNull(failureLabel).height
             else {
@@ -205,7 +219,7 @@ private fun ContentIllustration(
                     textMeasurer.measure(title, titleStyle, constraints = labelBounds).size.height
                 val summaryHeight =
                     summary?.let {
-                        6.dp.roundToPx() +
+                        descriptionGap +
                             textMeasurer
                                 .measure(it, supportingStyle, constraints = labelBounds)
                                 .size
@@ -214,58 +228,37 @@ private fun ContentIllustration(
                 titleHeight + summaryHeight
             }
         val artRoom = viewport - leadingHeight - labelHeight - buttonSpace - 2 * inset
-
-        fun artSize(compactSize: Boolean, heightLimit: Int = Int.MAX_VALUE): IntSize {
-            val maxWidth = (if (compactSize) 112.dp else 160.dp).roundToPx()
-            val maxHeight =
-                if (textOnlyIfNeeded) {
-                    minOf((if (compactSize) 91.dp else 130.dp).roundToPx(), heightLimit)
-                } else heightLimit
-            val width =
-                minOf(
-                    maxWidth,
-                    contentBounds.maxWidth,
-                    (maxHeight.coerceAtLeast(0) * aspectRatio).toInt(),
-                )
-            return IntSize(width, (width / aspectRatio).roundToInt())
+        val mark = OkouControl.emptyStateMark.roundToPx()
+        fun fits(height: Int) =
+            if (textOnlyIfNeeded) height + gap <= artRoom
+            else (!fillsViewport && !constraints.hasBoundedHeight) || height + gap <= artRoom
+        // A picture gives way to the glyph, and the glyph to the text alone, as the room shrinks.
+        val drawn = picture?.let {
+            subcompose(IllustrationSlot.Picture) { Box(Modifier.testTag(tag)) { it() } }
+                .single()
+                .measure(centredBounds)
+                .takeIf { placeable -> fits(placeable.height) }
         }
-
-        val regularGap = 16.dp.roundToPx()
-        val compactGap = 12.dp.roundToPx()
-        val regularArt = artSize(compactSize = false)
-        val compactArt = artSize(compactSize = true)
-        val (size, gap) =
-            when {
-                !textOnlyIfNeeded -> {
-                    // Failure artwork may shrink proportionally as space runs out.
-                    val gap = if (compact) compactGap else regularGap
-                    val heightLimit =
-                        if (!fillsViewport && !constraints.hasBoundedHeight) Int.MAX_VALUE
-                        else artRoom - gap
-                    artSize(compact, heightLimit) to gap
-                }
-                !compact && regularArt.height + regularGap <= artRoom -> regularArt to regularGap
-                compactArt.height + compactGap <= artRoom -> compactArt to compactGap
-                else -> IntSize.Zero to 0
-            }
         val art =
-            if (size.width > 0 && size.height > 0) {
-                subcompose(IllustrationSlot.Art) {
-                        DecoratedIllustration(bitmap, Modifier.testTag(tag))
-                    }
-                    .single()
-                    .measure(Constraints.fixed(size.width, size.height))
-            } else null
+            drawn
+                ?: if (fits(mark)) {
+                    subcompose(IllustrationSlot.Art) {
+                            OkouEmptyStateMark(icon, Modifier.testTag(tag))
+                        }
+                        .single()
+                        .measure(Constraints.fixed(mark, mark))
+                } else null
         val plain = art == null && textOnlyIfNeeded
         val text = failureLabel ?: measureLabel(plain)
-        val topInset = if (plain && !panel) 24.dp.roundToPx() else inset
+        val topInset = if (plain && !panel) OkouSpace.xxl.roundToPx() else inset
         val textOffset = if (art == null) 0 else art.height + gap
         val needed = leadingHeight + topInset + inset + textOffset + text.height + buttonSpace
         val height =
             constraints.constrainHeight(if (fillsViewport) maxOf(viewport, needed) else needed)
         val spare =
             if (fillsViewport || !textOnlyIfNeeded) (height - needed).coerceAtLeast(0) else 0
-        val top = leadingHeight + topInset + if (plain) 0 else spare * 2 / 5
+        // Centred in the space, as iOS `OkouEmptyState`.
+        val top = leadingHeight + topInset + if (plain) 0 else spare / 2
         layout(constraints.maxWidth, height) {
             leading?.placeRelative(0, 0)
             art?.placeRelative((constraints.maxWidth - art.width) / 2, top)
@@ -274,45 +267,14 @@ private fun ContentIllustration(
             if (button != null) {
                 val buttonStart =
                     if (plain) sideInset else (constraints.maxWidth - button.width) / 2
-                button.placeRelative(buttonStart, top + textOffset + text.height + buttonGap)
+                button.placeRelative(buttonStart, top + textOffset + text.height + gap)
             }
         }
     }
 }
 
+/** A failed read's glyph on its soft circle, for layouts that place the parts themselves. */
 @Composable
 fun ReadFailureIllustration(modifier: Modifier = Modifier) {
-    DecoratedIllustration(ImageBitmap.imageResource(R.drawable.okou_load_failed), modifier)
-}
-
-@Composable
-private fun DecoratedIllustration(
-    bitmap: ImageBitmap,
-    modifier: Modifier,
-) {
-    val edge =
-        if (LocalOkouDarkMode.current) {
-            Modifier.illustrationEdge(bitmap, MaterialTheme.colorScheme.onSurface)
-        } else {
-            Modifier
-        }
-    Image(bitmap, contentDescription = null, modifier = modifier.then(edge))
-}
-
-private fun Modifier.illustrationEdge(bitmap: ImageBitmap, color: Color): Modifier = drawWithCache {
-    val width = size.width.roundToInt()
-    val height = size.height.roundToInt()
-    if (width == 0 || height == 0) return@drawWithCache onDrawWithContent { drawContent() }
-
-    // Blur the transparent silhouette at its displayed size to keep the edge one dp wide.
-    val scaled = bitmap.asAndroidBitmap().scale(width, height)
-    val offset = IntArray(2)
-    val paint =
-        Paint().apply { maskFilter = BlurMaskFilter(1.dp.toPx(), BlurMaskFilter.Blur.NORMAL) }
-    val mask = scaled.extractAlpha(paint, offset).asImageBitmap()
-    val tint = ColorFilter.tint(color.copy(alpha = 0.38f))
-    onDrawWithContent {
-        drawImage(mask, Offset(offset[0].toFloat(), offset[1].toFloat()), colorFilter = tint)
-        drawContent()
-    }
+    OkouEmptyStateMark(ContentReadFailureIcon, modifier)
 }

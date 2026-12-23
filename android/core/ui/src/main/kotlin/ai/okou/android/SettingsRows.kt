@@ -1,11 +1,25 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.listsandrows.OkouInsetDivider
+import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouListItem
+import ai.okou.android.designsystem.components.listsandrows.OkouRowCheckmark
+import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.components.listsandrows.OkouRowIcon
+import ai.okou.android.designsystem.components.listsandrows.OkouRowLeading
+import ai.okou.android.designsystem.components.listsandrows.OkouRowValue
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
+import ai.okou.android.designsystem.components.listsandrows.OkouToggleRow
+import ai.okou.android.designsystem.components.listsandrows.okouRowClickable
+import ai.okou.android.designsystem.components.listsandrows.okouRowSelectable
+import ai.okou.android.designsystem.components.selectionandinput.OkouSwitchDefaults
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.state.rememberSettingsFlag
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,26 +29,15 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -46,8 +49,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -55,53 +56,37 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+/**
+ * A titled block of grouped cards, as an iOS `Section`: the header (`okouSectionHeader`, 15 sp
+ * medium in the text colour on the row text's edge), its cards, and an optional [footer] note
+ * (`okouSectionNote`, 13 sp supporting text) under them.
+ */
 @Composable
 fun SettingsSection(
     title: String,
     leading: (@Composable () -> Unit)? = null,
+    footer: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val headingColor = MaterialTheme.colorScheme.onSurfaceVariant
-        if (leading == null) {
-            Text(
-                title,
-                Modifier.padding(horizontal = 8.dp).semantics { heading() },
-                color = headingColor,
-                style = MaterialTheme.typography.titleSmall,
-            )
-        } else {
-            Row(
-                Modifier.padding(horizontal = 8.dp).semantics(mergeDescendants = true) {
-                    heading()
-                },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                CompositionLocalProvider(LocalContentColor provides headingColor) {
-                    leading()
-                }
-                Text(
-                    title,
-                    color = headingColor,
-                    style = MaterialTheme.typography.titleSmall,
-                )
-            }
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(OkouListDefaults.NoteSpacing)) {
+        OkouSectionHeader(
+            title,
+            Modifier.padding(
+                bottom = OkouListDefaults.HeaderSpacing - OkouListDefaults.NoteSpacing,
+            ),
+            leading,
+        )
         content()
+        if (footer != null) OkouSectionNote(footer)
     }
 }
 
@@ -114,6 +99,11 @@ fun ProvideDetailsCardWidth(content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * A grouped card, as iOS draws an inset-grouped section: the white row surface on the grouped
+ * ground at the card radius, with no border ([OkouInsetGroup]). Separate its rows with
+ * [SettingsDivider].
+ */
 @Composable
 internal fun ProvideDetailsCardWidth(width: Dp, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalSettingsCardWidth provides width, content = content)
@@ -121,22 +111,29 @@ internal fun ProvideDetailsCardWidth(width: Dp, content: @Composable () -> Unit)
 
 @Composable
 fun SettingsGroup(
-    color: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    color: Color = LocalOkouColors.current.groupedRow,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = color,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        ProvideDetailsCardWidth { Column(content = content) }
-    }
+    OkouInsetGroup(color = color) { ProvideDetailsCardWidth { Column(content = content) } }
 }
 
+/**
+ * The separator between the rows of a [SettingsGroup]: a hairline starting on the titles' edge
+ * (rows led by a [SettingsIcon]) or, with [OkouListDefaults.DividerInset], on the row edge for rows
+ * of text alone, and stopping short of the card's trailing edge, as iOS 26 draws it.
+ */
+@Composable
+fun SettingsDivider(
+    modifier: Modifier = Modifier,
+    startInset: Dp = OkouListDefaults.DividerInsetWithLeading,
+) {
+    OkouInsetDivider(modifier, startInset)
+}
+
+/** A row's Lucide graphic at 20 dp, centred in iOS's 28 dp row slot: every title shares an edge. */
 @Composable
 fun SettingsIcon(@DrawableRes icon: Int) {
-    Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
+    OkouRowIcon(icon)
 }
 
 @Composable
@@ -146,6 +143,12 @@ fun settingsDetailsStacked(): Boolean {
     return narrow || LocalDensity.current.fontScale > 1.3f
 }
 
+/**
+ * iOS `OkouValueRow`'s two lines without a row: the label in body text on the leading edge and its
+ * value at the trailing edge in body `trailingValue`, a step lighter, with tabular figures. At
+ * narrow widths and large text ([settingsDetailsStacked]) the value moves under the label on the
+ * same edge. Long labels and values wrap rather than truncate: they carry facts.
+ */
 @Composable
 fun SettingsDetailRow(
     label: String,
@@ -153,27 +156,48 @@ fun SettingsDetailRow(
     modifier: Modifier = Modifier,
     valueFontFamily: FontFamily? = null,
 ) {
-    val style = MaterialTheme.typography.bodyMedium
+    val style = MaterialTheme.typography.bodyLarge
     val valueStyle =
         style.copy(fontFamily = valueFontFamily ?: style.fontFamily, fontFeatureSettings = "tnum")
+    val labelColor = MaterialTheme.colorScheme.onSurface
+    val valueColor = LocalOkouColors.current.trailingValue
     val row = modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
     if (settingsDetailsStacked()) {
-        Column(row, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(label, Modifier.fillMaxWidth(), style = style)
-            Text(value, Modifier.fillMaxWidth(), style = valueStyle)
+        Column(row, verticalArrangement = Arrangement.spacedBy(OkouSpace.two)) {
+            Text(label, Modifier.fillMaxWidth(), color = labelColor, style = style)
+            Text(value, Modifier.fillMaxWidth(), color = valueColor, style = valueStyle)
         }
     } else {
-        Row(row, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(label, Modifier.weight(1f), style = style)
-            Text(value, Modifier.weight(1f), style = valueStyle, textAlign = TextAlign.End)
+        Row(
+            row,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.md),
+        ) {
+            Text(label, Modifier.weight(1f), color = labelColor, style = style)
+            Text(
+                value,
+                Modifier.weight(1f),
+                color = valueColor,
+                style = valueStyle,
+                textAlign = TextAlign.End,
+            )
         }
     }
 }
 
+/**
+ * A grouped row (iOS `OkouRowLabel` + `OkouValueRow`) on Material's ListItem: the [leading]
+ * graphic, the title in body, an optional [supportingText] in footnote, and the current [value] in
+ * body `trailingValue` before the chevron, a step lighter than the title. A narrow card or large
+ * text moves the value under the title.
+ */
 @Composable
 fun SettingsRow(
     title: String,
-    leading: @Composable () -> Unit,
+    /**
+     * The row's 28 dp leading graphic; null for a text-only row, whose title starts at the inset.
+     */
+    leading: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
     value: String? = null,
     onClick: (() -> Unit)? = null,
@@ -183,16 +207,24 @@ fun SettingsRow(
     valueMaxLines: Int = Int.MAX_VALUE,
     valueLeading: (@Composable () -> Unit)? = null,
     supportingText: String? = null,
-    supportingTextStyle: TextStyle = MaterialTheme.typography.bodyMedium,
+    supportingTextStyle: TextStyle = MaterialTheme.typography.bodySmall,
     supportingTextColor: Color = Color.Unspecified,
     valueMaxWidth: Dp = 144.dp,
     reserveValueSpace: Boolean = false,
     valueBelowTitle: Boolean = settingsDetailsStacked(),
-    contentPadding: PaddingValues = ListItemDefaults.ContentPadding,
+    contentPadding: PaddingValues = OkouListDefaults.RowContentPadding,
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = if (enabled) LocalContentColor.current else disabledSettingsContentColor()
     val muted = if (enabled) colors.onSurfaceVariant else foreground
+    // The value and chevron are a step lighter than the label, as iOS okouValuePicker draws them.
+    val trailing = if (enabled) LocalOkouColors.current.trailingValue else foreground
+    val supportingColor =
+        when {
+            !enabled -> foreground
+            supportingTextColor != Color.Unspecified -> supportingTextColor
+            else -> muted
+        }
     val valueSemantics = if (value.isNullOrEmpty()) Modifier.clearAndSetSemantics {} else Modifier
     val action =
         when {
@@ -200,147 +232,103 @@ fun SettingsRow(
             !enabled -> Modifier.semantics(mergeDescendants = true) { disabled() }
             else -> Modifier
         }
-    CompositionLocalProvider(LocalContentColor provides foreground) {
-        Row(
-            modifier
-                .fillMaxWidth()
-                .then(action)
-                .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
-                .padding(contentPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            leading()
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                if (supportingText != null) {
-                    Text(
-                        supportingText,
-                        Modifier.padding(top = 2.dp),
-                        color =
-                            if (!enabled) foreground
-                            else if (supportingTextColor != Color.Unspecified) supportingTextColor
-                            else muted,
-                        style = supportingTextStyle,
-                    )
+    val hasValue = value != null || reserveValueSpace
+    val valueBelow = valueBelowTitle && hasValue
+    val valueBeside = !valueBelowTitle && hasValue
+    OkouListItem(
+        modifier = modifier.fillMaxWidth().then(action),
+        leadingContent = leading,
+        contentColor = foreground,
+        supportingColor = supportingColor,
+        contentPadding = contentPadding,
+        supportingContent =
+            if (supportingText == null && !valueBelow) null
+            else {
+                {
+                    Column {
+                        if (supportingText != null) {
+                            Text(
+                                supportingText,
+                                Modifier.padding(top = OkouSpace.one),
+                                style = supportingTextStyle,
+                            )
+                        }
+                        if (valueBelow) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (value != null) valueLeading?.invoke()
+                                OkouRowValue(
+                                    value.orEmpty(),
+                                    valueSemantics,
+                                    color = trailing,
+                                    maxLines = valueMaxLines,
+                                    textAlign = TextAlign.Start,
+                                )
+                            }
+                        }
+                    }
                 }
-                if (valueBelowTitle && (value != null || reserveValueSpace)) {
+            },
+        trailingContent =
+            if (!valueBeside && !showChevron) null
+            else {
+                {
                     Row(
+                        if (reserveValueSpace && valueBeside) Modifier.fillMaxWidth(0.45f)
+                        else Modifier,
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs, Alignment.End),
                     ) {
-                        if (value != null) valueLeading?.invoke()
-                        Text(
-                            value.orEmpty(),
-                            modifier = valueSemantics,
-                            color = muted,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = valueMaxLines,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (valueBeside && value != null) {
+                            Row(
+                                Modifier.weight(1f, fill = false),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                valueLeading?.invoke()
+                                OkouRowValue(
+                                    value,
+                                    Modifier.widthIn(max = valueMaxWidth).then(valueSemantics),
+                                    color = trailing,
+                                    maxLines = valueMaxLines,
+                                )
+                            }
+                        }
+                        if (showChevron) OkouRowChevron(color = trailing, icon = trailingIcon)
                     }
                 }
-            }
-            if (!valueBelowTitle && (value != null || reserveValueSpace)) {
-                Row(
-                    modifier = if (reserveValueSpace) Modifier.weight(0.8f) else Modifier,
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                ) {
-                    if (value != null) {
-                        valueLeading?.invoke()
-                        Text(
-                            value,
-                            Modifier.widthIn(max = valueMaxWidth).then(valueSemantics),
-                            color = muted,
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.End,
-                            maxLines = valueMaxLines,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            if (showChevron)
-                Icon(
-                    painterResource(trailingIcon),
-                    contentDescription = null,
-                    tint = muted,
-                )
-        }
+            },
+    ) {
+        Text(title)
     }
 }
 
-@Composable
-private fun disabledSettingsContentColor() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+@Composable private fun disabledSettingsContentColor() = OkouListDefaults.disabledContentColor()
 
+/**
+ * An iOS `Toggle` row with Material's [Switch]: the whole row toggles with switch semantics and
+ * owns the one ripple. A [checked] of null is not known yet: the row is disabled and keeps the
+ * switch's place empty. A null [leading] is a text-only row, whose title starts at the inset.
+ */
 @Composable
 fun SettingsSwitchRow(
     title: String,
-    leading: @Composable () -> Unit,
+    leading: (@Composable () -> Unit)?,
     checked: Boolean?,
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     supportingText: String? = null,
 ) {
-    val interactions = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(12.dp)
-    val enabled = checked != null && onCheckedChange != null
-    val foreground = if (enabled) LocalContentColor.current else disabledSettingsContentColor()
-    val action =
-        if (checked == null) {
-            Modifier.semantics(mergeDescendants = true) { disabled() }
-        } else {
-            Modifier.clip(shape)
-                .updateFocusOutline(
-                    shape,
-                    MaterialTheme.colorScheme.onSurface,
-                )
-                .toggleable(
-                    checked,
-                    interactionSource = interactions,
-                    indication = settingsRowRipple,
-                    enabled = enabled,
-                    role = Role.Switch,
-                    onValueChange = { onCheckedChange?.invoke(it) },
-                )
-        }
-    CompositionLocalProvider(LocalContentColor provides foreground) {
-        Row(
-            modifier
-                .fillMaxWidth()
-                .then(action)
-                .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
-                .padding(ListItemDefaults.ContentPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            leading()
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge)
-                if (supportingText != null) {
-                    Text(
-                        supportingText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color =
-                            if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else foreground,
-                    )
-                }
-            }
-            Box(Modifier.width(52.dp)) {
-                if (checked != null) {
-                    OkouSwitch(
-                        checked,
-                        enabled = enabled,
-                        interactionSource = interactions,
-                    )
-                }
-            }
-        }
-    }
+    OkouToggleRow(
+        title,
+        checked,
+        onCheckedChange,
+        modifier,
+        leading = leading,
+        detail = supportingText,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -356,6 +344,7 @@ fun OkouSwitch(
             checked = checked,
             enabled = enabled,
             onCheckedChange = null,
+            colors = OkouSwitchDefaults.colors(),
             interactionSource = interactionSource,
         )
     }
@@ -371,6 +360,7 @@ fun SettingsPickerRow(
     visible: Boolean = true,
     fallbackFocus: FocusRequester? = null,
     awaitFallbackFocus: Boolean = false,
+    valueBelowTitle: Boolean = settingsDetailsStacked(),
     sheet: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
     SettingsTrigger(
@@ -387,6 +377,7 @@ fun SettingsPickerRow(
             value,
             onClick = open,
             enabled = enabled,
+            valueBelowTitle = valueBelowTitle,
         )
     }
 }
@@ -523,93 +514,18 @@ fun SettingsMenuTrigger(
     }
 }
 
-@Composable
-fun SettingsRadioRow(
-    title: String,
-    selected: Boolean,
-    enabled: Boolean,
-    supportingText: String?,
-    modifier: Modifier = Modifier,
-    leading: (@Composable () -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    val radioColor = MaterialTheme.colorScheme.primary
-    val disabledColor = disabledSettingsContentColor()
-    val baseForeground = if (selected) colors.onSecondaryContainer else colors.onSurface
-    val foreground = if (enabled) baseForeground else disabledColor
-    val supportingColor = if (enabled && !selected) colors.onSurfaceVariant else foreground
-    CompositionLocalProvider(LocalContentColor provides foreground) {
-        Row(
-            modifier
-                .fillMaxWidth()
-                .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
-                .clip(shape)
-                .updateFocusOutline(shape, baseForeground)
-                .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
-                .selectable(
-                    selected,
-                    interactionSource = null,
-                    indication = settingsRowRipple,
-                    enabled = enabled,
-                    role = Role.RadioButton,
-                    onClick = onClick,
-                )
-                .padding(ListItemDefaults.ContentPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (leading != null) {
-                CompositionLocalProvider(LocalContentColor provides supportingColor) {
-                    leading()
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                supportingText?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = supportingColor,
-                    )
-                }
-            }
-            RadioButton(
-                selected,
-                onClick = null,
-                enabled = enabled,
-                colors =
-                    RadioButtonDefaults.colors(
-                        selectedColor = radioColor,
-                        unselectedColor = colors.onSurfaceVariant,
-                        disabledSelectedColor = disabledColor,
-                        disabledUnselectedColor = disabledColor,
-                    ),
-            )
-        }
-    }
-}
-
-val settingsRowRipple = ripple(enableFocusIndication = false)
+val settingsRowRipple = OkouListDefaults.RowIndication
 
 @Composable
-fun Modifier.settingsRowClickable(enabled: Boolean, onClick: () -> Unit): Modifier {
-    val shape = RoundedCornerShape(12.dp)
-    return clip(shape)
-        .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface)
-        .clickable(
-            interactionSource = null,
-            indication = settingsRowRipple,
-            enabled = enabled,
-            role = Role.Button,
-            onClick = onClick,
-        )
-}
+fun Modifier.settingsRowClickable(enabled: Boolean, onClick: () -> Unit): Modifier =
+    okouRowClickable(enabled, onClick = onClick)
 
+/**
+ * One option in a list of choices, as iOS draws it: the optional graphic in the row slot, the
+ * label, an optional [trailing] detail, and the checkmark once chosen (or a custom
+ * [selectionIndicator]). No fill: the checkmark alone carries the choice. A [selectable] row is a
+ * radio; otherwise the row is a button (a destination, an action).
+ */
 @Composable
 fun SettingsChoiceRow(
     label: String,
@@ -623,71 +539,44 @@ fun SettingsChoiceRow(
     selectable: Boolean = true,
     destructive: Boolean = false,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val baseForeground = if (selected) colors.onSecondaryContainer else colors.onSurface
     val foreground =
         when {
             !enabled -> disabledSettingsContentColor()
-            destructive -> colors.error
-            else -> baseForeground
+            destructive -> MaterialTheme.colorScheme.error
+            else -> MaterialTheme.colorScheme.onSurface
         }
-    val leadingColor =
-        if (enabled && !selected && !destructive) colors.onSurfaceVariant else foreground
-    val shape = RoundedCornerShape(12.dp)
     val interaction =
         if (selectable) {
-            Modifier.selectable(
-                selected,
-                interactionSource = null,
-                indication = settingsRowRipple,
-                enabled = enabled,
-                role = Role.RadioButton,
-                onClick = onClick,
-            )
+            Modifier.okouRowSelectable(selected, enabled, onClick)
         } else {
-            Modifier.clickable(
-                interactionSource = null,
-                indication = settingsRowRipple,
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick,
-            )
+            Modifier.okouRowClickable(enabled, onClick = onClick)
         }
-    CompositionLocalProvider(LocalContentColor provides foreground) {
-        Row(
-            modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .clip(shape)
-                .updateFocusOutline(shape, baseForeground)
-                .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
-                .then(interaction)
-                .padding(ListItemDefaults.ContentPadding),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (leading != null) {
-                CompositionLocalProvider(LocalContentColor provides leadingColor) {
-                    leading()
+    val showIndicator = selectable || selectionIndicator != null
+    OkouListItem(
+        modifier = modifier.fillMaxWidth().then(interaction),
+        leadingContent = leading?.let { { OkouRowLeading(content = it) } },
+        contentColor = foreground,
+        trailingContent =
+            if (trailing == null && !showIndicator) null
+            else {
+                {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(OkouSpace.md),
+                    ) {
+                        trailing?.invoke(foreground)
+                        if (selectionIndicator != null) {
+                            Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
+                                selectionIndicator(foreground)
+                            }
+                        } else if (selectable) {
+                            OkouRowCheckmark(selected, color = foreground)
+                        }
+                    }
                 }
-            }
-            Text(
-                label,
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            trailing?.invoke(foreground)
-            if (selectable || selectionIndicator != null) {
-                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                    if (selectionIndicator != null) selectionIndicator(foreground)
-                    else if (selected)
-                        Icon(
-                            painterResource(R.drawable.okou_ic_check),
-                            contentDescription = null,
-                            tint = foreground,
-                        )
-                }
-            }
-        }
+            },
+    ) {
+        // The label takes the row's width, so a long name wraps up to the trailing slot.
+        Text(label, Modifier.fillMaxWidth())
     }
 }

@@ -1,19 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_attachments">Attachments</string>
-    <string name="chat_attachment_photos">Photos and videos</string>
-    <string name="chat_attachment_take_photo">Take photo</string>
+    <string name="chat_attachment_photos">All photos</string>
     <string name="chat_attachment_camera_unavailable">Couldn’t open a camera app.</string>
-    <string name="chat_attachment_files">Files</string>
+    <string name="chat_attachment_files">Choose Files</string>
     <string name="chat_attachment_count">Attachment count %1$d</string>
     <string name="chat_attachment_done">Done</string>
     <string name="chat_attachment_remove">Remove %1$s</string>
     <string name="chat_attachment_uploading">Uploading %1$d%%</string>
-    <string name="chat_attachment_waiting">Waiting to upload</string>
+    <string name="chat_attachment_waiting">Waiting to upload…</string>
     <string name="chat_attachment_failed">Upload failed</string>
     <string name="chat_attachment_reselect">Choose file again</string>
     <string name="chat_attachment_too_large">File exceeds 512 MiB</string>
     <string name="chat_attachment_type_image">Image</string>
     <string name="chat_attachment_type_text">Text</string>
     <string name="chat_attachment_preview_unavailable">Preview unavailable</string>
+    <string name="chat_attachment_camera">Camera</string>
+    <string name="chat_attachment_checking">Checking uploaded file…</string>
+    <string name="chat_attachment_retry">Retry attachment</string>
 </resources>

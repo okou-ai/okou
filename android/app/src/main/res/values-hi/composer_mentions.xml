@@ -14,4 +14,5 @@
     <string name="inline_reference_file">फ़ाइल</string>
     <string name="inline_reference_folder">फ़ोल्डर</string>
     <string name="inline_reference_skill">स्किल</string>
+    <string name="composer_suggestions_dismiss">सुझाव बंद करें</string>
 </resources>

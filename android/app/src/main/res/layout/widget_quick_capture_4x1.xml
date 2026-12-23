@@ -27,7 +27,7 @@
             android:layout_height="20dp"
             android:contentDescription="@null"
             android:src="@drawable/okou_logomark"
-            android:tint="@color/okou_widget_primary"
+            android:tint="@color/okou_widget_brand"
             tools:ignore="UseAppTint" />
 
         <TextView

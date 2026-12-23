@@ -116,6 +116,19 @@ internal class DesktopSurfaceTest {
     }
 
     @Test
+    fun zoomDoublesAroundThePointerAndThenFitsAgain() {
+        val zoom = DesktopZoom()
+        zoom.transform(IntSize(200, 100), 2f)
+        zoom.toggle(0.75f to 0.5f)
+        assertEquals(2f, zoom.scale)
+        // The pointer, a quarter of the width right of the centre, stays where it was.
+        assertEquals(Offset(-50f, 0f), zoom.translation)
+        zoom.toggle(0.5f to 0.5f)
+        assertEquals(1f, zoom.scale)
+        assertEquals(Offset.Zero, zoom.translation)
+    }
+
+    @Test
     fun committedTextPrecedesReturnEvenWhenTheObserverHasNotRun() = runTest {
         val input = DesktopInput(DisplaySpec(320, 180, Avc), true)
         val keys = DesktopKeys(input)
@@ -139,7 +152,7 @@ internal class DesktopSurfaceTest {
         compose.setContent {
             OkouTheme(false) { DesktopTouchpad(input, mac.value, Modifier.size(300.dp, 200.dp)) }
         }
-        val pad = compose.onNodeWithContentDescription("Touchpad.", substring = true)
+        val pad = compose.onNodeWithContentDescription("Trackpad.", substring = true)
         fun twoFingerTap() {
             pad.performTouchInput {
                 down(0, center.copy(x = width * 0.25f))
@@ -168,7 +181,7 @@ internal class DesktopSurfaceTest {
         compose.setContent {
             OkouTheme(false) { DesktopTouchpad(input, true, Modifier.size(300.dp, 200.dp)) }
         }
-        compose.onNodeWithContentDescription("Touchpad.", substring = true).performTouchInput {
+        compose.onNodeWithContentDescription("Trackpad.", substring = true).performTouchInput {
             down(0, center - Offset(40f, 0f))
             down(1, center + Offset(40f, 0f))
             updatePointerTo(0, center - Offset(0f, 40f))
@@ -186,7 +199,7 @@ internal class DesktopSurfaceTest {
         compose.setContent {
             OkouTheme(false) { DesktopTouchpad(input, true, Modifier.size(300.dp, 200.dp)) }
         }
-        compose.onNodeWithContentDescription("Touchpad.", substring = true).performTouchInput {
+        compose.onNodeWithContentDescription("Trackpad.", substring = true).performTouchInput {
             down(center)
             advanceEventTime(viewConfiguration.longPressTimeoutMillis + 1)
             moveBy(Offset(12f, 0f))

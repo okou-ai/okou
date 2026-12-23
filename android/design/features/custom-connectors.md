@@ -18,9 +18,11 @@ connectors such as Feishu are excluded from catalog, search, and detail):
   deterministic monogram circle using the registered
   [monogram typography](../shared/foundations.md#registered-typography-exceptions)
   and [categorical color palette](../shared/foundations.md#color-exceptions).
-- **Detail header:** Show `headlineSmall` title, `bodyLarge` protocol · target
-  summary, and `bodyMedium` workspace access label (`Only me`, `Workspace · Can
-  view`, or `Workspace · Can edit`). Omit the `Permissions` firewall row on
+- **Detail header:** In the shared [hero
+  card](connectors.md#service-detail-and-accounts), show the protocol · target
+  summary and the workspace access label (`Only me`, `Workspace · Can view`, or
+  `Workspace · Can edit`) in `OnSurfaceVariant` under the name. The overflow
+  menu sits at the card's top end on wide layouts. Omit the `Permissions` firewall row on
   custom connectors.
 
 ## Custom connector editor
@@ -33,58 +35,61 @@ directly (with predictive Back); dirty edits confirm discard on Back and hub
 navigation; saving locks exit.
 
 - **Type & identity:** Choose `HTTP API` or `MCP · Streamable HTTP` on create
-  (immutable on edit). Optional `56 × 56dp` icon picker (system photo picker
-  images only, accepting PNG, JPEG, or WebP up to `2 MB` and `32 × 32` to
-  `4096 × 4096 px`, normalized into a square icon and removable; saving leaves
-  an unchanged icon intact and clears a removed icon) and `Display name`
-  (`<= 128` chars).
+  (immutable on edit). Optional `56 × 56dp` icon picker (themed as the logo
+  tile: `FieldFill`, 27 % corners; system photo picker images only, accepting
+  PNG, JPEG, or WebP up to `2 MB` and `32 × 32` to `4096 × 4096 px`, normalized
+  into a square icon and removable; saving leaves an unchanged icon intact and
+  clears a removed icon) and `Display name` (`<= 128` chars).
 - **Routing:** Multiline `Allowed URL prefixes` (one HTTPS prefix per line;
   server invalid-prefix validation errors surface inline under the field, focus
   the field automatically, and clear on edit) for HTTP API; single-line
   `MCP server URL` for MCP.
 - **Authentication:** `No authentication`, `API authentication`, `Automatic`
   (MCP only, defaulted when switching to MCP on create), or `Custom OAuth app`.
-  - *API authentication:* Dynamic `Header` / `Query parameter` injection rows
-    (`Authorization` / `Bearer {{secret}}` default; target swap with
-    `api_key` / `{{secret}}`; case-insensitive header and case-sensitive query
-    duplicate detection; removing `{{secret}}` from all rows surfaces an inline
-    error). For advanced definitions such as multiple fields or custom keys,
-    show a full-width read-only notice in place of the injection rows:
+  - _API authentication:_ Dynamic `Header` / `Query parameter` injection rows
+    (`Authorization` / `Bearer {{secret}}` default; target swap with `api_key` /
+    `{{secret}}`; case-insensitive header and case-sensitive query duplicate
+    detection; removing `{{secret}}` from all rows surfaces an inline error).
+    For advanced definitions such as multiple fields or custom keys, show a
+    full-width read-only notice in place of the injection rows:
     `To keep advanced credential fields and injection rules, leave API authentication selected when you save.`
-  - *Custom OAuth app:* Authorization URL, Token URL, Client ID, Token endpoint
-    authentication (`Client secret in request body`, `HTTP Basic authentication`,
-    `None (public client)`), masked Client secret with visibility toggle
-    (protected against screenshots while actively visible; cleared on close,
-    save, auth-mode change, or switch to public client while surviving
-    configuration changes; optional on edit to keep the saved secret when
-    credentials and endpoints stay unchanged, otherwise displaying an inline
-    re-entry prompt `Enter the client secret to save these OAuth changes.`),
-    whitespace/newline Scopes, read-only workspace OAuth callback URL with
-    clipboard copy feedback, and compact inline collapsible `OAuth options`
-    (`16dp` rotating chevron; `PKCE` locked to `S256` for public clients;
-    optional `Resource`, `Audience`, `Access type`, `Prompt` while preserving
-    additional custom authorization parameters configured on the web).
+  - _Custom OAuth app:_ Authorization URL, Token URL, Client ID, Token endpoint
+    authentication (`Client secret in request body`, `HTTP Basic
+    authentication`, `None (public client)`), masked Client secret with
+    visibility toggle (protected against screenshots while actively visible;
+    cleared on close, save, auth-mode change, or switch to public client while
+    surviving configuration changes; optional on edit to keep the saved secret
+    when credentials and endpoints stay unchanged, otherwise displaying an
+    inline re-entry prompt `Enter the client secret to save these OAuth
+    changes.`), whitespace/newline Scopes, read-only workspace OAuth callback
+    URL (on the `FieldFill` code surface, `8dp` corners) with clipboard copy
+    feedback, and compact inline collapsible `OAuth options` (`16dp` rotating
+    chevron; `PKCE` locked to `S256` for public clients; optional `Resource`,
+    `Audience`, `Access type`, `Prompt` while preserving additional custom
+    authorization parameters configured on the web).
 - **Validation, save & concurrency:** Edited required or over-limit fields show
-  inline supporting errors on blur (matching
-  [Editing and saving](../shared/state-and-feedback.md#editing-and-saving)).
-  Bordered status notices span the full available width. Breaking edits to
-  existing OAuth connectors confirm disconnecting existing workspace OAuth
-  accounts before submitting, and edits refresh account overview and detail
-  status after save. Failed creation shows
-  `Couldn’t create this custom connector. Your draft is kept.`; failed edits
-  show `Couldn’t save. Your changes are kept.`. Successful creation inserts the
-  connector into the catalog and opens its detail screen (switching from
-  `Connected only`, clearing any category filter, and clearing any active
-  search keyword so the new connector remains reachable). Untouched open
-  editors adopt newer confirmed readbacks without clobbering unchanged fields;
-  dirty editors keep user edits with an updated baseline; if the connector
-  becomes unavailable or edit permission is revoked, refresh catalog/access
-  cleanly and disable saving.
+  inline supporting errors on blur (matching [Editing and
+  saving](../shared/state-and-feedback.md#editing-and-saving)). Bordered status
+  notices span the full available width. Injection rows, the open `OAuth
+  options` group and the Basic Auth helper are field groups: Material 3 `Card`
+  with `CardFill`, `16dp` corners, `12dp` padding and `12dp` between fields. The
+  pinned `Cancel`/`Save` bar has no rule above it. Breaking edits to existing
+  OAuth connectors confirm disconnecting existing workspace OAuth accounts
+  before submitting, and edits refresh account overview and detail status after
+  save. Failed creation shows `Couldn’t create this custom connector. Your draft
+  is kept.`; failed edits show `Couldn’t save. Your changes are kept.`.
+  Successful creation inserts the connector into the catalog and opens its
+  detail screen (switching from `Connected only`, clearing any category filter,
+  and clearing any active search keyword so the new connector remains
+  reachable). Untouched open editors adopt newer confirmed readbacks without
+  clobbering unchanged fields; dirty editors keep user edits with an updated
+  baseline; if the connector becomes unavailable or edit permission is revoked,
+  refresh catalog/access cleanly and disable saving.
 
 ## Sharing and deletion
 
 When viewing a user-managed custom connector that the signed-in member can edit
-(creators and workspace editors), expose a `More` (`more_horiz`, `48 × 48dp`)
+(creators and workspace editors), expose a `More` (`⋮`, `ellipsis-vertical`, `48 × 48dp`)
 overflow menu as the trailing `TopAppBar` action on phone and trailing header
 action on wide two-pane layouts (omitted for non-owner viewers):
 
@@ -102,15 +107,14 @@ action on wide two-pane layouts (omitted for non-owner viewers):
   (removing the connector if unavailable and refreshing stale ownership if
   sharing permission was revoked), and restore keyboard focus to `More` on save
   or dismiss.
-- **Delete** (creator only): Opens the
-  [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
-  titled `Delete <name>?` explaining irreversible removal of access and
-  workspace members’ saved secrets (`Error` destructive confirm button, pending
+- **Delete** (creator only): Opens the [shared confirmation
+  dialog](../shared/components.md#menus-panels-and-confirmation-dialogs) titled
+  `Delete <name>?` explaining irreversible removal of access and workspace
+  members’ saved secrets (`Error` destructive confirm button, pending
   `Deleting…` state, inline errors on failure). Confirmed deletion removes the
-  custom connector from the directory, `All` search, and overview, closes
-  detail on phone (or clears selection to the empty placeholder on wide
-  two-pane), and restores focus to the nearest surviving directory row or empty
-  fallback.
+  custom connector from the directory, `All` search, and overview, closes detail
+  on phone (or clears selection to the empty placeholder on wide two-pane), and
+  restores focus to the nearest surviving directory row or empty fallback.
 
 ## Verification
 

@@ -2,6 +2,7 @@ package ai.okou.android.workflows
 
 import ai.okou.android.EqualWidthTabs
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.measureTabLabels
 import ai.okou.android.state.WorkflowTab
@@ -45,12 +46,15 @@ internal fun WorkflowTabs(
                 selectedTabIndex = current.ordinal,
                 scrollState = tabScroll,
                 containerColor = colors.background,
+                // Ink, not amber: a selection is never the primary commit colour.
+                contentColor = colors.onSurface,
                 edgePadding = 0.dp,
                 minTabWidth = tabWidth,
                 indicator = {
                     TabRowDefaults.PrimaryIndicator(
                         Modifier.tabIndicatorOffset(current.ordinal, matchContentSize = true),
                         width = Dp.Unspecified,
+                        color = colors.onSurface,
                         shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
                     )
                 },
@@ -62,12 +66,13 @@ internal fun WorkflowTabs(
                         modifier =
                             tabModifier(index).testTag("workflow_tab_${tab.name.lowercase()}"),
                         text = { Text(labels[index]) },
+                        selectedContentColor = colors.onSurface,
                         unselectedContentColor = colors.onSurfaceVariant,
                     )
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(OkouSpace.lg))
     }
 }
 

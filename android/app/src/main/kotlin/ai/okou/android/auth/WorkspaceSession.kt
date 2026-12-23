@@ -104,6 +104,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
+import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -511,6 +512,7 @@ private constructor(
                     excerpt?.text ?: match.content,
                     excerpt?.ranges ?: ranges,
                     sourceRange = excerpt?.sourceRange ?: ranges.minByOrNull { it.first },
+                    sentAt = Instant.parseOrNull(match.createdAt)?.toEpochMilliseconds(),
                 )
             }
         }

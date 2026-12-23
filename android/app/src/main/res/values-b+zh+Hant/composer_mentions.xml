@@ -14,4 +14,5 @@
     <string name="inline_reference_file">檔案</string>
     <string name="inline_reference_folder">資料夾</string>
     <string name="inline_reference_skill">技能</string>
+    <string name="composer_suggestions_dismiss">關閉建議</string>
 </resources>

@@ -172,6 +172,13 @@ data class RemoteDeviceItem(
             connections.any { it.displayName.contains(trimmed, ignoreCase = true) }
     }
 
+    /** The system the computer runs, in the words of iOS `ChatComputer.platform`. */
+    fun platform(presence: RemoteDeviceHostPresence?): String? {
+        if (software?.product == RemoteDeviceSoftwareProduct.DESKTOP) return "macOS"
+        val version = presence?.osVersion?.takeIf(String::isNotBlank) ?: return null
+        return if (version.contains("linux", ignoreCase = true)) "Linux" else version
+    }
+
     fun timedExpiries(): List<Instant> = buildList {
         services?.forEach { policy ->
             if (policy.action == RemoteDevicePolicyAction.ALLOW) {
@@ -208,6 +215,7 @@ enum class RemoteDeviceHostLiveState {
 data class RemoteDeviceHostPresence(
     val state: RemoteDeviceHostLiveState,
     val lastSeenAt: String? = null,
+    val osVersion: String? = null,
 )
 
 data class WorkspaceMemberSummary(

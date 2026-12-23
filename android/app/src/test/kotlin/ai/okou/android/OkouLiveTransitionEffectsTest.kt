@@ -77,7 +77,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 finishes++
             }
         }
-
         compose.runOnIdle {
             assertEquals(1, starts)
             interactive = false
@@ -109,7 +108,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 }
             }
         }
-
         val homeAction = tag("home-action")
         compose.runWithManualClock {
             homeAction.performTouchInput { down(center) }
@@ -118,11 +116,9 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             tag("detail").assertExists()
             homeAction.assertDoesNotExist()
             compose.runOnIdle { assertTrue(mounted) }
-
             tag("viewport").performTouchInput { up() }
             compose.runOnIdle { assertEquals(0, clicks) }
         }
-
         compose.runOnIdle { showingDetail = false }
         homeAction.performTouchInput { click() }
         compose.runOnIdle { assertEquals(1, clicks) }
@@ -152,8 +148,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             // Tapping while the exiting page is still drawing must not trigger exiting controls.
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail"), actions) }
-
-            advance(320)
+            advance(480)
             tag("detail", useUnmergedTree = true).assertDoesNotExist()
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
@@ -182,18 +177,15 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 }
             }
         }
-
         drag()
         compose.runOnIdle { page = 3 }
         tag("page-3").assertExists()
         compose.runOnIdle { input.backCompleted() }
         tag("page-3").assertExists()
-
         drag()
         setAndWait { parent = 2 }
         compose.runOnIdle { input.backCompleted() }
         tag("page-3").assertExists()
-
         dragAndCommit()
         tag("page-2").assertExists()
     }
@@ -218,14 +210,12 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 )
             }
         }
-
         val settledBounds = tag("first-chat").bounds()
         drag()
         compose.runOnIdle { chat = "replacement-chat" }
         tag("replacement-chat").assertExists()
         compose.runOnIdle { input.backCompleted() }
         tag("replacement-chat").assertExists()
-
         drag()
         compose.runWithManualClock {
             compose.runOnIdle { input.backCancelled() }
@@ -234,7 +224,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             advanceFrameAndIdle(320)
             assertEquals(settledBounds, tag("next-chat").bounds())
         }
-
         dragAndCommit()
         tag("chat-list").assertExists()
     }
@@ -265,7 +254,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 Box(Modifier.fillMaxSize().testTag(if (conversation) "conversation" else "home"))
             }
         }
-
         val conversation = tag("conversation")
         val settled = conversation.bounds()
         drag()
@@ -279,11 +267,9 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 input.backCompleted()
             }
         }
-
         dragAndCommit()
         conversation.assertExists()
         assertEquals(settled, conversation.bounds())
-
         dragAndCommit()
         tag("home").assertExists()
     }
@@ -297,13 +283,11 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             LiveDestinationBackHandler(enabled = detail) { detail = false }
             Box(Modifier.fillMaxSize().testTag(if (detail) "detail" else "home"))
         }
-
         drag()
         setAndWait { interactive = false }
         setAndWait { interactive = true }
         compose.runOnIdle { input.backCompleted() }
         tag("detail").assertExists()
-
         dragAndCommit()
         tag("home").assertExists()
     }
@@ -336,7 +320,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 LiveDestinationBackHandler { backCalls++ }
             }
         }
-
         fun verifyPhase(
             expectedResumed: Boolean,
             expectedActivated: Boolean,
@@ -361,7 +344,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             }
             if (nextState != null) compose.waitForIdle()
         }
-
         verifyPhase(false, false, 0, 0, false, 0, Lifecycle.State.RESUMED)
         verifyPhase(true, true, 1, 1, true, 1, Lifecycle.State.STARTED)
         verifyPhase(false, true, 1, 1, false, 1, Lifecycle.State.RESUMED)
@@ -399,14 +381,12 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 }
             }
         }
-
         compose.runOnIdle {
             assertFalse(resumedNow)
             assertFalse(activated)
             assertEquals(0, oneShotRuns)
             assertEquals(Lifecycle.State.STARTED, nestedLifecycle?.currentState)
         }
-
         compose.runWithManualClock {
             fun advanceUntilState(expected: Lifecycle.State) {
                 var frames = 0
@@ -426,7 +406,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             assertTrue(resumedNow)
             assertTrue(activated)
             assertEquals(1, oneShotRuns)
-
             compose.runOnIdle { maxState = Lifecycle.State.STARTED }
             advanceUntilState(Lifecycle.State.STARTED)
             assertTrue(resumedStatesWhilePausedAfterCommit.isNotEmpty())
@@ -455,7 +434,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 }
             }
         }
-
         setAndWait {
             assertFalse(insideResumedOuter)
             assertTrue(insideStartedOuter)
@@ -561,7 +539,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 waitMainIdle(5_000) {
                     model.state.value.connectLaunch != null
                 }
-
                 compose.setOkouContent {
                     CompositionLocalProvider(
                         LocalDestinationInteractive provides interactive,
@@ -571,7 +548,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     }
                 }
                 compose.waitForIdle()
-
                 compose.runOnIdle {
                     assertNotNull(model.state.value.connectLaunch)
                     assertNull(shadowOf(compose.activity).nextStartedActivity)
@@ -613,7 +589,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 }
             }
         }
-
         tag("open-trigger").performClick()
         compose.runOnIdle {
             assertEquals(1, mountCount)
@@ -670,9 +645,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 }
             }
             setAndWait { preserve = true }
-
             tag("sibling").focus().assertIsFocused()
-
             setAndWait {
                 preserve = false
                 interactive = false
@@ -686,15 +659,13 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
         compose.runOnIdle { input.backCompleted() }
     }
 
-    private fun setInteractiveContent(
-        interactive: () -> Boolean,
-        content: @Composable () -> Unit,
-    ) = compose.setContent {
-        CompositionLocalProvider(
-            LocalDestinationInteractive provides interactive(),
-            content = content,
-        )
-    }
+    private fun setInteractiveContent(interactive: () -> Boolean, content: @Composable () -> Unit) =
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides interactive(),
+                content = content,
+            )
+        }
 
     private fun lifecycleOwner(state: Lifecycle.State) =
         object : LifecycleOwner {

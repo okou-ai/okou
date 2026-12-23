@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
@@ -20,7 +21,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** A decorative initial over optional artwork. The containing row or button announces the name. */
+/**
+ * A decorative initial over optional artwork, the monogram tile of iOS `OkouAgentAvatar` and the
+ * web's `UserAvatar`: round for people, [shape] for other marks (a workspace's rounded square). The
+ * containing row or button announces the name.
+ */
 @Composable
 fun OkouMonogramAvatar(
     initial: String?,
@@ -29,10 +34,11 @@ fun OkouMonogramAvatar(
     modifier: Modifier = Modifier,
     containerColor: Color = Color.Transparent,
     initialStyle: TextStyle = monogramStyle(size),
+    shape: Shape = CircleShape,
     artwork: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     Box(
-        modifier.size(size).clip(CircleShape).background(containerColor).clearAndSetSemantics {},
+        modifier.size(size).clip(shape).background(containerColor).clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
         artwork?.invoke(this)

@@ -11,6 +11,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.bounds
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateDefaults
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
 import ai.okou.android.recreate
@@ -24,6 +25,11 @@ import ai.okou.android.textLayoutResult
 import ai.okou.android.withLargeText
 import ai.okou.android.withQualifiers
 import android.content.Intent
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.AbstractApplier
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Composition
+import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -51,6 +57,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -320,7 +327,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         pressBack()
         discard.performClick()
         assertMissing(input)
-        text("Display mode").assertExists()
+        text("Appearance").assertExists()
         desc("Back").performClick()
         desc("Chats").assertExists()
     }
@@ -343,20 +350,20 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
                 .assertIsDisplayed()
                 .assertTextEquals(str(UiR.string.chat_list_first_load_failed))
         val failureStyle = failureNode.textLayoutResult().layoutInput.style
-        assertEquals(OkouTypography.titleMedium.fontSize, failureStyle.fontSize)
-        assertEquals(OkouTypography.titleMedium.lineHeight, failureStyle.lineHeight)
-        assertEquals(OkouTypography.titleMedium.letterSpacing, failureStyle.letterSpacing)
+        // A failed read titles itself as the shared empty state does (iOS Body, medium).
+        val sharedTitle = readWithOkouType { OkouEmptyStateDefaults.titleStyle }
+        assertEquals(sharedTitle.fontSize, failureStyle.fontSize)
+        assertEquals(sharedTitle.lineHeight, failureStyle.lineHeight)
+        assertEquals(sharedTitle.letterSpacing, failureStyle.letterSpacing)
         assertEquals(FontWeight.Medium, failureStyle.fontWeight)
         assertMissing(placeholder)
         save.assertIsNotEnabled()
         assertEquals(initialSave, save.bounds())
         assertEquals(initialCancel, cancel.bounds())
         assertEquals(3, requestCount("GET"))
-
         recreate()
         failureNode.assertIsDisplayed()
         assertEquals(3, requestCount("GET"))
-
         app.fixture.rejectRead = false
         refresh(model)
         awaitRead(model, InstructionsRead.Ready)
@@ -379,7 +386,6 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         save.assertIsEnabled()
         assertEquals(initialEditor, input.bounds())
         assertEquals(initialSave, save.bounds())
-
         advance(5_500L)
         assertMissing(feedback)
         val reads = requestCount("GET")
@@ -400,7 +406,6 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         val model = currentModel()
         app.readGate.countDown()
         awaitRead(model, InstructionsRead.Ready)
-
         app.fixture.rejectRead = true
         refresh(model)
         awaitRead(model, InstructionsRead.RefreshFailed)
@@ -408,14 +413,12 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         feedback.assertIsDisplayed()
         advance(5_500L)
         assertMissing(feedback)
-
         val readsBeforeResize = requestCount("GET")
         withQualifiers("en-rUS-w900dp-h800dp", recreate = { recreate() }) {
             awaitState(model) { it.read == InstructionsRead.RefreshFailed }
             tag("instructions_editor").assertIsDisplayed()
             assertMissing(feedback)
             assertEquals(readsBeforeResize, requestCount("GET"))
-
             refresh(model)
             waitIdle {
                 requestCount("GET") > readsBeforeResize &&
@@ -425,7 +428,6 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
             feedback.assertIsDisplayed()
             advance(5_500L)
             assertMissing(feedback)
-
             val backgroundGate = CountDownLatch(1)
             val reopenGate = CountDownLatch(1)
             try {
@@ -436,7 +438,6 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
                     assertMissing(tag("instructions_editor"))
                     backgroundGate.countDown()
                     awaitRead(model, InstructionsRead.RefreshFailed)
-
                     app.fixture.beforeRead = { reopenGate.await() }
                     openInstructionsRow()
                     tag("instructions_editor").assertIsDisplayed()
@@ -471,7 +472,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
     }
 
     private fun openInstructionsRow(viaSemantics: Boolean = false) {
-        val row = text("Personal Instructions").performScrollTo()
+        val row = text("Personal instructions").performScrollTo()
         if (viaSemantics) row.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
         else row.performClick()
     }
@@ -482,7 +483,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
     ) {
         desc("Chats").assertExists()
         compose.openChatListSettings()
-        if (verifyDisplayMode) text("Display mode").assertExists()
+        if (verifyDisplayMode) text("Appearance").assertExists()
         openInstructionsRow(clickViaSemantics)
     }
 
@@ -520,5 +521,41 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         val gate = CountDownLatch(1)
         app.fixture.beforeSave = { gate.await() }
         releaseLatches(gate, block = block)
+    }
+
+    private fun runCleanups(failures: MutableList<Throwable>, vararg cleanups: () -> Unit) {
+        for (cleanup in cleanups) {
+            try {
+                cleanup()
+            } catch (error: Throwable) {
+                failures += error
+            }
+        }
+    }
+
+    /** Reads a theme-dependent value under the app's type, outside the activity's composition. */
+    private fun <T> readWithOkouType(read: @Composable () -> T): T {
+        var value: T? = null
+        val recomposer = Recomposer(EmptyCoroutineContext)
+        val composition = Composition(NoNodeApplier(), recomposer)
+        try {
+            composition.setContent { MaterialTheme(typography = OkouTypography) { value = read() } }
+        } finally {
+            composition.dispose()
+            recomposer.cancel()
+        }
+        return checkNotNull(value)
+    }
+
+    private class NoNodeApplier : AbstractApplier<Unit>(Unit) {
+        override fun insertTopDown(index: Int, instance: Unit) = Unit
+
+        override fun insertBottomUp(index: Int, instance: Unit) = Unit
+
+        override fun remove(index: Int, count: Int) = Unit
+
+        override fun move(from: Int, to: Int, count: Int) = Unit
+
+        override fun onClear() = Unit
     }
 }

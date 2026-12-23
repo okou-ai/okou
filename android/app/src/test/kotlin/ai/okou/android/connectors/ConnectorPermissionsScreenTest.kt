@@ -20,7 +20,6 @@ private const val PERMS_LIST = "connector-permissions-list"
 
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
 internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
-
     private fun click(vararg labels: String) = labels.forEach { text(it).performClick() }
 
     private fun awaitClick(label: String) {
@@ -73,10 +72,9 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             val initial = page.bounds()
             click("Cancel")
             compose.waitText("Discard unsaved changes?")
-
             compose.runWithManualClock {
                 click("Discard")
-                compose.mainClock.advanceTimeBy(80)
+                compose.mainClock.advanceTimeBy(200)
                 assertTrue(model.uiState.value.permissionDraft.edits.isEmpty())
                 assertMissing("Apply")
                 if (animationScale == 0f) {
@@ -93,11 +91,10 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                         .assertIsEnabled()
                 }
             }
-
             text("Permissions").performScrollTo().performClick()
             compose.waitText("Apply")
             text("Apply").assertIsNotEnabled()
-            compose.onNode(hasText(CAL_READ) and hasText("Ask each time")).assertIsDisplayed()
+            compose.onNode(hasText(CAL_READ) and hasText("Ask every time")).assertIsDisplayed()
             assertTrue(fixture.firewallWrites.isEmpty())
         }
 
@@ -119,8 +116,8 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                     "Idle disabled Apply must not remain focusable as a pending control",
                     SemanticsActions.RequestFocus in applyConfig,
                 )
-                desc("More actions").performClick()
-                text("Reset to defaults").assertIsDisplayed().assertIsNotEnabled()
+                tag(PERMS_LIST).performScrollToNode(hasText("Reset"))
+                text("Reset").assertIsDisplayed().assertIsNotEnabled()
             }
         }
 
@@ -176,10 +173,10 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             compose.waitText(CONNECT_PROMPT)
             assertDisplayed("读取邮件", "Other endpoints")
             assertTrue(
-                compose.onAllNodesWithText("Ask each time").fetchSemanticsNodes().isNotEmpty(),
+                compose.onAllNodesWithText("Ask every time").fetchSemanticsNodes().isNotEmpty(),
             )
             assertMissing("Apply", "Cancel")
-            desc("More actions").assertDoesNotExist()
+            assertMissing("Reset")
             assertTrue(fixture.firewallReads.isEmpty())
         }
 
@@ -205,7 +202,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             text("Couldn’t load permissions.").assert(politeLiveRegion)
             assertMissing(CONNECT_PROMPT, "Apply")
             assertDisplayed(CAL_READ)
-            desc("More actions").assertDoesNotExist()
+            assertMissing("Reset")
         }
 
     @Test
@@ -257,8 +254,8 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             awaitClick(CAL_WRITE)
             compose.popupItem("Deny").performClick()
             applyAndAwaitSave(fixture, model, 1, "patch")
-            desc("More actions").performClick()
-            text("Reset to defaults").assertIsEnabled().performClick()
+            tag(PERMS_LIST).performScrollToNode(hasText("Reset"))
+            text("Reset").assertIsEnabled().performClick()
             applyAndAwaitSave(fixture, model, 2, "replace")
             assertTrue(
                 compose

@@ -3,9 +3,14 @@ package ai.okou.android.chat
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.settingsRowRipple
-import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -19,7 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -50,12 +55,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+/** iOS `OkouSuggestionRow`: a body line with 8 dp above and below, at least a touch target. */
 @Composable
 private fun mentionRowHeight() =
-    with(LocalDensity.current) { maxOf(56.dp, OkouTypography.labelLarge.lineHeight.toDp() + 16.dp) }
+    with(LocalDensity.current) {
+        maxOf(
+            OkouControl.minimumTarget,
+            OkouTypography.bodyLarge.lineHeight.toDp() + OkouSpace.sm * 2,
+        )
+    }
 
 @Composable
 internal fun mentionPanelHeight(anchor: IntRect, appBarHeight: Dp): Int? =
@@ -112,13 +122,14 @@ internal fun ComposerMentionRows(
         val label =
             if (source.isEmpty) R.string.composer_mention_empty
             else R.string.composer_mention_no_match
+        // iOS: "No matching chats" in subheadline, muted, with 16 dp around it.
         Text(
             stringResource(label),
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp).semantics {
+            Modifier.fillMaxWidth().padding(OkouSpace.lg).semantics {
                 liveRegion = LiveRegionMode.Polite
             },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
         )
         return
     }
@@ -146,15 +157,19 @@ private fun MentionRow(
     select: (ComposerMentionTarget) -> Unit,
 ) {
     val target = candidate.target
-    val project = target is ComposerMentionTarget.Project
     val description =
         stringResource(
-            if (project) R.string.composer_mention_project_item
-            else R.string.composer_mention_chat_item,
+            when (target) {
+                is ComposerMentionTarget.Project -> R.string.composer_mention_project_item
+                is ComposerMentionTarget.Chat -> R.string.composer_mention_chat_item
+            },
             target.title,
         )
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(8.dp)
+    val tokens = LocalOkouColors.current.tokens
+    // iOS highlights a candidate with a `state-selected` fill at the control radius, inset 6 dp
+    // from the panel's sides. Each row keeps the whole 48 dp touch target.
+    val shape = RoundedCornerShape(OkouRadius.control)
     var focused by remember { mutableStateOf(false) }
     val active =
         LocalInputModeManager.current.inputMode == InputMode.Keyboard &&
@@ -164,58 +179,57 @@ private fun MentionRow(
             buildAnnotatedString {
                 append(target.title.replace('\r', ' ').replace('\n', ' '))
                 candidate.match?.let {
-                    addStyle(SpanStyle(fontWeight = FontWeight.Bold), it.first, it.last + 1)
+                    addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), it.first, it.last + 1)
                 }
             }
         }
-    Surface(
-        shape = shape,
-        color = if (active) colors.secondaryContainer else Color.Transparent,
-        contentColor = if (active) colors.onSecondaryContainer else colors.onSurface,
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = OkouSpace.six)
+            .clip(shape)
+            .background(if (active) tokens.stateSelected else Color.Transparent)
+            .heightIn(min = mentionRowHeight())
+            .focusProperties { if (!focusable || !interactive) canFocus = false }
+            .onFocusChanged { focused = it.isFocused }
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        interactionSource = null,
+                        indication = settingsRowRipple,
+                        role = Role.Button,
+                    ) {
+                        select(target)
+                    }
+                } else Modifier,
+            )
+            .semantics {
+                contentDescription = description
+                selected = active && highlighted
+            }
+            // With the 6 dp inset, the text starts 16 dp from the panel's edge (iOS).
+            .padding(horizontal = OkouSpace.ten, vertical = OkouSpace.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
     ) {
-        Row(
-            Modifier.fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .then(
-                    if (active) Modifier.border(2.dp, colors.onSecondaryContainer, shape)
-                    else Modifier,
-                )
-                .focusProperties { if (!focusable || !interactive) canFocus = false }
-                .onFocusChanged { focused = it.isFocused }
-                .then(
-                    if (interactive) {
-                        Modifier.clickable(
-                            interactionSource = null,
-                            indication = settingsRowRipple,
-                            role = Role.Button,
-                        ) {
-                            select(target)
-                        }
-                    } else Modifier,
-                )
-                .semantics {
-                    contentDescription = description
-                    selected = active && highlighted
-                }
-                .padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                painterResource(
-                    if (project) UiR.drawable.okou_ic_folder else UiR.drawable.okou_ic_chat_bubble,
-                ),
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,
-            )
-            Text(
-                title,
-                Modifier.clearAndSetSemantics {},
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        // Android also offers projects here; a quiet glyph tells them apart.
+        Icon(
+            painterResource(
+                when (target) {
+                    is ComposerMentionTarget.Project -> UiR.drawable.okou_ic_folder
+                    is ComposerMentionTarget.Chat -> UiR.drawable.okou_ic_chat_bubble
+                },
+            ),
+            contentDescription = null,
+            modifier = Modifier.size(OkouIconSize.standard),
+            tint = colors.onSurfaceVariant,
+        )
+        Text(
+            title,
+            Modifier.clearAndSetSemantics {},
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

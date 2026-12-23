@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.CountDownLatch
 import org.junit.Assert.*
@@ -23,7 +24,6 @@ private const val SHEET_TAG = "connector-sheet"
 
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
 internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
-
     private val onSheet = hasAnyAncestor(hasTestTag(SHEET_TAG))
 
     private fun sheet(label: String) = node(hasText(label) and onSheet)
@@ -83,9 +83,15 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     @Test
     fun directoryControlsKeepKeyboardFocusWhenCachedResultsRefresh() = withKeyboard {
         withCalendar { fixture, model ->
+            // The hero card keeps 20dp under its actions; the Accounts heading follows 16dp below.
+            val addTouch = text("Add account").fetchSemanticsNode().touchBoundsInRoot
+            assertTrue(
+                text("查看日程、查找空闲时间和创建会议。").bounds().bottom <
+                    with(compose.density) { addTouch.top.toDp() },
+            )
             assertEquals(
-                33.dp,
-                text("Accounts").bounds().top - text("查看日程、查找空闲时间和创建会议。").bounds().bottom,
+                36.dp,
+                text("Accounts").bounds().top - with(compose.density) { addTouch.bottom.toDp() },
             )
             back()
             val filter = tag(FILTER_TAG)
@@ -109,7 +115,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             search.assertIsFocused()
             filter.performClick()
             text("Connected only").assertIsSelected()
-            click("Meetings and scheduling")
+            click("Meetings")
             search.performTextReplacement("calendar")
             compose.waitTag(CAL_TAG)
             val calendar = tag(CAL_TAG)
@@ -119,7 +125,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             back()
             calendar.assertIsDisplayed().assertIsFocused()
             search.assertTextContains("calendar")
-            filter.assertState("Connected only · Meetings and scheduling")
+            filter.assertState("Connected only · Meetings")
         }
     }
 
@@ -159,7 +165,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
                 compose.waitTag(CAL_TAG)
                 gmail.assertDoesNotExist()
                 gmailDetail.assertIsDisplayed()
-                filter("Connected only", "Meetings and scheduling")
+                filter("Connected only", "Meetings")
                 compose.waitTag(CAL_TAG)
                 search.assertTextContains("calendar")
                 gmailDetail.assertIsDisplayed()
@@ -213,18 +219,26 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         withLatch({ fixture.detailReplyGate = it }) {
             tag(GMAIL_TAG).performClick()
             assertDisplayed("Gmail")
-            assertMissing("Connect account")
+            assertMissing("Connect")
         }
-        awaitNode(hasText("Connect account") and isEnabled())
-        val accounts = text("Accounts").bounds()
-        val connect = text("Connect account")
+        awaitNode(hasText("Connect") and isEnabled())
+        // With no account yet the hero's Connect stands alone: no Accounts heading or card.
+        assertMissing("Accounts")
+        val connect = text("Connect")
         val action = connect.bounds()
         val touch = connect.fetchSemanticsNode().touchBoundsInRoot
         val permissions = text("Permissions")
-        assertEquals(accounts.left, action.left)
-        assertTrue(action.right < permissions.bounds().right)
+        val permissionsBounds = permissions.bounds()
+        // Connect leads Permissions on one row at equal widths, 8dp apart, under the hero text.
+        assertTrue(text("Gmail").bounds().bottom < action.top)
+        assertEquals(action.top, permissionsBounds.top)
+        assertEquals(action.width.value, permissionsBounds.width.value, 1f)
+        assertEquals((action.right + 8.dp).value, permissionsBounds.left.value, 1f)
         assertTrue(touch.height >= with(compose.density) { 48.dp.toPx() })
-        assertEquals(accounts.bottom + 8.dp, with(compose.density) { touch.top.toDp() })
+        assertTrue(
+            permissions.fetchSemanticsNode().touchBoundsInRoot.height >=
+                with(compose.density) { 48.dp.toPx() },
+        )
         permissions.performClick()
         compose.waitText("读取邮件")
         assertMissing(NET_FAIL)
@@ -439,7 +453,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     @Test
     fun removingAnAccountDoesNotCarryItsDisconnectConfirmationToAnotherAccount() =
         withCalendar { fixture, _ ->
-            val confirmation = "Disconnect this account?"
+            val confirmation = "Disconnect account?"
             click("工作日历", "Disconnect account")
             assertDisplayed(confirmation)
             reenter(Lifecycle.State.CREATED) { fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY) }

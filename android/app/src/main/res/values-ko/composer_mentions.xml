@@ -14,4 +14,5 @@
     <string name="inline_reference_file">파일</string>
     <string name="inline_reference_folder">폴더</string>
     <string name="inline_reference_skill">스킬</string>
+    <string name="composer_suggestions_dismiss">제안 닫기</string>
 </resources>

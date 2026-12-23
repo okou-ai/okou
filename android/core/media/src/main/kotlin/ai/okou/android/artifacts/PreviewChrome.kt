@@ -1,15 +1,25 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.ContentReadFailure
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPagerSettled
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.core.media.R
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
+import ai.okou.android.designsystem.components.actions.okouFloatingContainer
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberSystemAnimationScale
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -20,6 +30,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -27,7 +40,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -38,6 +55,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.NumberFormat
 
 @StringRes
 fun ArtifactSaveResult.toMessageRes(): Int? =
@@ -77,13 +96,16 @@ fun ViewerActionFeedbackOverlay(
     modifier: Modifier = Modifier,
     action: (@Composable () -> Unit)? = null,
 ) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier.padding(bottom = LocalViewerCountHeight.current),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         if (feedback != null) {
             Surface(
                 modifier = Modifier.padding(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = OkouFloatingControlDefaults.containerColor,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                shape = RoundedCornerShape(4.dp),
+                shape = RoundedCornerShape(OkouRadius.control),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
@@ -99,6 +121,108 @@ fun ViewerActionFeedbackOverlay(
             }
         }
         if (snackbar != null) ArtifactActionFeedback(snackbar)
+    }
+}
+
+/** The height the item count takes at the bottom of the page, which feedback stays above. */
+val LocalViewerCountHeight = compositionLocalOf { 0.dp }
+
+internal val LocalViewerBottomControls = compositionLocalOf<MutableState<Dp>?> { null }
+
+/**
+ * Reports the [height] of the controls a page keeps at its bottom, so the item count clears them.
+ */
+@Composable
+fun ViewerBottomControls(height: Dp) {
+    val controls = LocalViewerBottomControls.current ?: return
+    DisposableEffect(controls, height) {
+        controls.value = height
+        onDispose { controls.value = 0.dp }
+    }
+}
+
+/** One caption line in its capsule, and the space under it. */
+@Composable
+internal fun viewerCountHeight(): Dp =
+    with(LocalDensity.current) { CountLineHeight.toDp() } + OkouSpace.xs * 2 + OkouSpace.sm
+
+private val CountLineHeight = 16.sp
+
+/** Which of several items is open, as iOS draws it over the bottom of the picture. */
+@Composable
+internal fun ViewerCount(index: Int, count: Int, modifier: Modifier = Modifier) {
+    val locale = LocalLocale.current.platformLocale
+    val numbers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    Text(
+        "${numbers.format(index + 1)} / ${numbers.format(count)}",
+        modifier
+            .testTag("artifact_preview_count")
+            .okouFloatingContainer()
+            .padding(horizontal = OkouSpace.md, vertical = OkouSpace.xs),
+        color = MaterialTheme.colorScheme.onSurface,
+        style =
+            MaterialTheme.typography.bodySmall.copy(
+                fontSize = 12.sp,
+                lineHeight = CountLineHeight,
+                fontFeatureSettings = "tnum",
+            ),
+    )
+}
+
+/** A page that cannot show its file: the shared failure with the ways on that [recovery] has. */
+@Composable
+fun ViewerReadFailure(
+    @StringRes message: Int,
+    recovery: ViewerRecovery,
+    modifier: Modifier = Modifier,
+    canRetry: Boolean = true,
+) {
+    val retry = recovery.retry.takeIf { canRetry }
+    val openWith = recovery.openWith
+    ContentReadFailure(
+        message,
+        modifier,
+        action =
+            if (retry == null && openWith == null) null
+            else {
+                { ViewerRecoveryActions(retry, openWith, recovery.openWithEnabled) }
+            },
+    )
+}
+
+@Composable
+fun ViewerRecoveryActions(
+    retry: (() -> Unit)?,
+    openWith: (() -> Unit)?,
+    openWithEnabled: Boolean = true,
+    focusable: Boolean = true,
+) {
+    val focus = Modifier.focusProperties { if (!focusable) canFocus = false }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+    ) {
+        if (retry != null) {
+            OkouActionButton(
+                stringResource(UiR.string.okou_retry),
+                onClick = { if (focusable) retry() },
+                modifier = focus.testTag("artifact_retry_button"),
+                treatment = OkouActionTreatment.Outline,
+                isCompact = true,
+                isCapsule = false,
+            )
+        }
+        if (openWith != null) {
+            OkouActionButton(
+                stringResource(R.string.artifact_open_with),
+                onClick = { if (focusable) openWith() },
+                modifier = focus.testTag("artifact_open_with_button"),
+                enabled = openWithEnabled,
+                treatment = OkouActionTreatment.Outline,
+                isCompact = true,
+                isCapsule = false,
+            )
+        }
     }
 }
 

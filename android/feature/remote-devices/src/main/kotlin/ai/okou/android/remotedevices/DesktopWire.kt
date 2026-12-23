@@ -171,6 +171,10 @@ private constructor(
     private var y = display.height / 2
     private var lastPointer: Packet? = null
 
+    /** Where the pointer stands, as shares of the display's width and height. */
+    val pointer: Pair<Float, Float>
+        @Synchronized get() = x.toFloat() / display.width to y.toFloat() / display.height
+
     // Keep a single ordered stream writer across decoder changes. Old gestures
     // and queued packets retain the retired input and can never target its successor.
     @Synchronized

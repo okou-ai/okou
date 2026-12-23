@@ -36,8 +36,8 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
     private var primary by mutableStateOf(Color.Green)
 
     @Test
-    fun imageViewerKeepsPageGestureCompletionTimingAfterAShortDrag() {
-        render(pageMotion = WorkspacePageMotion.ImageViewer)
+    fun aPreviewKeepsPageGestureCompletionTimingAfterAShortDrag() {
+        render(pageMotion = WorkspacePageMotion.Preview)
         navigate(1)
         compose.runWithManualClock {
             drag(progress = 0.05f)
@@ -49,11 +49,11 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
                 releaseCenter.blue > 0.75f,
             )
 
-            advance(160)
+            advance(272)
             assertRed(pixel(0.5f))
             assertEquals(Color.Blue, pixel(0.85f))
 
-            advance(96)
+            advance(240)
             assertEquals(Color.Red, pixel(0.5f))
             assertEquals(Color.Red, pixel(0.85f))
         }

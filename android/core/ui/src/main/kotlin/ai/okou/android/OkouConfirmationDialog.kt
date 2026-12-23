@@ -80,7 +80,8 @@ fun OkouConfirmationDialog(
             Surface(
                 Modifier.width(dialogWidth).heightIn(max = dialogHeight),
                 shape = RoundedCornerShape(28.dp),
-                color = colors.surfaceContainerHigh,
+                // White in light, like an iOS alert and every other sheet.
+                color = colors.surfaceContainer,
                 contentColor = colors.onSurface,
             ) {
                 Layout(

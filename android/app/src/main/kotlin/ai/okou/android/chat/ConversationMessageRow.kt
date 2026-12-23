@@ -4,44 +4,58 @@ import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.ChatCardDefaults
+import ai.okou.android.designsystem.components.content.ChatCardHeader
+import ai.okou.android.designsystem.components.content.ChatCardSurface
+import ai.okou.android.designsystem.components.statusandfeedback.OkouBannerAction
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberPendingInteraction
+import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberEarlierRepliesExpanded
+import ai.okou.android.state.rememberSlowSendShown
 import ai.okou.android.updateFocusOutline
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -54,9 +68,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -71,23 +85,23 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
@@ -111,7 +125,6 @@ internal data class ConversationMessage(
     constructor(message: HistoryMessage) : this(listOf(message))
 
     val message = results.last()
-
     override val key: String
         get() =
             failureEventIds.firstOrNull()
@@ -139,10 +152,11 @@ internal fun ConversationMessageRow(
     avatarPlayback: ReplyAvatarPlayback? = null,
     beforeEarlierRepliesResize: () -> Unit = {},
     beforeDiagramResize: () -> Unit = {},
-    alignStoppedTail: Boolean = false,
     motion: ConversationMotion = ConversationMotion.Immediate,
     onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
     onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = null,
+    avatarInset: Dp = 0.dp,
+    optionsText: OptionsText? = null,
     failureContent: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     val message = entry.message
@@ -160,25 +174,44 @@ internal fun ConversationMessageRow(
                 ) {
                     message.trigger?.let { ConversationTriggerSource(message.id, it.origin, links) }
                     if (message.trigger != null && message.blocks.isEmpty()) return@Column
-                    OutgoingMessageBubble(
-                        entry,
-                        artifactActions,
-                        findHighlight,
-                        retryRejectedSend,
-                    )
+                    OutgoingMessageBubble(entry, artifactActions, findHighlight, links)
+                    if (message.rejected) DeliveryFailure(retryRejectedSend)
                 }
             }
         message.hasReplyBody() ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
                 val replyActions = artifactActions?.withReplyCardFocus(entry)
                 val belowHeader = motion.entrance(entry, ConversationEntrance.ReplyBelowHeader)
+                val summary = entry.summary
+                val work = entry.work
+                val shownSummary = summary?.takeIf { it.hasContent(work.size) }
+                var expanded by rememberEarlierRepliesExpanded()
+                // Search and returning from a page show the work at once; only the reader's own
+                // tap unfolds it, on the chevron's motion.
+                var unfolds by remember { mutableStateOf(false) }
+                // iOS: the avatar shares the work summary's line instead of taking its own.
                 ConversationReplyHeader(
                     avatarPlayback,
-                    phase = entry.summary?.phase,
+                    phase = summary?.phase,
+                    startInset = avatarInset,
+                    trailing =
+                        shownSummary?.let {
+                            {
+                                ConversationReplySummary(
+                                    it,
+                                    work.size,
+                                    expanded,
+                                    Modifier.weight(1f, fill = false)
+                                        .conversationEntrance(belowHeader),
+                                ) {
+                                    beforeEarlierRepliesResize()
+                                    unfolds = true
+                                    expanded = !expanded
+                                }
+                            }
+                        },
                 )
-                if (entry.summary != null) {
-                    val work = entry.work
-                    var expanded by rememberEarlierRepliesExpanded()
+                if (summary != null) {
                     if (findHighlight?.reveal != null) {
                         val targetId = findHighlight.messageId
                         LaunchedEffect(targetId) {
@@ -194,85 +227,84 @@ internal fun ConversationMessageRow(
                             if (work.any { it.id == returningReply }) expanded = true
                         }
                     }
-                    ConversationReplySummary(
-                        entry.summary,
-                        work.size,
-                        expanded,
-                        Modifier.conversationEntrance(belowHeader),
-                    ) {
-                        beforeEarlierRepliesResize()
-                        expanded = !expanded
-                    }
-                    if (expanded && work.isNotEmpty()) {
-                        ConversationReplyTimeline {
-                            for (earlier in work) {
-                                key(earlier.id) {
-                                    Column(Modifier.testTag("message_${earlier.id}")) {
-                                        MessageBody(
-                                            earlier,
-                                            earlierReply = true,
-                                            artifactActions = replyActions,
-                                            findHighlight =
-                                                findHighlight?.takeIf {
-                                                    it.messageId == earlier.id
-                                                },
-                                            links = links,
-                                            beforeParsedLayout = beforeEarlierRepliesResize,
-                                            code = codeActions,
-                                            actionContext = actionContext,
-                                            onQuoteSelection = onQuoteSelection,
-                                            onForkSelection = onForkSelection,
-                                        )
+                    if (work.isNotEmpty())
+                        WorkDisclosure(
+                            expanded,
+                            animate = unfolds,
+                            beforeResize = beforeEarlierRepliesResize,
+                        ) {
+                            ConversationReplyTimeline {
+                                for (earlier in work) {
+                                    key(earlier.id) {
+                                        Column(Modifier.testTag("message_${earlier.id}")) {
+                                            MessageBody(
+                                                earlier,
+                                                earlierReply = true,
+                                                artifactActions = replyActions,
+                                                findHighlight =
+                                                    findHighlight?.takeIf {
+                                                        it.messageId == earlier.id
+                                                    },
+                                                links = links,
+                                                beforeParsedLayout = beforeEarlierRepliesResize,
+                                                code = codeActions,
+                                                actionContext = actionContext,
+                                                optionsText = optionsText,
+                                                onQuoteSelection = onQuoteSelection,
+                                                onForkSelection = onForkSelection,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                    } else {
-                        Spacer(Modifier.height(8.dp))
-                    }
                 }
                 val entrance =
                     belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody)
                 // A tap belongs to the reply even if a new result moves the artifact to the footer.
                 val pendingMedia = rememberPendingInteraction<ReplyMediaOpen>(entry.key)
-                for ((index, result) in entry.results.withIndex()) {
-                    val last = result === message
-                    key(result.id) {
-                        MessageBody(
-                            result,
-                            followsCard = index > 0,
-                            artifactActions = if (last) replyActions else null,
-                            artifactTurnKey = entry.key,
-                            pendingMedia = pendingMedia,
-                            earlier = if (last) entry.work else emptyList(),
-                            findHighlight = findHighlight?.takeIf { it.messageId == result.id },
-                            links = links,
-                            code = codeActions,
-                            actionContext = actionContext,
-                            onQuoteSelection = onQuoteSelection,
-                            onForkSelection = onForkSelection,
-                            modifier =
-                                if (last)
-                                    Modifier.conversationEntrance(
-                                        entrance,
-                                        lift = belowHeader != null,
-                                    )
-                                else Modifier.testTag("message_${result.id}"),
-                        )
+                Column(Modifier.fillMaxWidth().padding(start = ReplyBodyInset)) {
+                    for ((index, result) in entry.results.withIndex()) {
+                        val last = result === message
+                        key(result.id) {
+                            MessageBody(
+                                result,
+                                followsCard = index > 0,
+                                artifactActions = if (last) replyActions else null,
+                                artifactTurnKey = entry.key,
+                                pendingMedia = pendingMedia,
+                                earlier = if (last) entry.work else emptyList(),
+                                findHighlight = findHighlight?.takeIf { it.messageId == result.id },
+                                links = links,
+                                code = codeActions,
+                                actionContext = actionContext,
+                                optionsText = optionsText,
+                                onQuoteSelection = onQuoteSelection,
+                                onForkSelection = onForkSelection,
+                                modifier =
+                                    if (last)
+                                        Modifier.conversationEntrance(
+                                            entrance,
+                                            lift = belowHeader != null,
+                                        )
+                                    else Modifier.testTag("message_${result.id}"),
+                            )
+                        }
                     }
                 }
             }
         else ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
+                // iOS keeps the failure card or stopped status 8dp under the avatar, the header's
+                // own gap.
                 if (entry.feedbackHeaderPhase != null) {
                     ConversationReplyHeader(phase = entry.feedbackHeaderPhase)
-                    Spacer(Modifier.height(4.dp))
                 }
                 when (message.status) {
                     "run.failed",
                     "output.error" -> failureContent(message)
                     else -> {
-                        MessageStatus(message, alignStoppedTail && message.blocks.isEmpty())
+                        MessageStatus(message)
                         if (message.blocks.isNotEmpty()) MessageBody(message, compact = true)
                     }
                 }
@@ -285,18 +317,19 @@ private fun OutgoingMessageBubble(
     entry: ConversationMessage,
     artifactActions: ChatArtifactActions?,
     findHighlight: ConversationFindHighlight?,
-    retryRejectedSend: (() -> Unit)?,
+    links: ConversationLinkActions?,
 ) {
     val message = entry.message
     val attachments = message.blocks.mapNotNull { it.attachment }
     val labels = message.blocks.filter { it.isFilenameOnly }
-    val hasAttachments = attachments.isNotEmpty() || labels.isNotEmpty()
     val colors = MaterialTheme.colorScheme
+    val slowSend = entry.preview != null && rememberSlowSend(message.id)
+    val showsSending = slowSend && entry.preview.sending && !message.rejected
     Box(Modifier.wrapContentWidth(Alignment.End)) {
         val status =
             when {
                 message.rejected -> stringResource(R.string.history_rejected)
-                entry.preview?.sending == true -> stringResource(UiR.string.composer_sending)
+                showsSending -> stringResource(UiR.string.composer_sending)
                 else -> null
             }
         val returnKey = artifactActions?.restoreKey
@@ -305,7 +338,7 @@ private fun OutgoingMessageBubble(
                 attachments.withIndex().none { (index, attachment) ->
                     attachment.matchesAttachmentFocus(returnKey, entry.key, index)
                 }
-        val shape = RoundedCornerShape(16.dp)
+        val shape = RoundedCornerShape(OkouRadius.chat)
         var restoredMessageFocus by remember(entry.key) { mutableStateOf(false) }
         val fallback =
             if (missingAttachment || restoredMessageFocus) {
@@ -320,55 +353,69 @@ private fun OutgoingMessageBubble(
                             artifactActions?.restored?.invoke()
                     }
             } else Modifier
-        Surface(
+        val hasBody =
+            message.blocks.any { it.kind != HistoryBlockKind.Attachment } ||
+                message.visualization != null
+        // iOS `UserMessageView`: attachments stand on their own above the text, without a fill,
+        // 8dp over a gray-200 bubble at the chat radius with a 14dp inset.
+        Column(
             modifier =
-                (if (hasAttachments) Modifier.widthIn(max = 292.dp) else Modifier)
-                    .testTag("message_body_${message.id}")
+                Modifier.testTag("message_body_${message.id}")
                     .then(
                         if (status == null) Modifier
                         else Modifier.semantics { stateDescription = status },
                     )
                     .then(fallback),
-            shape = shape,
-            color = colors.surfaceContainerHigh,
-            contentColor = colors.onSurface,
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
         ) {
-            val voiceOnly =
-                message.blocks.singleOrNull()?.kind == HistoryBlockKind.Voice &&
-                    message.visualization == null
-            Column(
-                if (voiceOnly) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (message.blocks.any { it.kind != HistoryBlockKind.Attachment })
-                    MessageBody(
-                        message,
-                        findHighlight = findHighlight,
-                        fillBubbleWidth = hasAttachments,
-                    )
-                if (attachments.isNotEmpty())
-                    ChatMessageAttachments(
-                        entry.key,
-                        attachments,
-                        artifactActions,
-                        entry.preview?.attachmentFiles.orEmpty(),
-                    )
-                for (label in labels) ChatAttachmentLabel(label)
-                message.visualization?.let {
-                    Text(
-                        it.summary(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
+            if (attachments.isNotEmpty())
+                ChatMessageAttachments(
+                    entry.key,
+                    attachments,
+                    artifactActions,
+                    entry.preview?.attachmentFiles.orEmpty(),
+                )
+            for (label in labels) ChatAttachmentLabel(label)
+            if (hasBody) {
+                Surface(
+                    Modifier.sendDestination(LocalSendMotion.current, message.sendIdentity),
+                    shape = RoundedCornerShape(OkouRadius.chat),
+                    color = LocalOkouColors.current.tokens.gray200,
+                    contentColor = colors.onSurface,
+                ) {
+                    Column(
+                        Modifier.padding(UserBubbleInset),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (message.blocks.any { it.kind != HistoryBlockKind.Attachment })
+                            MessageBody(message, findHighlight = findHighlight, links = links)
+                        message.visualization?.let {
+                            Text(
+                                it.summary(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        MessageStatus(message)
+                    }
                 }
+            } else {
                 MessageStatus(message)
             }
         }
-        if (status != null) {
-            DeliveryIndicator(
-                message.rejected,
-                Modifier.align(Alignment.CenterStart).offset(x = (-24).dp),
-                retryRejectedSend,
+        if (showsSending) {
+            // iOS keeps the sending mark 8dp before the bubble, on its first line.
+            val lineHeight =
+                with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() }
+            SendingIndicator(
+                Modifier.align(Alignment.TopStart)
+                    .offset(
+                        x = -(DeliveryIndicatorSize + OkouSpace.sm),
+                        y =
+                            if (hasBody) UserBubbleInset + (lineHeight - DeliveryIndicatorSize) / 2
+                            else 0.dp,
+                    ),
             )
         }
     }
@@ -377,78 +424,110 @@ private fun OutgoingMessageBubble(
 private fun replyBlockSpacing(betweenCards: Boolean) =
     if (betweenCards) MarkdownCardSpacing else MarkdownBlockSpacing
 
+internal val UserBubbleInset = 14.dp
+private val DeliveryIndicatorSize = 16.dp
+// iOS draws Okou's avatar alone on the line above the reply, 8dp over its text; the avatar names
+// the speaker, so no name label sits beside it.
+internal val ReplyHeaderMinimumHeight = ReplyAvatarSize
+internal val ReplyHeaderItemSpacing = 8.dp
+internal val ReplyHeaderBodyGap = 8.dp
+// iOS `assistantLeadingInset`: reply text, its actions and the finish line sit a step inside the
+// avatar's edge; cards and the avatar keep the page margin.
+internal val ReplyBodyInset = OkouSpace.six
+// A 48dp touch target may reach this far above and below the 28dp avatar line.
+private val ReplyLineTouchOverflow = (OkouControl.minimumTarget - ReplyHeaderMinimumHeight) / 2
+
+/** Unfolds the work under its summary, keeping the reply's top in place on every frame. */
 @Composable
-private fun EarlierReplyArtifacts(
-    group: ReplyArtifactGroup,
-    turnKey: String,
-    actions: ChatArtifactActions,
+private fun WorkDisclosure(
+    expanded: Boolean,
+    animate: Boolean,
+    beforeResize: () -> Unit,
+    content: @Composable () -> Unit,
 ) {
-    Column(
-        Modifier.padding(top = replyBlockSpacing(group.followsCard)),
-        verticalArrangement = Arrangement.spacedBy(MarkdownCardSpacing),
+    val state = remember { MutableTransitionState(expanded) }
+    state.targetState = expanded
+    val motion = animate && !rememberReducedMotion()
+    if (motion && !state.isIdle) {
+        val resize by rememberUpdatedState(beforeResize)
+        LaunchedEffect(Unit) { while (true) withFrameNanos { resize() } }
+    }
+    AnimatedVisibility(
+        state,
+        enter =
+            if (motion)
+                expandVertically(OkouMotion.disclosure(), Alignment.Top) +
+                    fadeIn(OkouMotion.disclosure())
+            else EnterTransition.None,
+        exit =
+            if (motion)
+                shrinkVertically(OkouMotion.disclosure(), Alignment.Top) +
+                    fadeOut(OkouMotion.disclosure())
+            else ExitTransition.None,
+        label = "Work steps",
     ) {
-        for (card in group.cards) {
-            key(card.identity) {
-                MessageArtifactCard(card, turnKey, actions)
-            }
-        }
+        content()
     }
 }
 
-internal val ReplyHeaderMinimumHeight = 48.dp
-internal val ReplyHeaderItemSpacing = 8.dp
-internal val ReplyHeaderBodyGap = 4.dp
+/**
+ * Centres a control on the avatar's line without growing it: its touch padding overflows the line
+ * by up to [ReplyLineTouchOverflow] on each side, so the avatar keeps one position whether it
+ * stands alone or shares its line with the work summary or the activity row.
+ */
+internal fun Modifier.onReplyLine(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minHeight = 0))
+    val visible = placeable.height - 2 * ReplyLineTouchOverflow.roundToPx()
+    val line = maxOf(visible, ReplyHeaderMinimumHeight.roundToPx(), constraints.minHeight)
+    val height = minOf(line, placeable.height)
+    layout(placeable.width, height) { placeable.placeRelative(0, (height - placeable.height) / 2) }
+}
 
 @Composable
 internal fun ConversationReplyHeader(
     avatarPlayback: ReplyAvatarPlayback? = null,
     phase: ReplyPhase? = null,
+    inline: Boolean = false,
+    startInset: Dp = 0.dp,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
-        Modifier.fillMaxWidth()
-            .padding(bottom = ReplyHeaderBodyGap)
+        (if (inline) Modifier else Modifier.fillMaxWidth().padding(bottom = ReplyHeaderBodyGap))
+            .padding(start = startInset)
             .heightIn(min = ReplyHeaderMinimumHeight)
             .testTag("conversation_reply_header"),
         horizontalArrangement = Arrangement.spacedBy(ReplyHeaderItemSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ConversationReplyAvatar(phase, avatarPlayback)
-        Text(
-            stringResource(UiR.string.app_name),
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
+        // The avatar names the speaker for TalkBack, as the visible "Okou" label used to.
+        ConversationReplyAvatar(phase, avatarPlayback, stringResource(UiR.string.app_name))
+        if (trailing != null) {
+            Row(
+                Modifier.weight(1f, fill = false).onReplyLine(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                trailing()
+            }
+        }
     }
 }
 
-private val ActivityIndicatorSize = 16.dp
+private val ActivityIndicatorSize = OkouIconSize.inline
 
 @Composable
 internal fun ConversationActivity(
     label: String,
     modifier: Modifier = Modifier,
-    queued: Boolean = false,
-    stopped: Boolean = false,
     runningFrame: LongState? = null,
-    controls: ConversationRunControls? = null,
     alignTail: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
 ) {
-    val color = MaterialTheme.colorScheme.primary
-    val metaFontSize = MaterialTheme.typography.bodySmall.fontSize
+    val metaFontSize = MaterialTheme.typography.bodyMedium.fontSize
     val endSpace =
         if (alignTail) {
-            // The circular Material symbols paint 800 of their 960 viewport units.
-            val artworkHeight =
-                when {
-                    controls?.canStop == true -> ConversationStopGlyphSize * (5f / 6f)
-                    queued -> ActivityIndicatorSize * (5f / 6f)
-                    stopped -> ActivityIndicatorSize / 2
-                    else -> 14.dp
-                }
             Modifier.layout { measurable, constraints ->
                 val row = measurable.measure(constraints)
-                val visibleHeight = maxOf(artworkHeight.toPx(), metaFontSize.toPx())
+                val visibleHeight = maxOf(ActivityIndicatorSize.toPx(), metaFontSize.toPx())
                 val belowContent = ((row.height - visibleHeight) / 2).roundToInt()
                 val space =
                     (ConversationTaskEndSpace.roundToPx() -
@@ -464,32 +543,23 @@ internal fun ConversationActivity(
         endSpace
             .then(modifier)
             .fillMaxWidth()
-            .heightIn(min = if (stopped) 24.dp else ConversationStopTouchSize),
+            .padding(start = if (leading == null) ReplyBodyInset else 0.dp)
+            .heightIn(min = if (leading != null) ReplyHeaderMinimumHeight else OkouSpace.xxl),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        leading?.invoke()
         Box(Modifier.size(ActivityIndicatorSize), contentAlignment = Alignment.Center) {
-            if (queued || stopped) {
-                Icon(
-                    painterResource(
-                        if (queued) UiR.drawable.okou_ic_schedule else R.drawable.ic_stop,
-                    ),
-                    null,
-                    Modifier.size(ActivityIndicatorSize),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else if (runningFrame != null) {
-                ConversationRunningMark(runningFrame)
-            } else {
-                Box(Modifier.size(8.dp).background(color, CircleShape))
-            }
+            // iOS `OkouThinkingMark`, queued or running; it holds still without a running clock.
+            ConversationThinkingMark(runningFrame)
         }
-        ConversationMeta(label, Modifier.weight(1f), maxLines = 1)
-        if (controls?.currentRunId != null) {
-            ConversationStopButton(controls)
-        } else {
-            Spacer(Modifier.width(ConversationStopTouchSize))
-        }
+        // iOS activity line: subheadline in muted-foreground.
+        ConversationMeta(
+            label,
+            Modifier.weight(1f),
+            maxLines = 1,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
@@ -499,11 +569,12 @@ internal fun ConversationMeta(
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE,
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    style: TextStyle = MaterialTheme.typography.bodySmall,
 ) {
     Text(
         text,
         modifier,
-        style = MaterialTheme.typography.bodySmall,
+        style = style,
         color = color,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
@@ -527,6 +598,7 @@ private fun MessageBody(
     code: ConversationCodeActions? = null,
     fillBubbleWidth: Boolean = false,
     actionContext: ConversationActionContext? = null,
+    optionsText: OptionsText? = null,
     onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
     onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = null,
 ) {
@@ -591,6 +663,7 @@ private fun MessageBody(
                 message.streaming,
                 actionContext,
                 beforeParsedLayout,
+                readOnlyOptions = optionsText,
             )
         else null to true
     if (followsCard) {
@@ -699,7 +772,8 @@ private fun MessageBody(
                     mutedForeground = mutedForeground,
                     quoteBorderColor = quoteBorderColor,
                     trigger = message.trigger,
-                    standaloneVoice = message.visualization == null,
+                    links = links,
+                    linkKey = message.id,
                 )
             } else {
                 for ((index, block) in (markdown?.blocks ?: message.blocks).withIndex()) {
@@ -803,10 +877,11 @@ private fun MessageBody(
         )
     }
     if (replyArtifacts != null && group.cards.isNotEmpty()) {
-        EarlierReplyArtifacts(
-            group,
+        RemainingReplyArtifacts(
+            group.cards,
             artifactTurnKey,
             if (layoutCurrent) replyArtifacts else replyArtifacts.copy(restoreKey = null),
+            Modifier.padding(top = replyBlockSpacing(group.followsCard)),
         )
     }
 }
@@ -820,7 +895,8 @@ internal fun UserMessageBlocks(
     quoteBorderColor: Color,
     trigger: HistoryTrigger?,
     forShare: Boolean = false,
-    standaloneVoice: Boolean = true,
+    links: ConversationLinkActions? = null,
+    linkKey: String = "",
 ) {
     // Attachments render together in ChatMessageAttachments below the text body, so omit them here
     // to match Web's bodyParts grouping across inline runs and consecutive feedback quotes.
@@ -835,11 +911,7 @@ internal fun UserMessageBlocks(
                         stringResource(R.string.voice_message),
                         color = mutedForeground,
                     )
-                else
-                    VoiceMessagePlayer(
-                        block.voiceClipIds,
-                        standalone = standaloneVoice && blocks.size == 1,
-                    )
+                else VoiceMessagePlayer(block.voiceClipIds)
                 index += 1
             }
             block.kind == HistoryBlockKind.Feedback -> {
@@ -865,6 +937,8 @@ internal fun UserMessageBlocks(
                     foreground = foreground,
                     mutedForeground = mutedForeground,
                     borderColor = quoteBorderColor,
+                    links = links,
+                    linkKey = "$linkKey/quote-$index",
                 )
                 index = next
             }
@@ -896,10 +970,8 @@ internal fun UserMessageBlocks(
                         foreground,
                         wrap = forShare,
                     )
-                } else if (run.size == 1 && run.single().kind == HistoryBlockKind.Text) {
-                    Text(run.single().text, style = style, color = foreground)
                 } else {
-                    InlineUserText(run, style, foreground, forShare)
+                    InlineUserText(run, style, foreground, forShare, "$linkKey/user-$index", links)
                 }
                 index = next
             }
@@ -930,6 +1002,8 @@ private fun UserFeedbackGroup(
     foreground: Color,
     mutedForeground: Color,
     borderColor: Color,
+    links: ConversationLinkActions?,
+    linkKey: String,
 ) {
     val first = items.first()
     val heading =
@@ -975,6 +1049,8 @@ private fun UserFeedbackGroup(
                         quoteBorderColor = borderColor,
                         trigger = null,
                         forShare = forShare,
+                        links = links,
+                        linkKey = "$linkKey-$index",
                     )
                 }
             }
@@ -1001,11 +1077,7 @@ private fun UserQuestionAnswerBlock(
         for (item in answer.items) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(item.question, style = questionStyle, color = mutedForeground)
-                Text(
-                    item.answers.joinToString("\n"),
-                    style = answerStyle,
-                    color = foreground,
-                )
+                Text(item.answers.joinToString("\n"), style = answerStyle, color = foreground)
             }
         }
     }
@@ -1136,15 +1208,19 @@ internal fun Modifier.conversationFindHighlight(
 }
 
 @Composable
-private fun MessageStatus(message: HistoryMessage, alignTail: Boolean = false) {
-    when (message.status) {
-        "run.cancelled" ->
-            ConversationActivity(
-                stringResource(R.string.history_cancelled),
-                modifier = Modifier.testTag("conversation_stopped"),
-                stopped = true,
-                alignTail = alignTail,
-            )
+private fun MessageStatus(message: HistoryMessage) {
+    if (message.status == "run.cancelled") RunPausedCard()
+}
+
+/** iOS `run-paused-card`: a stopped run is a state the reader can continue from, not a failure. */
+@Composable
+private fun RunPausedCard() {
+    ChatCardSurface(Modifier.fillMaxWidth().testTag("conversation_stopped")) {
+        ChatCardHeader(
+            stringResource(R.string.conversation_run_paused),
+            UiR.drawable.okou_ic_circle_pause,
+            Modifier.padding(ChatCardDefaults.contentPadding),
+        )
     }
 }
 
@@ -1161,9 +1237,11 @@ internal fun ConversationFailureCard(
 private fun LegacyFailureCard(message: HistoryMessage, content: @Composable () -> Unit = {}) {
     val copy = message.failureReason?.let(::assistantRunFailureCopy)
     val description = copy?.description?.takeIf { message.blocks.isEmpty() }
+    val error = message.blocks.firstOrNull { it.kind == HistoryBlockKind.Error }?.text
     FailureFeedbackCard(
         title = copy?.title ?: R.string.history_run_failed,
         description = description,
+        resumes = remember(error) { error != null && classifyOutputFailure(error, null).resumes },
     ) {
         if (message.blocks.isNotEmpty()) {
             Column(Modifier.padding(top = 4.dp)) { MessageBody(message, compact = true) }
@@ -1172,56 +1250,58 @@ private fun LegacyFailureCard(message: HistoryMessage, content: @Composable () -
     }
 }
 
+/** Most sends are confirmed at once, so only a slow one says that it is still on its way. */
 @Composable
-private fun DeliveryIndicator(rejected: Boolean, modifier: Modifier, retry: (() -> Unit)?) {
-    Box(
-        modifier.size(16.dp).testTag("message_delivery_indicator"),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (retry != null) {
-            val label = stringResource(R.string.composer_retry)
-            val interactions = remember { MutableInteractionSource() }
-            // Shift the hit area away from the bubble while leaving the glyph in its 16dp slot.
-            Box(
-                Modifier.offset(x = (-8).dp)
-                    .requiredSize(48.dp)
-                    .clickable(
-                        interactionSource = interactions,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = retry,
-                    )
-                    .semantics { contentDescription = label },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier.offset(x = 8.dp)
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .indication(
-                            interactions,
-                            ripple(bounded = false, focusRingShape = CircleShape),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    RejectedDeliveryIcon()
-                }
-            }
-        } else {
-            Box(Modifier.clearAndSetSemantics {}) {
-                if (rejected) RejectedDeliveryIcon()
-                else OkouCircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-            }
-        }
+private fun rememberSlowSend(messageId: String): Boolean {
+    var slow by rememberSlowSendShown(messageId)
+    LaunchedEffect(messageId) {
+        delay(OkouMotion.sendingIndicatorDelayMillis.toLong())
+        slow = true
     }
+    return slow
 }
 
 @Composable
-private fun RejectedDeliveryIcon() {
-    Icon(
-        painterResource(R.drawable.ic_error),
-        contentDescription = null,
-        modifier = Modifier.size(14.dp),
-        tint = MaterialTheme.colorScheme.error,
-    )
+private fun SendingIndicator(modifier: Modifier) {
+    Box(
+        modifier
+            .size(DeliveryIndicatorSize)
+            .testTag("message_delivery_indicator")
+            .clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        OkouCircularProgressIndicator(
+            Modifier.size(14.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            strokeWidth = 2.dp,
+        )
+    }
+}
+
+/** iOS `deliveryFailure`: what happened and the way out, in captions under the bubble. */
+@Composable
+private fun DeliveryFailure(retry: (() -> Unit)?) {
+    val colors = MaterialTheme.colorScheme
+    val caption = MaterialTheme.typography.labelMedium
+    Row(
+        Modifier.testTag("message_delivery_failure"),
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The bubble's state already says this to TalkBack.
+        Text(
+            stringResource(R.string.history_rejected),
+            Modifier.clearAndSetSemantics {},
+            color = colors.onSurfaceVariant,
+            style = caption,
+        )
+        if (retry != null) {
+            CompositionLocalProvider(
+                LocalContentColor provides colors.onSurface,
+                LocalTextStyle provides caption,
+            ) {
+                OkouBannerAction(stringResource(R.string.conversation_delivery_retry), retry)
+            }
+        }
+    }
 }
