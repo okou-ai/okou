@@ -842,6 +842,35 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun proseAfterAGalleryContinuationKeepsOneParagraphGap() {
+        ChatListApiFixture().use { api ->
+            api.interceptCommand { MockResponse().setResponseCode(404) }
+            compose.withViewModel(
+                "gallery continuation",
+                { ArtifactCatalogModel(api.service.artifacts) { throw it } },
+            ) { catalog ->
+                var media by mutableStateOf("[First](https://a.okou.io/aaaaaaaaaa.png)\n\n")
+                setMarkdown(
+                    "gallery",
+                    { "${media}Read on" },
+                    artifacts =
+                        artifactActions(catalog.inlineImages, threadId)
+                            .copy(mediaGalleryEnabled = true),
+                    width = 240.dp,
+                )
+                fun anchor() = text("Read on", substring = true).getUnclippedBoundsInRoot().top
+                val top = anchor()
+                compose.runOnIdle { media += "[Second](https://a.okou.io/bbbbbbbbbb.png) " }
+                waitDesc("Media thumbnails, 1 of 2")
+                assertEquals(top, anchor())
+                compose.runOnIdle { media += "\n\n![Third](/artifacts/cccccccccc.png) " }
+                waitDesc("Media thumbnails, 1 of 3")
+                assertEquals(top, anchor())
+            }
+        }
+    }
+
+    @Test
     fun thumbnailsWithoutAltTextAnnounceOnlyAuthorizedNamesOrMediaTypes() {
         ChatListApiFixture().use { api ->
             val fixture = InlineImageFixture(api).apply { install(earlier = false) }
