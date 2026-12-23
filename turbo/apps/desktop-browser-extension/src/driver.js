@@ -103,6 +103,7 @@ function hitTest(x, y) {
     active?.isContentEditable;
   return {
     preserveFocus,
+    needsFrame: this.ownerDocument.hidden && !preserveFocus,
     blocker: blocked ? "another element" : null,
     reason: disabled ? "disabled" : null,
   };
@@ -386,7 +387,7 @@ export function controller(tabId, current, show, openBackground, capture) {
         const hit = (await call(objectId, hitTest, coords)).result.value;
         candidate = undefined;
         if (hit.blocker || hit.reason) break;
-        candidate = { objectId, coords };
+        candidate = { objectId, coords, needsFrame: hit.needsFrame };
         return { backendNodeId: objects.get(objectId).backendNodeId, frameId };
       }
       case "Runtime.releaseObject":
@@ -535,9 +536,9 @@ export function controller(tabId, current, show, openBackground, capture) {
           const coords = p.arguments?.map((a) => a.value);
           if (coords?.length !== 2 || !coords.every(Number.isFinite)) break;
           const result = await call(p.objectId, hitTest, coords);
-          const { blocker, reason } = result.result.value;
+          const { blocker, reason, needsFrame } = result.result.value;
           if (!blocker && !reason) {
-            candidate = { objectId: p.objectId, coords };
+            candidate = { objectId: p.objectId, coords, needsFrame };
             show?.({ kind: "move", x: coords[0], y: coords[1] });
           }
           return scalar({ blocker, reason });
@@ -628,6 +629,14 @@ export function controller(tabId, current, show, openBackground, capture) {
         if (p.type !== "mouseReleased" || pressed !== candidate) break;
         const target = candidate;
         candidate = pressed = undefined;
+        // A hidden Chrome window can acknowledge both mouse events without
+        // delivering either. Ask the compositor for one frame before the final
+        // hit test. Discard the pixel locally and never retry the actual press.
+        if (target.needsFrame)
+          await send("Page.captureScreenshot", {
+            format: "png",
+            clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 },
+          });
         const hit = (await call(target.objectId, hitTest, target.coords)).result
           .value;
         if (hit.blocker || hit.reason) break;

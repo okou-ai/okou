@@ -31,7 +31,10 @@ const documents = {
       <button>Save</button>
     </form>
     <script>
-      let price = "14";
+      let price = "14", presses = 0, submissions = 0;
+      document.querySelector("button").onpointerdown = (e) => {
+        if (e.isTrusted && document.hidden) presses++;
+      };
       const { bill } = document.forms[0].elements;
       bill.oninput = () => {
         if (bill.value === "1234") bill.value = "12";
@@ -42,7 +45,9 @@ const documents = {
       };
       document.onsubmit = (event) => {
         event.preventDefault();
+        submissions++;
         document.title = [price, bill.value, event.target.elements.receipt.checked].join("|");
+        if (presses !== 1 || submissions !== 1) document.title = "unexpected activation";
       };
     </script>`,
   "/search": `

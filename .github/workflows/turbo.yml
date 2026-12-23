@@ -1253,18 +1253,7 @@ jobs:
         run: pnpm --dir turbo --filter @okouai/browser-extension test
 
       - name: Verify the runner's pinned agent-browser against the desktop Chrome bridge
-        shell: bash
-        run: |
-          set -euo pipefail
-          template=crates/runner/scripts/build-template.sh
-          version=$(sed -n 's/^AGENT_BROWSER_VERSION="\([0-9.]*\)"$/\1/p' "$template")
-          digest=$(sed -n 's/^AGENT_BROWSER_X64_SHA256="\([0-9a-f]*\)"$/\1/p' "$template")
-          bin=$(mktemp -d)
-          curl -fsSL "https://github.com/vercel-labs/agent-browser/releases/download/v$version/agent-browser-linux-x64" -o "$bin/agent-browser"
-          echo "$digest  $bin/agent-browser" | sha256sum -c -
-          chmod +x "$bin/agent-browser"
-          test "$("$bin/agent-browser" --version)" = "agent-browser $version"
-          AGENT_BROWSER_BIN="$bin/agent-browser" pnpm --dir turbo --filter @okouai/desktop-browser-extension test:agent-browser
+        run: pnpm --dir turbo --filter @okouai/desktop-browser-extension test:agent-browser
 
   test-other:
     needs: [detect-turbo-ts-checks]

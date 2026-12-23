@@ -2,9 +2,10 @@
 // the Desktop native port is replaced, in a disposable unpacked build.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -14,6 +15,45 @@ import { WebSocketServer } from "ws";
 import { connectChromeDriver } from "../../cli/src/commands/browser/chrome-driver.ts";
 
 const run = promisify(execFile);
+// Use the actual release binary, even when the package manager blocks
+// postinstall scripts. On Linux it must match the runner image byte for byte.
+async function runnerBinary() {
+  const target =
+    process.platform +
+    "-" +
+    process.arch +
+    (process.platform === "linux" ? "-gnu" : "");
+  const binary =
+    process.env.AGENT_BROWSER_BIN ??
+    createRequire(import.meta.resolve("agent-browser/package.json")).resolve(
+      "@agent-browser/cli-" + target + "/bin/agent-browser",
+    );
+  const template = await readFile(
+    new URL(
+      "../../../../crates/runner/scripts/build-template.sh",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  if (process.platform === "linux") {
+    const key = "AGENT_BROWSER_" + process.arch.toUpperCase() + "_SHA256";
+    const digest = createHash("sha256")
+      .update(await readFile(binary))
+      .digest("hex");
+    assert.ok(
+      template.includes(key + '="' + digest + '"'),
+      "runner binary checksum",
+    );
+  }
+  const version = template.match(/^AGENT_BROWSER_VERSION="([0-9.]+)"$/m)?.[1];
+  assert.ok(version);
+  assert.equal(
+    (await run(binary, ["--version"])).stdout.trim(),
+    "agent-browser " + version,
+  );
+  return binary;
+}
+
 const form = `<!doctype html><title>Checkout</title>
 <form>
   <label>Bill<input id="amount" value="14"></label>
@@ -70,10 +110,10 @@ test(
   "stock agent-browser preserves the foreground draft and verifies the bound form",
   { timeout: 90000 },
   async (t) => {
+    const binary = await runnerBinary();
     const root = await mkdtemp(join(tmpdir(), "okou-driver-"));
     const extension = join(root, "extension");
     const session = "bound";
-    const binary = process.env.AGENT_BROWSER_BIN ?? "agent-browser";
     const cli = async (...args) => {
       const { stdout } = await run(binary, ["--session", session, ...args], {
         env: {

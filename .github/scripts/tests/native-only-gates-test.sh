@@ -46,6 +46,7 @@ def context(ios=True, ts=False, event='pull_request', release=False, codeql=None
         'vars.PRODUCTION_RELEASE_FREEZE': '',
         'needs.detect-turbo-ts-checks.outputs.ios-only': str(ios).lower(),
         'needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed': str(ts).lower(),
+        'needs.detect-turbo-ts-checks.outputs.browser-contract': '',
         'needs.detect-native-only.outputs.ios-only': str(ios).lower(),
         'needs.detect-native-only.outputs.codeql-needed': str(codeql).lower(),
         'needs.detect-native-only.outputs.workflow-script-tests-needed': 'true',
@@ -140,6 +141,17 @@ for job in ts_jobs:
     assert condition(turbo[job], context(ios=False, ts=True, event='merge_group')), job
     assert not condition(turbo[job], context(ios=False, ts=True, event='push')), job
     assert not condition(turbo[job], context(ios=False, ts=False)), job
+# A template-only runner change still exercises the pinned CLI and must
+# fail the gate if this one browser job is cancelled, failed or skipped.
+for event in ['pull_request', 'merge_group']:
+    runner = context(ios=False, ts=False, crates=True, event=event) | {
+        'needs.detect-turbo-ts-checks.outputs.browser-contract': 'true',
+    }
+    assert condition(turbo['test-browser-extension'], runner)
+    assert not condition(turbo['test-cli'], runner)
+    gate(turbo, 'ci-gate-turbo', runner, True)
+    for result in ['failure', 'cancelled', 'skipped']:
+        gate(turbo, 'ci-gate-turbo', runner | {'needs.test-browser-extension.result': result}, False)
 for job in ['lint-eslint-api', 'lint-eslint-app', 'lint-db-dependencies',
             'test-browser-extension-package', 'test-browser-extension']:
     for result in ['failure', 'cancelled', 'skipped']:
