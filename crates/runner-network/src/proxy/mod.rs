@@ -88,6 +88,6 @@ pub use registry::{
 };
 pub use registry_application::RegistryPublication;
 pub use run_usage::{
-    CoverageReason, GenerationTiming, LiveRates, MitmRunUsage, MitmUsageHandle,
-    RunUsageObservation, RunUsageSnapshot, TokenTotals,
+    CoverageReason, GenerationTiming, LiveRates, MitmRunUsage, MitmUsageHandle, NetworkSnapshot,
+    ProviderAuthFailure, RunUsageObservation, RunUsageSnapshot, TokenTotals,
 };

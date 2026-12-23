@@ -525,6 +525,26 @@ API-first deployment or mixed Runner/addon protocol fallback is needed. This
 transport does not implement guest RPC, and unit/packaged runtime
 tests do not claim production soak or a measured latency improvement.
 
+### Per-run network observations
+
+`network.snapshot` takes exactly `{"runId":"<run identifier>"}`. It uses the
+same frozen launch, bounded read admission and validated registration lifetime
+as `usage.snapshot`. It returns `{state: unavailable, runId}` for an unknown
+Run or lost launch history. An available response contains `state`, `runId`
+and only the current optional `codex` and `antigravity` recovery decisions.
+Each decision is either `reconnect_required` or `firewall_auth_failed`.
+
+HTTP completion and interruption update these decisions from the original
+target and status before optional logging. Discovery and local auth errors
+can occur outside inference. A later matching terminal outcome supersedes
+earlier evidence. The executor reads this snapshot only for eligible failures
+and preserves the original diagnosis if evidence is unavailable. Neither a
+JSONL flush nor a successful write is required for recovery.
+
+Registered TCP flows drain messages into bounded byte counters on the addon
+loop. Close and error drain the remaining messages before optional logging,
+even when a deferred drain is already scheduled.
+
 ### Cumulative per-run inference observations
 
 `usage.snapshot` takes exactly `{"runId":"<run identifier>"}` and returns an
@@ -946,8 +966,8 @@ the resolver 502 with `antigravity_oauth_reconnect_required` for host diagnosis.
 The proxy error log also records the translated `client_status`, and the
 subscription usage record keeps the provider 401. An interruption after
 translation preserves the original status alongside the connection error.
-The Runner treats a marked retry as an intermediate event, so a late log row
-cannot erase the next attempt's reconnect diagnosis. An ordinary 401 remains
+The addon treats a marked retry as an intermediate event, so a late terminal
+hook cannot erase the next attempt's reconnect diagnosis. An ordinary 401 remains
 a terminal outcome. Verify these client behaviors with the pinned CLI parity
 job on every AGY upgrade.
 

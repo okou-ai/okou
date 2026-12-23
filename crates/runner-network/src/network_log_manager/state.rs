@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+use super::{DnsReadinessCounts, DnsReadinessEvent};
 use tokio::sync::Notify;
 use tracing::warn;
 
@@ -19,10 +20,11 @@ struct State {
 }
 
 // The session owns the producer drain; a registration accepts rows until removed.
-struct SourceState {
+pub(super) struct SourceState {
     path: Arc<Path>,
     generation: u64,
-    writer_backpressure_observed: bool,
+    pub(super) writer_backpressure_observed: bool,
+    pub(super) readiness: Option<DnsReadinessCounts>,
     writer_failed: Arc<AtomicBool>,
 }
 
@@ -145,6 +147,7 @@ impl NetworkLogState {
                 path: Arc::clone(&path),
                 generation,
                 writer_backpressure_observed: false,
+                readiness: None,
                 writer_failed: Arc::clone(&writer_failed),
             },
         );
@@ -240,17 +243,43 @@ impl NetworkLogState {
             .is_some_and(|source| source.matches(path, generation))
     }
 
-    pub(super) fn finalize_session(&self, source_ip: &str, path: &Path, generation: u64) -> bool {
+    pub(super) fn begin_dns_readiness(&self, source_ip: &str, generation: u64) {
         let mut state = self.lock();
-        let Some(source_state) = state.source_paths.get(source_ip) else {
-            return false;
-        };
-        if !source_state.matches(path, generation) {
-            return false;
+        if let Some(source) = state.source_paths.get_mut(source_ip)
+            && source.generation == generation
+        {
+            source.readiness = Some(DnsReadinessCounts::default());
         }
-        let writer_backpressure_observed = source_state.writer_backpressure_observed;
-        state.source_paths.remove(source_ip);
-        writer_backpressure_observed
+    }
+
+    pub(super) fn observe_dns_readiness(&self, source_ip: &str, event: DnsReadinessEvent) {
+        let mut state = self.lock();
+        let Some(counts) = state
+            .source_paths
+            .get_mut(source_ip)
+            .and_then(|source| source.readiness.as_mut())
+        else {
+            return;
+        };
+        let counter = match event {
+            DnsReadinessEvent::Query => &mut counts.query_count,
+            DnsReadinessEvent::Result => &mut counts.result_count,
+        };
+        *counter = counter.saturating_add(1);
+    }
+
+    pub(super) fn finalize_session(
+        &self,
+        source_ip: &str,
+        path: &Path,
+        generation: u64,
+    ) -> Option<SourceState> {
+        let mut state = self.lock();
+        if state.source_paths.get(source_ip)?.matches(path, generation) {
+            state.source_paths.remove(source_ip)
+        } else {
+            None
+        }
     }
 
     pub(super) async fn flush_path(&self, path: &Path) {

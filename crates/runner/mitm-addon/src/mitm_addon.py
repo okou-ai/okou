@@ -272,6 +272,7 @@ def running() -> None:
             registry_owner,
             runner_flush_lifecycle.DeliveryControl(),
             usage_snapshot=run_usage.snapshot,
+            network_snapshot=run_usage.network_snapshot,
             # Native server maps are replaced, and is_running only reads each
             # instance's published listener state. No policy work runs here.
             listener_ready=lambda: any(server.is_running for server in proxy_servers),
@@ -2240,14 +2241,16 @@ def _finish_response_handling(
     original_url: str,
     firewall_action: str,
 ) -> Awaitable[None] | None:
-    request_size = http_network_log.request_size(flow)
     client_status = flow.response.status_code if flow.response else 0
     status_code = flow.metadata.get(metadata_keys.FIREWALL_ORIGINAL_STATUS, client_status)
+
+    run_usage.observe_network_auth(flow, status_code)
 
     # [NETWORK_LOG_FIELDS] The Runner combines HTTP rows with its DNS and kmsg rows.
     network_log_path = flow_metadata.network_log_path(flow.metadata)
     proxy_log_path = flow_metadata.proxy_log_path(flow.metadata)
     if network_log_path:
+        request_size = http_network_log.request_size(flow)
         response_size = http_network_log.response_size(flow)
         http_network_log.write_entry(
             flow,
@@ -2331,16 +2334,18 @@ async def _finish_error_after_inspection(flow: http.HTTPFlow, *, latency_ms: int
 
 
 def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
+    original_status = flow.metadata.get(metadata_keys.FIREWALL_ORIGINAL_STATUS)
+    run_usage.observe_network_auth(flow, original_status or 0)
+
     run_id = flow_metadata.run_id(flow.metadata)
     network_log_path = flow_metadata.network_log_path(flow.metadata)
     proxy_log_path = flow_metadata.proxy_log_path(flow.metadata)
     original_url = flow.metadata[metadata_keys.ORIGINAL_URL]
     firewall_action = flow_metadata.firewall_action(flow.metadata)
-    request_size = http_network_log.request_size(flow)
     error_msg = project_connection_error_for_log(flow.error.msg if flow.error else "unknown error")
-    original_status = flow.metadata.get(metadata_keys.FIREWALL_ORIGINAL_STATUS)
 
     if network_log_path:
+        request_size = http_network_log.request_size(flow)
         # [NETWORK_LOG_FIELDS] — HTTP error fields.
         http_network_log.write_entry(
             flow,
@@ -2467,12 +2472,12 @@ def tcp_message(flow: tcp.TCPFlow) -> None:
 
 
 def tcp_end(flow: tcp.TCPFlow) -> None:
-    """Log TCP connection details when it closes."""
+    """Finish byte accounting and optionally log the closed connection."""
     tcp_logging.end(flow)
 
 
 def tcp_error(flow: tcp.TCPFlow) -> None:
-    """Log TCP connection errors."""
+    """Finish byte accounting and optionally log the failed connection."""
     tcp_logging.error(flow)
 
 

@@ -1,4 +1,4 @@
-"""TCP lifecycle logging for mitm addon flows."""
+"""Byte accounting and optional logging for registered TCP flows."""
 
 import time
 
@@ -12,8 +12,8 @@ import logging_utils
 import registry
 
 # TCP message-drain state.
-# Creator: _schedule_tcp_message_drain() and _drain_tcp_messages().
-# Consumer: _tcp_log_sizes().
+# Creator: message() and _drain_tcp_messages().
+# Consumer: byte_totals().
 # Release: scheduled marker is popped by _drain_tcp_messages(); counters are flow-local.
 _TCP_MESSAGE_DRAIN_SCHEDULED = "_tcp_message_drain_scheduled"
 _TCP_REQUEST_SIZE = "_tcp_request_size"
@@ -58,23 +58,20 @@ def message(flow: tcp.TCPFlow) -> None:
     The hook coalesces message events into a deferred drain, which records request and response
     byte totals before clearing retained messages.
     """
-    _schedule_tcp_message_drain(flow)
+    if not flow_metadata.run_id(flow.metadata) or flow.metadata.get(_TCP_MESSAGE_DRAIN_SCHEDULED):
+        return
+    flow.metadata[_TCP_MESSAGE_DRAIN_SCHEDULED] = True
+    deferred_callbacks.call_soon(_drain_tcp_messages, flow)
 
 
 def end(flow: tcp.TCPFlow) -> None:
-    """Log TCP connection details when it closes."""
-    _log_tcp(flow)
+    """Settle a closed TCP connection."""
+    _finish(flow)
 
 
 def error(flow: tcp.TCPFlow) -> None:
-    """Log TCP connection errors."""
-    _log_tcp(flow)
-
-
-def _is_registered_tcp_log_flow(flow: tcp.TCPFlow) -> bool:
-    return bool(
-        flow_metadata.run_id(flow.metadata) and flow_metadata.network_log_path(flow.metadata)
-    )
+    """Settle a failed TCP connection."""
+    _finish(flow)
 
 
 def _tcp_counter_value(flow: tcp.TCPFlow, key: str) -> int:
@@ -84,20 +81,18 @@ def _tcp_counter_value(flow: tcp.TCPFlow, key: str) -> int:
     return max(0, min(value, logging_utils.NETWORK_LOG_MAX_SAFE_SIZE))
 
 
-def _has_tcp_size_counters(flow: tcp.TCPFlow) -> bool:
-    return (
-        type(flow.metadata.get(_TCP_REQUEST_SIZE)) is int
-        or type(flow.metadata.get(_TCP_RESPONSE_SIZE)) is int
-    )
+def byte_totals(flow: tcp.TCPFlow) -> tuple[int, int]:
+    """Return the client and server bytes drained so far."""
+    return _tcp_counter_value(flow, _TCP_REQUEST_SIZE), _tcp_counter_value(flow, _TCP_RESPONSE_SIZE)
 
 
-def _accumulate_tcp_message_sizes(
-    messages: list[tcp.TCPMessage],
-    *,
-    request_size: int = 0,
-    response_size: int = 0,
-) -> tuple[int, int]:
-    for message in messages:
+def _drain_tcp_messages(flow: tcp.TCPFlow) -> None:
+    flow.metadata.pop(_TCP_MESSAGE_DRAIN_SCHEDULED, None)
+    if not flow.messages:
+        return
+
+    request_size, response_size = byte_totals(flow)
+    for message in flow.messages:
         if message.from_client:
             request_size = min(
                 logging_utils.NETWORK_LOG_MAX_SAFE_SIZE,
@@ -108,58 +103,24 @@ def _accumulate_tcp_message_sizes(
                 logging_utils.NETWORK_LOG_MAX_SAFE_SIZE,
                 response_size + len(message.content),
             )
-    return request_size, response_size
-
-
-def _schedule_tcp_message_drain(flow: tcp.TCPFlow) -> None:
-    if not _is_registered_tcp_log_flow(flow):
-        return
-    if flow.metadata.get(_TCP_MESSAGE_DRAIN_SCHEDULED, False):
-        return
-    flow.metadata[_TCP_MESSAGE_DRAIN_SCHEDULED] = True
-    deferred_callbacks.call_soon(_drain_tcp_messages, flow)
-
-
-def _drain_tcp_messages(flow: tcp.TCPFlow) -> None:
-    flow.metadata.pop(_TCP_MESSAGE_DRAIN_SCHEDULED, None)
-    if not _is_registered_tcp_log_flow(flow):
-        return
-    if not flow.messages:
-        return
-
-    request_size, response_size = _accumulate_tcp_message_sizes(
-        flow.messages,
-        request_size=_tcp_counter_value(flow, _TCP_REQUEST_SIZE),
-        response_size=_tcp_counter_value(flow, _TCP_RESPONSE_SIZE),
-    )
     flow.metadata[_TCP_REQUEST_SIZE] = request_size
     flow.metadata[_TCP_RESPONSE_SIZE] = response_size
     flow.messages.clear()
 
 
-def _tcp_log_sizes(flow: tcp.TCPFlow) -> tuple[int, int]:
-    if flow.metadata.get(_TCP_MESSAGE_DRAIN_SCHEDULED, False) or _has_tcp_size_counters(flow):
-        _drain_tcp_messages(flow)
-        return (
-            _tcp_counter_value(flow, _TCP_REQUEST_SIZE),
-            _tcp_counter_value(flow, _TCP_RESPONSE_SIZE),
-        )
-
-    request_size, response_size = _accumulate_tcp_message_sizes(flow.messages)
-    flow.messages.clear()
-    return request_size, response_size
-
-
-def _log_tcp(flow: tcp.TCPFlow) -> None:
-    run_id = flow_metadata.run_id(flow.metadata)
+def _finish(flow: tcp.TCPFlow) -> None:
+    if not flow_metadata.run_id(flow.metadata):
+        return
+    # End and error can precede the scheduled callback.
+    _drain_tcp_messages(flow)
     network_log_path = flow_metadata.network_log_path(flow.metadata)
-    if not run_id or not network_log_path:
+    if not network_log_path:
         return
 
     start_time = flow.metadata.get(metadata_keys.TCP_START_MONOTONIC)
     latency_ms = logging_utils.elapsed_ms(start_time)
 
-    request_size, response_size = _tcp_log_sizes(flow)
+    request_size, response_size = byte_totals(flow)
 
     server_addr = flow.server_conn.address if flow.server_conn else None
     host = server_addr[0] if server_addr else "unknown"

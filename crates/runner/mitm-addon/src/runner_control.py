@@ -91,6 +91,7 @@ class ControlServer:
         delivery_owner: runner_flush_lifecycle.DeliveryControl | None = None,
         *,
         usage_snapshot: Callable[[str], dict[str, object]] | None = None,
+        network_snapshot: Callable[[str], dict[str, object]] | None = None,
         listener_ready: Callable[[], bool] | None = None,
     ) -> None:
         self._directory = directory
@@ -98,6 +99,7 @@ class ControlServer:
         self._registry_owner = registry_owner
         self._delivery_owner = delivery_owner
         self._usage_snapshot = usage_snapshot
+        self._network_snapshot = network_snapshot
         self._listener_ready = listener_ready
         self._started: Future[None] = Future()
         self._shutdown: Future[None] = Future()
@@ -216,14 +218,17 @@ class ControlServer:
                 return self._error(request_id, "invalid_request")
             if generation != self._generation:
                 return self._error(request_id, "stale_generation")
-            if method == "usage.snapshot":
+            if method in {"usage.snapshot", "network.snapshot"}:
                 params = request["params"]
                 if set(params) != {"runId"}:
                     return self._error(request_id, "invalid_request")
                 run_id = _identifier(params["runId"])
-                if self._usage_snapshot is None:
+                snapshot = (
+                    self._usage_snapshot if method == "usage.snapshot" else self._network_snapshot
+                )
+                if snapshot is None:
                     return self._error(request_id, "not_ready")
-                return self._result(request_id, self._usage_snapshot(run_id))
+                return self._result(request_id, snapshot(run_id))
             if method in {"delivery.flush", "delivery.status", "delivery.drain"}:
                 return await self._delivery(request_id, method, request["params"])
             if method == "logs.flush":

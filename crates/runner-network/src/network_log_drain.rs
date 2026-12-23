@@ -129,10 +129,14 @@ pub struct NetworkLogDrainReport {
 
 impl NetworkLogDrainReport {
     pub fn status(&self, producer: &str) -> &'static str {
+        self.outcome(producer)
+            .map_or(DRAIN_STATUS_NOT_CONFIGURED, NetworkLogDrainOutcome::as_str)
+    }
+
+    pub(crate) fn outcome(&self, producer: &str) -> Option<NetworkLogDrainOutcome> {
         self.producers
             .iter()
-            .find_map(|(name, outcome)| (*name == producer).then_some(outcome.as_str()))
-            .unwrap_or(DRAIN_STATUS_NOT_CONFIGURED)
+            .find_map(|(name, outcome)| (*name == producer).then_some(*outcome))
     }
 }
 
