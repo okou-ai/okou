@@ -73,7 +73,7 @@ function createRequestAuth(
   options?: ApiClientOptions,
 ) {
   return async (
-    route: ClientRoute,
+    canRecover: boolean,
     signal?: AbortSignal,
   ): Promise<RequestAuth> => {
     if (options?.getToken && !options.refreshToken) {
@@ -81,9 +81,7 @@ function createRequestAuth(
     }
     const clerk = await clerkPromise;
     signal?.throwIfAborted();
-    const owner = recoverableReads.includes(route)
-      ? authenticatedSessionKey(clerk)
-      : null;
+    const owner = canRecover ? authenticatedSessionKey(clerk) : null;
     const read = () => {
       return options?.getToken
         ? options.getToken(signal)
@@ -149,6 +147,7 @@ export const apiClient$ = computed((get) => {
   return <T extends ClientRouter>(contract: T, options?: ApiClientOptions) => {
     const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
     return createAuthedContractClient(contract, {
+      recoverableReads,
       getAuth: createRequestAuth(clerk, forceRefresh, options),
       getTokenGuard: options?.getTokenGuard,
       baseUrl: apiBaseUrl,

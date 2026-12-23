@@ -3,7 +3,7 @@ import { workflowsCollectionContract } from "@okouai/api-contracts/client/workfl
 import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { sessionTokenExpired } from "../api-client-base.ts";
+import { readEndedWithExpiredSession } from "../api-client-base.ts";
 import { clerkResourceVersion$ } from "../auth.ts";
 import { workflowReloadVersion$ } from "../workflows-page/workflow-reload.ts";
 
@@ -12,7 +12,7 @@ export const composerWorkflows$ = computed(
     get(workflowReloadVersion$);
     const client = get(apiClient$)(workflowsCollectionContract);
     const request = client.composer({ query: {} });
-    if (sessionTokenExpired(await request)) {
+    if (await readEndedWithExpiredSession(request)) {
       get(clerkResourceVersion$);
     }
     const result = await accept(request, [200]);

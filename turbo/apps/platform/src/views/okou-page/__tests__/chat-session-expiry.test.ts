@@ -6,9 +6,10 @@ import {
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { act, screen, waitFor } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import {
@@ -165,6 +166,67 @@ test.each(["user", "workspace", "session", "sign-out"] as const)(
     expect(seen).toStrictEqual(["Bearer test-token"]);
   },
 );
+
+test("a forced upgrade cancels an in-flight indicator retry", async () => {
+  conversation();
+  const retry = context.mocks.deferred<AbortSignal>();
+  const upgrade = context.mocks.deferred<void>();
+  const disconnect = context.mocks.deferred<void>();
+  const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {
+    disconnect.resolve();
+  });
+  context.mocks.http.get(
+    "*" + chatThreadsContract.indicators.path,
+    async ({ request }) => {
+      if (request.headers.get("authorization") === "Bearer renewed") {
+        retry.resolve(request.signal);
+        await disconnect.promise;
+        return HttpResponse.error();
+      }
+      mockedClerk.sessionGetToken.mockResolvedValue("renewed");
+      return denied();
+    },
+  );
+  context.mocks.http.get("*" + orgContract.get.path, async () => {
+    await upgrade.promise;
+    return HttpResponse.json(
+      { error: "Client update required" },
+      { status: 426 },
+    );
+  });
+  const page = await startPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+  });
+  await page.content;
+  const pending = await retry.promise;
+  expect(pending.aborted).toBeFalsy();
+  upgrade.resolve();
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+  expect(pending.aborted).toBeTruthy();
+});
+
+test("an unreadable composer response still surfaces the shared request error", async () => {
+  conversation();
+  context.mocks.http.get(
+    "*" + workflowsCollectionContract.composer.path,
+    () => {
+      return HttpResponse.text("{", {
+        headers: { "Content-Type": "application/json" },
+      });
+    },
+  );
+  await setupPage({ context, path: RUN_PATH });
+  await fill(await findComposerEditor(), "/");
+  await waitFor(() => {
+    expect(
+      document.querySelector('[data-sonner-toast][data-type="error"]'),
+    ).toBeInTheDocument();
+  });
+});
 
 test("a burst of expired composer reads shares one fresh token", async () => {
   conversation();
@@ -347,6 +409,55 @@ test("a later Clerk update releases expired workflow reads without reloading suc
   await fill(editor, "/");
   await slashChoice("zulu");
   expect(seen).toStrictEqual(["Bearer test-token", "Bearer renewed"]);
+});
+
+test("a later Clerk update preserves a workflow promoted after an expired history read", async () => {
+  conversation();
+  const alpha = composerWorkflow("alpha", null);
+  const zulu = composerWorkflow("zulu", null);
+  const attempted = context.mocks.deferred<void>();
+  context.mocks.api(workflowsCollectionContract.composer, ({ respond }) => {
+    return respond(200, [alpha, zulu]);
+  });
+  context.mocks.http.get(
+    "*" + workflowsCollectionContract.recent.path,
+    ({ request }) => {
+      return request.headers.get("authorization") === "Bearer renewed"
+        ? HttpResponse.json({ workflowIds: [alpha.id] })
+        : denied();
+    },
+  );
+  context.mocks.api(
+    workflowsCollectionContract.recordRecentUse,
+    ({ respond }) => {
+      attempted.resolve();
+      return respond(500, {
+        error: {
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Recency unavailable",
+        },
+      });
+    },
+  );
+  await setupPage({ context, path: RUN_PATH });
+  const editor = await findComposerEditor();
+  await fill(editor, "/");
+  await slashChoice("alpha");
+  expect(slashRows()[0]).toHaveTextContent("/alpha");
+  await fill(editor, "/zulu");
+  click(await findEnabledButton("Send"));
+  await attempted.promise;
+  await fill(editor, "/");
+  await slashChoice("zulu");
+  expect(slashRows()[0]).toHaveTextContent("/zulu");
+  await fill(editor, "");
+  mockedClerk.sessionGetToken.mockResolvedValue("renewed");
+  act(() => {
+    context.mocks.clerk().stateChanged();
+  });
+  await fill(editor, "/");
+  await slashChoice("zulu");
+  expect(slashRows()[0]).toHaveTextContent("/zulu");
 });
 
 test("a failed SDK refresh preserves the original denial and a later session update frees the indicator cache", async () => {

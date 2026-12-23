@@ -3,7 +3,7 @@ import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { sessionTokenExpired } from "../api-client-base.ts";
+import { readEndedWithExpiredSession } from "../api-client-base.ts";
 import { clerkResourceVersion$ } from "../auth.ts";
 import { rootSignal$, rootVersion$ } from "../root-signal.ts";
 import { detach, Reason, throttleCommand } from "../utils.ts";
@@ -22,7 +22,7 @@ export const chatThreadIndicators$ = computed(async (get) => {
   get(chatThreadIndicatorsReload$);
   const client = get(apiClient$)(chatThreadsContract);
   const request = client.indicators();
-  if (sessionTokenExpired(await request)) {
+  if (await readEndedWithExpiredSession(request)) {
     get(clerkResourceVersion$);
   }
   const result = await accept(request, [200]);

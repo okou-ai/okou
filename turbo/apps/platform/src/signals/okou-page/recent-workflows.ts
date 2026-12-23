@@ -4,7 +4,7 @@ import { command, computed, state, type Computed } from "ccstate";
 import { array, string, uuid } from "zod";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { sessionTokenExpired } from "../api-client-base.ts";
+import { readEndedWithExpiredSession } from "../api-client-base.ts";
 import {
   authenticatedSessionKey,
   authenticatedSessionKey$,
@@ -125,7 +125,8 @@ const synchronizeRecentWorkflows$ = command(
     }
     const localIds = set(readLocalRecentWorkflows$, owner);
     const request = owner.client.recent({ fetchOptions: { signal } });
-    if (sessionTokenExpired(await request)) {
+    if (await readEndedWithExpiredSession(request)) {
+      signal.throwIfAborted();
       set(owner.expiredAt$, get(clerkResourceVersion$));
     }
     const response = await accept(request, [200], signal, {
@@ -162,12 +163,14 @@ const synchronizeRecentWorkflows$ = command(
 const initializeRecentWorkflows$ = command(
   ({ get, set }, owner: RecentWorkflowOwner, signal: AbortSignal) => {
     const previous = get(owner.readiness$);
-    // Wait for a later Clerk event and new demand. A failed import or write
-    // must never be retried by another keystroke.
+    // After an accepted use, the ordered writes own recency. Restarting the
+    // initial read could overwrite a local promotion with an older baseline.
     const expiredAt = get(owner.expiredAt$);
     if (
       previous &&
-      (expiredAt === undefined || expiredAt === get(clerkResourceVersion$))
+      (expiredAt === undefined ||
+        get(owner.revision$) > 0 ||
+        expiredAt === get(clerkResourceVersion$))
     ) {
       return previous;
     }

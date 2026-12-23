@@ -36,7 +36,7 @@ export interface RequestAuth {
   };
 }
 
-export function sessionTokenExpired(
+function sessionTokenExpired(
   response: Pick<ApiFetcherResponse, "status" | "headers">,
 ) {
   return (
@@ -45,11 +45,21 @@ export function sessionTokenExpired(
   );
 }
 
+/** Inspect only HTTP results. The caller still passes the original promise to
+ * accept so transport failures keep their usual presentation and cancellation. */
+export async function readEndedWithExpiredSession(
+  request: Promise<Pick<ApiFetcherResponse, "status" | "headers">>,
+) {
+  const [response] = await Promise.allSettled([request]);
+  return response.status === "fulfilled" && sessionTokenExpired(response.value);
+}
+
 interface AuthedClientOptions {
   readonly baseUrl: string;
   readonly clientVersion: string;
+  readonly recoverableReads: readonly ClientRoute[];
   readonly getAuth: (
-    route: ClientRoute,
+    canRecover: boolean,
     signal?: AbortSignal,
   ) => Promise<RequestAuth>;
   readonly getTokenGuard?: () => () => void;
@@ -132,7 +142,12 @@ export function createAuthedContractClient<T extends ClientRouter>(
     // Validation is handled below so errors include the actual response body.
     validateResponse: false,
     api: async (args: ApiFetcherArgs) => {
-      const signal = args.fetchOptions?.signal ?? undefined;
+      const canRecover = options.recoverableReads.includes(args.route);
+      // Shared reads can outlive a route, but a discarded document must not
+      // start or finish another attempt after an upgrade or session switch.
+      const signal =
+        args.fetchOptions?.signal ??
+        (canRecover ? window._okou?.rootSignal : undefined);
       const path = options.resolvePath
         ? await options.resolvePath(args.path, { method: args.route.method })
         : args.path;
@@ -163,6 +178,7 @@ export function createAuthedContractClient<T extends ClientRouter>(
           ...args,
           fetchOptions: {
             ...args.fetchOptions,
+            signal,
             credentials: "include",
           },
           headers,
@@ -204,7 +220,7 @@ export function createAuthedContractClient<T extends ClientRouter>(
         const validateToken = options.getTokenGuard?.();
         signal?.throwIfAborted();
         validateToken?.();
-        const { token, recovery } = await options.getAuth(args.route, signal);
+        const { token, recovery } = await options.getAuth(canRecover, signal);
         signal?.throwIfAborted();
         validateToken?.();
         const first = await requestWithToken(token);
