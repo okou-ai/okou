@@ -233,6 +233,18 @@ class TarArchiveReaderTest {
             format = format,
         )
 
+    private fun assertText(
+        expected: String,
+        file: File,
+        entry: ZipArchiveEntry,
+        format: ArchiveFormat,
+    ) =
+        assertEquals(
+            entry.toString(),
+            ZipTextExtractResult.Ready(expected),
+            extractText(file, entry, format),
+        )
+
     private fun assertCancels(block: () -> Unit) {
         var cancelled = false
         try {
@@ -356,10 +368,7 @@ class TarArchiveReaderTest {
             index.entries.map { it.normalizedPath },
         )
 
-        assertEquals(
-            ZipTextExtractResult.Ready("fun main() {}"),
-            extractText(tar, index.entries.last(), ArchiveFormat.Tar),
-        )
+        assertText("fun main() {}", tar, index.entries.last(), ArchiveFormat.Tar)
     }
 
     @Test
@@ -379,10 +388,7 @@ class TarArchiveReaderTest {
         val index = inspectReady(multiMember, ArchiveFormat.TarGz)
         assertEquals(ArchiveFormat.TarGz, index.format)
         assertEquals(listOf("README.md", "sub/data.json"), index.entries.map { it.normalizedPath })
-        assertEquals(
-            ZipTextExtractResult.Ready("""{"ok":true}"""),
-            extractText(multiMember, index.entries[1], ArchiveFormat.TarGz),
-        )
+        assertText("""{"ok":true}""", multiMember, index.entries[1], ArchiveFormat.TarGz)
     }
 
     @Test
@@ -411,15 +417,9 @@ class TarArchiveReaderTest {
         assertEquals(2, index.entries.size)
         val paxEntry = index.entries.first { it.filename == "报告=v1.txt" }
         assertEquals(longUtf8Path, paxEntry.normalizedPath)
-        assertEquals(
-            ZipTextExtractResult.Ready("PAX payload content"),
-            extractText(tarGz, paxEntry, ArchiveFormat.TarGz),
-        )
+        assertText("PAX payload content", tarGz, paxEntry, ArchiveFormat.TarGz)
         val secondEntry = index.entries.first { it.filename == "second.txt" }
-        assertEquals(
-            ZipTextExtractResult.Ready("ok"),
-            extractText(tarGz, secondEntry, ArchiveFormat.TarGz),
-        )
+        assertText("ok", tarGz, secondEntry, ArchiveFormat.TarGz)
 
         val emptyKeyPax =
             writeTar(
@@ -457,10 +457,7 @@ class TarArchiveReaderTest {
 
         val index = inspectReady(tar, ArchiveFormat.Tar)
         assertEquals(listOf(longName), index.entries.map { it.normalizedPath })
-        assertEquals(
-            ZipTextExtractResult.Ready("gnu body"),
-            extractText(tar, index.entries.single(), ArchiveFormat.Tar),
-        )
+        assertText("gnu body", tar, index.entries.single(), ArchiveFormat.Tar)
     }
 
     @Test
@@ -483,10 +480,7 @@ class TarArchiveReaderTest {
             )
         val entry = inspectReady(tar, ArchiveFormat.Tar).entries.single()
         assertEquals("café.txt", entry.normalizedPath)
-        assertEquals(
-            ZipTextExtractResult.Ready("base256-ok"),
-            extractText(tar, entry, ArchiveFormat.Tar),
-        )
+        assertText("base256-ok", tar, entry, ArchiveFormat.Tar)
 
         val negativeSize = ByteArray(12) { 0xFF.toByte() }
         val invalid = writeTar("negative.tar", tarEntry("bad.txt", sizeOverride = negativeSize))
@@ -555,10 +549,7 @@ class TarArchiveReaderTest {
         val tar = writeTar("dups.tar", tarEntry("notes.txt", "old"), tarEntry("./notes.txt", "new"))
         val index = inspectReady(tar, ArchiveFormat.Tar)
         assertEquals(1, index.entries.size)
-        assertEquals(
-            ZipTextExtractResult.Ready("new"),
-            extractText(tar, index.entries.single(), ArchiveFormat.Tar),
-        )
+        assertText("new", tar, index.entries.single(), ArchiveFormat.Tar)
     }
 
     @Test
@@ -750,10 +741,7 @@ class TarArchiveReaderTest {
         assertEquals(ZipEntryKind.Document, logEntry.kind)
         assertEquals("text/plain", logEntry.mimeType)
         assertEquals(logText.encodeToByteArray().size.toLong(), logEntry.uncompressedSize)
-        assertEquals(
-            ZipTextExtractResult.Ready(logText),
-            extractText(opaqueGz, logEntry, ArchiveFormat.Gzip),
-        )
+        assertText(logText, opaqueGz, logEntry, ArchiveFormat.Gzip)
         val truncated =
             extractText(opaqueGz, logEntry, ArchiveFormat.Gzip, maxBytes = 30L)
                 as ZipTextExtractResult.Ready
@@ -767,10 +755,7 @@ class TarArchiveReaderTest {
         val emptyEntry = inspectReady(emptyGz, ArchiveFormat.Gzip).entries.single()
         assertEquals("empty.txt", emptyEntry.filename)
         assertEquals(0L, emptyEntry.uncompressedSize)
-        assertEquals(
-            ZipTextExtractResult.Ready(""),
-            extractText(emptyGz, emptyEntry, ArchiveFormat.Gzip),
-        )
+        assertText("", emptyGz, emptyEntry, ArchiveFormat.Gzip)
 
         // Binary standalone .gz is rejected by text preview.
         val binaryGz = writeFile("fake.log.gz", gzipBytes(byteArrayOf(0x41, 0x00, 0x42, 0x43)))
@@ -789,13 +774,11 @@ class TarArchiveReaderTest {
                 "multi.txt.gz",
                 gzipBytes("alpha-".encodeToByteArray()) + gzipBytes("beta".encodeToByteArray()),
             )
-        assertEquals(
-            ZipTextExtractResult.Ready("alpha-beta"),
-            extractText(
-                multiGz,
-                inspectReady(multiGz, ArchiveFormat.Gzip).entries.single(),
-                ArchiveFormat.Gzip,
-            ),
+        assertText(
+            "alpha-beta",
+            multiGz,
+            inspectReady(multiGz, ArchiveFormat.Gzip).entries.single(),
+            ArchiveFormat.Gzip,
         )
 
         // RFC 1952 FNAME with FEXTRA recovers inner filename when archive stem has no extension;
@@ -836,10 +819,7 @@ class TarArchiveReaderTest {
         val tarIndex = inspectReady(tarInsideGz, ArchiveFormat.Gzip, archiveFilename = "backup.gz")
         assertEquals(ArchiveFormat.TarGz, tarIndex.format)
         assertEquals(listOf("nested/hello.txt"), tarIndex.entries.map { it.normalizedPath })
-        assertEquals(
-            ZipTextExtractResult.Ready("from tar inside gz"),
-            extractText(tarInsideGz, tarIndex.entries.single(), tarIndex.format),
-        )
+        assertText("from tar inside gz", tarInsideGz, tarIndex.entries.single(), tarIndex.format)
 
         // Bomb, oversized, and corrupt standalone .gz files fail closed with matching results.
         val bombGz = writeFile("bomb.bin.gz", gzipBytes(ByteArray(2 * 1024 * 1024)))
@@ -885,10 +865,7 @@ class TarArchiveReaderTest {
         assertEquals(ArchiveFormat.Tar, index.format)
         val entry = index.entries.single()
         assertEquals("contiguous.txt", entry.filename)
-        assertEquals(
-            ZipTextExtractResult.Ready("contiguous payload"),
-            extractText(decompressedTarGz, entry, index.format),
-        )
+        assertText("contiguous payload", decompressedTarGz, entry, index.format)
 
         val tooManyTarGz =
             writeTar("proxy-too-many.tar.gz", tarEntry("a.txt", "a"), tarEntry("b.txt", "b"))

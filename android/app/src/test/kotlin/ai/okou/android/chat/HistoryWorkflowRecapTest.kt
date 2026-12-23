@@ -4,7 +4,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.WORKFLOW_SHARED
-import ai.okou.android.historyEventWire
+import ai.okou.android.testHistoryEvent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -21,13 +21,11 @@ private const val Snapshot =
 private fun fence(body: String) = "```workflow-recap\n$body\n```"
 
 internal fun recapEvent(seq: Long, content: String = fence(Snapshot), run: String? = HISTORY_RUN) =
-    HistoryEvent.decode(
-        historyEventWire(
-            "save-$seq",
-            seq,
-            run = run,
-            payload = """{"content":${JsonPrimitive(content)}}""",
-        ),
+    testHistoryEvent(
+        "save-$seq",
+        seq,
+        run = run,
+        payload = """{"content":${JsonPrimitive(content)}}""",
     )
 
 internal fun recapHistory(vararg rows: HistoryEvent) =
@@ -113,23 +111,19 @@ class HistoryWorkflowRecapTest {
     fun userExamplesAndRunCompletionProseStayOrdinaryText() {
         val content = JsonPrimitive(fence(Snapshot))
         val user =
-            HistoryEvent.decode(
-                historyEventWire(
-                    "input",
-                    1,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":$content}]}}""",
-                ),
+            testHistoryEvent(
+                "input",
+                1,
+                type = "input.prompt",
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":$content}]}}""",
             )
         val completion =
-            HistoryEvent.decode(
-                historyEventWire(
-                    "end",
-                    2,
-                    type = "run.completed",
-                    payload = """{"content":$content}""",
-                ),
+            testHistoryEvent(
+                "end",
+                2,
+                type = "run.completed",
+                payload = """{"content":$content}""",
             )
         val messages = recapHistory(user, completion).messages
         assertEquals(listOf(HistoryRole.User, HistoryRole.Assistant), messages.map { it.role })
@@ -139,14 +133,12 @@ class HistoryWorkflowRecapTest {
     @Test
     fun latestSaveWinsAcrossSteeringButNotAcrossWorkflowsRunsOrMissingIds() {
         val steer =
-            HistoryEvent.decode(
-                historyEventWire(
-                    "steer",
-                    3,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Change the format"}]}}""",
-                ),
+            testHistoryEvent(
+                "steer",
+                3,
+                type = "input.prompt",
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Change the format"}]}}""",
             )
         val anonymous = fence(Snapshot.replace(IdField, ""))
         val history =
@@ -160,17 +152,13 @@ class HistoryWorkflowRecapTest {
                 recapEvent(7, anonymous),
                 recapEvent(8, "Additional details"),
                 recapEvent(9, "Done"),
-                HistoryEvent.decode(
-                    historyEventWire("end", 10, type = "run.completed", payload = "null"),
-                ),
-                HistoryEvent.decode(
-                    historyEventWire(
-                        "prior-end",
-                        11,
-                        type = "run.completed",
-                        run = "earlier",
-                        payload = "null",
-                    ),
+                testHistoryEvent("end", 10, type = "run.completed", payload = "null"),
+                testHistoryEvent(
+                    "prior-end",
+                    11,
+                    type = "run.completed",
+                    run = "earlier",
+                    payload = "null",
                 ),
             )
         assertTrue("save-2" in history.persistedIds)
@@ -198,10 +186,7 @@ class HistoryWorkflowRecapTest {
         val revised = recapEvent(2)
         val text = recapEvent(3, "Preparing")
         val latest = recapEvent(4)
-        val done =
-            HistoryEvent.decode(
-                historyEventWire("end", 5, type = "run.completed", payload = "null"),
-            )
+        val done = testHistoryEvent("end", 5, type = "run.completed", payload = "null")
         val history = recapHistory(first, revised, text, latest, done)
         val row = conversationTurns(history.messages, emptySet()).messages.single()
         assertEquals(first.id, row.key)

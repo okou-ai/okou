@@ -9,16 +9,15 @@ import ai.okou.android.SettingsApiFixture
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
+import ai.okou.android.TestBrowser
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackTimeout
-import ai.okou.android.advance
-import ai.okou.android.advanceFrame
 import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.assertDisplayed
+import ai.okou.android.assertExists
 import ai.okou.android.bounds
-import ai.okou.android.desc
 import ai.okou.android.focus
-import ai.okou.android.node
 import ai.okou.android.press
 import ai.okou.android.setOkouContent
 import ai.okou.android.settings.ModelAccountFramework as SubFramework
@@ -29,23 +28,18 @@ import ai.okou.android.settings.SubscriptionQuotaWindow as SubFiveHour
 import ai.okou.android.settings.SubscriptionQuotaWindow as SubWeekly
 import ai.okou.android.settings.SubscriptionUsage as SubUsage
 import ai.okou.android.state.SettingsDestination
-import ai.okou.android.tag
 import ai.okou.android.testInputModeManager
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
 import ai.okou.android.updates.AppUpdateSettings
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.UpdateTransfer
 import ai.okou.android.updates.UpdateUiState
+import ai.okou.android.waitMainIdle
 import ai.okou.android.withKeyboardInput
 import android.content.ActivityNotFoundException
-import android.content.ContextWrapper
-import android.content.Intent
 import android.icu.util.Calendar
-import android.os.Bundle
 import android.os.Looper
 import androidx.activity.ComponentActivity
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -442,14 +436,14 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                     .subscriptionResetCredits
             fun triggerReset(label: String, notice: String, outcome: String) {
                 compose.runOnIdle { model.reset(SettingsApiFixture.primaryAccount) }
-                waitUntilMainIdle(label) {
+                waitMainIdle(label) {
                     compose.onAllNodesWithText(notice).fetchSemanticsNodes().size == 1
                 }
                 observedOutcomes += outcome
             }
             fun awaitSettled(label: String, extra: () -> Boolean = { true }) {
                 advance(5_500)
-                waitUntilMainIdle(label) {
+                waitMainIdle(label) {
                     model.uiState.value.actionFailures.isEmpty() &&
                         model.uiState.value.resetting.isEmpty() &&
                         extra()
@@ -471,7 +465,7 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                     }
                 }
             }
-            waitUntilMainIdle("Accounts load") { model.uiState.value.accounts.value != null }
+            waitMainIdle("Accounts load") { model.uiState.value.accounts.value != null }
 
             fixture.resetOutcome = "nothingToReset"
             triggerReset(
@@ -491,7 +485,7 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 model.visible(null)
                 model.visible(SettingsDestination.ModelAccounts)
             }
-            waitUntilMainIdle("Accounts reloaded with credits") { primaryCredits() == 2L }
+            waitMainIdle("Accounts reloaded with credits") { primaryCredits() == 2L }
             fixture.resetStatus = 500
             triggerReset("Failed reset snackbar", "Couldn’t reset usage.", "failed")
             assertEquals(listOf("nothingToReset", "noCredit", "failed"), observedOutcomes)
@@ -502,10 +496,8 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         val state = accountsState(account(id = "codex-hidden", email = null))
         setModelAccounts({ state })
 
-        text("Account 1").assertDoesNotExist()
-        text("codex-hidden").assertDoesNotExist()
-        desc("Account 1").assertIsDisplayed()
-        text("Pro").assertIsDisplayed()
+        assertMissing("Account 1", "codex-hidden")
+        assertDisplayed(desc("Account 1"), text("Pro"))
         text("Reset usage").assertIsDisplayed().performClick()
         text(
                 "Use 1 reset credit to reset current usage windows for ChatGPT (2 remaining). This can’t be undone.",
@@ -543,8 +535,7 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 )
             }
         }
-        text("ChatGPT").assertExists()
-        text("Claude").assertExists()
+        assertExists(text("ChatGPT"), text("Claude"))
         text("Google AI").assertDoesNotExist()
 
         compose.runOnIdle { state.value = accountsState(googleAi) }
@@ -563,8 +554,7 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
             state.value = state.value.copy(accounts = SettingsRead(listOf(chatGpt)))
         }
         text("Google AI").assertDoesNotExist()
-        desc("Connect account · ChatGPT").assertExists()
-        desc("Connect account · Claude").assertExists()
+        assertExists(desc("Connect account · ChatGPT"), desc("Connect account · Claude"))
         compose.runOnIdle {
             state.value =
                 state.value.copy(
@@ -789,21 +779,10 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp", application = TestOkouApplication::class)
     fun buildCommitRowRequestsCustomTabsAndShowsTheSettingsSnackbarOnFailure() {
-        val opened = mutableListOf<Intent>()
-        var failure: RuntimeException? = null
+        val browser = TestBrowser()
         val snackbar = SnackbarHostState()
         compose.setContent {
-            val context = LocalContext.current
-            val launcher =
-                remember(context) {
-                    object : ContextWrapper(context) {
-                        override fun startActivity(intent: Intent, options: Bundle?) {
-                            failure?.let { throw it }
-                            opened += intent
-                        }
-                    }
-                }
-            CompositionLocalProvider(LocalContext provides launcher) {
+            CompositionLocalProvider(LocalContext provides browser.launcher()) {
                 OkouTheme {
                     Box(Modifier.fillMaxSize()) {
                         DeveloperOptionsPage(snackbar, commitSha = sampleSha)
@@ -814,16 +793,11 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         }
 
         text("Build commit").assertIsDisplayed().performClick()
-        val intent = opened.single()
-        assertEquals(Intent.ACTION_VIEW, intent.action)
-        assertEquals("https://github.com/okou-ai/okou/commit/$sampleSha", intent.dataString)
-        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
-        assertNull(intent.`package`)
+        browser.assertCustomTab("https://github.com/okou-ai/okou/commit/$sampleSha")
 
-        compose.runOnIdle { failure = ActivityNotFoundException("No browser") }
+        compose.runOnIdle { browser.failure = ActivityNotFoundException("No browser") }
         text("Build commit").performClick()
-        text("Couldn’t open a browser.").assertIsDisplayed()
-        text("Build commit").assertIsDisplayed()
+        assertDisplayed("Couldn’t open a browser.", "Build commit")
     }
 
     @Test
@@ -888,16 +862,14 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         resetAccount: (String) -> Unit = {},
         onColors: ((ColorScheme) -> Unit)? = null,
         inputModeManager: InputModeManager? = null,
-    ) {
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalInputModeManager provides (inputModeManager ?: LocalInputModeManager.current),
-            ) {
-                OkouTheme(dark = dark()) {
-                    onColors?.invoke(MaterialTheme.colorScheme)
-                    Column(Modifier.width(360.dp)) {
-                        TestModelAccounts(state(), activateAccount, resetAccount, nowMillis)
-                    }
+    ) = compose.setContent {
+        CompositionLocalProvider(
+            LocalInputModeManager provides (inputModeManager ?: LocalInputModeManager.current),
+        ) {
+            OkouTheme(dark = dark()) {
+                onColors?.invoke(MaterialTheme.colorScheme)
+                Column(Modifier.width(360.dp)) {
+                    TestModelAccounts(state(), activateAccount, resetAccount, nowMillis)
                 }
             }
         }
@@ -907,21 +879,18 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         windowWidth: () -> Int,
         fontScale: () -> Float,
         content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            val window = LocalWindowInfo.current
-            val density = Density(LocalDensity.current.density, fontScale())
-            val windowSize =
-                with(density) { IntSize(windowWidth().dp.roundToPx(), 800.dp.roundToPx()) }
-            CompositionLocalProvider(
-                LocalDensity provides density,
-                LocalWindowInfo provides
-                    object : WindowInfo by window {
-                        override val containerSize = windowSize
-                    },
-            ) {
-                OkouTheme(dark = false, content = content)
-            }
+    ) = compose.setContent {
+        val window = LocalWindowInfo.current
+        val density = Density(LocalDensity.current.density, fontScale())
+        val windowSize = with(density) { IntSize(windowWidth().dp.roundToPx(), 800.dp.roundToPx()) }
+        CompositionLocalProvider(
+            LocalDensity provides density,
+            LocalWindowInfo provides
+                object : WindowInfo by window {
+                    override val containerSize = windowSize
+                },
+        ) {
+            OkouTheme(dark = false, content = content)
         }
     }
 
@@ -976,7 +945,7 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         configure: (SettingsApiFixture) -> Unit = {},
         block:
             (SettingsApiFixture, (key: String, admin: Boolean) -> WorkspaceSettingsModel) -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
             val fixture = SettingsApiFixture(api).apply(configure)
             val store = ViewModelStore()
@@ -991,7 +960,6 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 dataScope.cancel()
             }
         }
-    }
 
     private fun withSettingsModelEnv(
         key: String,
@@ -1097,7 +1065,7 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         label: String,
         timeoutMillis: Long = 5_000,
         check: () -> Boolean,
-    ) {
+    ) =
         compose.waitUntil(conditionDescription = label, timeoutMillis = timeoutMillis) {
             Snapshot.sendApplyNotifications()
             shadowOf(Looper.getMainLooper()).idle()
@@ -1106,22 +1074,10 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
             }
             check()
         }
-    }
 
     private fun confirmResetDialog() =
         node(hasText("Reset usage") and hasClickAction() and hasAnyAncestor(isDialog()))
             .performClick()
-
-    private fun waitUntilMainIdle(
-        conditionDescription: String,
-        timeoutMillis: Long = 10_000,
-        condition: () -> Boolean,
-    ) {
-        compose.waitUntil(conditionDescription, timeoutMillis) {
-            shadowOf(Looper.getMainLooper()).idle()
-            condition()
-        }
-    }
 
     private fun account(
         id: String = "codex-active",

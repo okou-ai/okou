@@ -14,7 +14,7 @@ import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVari
 import ai.okou.android.foryou.ForYouCard
 import ai.okou.android.foryou.ForYouDirectionTarget
 import ai.okou.android.foryou.SuggestionContent
-import ai.okou.android.historyEventWire
+import ai.okou.android.testHistoryEvent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -88,13 +88,12 @@ class StructuredUserMessageTest {
     private fun partsMsg(vararg parts: String, type: String = "input.prompt") =
         message(eventParts(*parts, type = type))
 
-    private fun assertRoundTrip(event: HistoryEvent, label: String = "") {
+    private fun assertRoundTrip(event: HistoryEvent, label: String = "") =
         assertEquals(
             label,
             event.archiveJson(),
             HistoryEvent.decode(event.archiveJson()).archiveJson(),
         )
-    }
 
     private fun assertSummary(parts: String, summary: String) {
         assertEquals(parts, summary, partsMsg(parts).blocks.userSummaryText())
@@ -642,13 +641,11 @@ class StructuredUserMessageTest {
         seq: Long = 1,
         type: String = "input.prompt",
     ) =
-        HistoryEvent.decode(
-            historyEventWire(
-                id,
-                seq,
-                type = type,
-                payload = """{"userMessage":$userMessageJson}""",
-            ),
+        testHistoryEvent(
+            id,
+            seq,
+            type = type,
+            payload = """{"userMessage":$userMessageJson}""",
         )
 
     private fun message(event: HistoryEvent) =

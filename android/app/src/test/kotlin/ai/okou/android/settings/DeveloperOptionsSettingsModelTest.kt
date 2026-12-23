@@ -3,9 +3,12 @@ package ai.okou.android.settings
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.completeOnExit
 import ai.okou.android.parseBuildCommitSha
+import ai.okou.android.runStep
 import ai.okou.android.state.SettingsDestination
 import java.net.SocketTimeoutException
 import kotlin.time.Duration.Companion.minutes
@@ -49,10 +52,8 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             assertEquals(0, fixture.featureSwitchReads.get())
             assertNull(model.uiState.value.conversationOptions.value?.debug)
 
-            model.visible(SettingsDestination.ModelAccounts)
-            runCurrent()
-            model.visible(SettingsDestination.CreditBalance)
-            runCurrent()
+            runStep { model.visible(SettingsDestination.ModelAccounts) }
+            runStep { model.visible(SettingsDestination.CreditBalance) }
             assertEquals(0, fixture.featureSwitchReads.get())
             assertNull(model.uiState.value.conversationOptions.value?.debug)
         }
@@ -66,18 +67,13 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             first.awaitDebug(true)
             assertEquals(1, fixture.featureSwitchReads.get())
 
-            first.visible(SettingsDestination.DeveloperOptions)
-            runCurrent()
-            first.visible(SettingsDestination.Overview)
-            runCurrent()
-            first.visible(SettingsDestination.Account)
-            runCurrent()
-            first.visible(SettingsDestination.Overview)
-            runCurrent()
+            runStep { first.visible(SettingsDestination.DeveloperOptions) }
+            runStep { first.visible(SettingsDestination.Overview) }
+            runStep { first.visible(SettingsDestination.Account) }
+            runStep { first.visible(SettingsDestination.Overview) }
             assertEquals(1, fixture.featureSwitchReads.get())
 
-            first.visible(null)
-            runCurrent()
+            runStep { first.visible(null) }
 
             fixture.enabledFeatureSwitches = emptyList()
             withBlockedFeatureSwitches(api) { blockedService, _, releaseReopenRead ->
@@ -102,7 +98,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             var attempts = 0
             val service = api.withFeatureSwitches {
                 attempts += 1
-                failureStatus?.let { throw http(it) }
+                failureStatus?.let { throw httpError(it) }
                 api.service.featureSwitches()
             }
 
@@ -118,8 +114,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             assertFalse(failed.conversationOptions.initialFailure)
             assertNull(failed.conversationOptions.refreshFailure)
             val attemptsAfterFailure = attempts
-            first.visible(SettingsDestination.Overview)
-            runCurrent()
+            runStep { first.visible(SettingsDestination.Overview) }
             assertEquals(attemptsAfterFailure, attempts)
 
             first.visible(null)
@@ -182,13 +177,11 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
 
             // Direct ModelAccounts entry while transitioning from a conversation adds no read.
             first.visible(SettingsDestination.ModelAccounts)
-            first.showConversation(false)
-            runCurrent()
+            runStep { first.showConversation(false) }
             assertEquals(1, fixture.featureSwitchReads.get())
 
             // Leaving both Settings and conversation resets the per-visit refresh latch.
-            first.visible(null)
-            runCurrent()
+            runStep { first.visible(null) }
 
             fixture.enabledFeatureSwitches = emptyList()
             withBlockedFeatureSwitches(api) { blockedService, _, releaseReopenRead ->
@@ -222,10 +215,8 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             assertTrue(model.conversationSwitches.first { it.debug }.debug)
             assertEquals(2, fixture.featureSwitchReads.get())
 
-            model.visible(SettingsDestination.DeveloperOptions)
-            runCurrent()
-            model.visible(SettingsDestination.Overview)
-            runCurrent()
+            runStep { model.visible(SettingsDestination.DeveloperOptions) }
+            runStep { model.visible(SettingsDestination.Overview) }
             assertEquals(2, fixture.featureSwitchReads.get())
         }
 
@@ -255,8 +246,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
 
                 model.visible(SettingsDestination.ModelAccounts)
                 model.showConversation(false)
-                readCancelled.await()
-                runCurrent()
+                runStep { readCancelled.await() }
                 assertNull(model.uiState.value.conversationOptions.value?.debug)
                 assertFalse(model.conversationSwitches.value.debug)
                 assertEquals(0, fixture.featureSwitchReads.get())
@@ -316,8 +306,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         ) {
             model.hide()
             fixture.labReadStatus = 400
-            model.show()
-            runCurrent()
+            runStep { model.show() }
             assertNotNull(model.state.value.catalog.value)
             assertFalse(model.state.value.catalog.refreshing)
             model.state.first { it.catalog.unavailable }
@@ -495,8 +484,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             model.show()
             entered.await()
             authorized = false
-            release.complete(Unit)
-            runCurrent()
+            runStep { release.complete(Unit) }
             assertNull(model.state.value.catalog.value)
             assertTrue(effective.isEmpty())
         }
@@ -518,8 +506,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             model.toggle("futureFeature", true)
             entered.await()
             authorized = false
-            release.complete(Unit)
-            runCurrent()
+            runStep { release.complete(Unit) }
             assertFalse(model.state.value.switchEnabled("futureFeature"))
             assertFalse(effective.last().getValue("futureFeature"))
             assertTrue("futureFeature" in api.service.featureSwitches().enabled)
@@ -549,7 +536,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             onUpdate = { _, release ->
                 writeEntered.complete(Unit)
                 release.await()
-                throw http(403)
+                throw httpError(403)
             },
         ) {
             model.toggle("futureFeature", false)
@@ -608,10 +595,8 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             release.await()
             result()
         }
-        try {
+        completeOnExit(release) {
             block(service, started, release)
-        } finally {
-            release.complete(Unit)
         }
     }
 
@@ -625,6 +610,8 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         val effective: MutableList<Map<String, Boolean>>,
     ) {
         fun runCurrent() = scope.runCurrent()
+
+        inline fun runStep(action: () -> Unit) = scope.runStep(action)
     }
 
     private fun withFeatureSwitches(

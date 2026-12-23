@@ -1,15 +1,11 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.desc
-import ai.okou.android.tag
-import ai.okou.android.text
 import ai.okou.android.withTestFontScale
 import ai.okou.android.withTouchModeDisabled
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -27,7 +23,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.IntSize
@@ -36,17 +31,11 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
-internal class ConversationQueuePresentationTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-
+internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
     private val queuePosition = LazyListState()
     private val queueWindowSize = mutableStateOf(IntSize(400, 800))
 

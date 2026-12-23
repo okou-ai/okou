@@ -6,17 +6,9 @@ import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
-import ai.okou.android.advanceFrame
-import ai.okou.android.desc
-import ai.okou.android.node
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.JournalEditor
-import ai.okou.android.tag
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
-import ai.okou.android.waitExists
-import ai.okou.android.waitIdle
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.TextFieldState
@@ -159,12 +151,11 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     }
 
     // Flush layout after each frame so the paused host measures the transition as it draws.
-    private fun advanceVoiceFrames() {
+    private fun advanceVoiceFrames() =
         repeat(5) {
             advanceFrame()
             compose.waitForIdle()
         }
-    }
 
     @Test
     fun aMultilineTranscriptIsEditableWhileTheVoiceControlsCollapse() {

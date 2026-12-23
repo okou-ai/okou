@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.chat.BankingWrite.*
 import ai.okou.android.chat.FollowupState.*
+import ai.okou.android.completeOnExit
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
@@ -381,7 +382,7 @@ class BankingActionModelTest {
         bankingTest(granted()) {
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
-            try {
+            completeOnExit(release) {
                 api.continuation.failWithUnavailable()
                 api.continuation.onSend = {
                     entered.complete(Unit)
@@ -402,8 +403,6 @@ class BankingActionModelTest {
                 activateAndAwait(cardKey("other-card"))
                 assertEquals(Revoked, st().continuations[key.clientEventId])
                 assertEquals(Revoked, followup())
-            } finally {
-                release.complete(Unit)
             }
         }
     }

@@ -8,6 +8,7 @@ import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.chat.FollowupState.*
 import ai.okou.android.chat.MemberConfirmationState.*
+import ai.okou.android.completeOnExit
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.MemberConfirmationCallback
 import ai.okou.android.connectors.MemberConfirmationForm
@@ -15,6 +16,7 @@ import ai.okou.android.connectors.MemberConfirmationSource
 import ai.okou.android.connectors.MemberToolGrant
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
+import ai.okou.android.runStep
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -165,25 +167,15 @@ class MemberConfirmationElicitationModelTest {
             backend.onAnswer = { _, _, _, _ -> block() }
         }
 
-        fun activate(r: ElicitationActionRequest = request) {
-            model.activate(r)
-            runCurrent()
-        }
+        fun activate(r: ElicitationActionRequest = request) = runStep { model.activate(r) }
 
-        fun submit(r: ElicitationActionRequest = request) {
-            model.submit(r)
-            runCurrent()
-        }
+        fun submit(r: ElicitationActionRequest = request) = runStep { model.submit(r) }
 
-        fun notifySaved(r: ElicitationActionRequest = request) {
+        fun notifySaved(r: ElicitationActionRequest = request) = runStep {
             model.notifySavedDecision(r)
-            runCurrent()
         }
 
-        fun resync() {
-            model.onChatChanges(ChatChanges(resync = true))
-            runCurrent()
-        }
+        fun resync() = runStep { model.onChatChanges(ChatChanges(resync = true)) }
 
         fun activateEmptyPending(): McpElicitationPayload {
             val payload = memberPayload(fields = "", required = "")
@@ -200,6 +192,8 @@ class MemberConfirmationElicitationModelTest {
         }
 
         fun runCurrent() = scope.runCurrent()
+
+        inline fun runStep(action: () -> Unit) = scope.runStep(action)
 
         fun advanceTimeBy(delayTimeMillis: Long) = scope.advanceTimeBy(delayTimeMillis)
 
@@ -620,11 +614,9 @@ class MemberConfirmationElicitationModelTest {
 
         history.value =
             historyWithInput(request.threadId, request.requestId, FollowupDelivery.Revoked)
-        readGate.complete(Unit)
-        runCurrent()
+        runStep { readGate.complete(Unit) }
 
-        history.value = ConversationUiState()
-        runCurrent()
+        runStep { history.value = ConversationUiState() }
         assertEquals(Revoked, card().entry)
     }
 
@@ -634,16 +626,13 @@ class MemberConfirmationElicitationModelTest {
         val reverifyGate = CompletableDeferred<Unit>()
         backend.onReverify = { reverifyGate.await() }
         submit(grant)
-        try {
+        completeOnExit(reverifyGate) {
             history.value =
                 historyWithInput(grant.threadId, grant.requestId, FollowupDelivery.Revoked)
-        } finally {
-            reverifyGate.complete(Unit)
         }
         runCurrent()
 
-        history.value = ConversationUiState()
-        runCurrent()
+        runStep { history.value = ConversationUiState() }
         val settled = card(grant)
         assertEquals(Revoked, settled.entry)
         assertEquals(1, backend.reverifyCount)
@@ -660,8 +649,7 @@ class MemberConfirmationElicitationModelTest {
         model.submit(spoofed)
         model.decline(spoofed)
         model.cancelRequest(spoofed)
-        model.notifySavedDecision(spoofed)
-        runCurrent()
+        runStep { model.notifySavedDecision(spoofed) }
 
         assertEquals(1, backend.reads.size)
         assertEquals(Unavailable, card(spoofed).memberConfirmation)

@@ -42,7 +42,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -87,10 +86,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -136,8 +132,8 @@ class ForYouRootApplication : TestOkouApplication() {
     }
 }
 
-internal abstract class ForYouRootFixture : MainActivityComposeFixture {
-    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
+@Config(sdk = [35], application = ForYouRootApplication::class)
+internal abstract class ForYouRootFixture : MainActivityFixture() {
     protected val application
         get() = RuntimeEnvironment.getApplication() as ForYouRootApplication
 
@@ -201,31 +197,29 @@ internal abstract class ForYouRootFixture : MainActivityComposeFixture {
             .assertDoesNotExist()
     }
 
-    protected fun SemanticsNodeInteraction.awaitStateDescription(description: String) {
+    protected fun SemanticsNodeInteraction.awaitStateDescription(description: String) =
         compose.waitUntil(10_000) {
             fetchSemanticsNodeOrNull()?.config?.getOrElse(SemanticsProperties.StateDescription) {
                 ""
             } == description
         }
-    }
 
     protected fun forYouModelOrNull(): ForYouModel? =
         ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready?.forYou
 
     protected fun forYouModel(): ForYouModel = checkNotNull(forYouModelOrNull())
 
-    protected fun awaitUnavailableSource(threadId: String) {
-        waitIdle { threadId in forYouModelOrNull()?.state?.value?.unavailableSources.orEmpty() }
+    protected fun awaitUnavailableSource(threadId: String) = waitIdle {
+        threadId in forYouModelOrNull()?.state?.value?.unavailableSources.orEmpty()
     }
 
-    protected fun waitUntilMainIdle(idleMillis: Long = 0, condition: () -> Boolean) {
+    protected fun waitUntilMainIdle(idleMillis: Long = 0, condition: () -> Boolean) =
         compose.waitUntil(10_000) {
             val mainLooper = shadowOf(Looper.getMainLooper())
             if (idleMillis > 0) mainLooper.idleFor(idleMillis, TimeUnit.MILLISECONDS)
             else mainLooper.idle()
             condition()
         }
-    }
 
     protected fun JsonObject.string(key: String) = getValue(key).jsonPrimitive.content
 
@@ -233,8 +227,7 @@ internal abstract class ForYouRootFixture : MainActivityComposeFixture {
         getValue("userMessage").jsonObject.getValue("parts").jsonArray.map { it.jsonObject }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     private val notesAttachment
@@ -766,8 +759,6 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(application = ForYouRootApplication::class, sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ForYouRootTest : ForYouRootFixture() {
     @Test
@@ -1029,7 +1020,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
             }
         }
         val source = text(str(R.string.for_you_source), substring = true)
-        try {
+        completeOnExit(releaseEarlierLookup) {
             openFeed()
             waitUntilMainIdle { earlierLookup.isCompleted }
             feed.missingSource = true
@@ -1040,8 +1031,6 @@ internal class ForYouRootTest : ForYouRootFixture() {
                 source,
                 text("Continue in the original chat"),
             )
-        } finally {
-            releaseEarlierLookup.complete(Unit)
         }
 
         val earlierJob = runBlocking { earlierLookup.await() }
@@ -1114,21 +1103,18 @@ internal class ForYouRootTest : ForYouRootFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h470dp")
-    fun theDirectionEditorStaysVisibleWhenTheImeFillsAShortWindow() {
+    fun theDirectionEditorStaysVisibleWhenTheImeFillsAShortWindow() =
         assertDirectionEditorAvoidsTallIme()
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h490dp")
-    fun theDirectionEditorStaysVisibleWhenTheImeLeavesLittleSpaceInARegularWindow() {
+    fun theDirectionEditorStaysVisibleWhenTheImeLeavesLittleSpaceInARegularWindow() =
         assertDirectionEditorAvoidsTallIme(withAttachment = true)
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w920dp-h490dp")
-    fun theDirectionEditorReclaimsTheDetailToolbarSpaceInATwoPaneWindow() {
+    fun theDirectionEditorReclaimsTheDetailToolbarSpaceInATwoPaneWindow() =
         assertDirectionEditorAvoidsTallIme(keepListPane = true)
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h470dp")

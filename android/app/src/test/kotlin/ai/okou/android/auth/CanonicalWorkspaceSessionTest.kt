@@ -4,6 +4,7 @@ import ai.okou.android.TEST_APP_VERSION
 import ai.okou.android.TEST_PREFERENCES
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.expectFailure
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesUpdate
@@ -115,9 +116,7 @@ class CanonicalWorkspaceSessionTest {
             """{"id":"org-b","name":"Other","tier":"pro","role":"member","computerLimit":5}""",
         )
         owner().use {
-            assertTrue(
-                runCatching { it.organization() }.exceptionOrNull() is ApiFailure.Unauthenticated,
-            )
+            expectFailure<ApiFailure.Unauthenticated> { it.organization() }
         }
         assertEquals("/api/org", server.requireRequest().path)
         enqueueBody("""{"id":"org-a","name":"A","tier":"pro","role":"member","computerLimit":5}""")
@@ -129,9 +128,7 @@ class CanonicalWorkspaceSessionTest {
         enqueueBody("""{"id":"org-a","name":"A","tier":"pro","role":"member","computerLimit":5}""")
         assertEquals("org-a", session.organization().id)
         session.close()
-        assertTrue(
-            runCatching { session.organization() }.exceptionOrNull() is IllegalStateException,
-        )
+        expectFailure<IllegalStateException> { session.organization() }
         assertEquals(1, server.requestCount)
     }
 
@@ -139,7 +136,7 @@ class CanonicalWorkspaceSessionTest {
     fun incompleteInitializationNeverGrantsReadyPreferences() = sessionTest {
         enqueuePreferences(memoryInitialized = false)
         enqueuePreferences(memoryInitialized = false)
-        assertTrue(runCatching { it.preferences() }.exceptionOrNull() is IllegalStateException)
+        expectFailure<IllegalStateException> { it.preferences() }
     }
 
     @Test

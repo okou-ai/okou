@@ -1,9 +1,9 @@
 package ai.okou.android.web
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.BuildConfig
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouThemeMode
 import ai.okou.android.TestOkouApplication
@@ -13,13 +13,9 @@ import ai.okou.android.chat.ConversationActionCardStores
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.browserSessionWire
-import ai.okou.android.desc
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
 import ai.okou.android.setOkouContent
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitAny
 import ai.okou.android.withViewModelStore
 import android.content.Context
 import android.content.Intent
@@ -39,7 +35,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -56,7 +51,6 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -81,19 +75,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
-internal class AuthenticatedWebScreenTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
 
     private val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val policy =

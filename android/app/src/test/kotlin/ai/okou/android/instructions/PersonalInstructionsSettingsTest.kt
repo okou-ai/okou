@@ -2,19 +2,16 @@ package ai.okou.android.instructions
 
 import ai.okou.android.InstructionsApiFixture
 import ai.okou.android.MainActivity
-import ai.okou.android.MainActivityComposeFixture
+import ai.okou.android.MainActivityFixture
 import ai.okou.android.OkouTypography
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.TestRealtimeService
-import ai.okou.android.advance
 import ai.okou.android.assertMissing
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.bounds
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.node
 import ai.okou.android.openChatListSettings
 import ai.okou.android.recreate
 import ai.okou.android.releaseLatches
@@ -23,11 +20,7 @@ import ai.okou.android.runWithCleanups
 import ai.okou.android.selectionRange
 import ai.okou.android.sessionModel
 import ai.okou.android.str
-import ai.okou.android.tag
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
-import ai.okou.android.waitDesc
-import ai.okou.android.waitIdle
 import ai.okou.android.withLargeText
 import ai.okou.android.withQualifiers
 import android.content.Intent
@@ -43,7 +36,6 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -67,10 +59,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -89,10 +78,8 @@ class InstructionsApplication : TestOkouApplication() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = InstructionsApplication::class)
-internal class PersonalInstructionsSettingsTest : MainActivityComposeFixture {
-    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
+internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
     private var editorJob: Job? = null
 
     @Test

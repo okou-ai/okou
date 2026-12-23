@@ -269,7 +269,7 @@ class LocalActivityDatesTest {
         }
     }
 
-    private fun waitForSubstrings(vararg needles: String) {
+    private fun waitForSubstrings(vararg needles: String) =
         compose.waitUntil(3_000) {
             runCatching {
                     needles.forEach { compose.onNodeWithText(it, substring = true).assertExists() }
@@ -277,7 +277,6 @@ class LocalActivityDatesTest {
                 }
                 .getOrDefault(false)
         }
-    }
 
     private fun millis(iso: String) = Instant.parse(iso).toEpochMilli()
 

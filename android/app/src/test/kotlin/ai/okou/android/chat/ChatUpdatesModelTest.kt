@@ -2,7 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.TestRealtimeService
+import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.runStep
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -23,8 +25,7 @@ class ChatUpdatesModelTest {
         val external = TestRealtimeService()
         var reads = 0
         val owner = ChatUpdatesModel(external, backgroundScope, { true }, { throw it }) { reads++ }
-        owner.foreground(true)
-        runCurrent()
+        runStep { owner.foreground(true) }
         val initial = reads
         repeat(100) { external.invalidate() }
         external.snapshot.value = external.snapshot.value.copy(phase = RealtimePhase.Unavailable)
@@ -42,8 +43,7 @@ class ChatUpdatesModelTest {
         assertEquals(RealtimePhase.Connected, owner.phase.value)
         assertEquals(disconnected + 1, reads)
         assertEquals(1, external.opened.get())
-        owner.close()
-        runCurrent()
+        runStep { owner.close() }
         assertEquals(external.opened.get(), external.closed.get())
     }
 
@@ -69,25 +69,21 @@ class ChatUpdatesModelTest {
                 }
             }
         val owner = ChatUpdatesModel(service, backgroundScope, { active }, { throw it }) { reads++ }
-        owner.foreground(true)
-        runCurrent()
+        runStep { owner.foreground(true) }
         owner.foreground(false)
         owner.foreground(true)
-        owner.foreground(true)
-        runCurrent()
+        runStep { owner.foreground(true) }
         assertEquals(1, observers.size)
         val old = observers.single()
         old(RealtimeSnapshot(RealtimePhase.Unavailable, 99, IOException("late")))
         assertEquals(RealtimePhase.Connecting, owner.phase.value)
-        cleanup.complete(Unit)
-        runCurrent()
+        runStep { cleanup.complete(Unit) }
         assertEquals(2, observers.size)
         val reconnected =
             RealtimeSnapshot(RealtimePhase.Connected, 1, changes = ChatChanges(list = true))
         val afterRestart = reads
         old(reconnected)
-        observers.last()(reconnected)
-        runCurrent()
+        runStep { observers.last()(reconnected) }
         assertEquals(afterRestart + 1, reads)
         assertEquals(RealtimePhase.Connected, owner.phase.value)
         val before = reads
@@ -120,8 +116,7 @@ class ChatUpdatesModelTest {
             ) {
                 reads++
             }
-        owner.foreground(true)
-        runCurrent()
+        runStep { owner.foreground(true) }
         assertEquals(1, reads)
         assertEquals(RealtimePhase.Unavailable, owner.phase.value)
         assertTrue(errors.single() is ApiFailure.Unauthenticated)
@@ -159,49 +154,25 @@ class ChatUpdatesModelTest {
                 }
             }
         val owner = ChatUpdatesModel(service, backgroundScope, { true }, errors::add) { reads++ }
-        owner.foreground(true)
-        runCurrent()
+        runStep { owner.foreground(true) }
         assertEquals(1, closed)
         assertEquals(RealtimePhase.Unavailable, owner.phase.value)
-        advanceTimeBy(4_999)
-        runCurrent()
+        advanceAndRun(4_999)
         assertEquals(1, opened)
         assertEquals(1, reads)
-        advanceTimeBy(1)
-        runCurrent()
+        advanceAndRun(1)
         assertEquals(2, opened)
         assertEquals(2, reads)
         assertEquals(RealtimePhase.Connected, owner.phase.value)
 
-        nextFailure.complete(Unit)
-        runCurrent()
+        runStep { nextFailure.complete(Unit) }
         assertEquals(2, errors.size)
         owner.foreground(false)
-        advanceTimeBy(48_000)
-        runCurrent()
+        advanceAndRun(48_000)
         assertEquals(2, opened)
         assertEquals(2, closed)
         assertEquals(RealtimePhase.Stopped, owner.phase.value)
         owner.close()
-    }
-
-    @Test
-    fun onlyCanonicalChatTopicsInvalidateConfirmedReads() {
-        assertEquals(ChatChanges(list = true), chatChanges("threadListChanged"))
-        assertEquals(ChatChanges(indicators = true), chatChanges("chatIndicatorsChanged"))
-        assertEquals(ChatChanges(readCursor = true), chatChanges("chatThreadReadCursorUpdated"))
-        val thread = "11111111-1111-4111-8111-111111111111"
-        assertEquals(
-            ChatChanges(messageThreads = setOf(thread)),
-            chatChanges("chatThreadMessageCreated:$thread"),
-        )
-        assertEquals(
-            ChatChanges(detailThreads = setOf(thread)),
-            chatChanges("chatThreadDetailChanged:$thread"),
-        )
-        assertNull(chatChanges("chatThreadMessageCreated:not-a-thread"))
-        assertNull(chatChanges("connector:changed"))
-        assertNull(chatChanges(null))
     }
 
     @Test
@@ -223,18 +194,15 @@ class ChatUpdatesModelTest {
                 }
             },
         ) { visit ->
-            visit.showRunActivity("run-a")
-            runCurrent()
+            runStep { visit.showRunActivity("run-a") }
             assertEquals(RunActivityText("run-a", "Activity from run-a"), visit.activityText.value)
             visit.showRunActivity("run-a")
             advanceTimeBy(14_999)
             assertEquals(listOf(CHAT_PERSONAL to "run-a"), requests)
-            advanceTimeBy(1)
-            runCurrent()
+            advanceAndRun(1)
             assertEquals(2, requests.size)
 
-            visit.showRunActivity("run-b")
-            runCurrent()
+            runStep { visit.showRunActivity("run-b") }
             assertTrue(firstRunCancelled)
             firstRunRefresh.complete("Old run")
             assertEquals(RunActivityText("run-b", "Activity from run-b"), visit.activityText.value)
@@ -257,10 +225,8 @@ class ChatUpdatesModelTest {
                 else ConversationFollowup("Next after $userEventId", ConversationFollowupKind.Talk)
             },
         ) { visit ->
-            visit.showFollowup("input-a")
-            runCurrent()
-            visit.showFollowup("input-b")
-            runCurrent()
+            runStep { visit.showFollowup("input-a") }
+            runStep { visit.showFollowup("input-b") }
             firstKey.complete(ConversationFollowup("Older key", ConversationFollowupKind.Talk))
             runCurrent()
             val current =
@@ -272,8 +238,7 @@ class ChatUpdatesModelTest {
 
             // A new message clears the key without discarding the resolved suggestion.
             visit.showFollowup(null)
-            visit.showFollowup("input-b")
-            runCurrent()
+            runStep { visit.showFollowup("input-b") }
             assertEquals(current, visit.followup.value)
             assertEquals(listOf("input-a", "input-b"), requests)
         }

@@ -4,6 +4,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.httpError
+import ai.okou.android.completeOnExit
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -158,7 +160,7 @@ class MailDraftModelTest {
             withMailScope {
                 activate(firstMailId)
                 val reviewed = fixture[firstMailId]
-                fixture.onSend = { throw httpFailure(400, code) }
+                fixture.onSend = { throw httpError(400, code) }
                 idle { model.send(firstMailId, reviewed) }
                 assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
                 assertEquals(listOf(firstMailId), fixture.sends)
@@ -173,7 +175,7 @@ class MailDraftModelTest {
     @Test
     fun aRateLimitedPreflightWaitsForFreshDemandWithoutSubmittingTheWrite() = mailTest {
         activate(firstMailId)
-        fixture.readFailure = httpFailure(409, "MAIL_RATE_LIMITED", retryAfter = 30)
+        fixture.readFailure = httpError(409, "MAIL_RATE_LIMITED", retryAfter = 30)
         sendCurrent(firstMailId)
         assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
         assertTrue(fixture.sends.isEmpty())
@@ -254,7 +256,7 @@ class MailDraftModelTest {
         val reviewed = outlookDraft()
         fixture[firstMailId] = reviewed
         activate(firstMailId)
-        fixture.beforeDelete = { fixture.readFailure = httpFailure(403) }
+        fixture.beforeDelete = { fixture.readFailure = httpError(403) }
         idle { model.delete(firstMailId, reviewed) }
         assertEquals(MailError.DeleteUnconfirmed, errorOf(firstMailId))
         assertEquals(listOf(firstMailId, firstMailId, firstMailId), fixture.reads)
@@ -318,7 +320,7 @@ class MailDraftModelTest {
         val reviewed = fixture[firstMailId]
         fixture.onSend = {
             fixture[firstMailId] = it.asReconnect()
-            throw httpFailure(409, message = "Reconnect Gmail before continuing")
+            throw httpError(409, message = "Reconnect Gmail before continuing")
         }
         idle { model.send(firstMailId, reviewed) }
         assertReconnect(firstMailId, noError = true)
@@ -334,7 +336,7 @@ class MailDraftModelTest {
     @Test
     fun preflightReadFailureReportsUnavailableWithoutDuplicateRead() = mailTest {
         activate(firstMailId)
-        fixture.readFailure = httpFailure(404)
+        fixture.readFailure = httpError(404)
         sendCurrent(firstMailId)
         val entry = entryOf(firstMailId)
         assertTrue(entry.unavailable)
@@ -355,7 +357,7 @@ class MailDraftModelTest {
         // A 400 rejection keeps its error while the draft is unchanged, then clears on edit.
         activate(secondMailId)
         val second = fixture[secondMailId]
-        fixture.onSend = { throw httpFailure(400, message = "Invalid recipient") }
+        fixture.onSend = { throw httpError(400, message = "Invalid recipient") }
         idle { model.send(secondMailId, second) }
         assertEquals(MailError.WriteRejected, errorOf(secondMailId))
         fixture[secondMailId] = second.copy(to = listOf("fixed@example.com"))
@@ -517,7 +519,7 @@ class MailDraftBounceModelTest {
         assertFalse(firstMailId in model.checking.value)
         assertEquals(3, fixture.reads.size)
         // Failure clears checking cleanly.
-        fixture.readFailure = httpFailure(500)
+        fixture.readFailure = httpError(500)
         val failureGate = fixture.holdRead()
         step { model.checkStatus(firstMailId) }
         assertTrue(firstMailId in model.checking.value)
@@ -615,17 +617,17 @@ class MailDraftBulkModelTest {
         activateWithBatch(firstMailId, secondMailId)
         // HTTP 429 MAIL_RATE_LIMITED keeps draft selected with no reload storm.
         assertNoReads {
-            fixture.onSendBatch = { throw httpFailure(429, "MAIL_RATE_LIMITED", retryAfter = 30) }
+            fixture.onSendBatch = { throw httpError(429, "MAIL_RATE_LIMITED", retryAfter = 30) }
             sendBatch(firstMailId)
                 .assertFields(notStarted = 1, rateLimited = true, clearedIds = emptySet())
         }
         // HTTP 400 definitively rejected clears unconfirmed write and reports failed.
-        fixture.onSendBatch = { throw httpFailure(400) }
+        fixture.onSendBatch = { throw httpError(400) }
         sendBatch(firstMailId).assertFields(failed = 1)
         assertEquals(MailError.WriteRejected, errorOf(firstMailId))
         assertTrue(entryOf(firstMailId).canSend)
         // HTTP 502 ambiguous leaves PendingWrite.Send + SendUnconfirmed and clears selection.
-        fixture.onSendBatch = { throw httpFailure(502) }
+        fixture.onSendBatch = { throw httpError(502) }
         sendBatch(secondMailId)
             .assertFields(awaitingConfirmation = 1, clearedIds = setOf(secondMailId))
         assertSendLocked(secondMailId)
@@ -648,7 +650,7 @@ class MailDraftBulkModelTest {
                 else -> draft.copy(status = Status.DELETED, detailAvailable = false)
             }
         }
-        fixture.failReadbackAfterDelete(fourthMailId, httpFailure(502))
+        fixture.failReadbackAfterDelete(fourthMailId, httpError(502))
         discardBatch(*allIds)
             .assertFields(
                 discarded = 2,
@@ -668,7 +670,7 @@ class MailDraftBulkModelTest {
         activateWithBatch(firstMailId, secondMailId)
         // Rate limit on draft 1 stops before draft 2 without GET/batch reload storm.
         assertNoReads {
-            fixture.deleteFailure = { httpFailure(409, "MAIL_RATE_LIMITED", retryAfter = 30) }
+            fixture.deleteFailure = { httpError(409, "MAIL_RATE_LIMITED", retryAfter = 30) }
             discardBatch(firstMailId, secondMailId)
                 .assertFields(notStarted = 2, rateLimited = true, clearedIds = emptySet())
             assertEquals(listOf(firstMailId), fixture.deletes)
@@ -737,7 +739,7 @@ class MailDraftBulkModelTest {
         }
         fixture.failReadbackAfterDelete(
             secondMailId,
-            httpFailure(429, "MAIL_RATE_LIMITED", retryAfter = 30),
+            httpError(429, "MAIL_RATE_LIMITED", retryAfter = 30),
         )
         val batchBefore = fixture.batchReads.size
         discardBatch(*allIds)
@@ -797,7 +799,7 @@ class MailDraftBulkModelTest {
             // 3. HTTP 403 on bulk send avoids per-draft and batch 403 reload storms without
             // reporting a workspace session sign-out.
             assertNoReads {
-                fixture.onSendBatch = { throw httpFailure(403) }
+                fixture.onSendBatch = { throw httpError(403) }
                 sendBatch(firstMailId).assertFields(failed = 1)
                 assertEquals(MailError.WriteRejected, errorOf(firstMailId))
                 assertTrue(fixture.sessionFailures.isEmpty())
@@ -810,7 +812,7 @@ class MailDraftBulkModelTest {
             model.refresh(thirdMailId)
             advanceUntilIdle()
             assertNoReads {
-                fixture.onSendBatch = { throw httpFailure(429, retryAfter = 15) }
+                fixture.onSendBatch = { throw httpError(429, retryAfter = 15) }
                 sendBatch(secondMailId, thirdMailId)
                     .assertFields(notStarted = 2, rateLimited = true, clearedIds = emptySet())
                 assertEquals(MailError.RateLimited, errorOf(secondMailId))
@@ -857,7 +859,7 @@ class MailDraftBulkModelTest {
     ) = mailTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
-        try {
+        completeOnExit(release) {
             setup {
                 started.complete(Unit)
                 release.await()
@@ -885,8 +887,6 @@ class MailDraftBulkModelTest {
                 assertEquals(false, model.batchReviews.value[mailBatchId]?.checkingGmailReview)
             }
             assertNull(model.batchReviews.value[mailBatchId]?.confirmation)
-        } finally {
-            release.complete(Unit)
         }
     }
 
@@ -926,8 +926,8 @@ class MailDraftBulkModelTest {
         for (failure in
             listOf(
                 ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")),
-                httpFailure(401),
-                httpFailure(403),
+                httpError(401),
+                httpError(403),
             )) {
             val deletesBefore = fixture.deletes.size
             val sessionsBefore = fixture.sessionFailures.size
@@ -1149,13 +1149,6 @@ private fun BatchResult.assertFields(
     if (rateLimited != null) assertEquals("rateLimited", rateLimited, this.rateLimited)
     if (clearedIds != null) assertEquals("clearedIds", clearedIds, this.clearedIds)
 }
-
-internal fun httpFailure(
-    status: Int,
-    code: String? = null,
-    message: String? = null,
-    retryAfter: Long? = null,
-) = ApiFailure.Http(status, code, message, retryAfter)
 
 private fun lostResponse() = ApiFailure.Network(IOException("Lost response"))
 

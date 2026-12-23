@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
 import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -60,8 +62,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         fun cancelOffscreen(card: RemoteDeviceRequest) {
             model.activate(card)
             model.cancel(card)
-            model.deactivate(card)
-            runCurrent()
+            runStep { model.deactivate(card) }
         }
         val cards = (1..65).map { inFlight.copy(actionId = "card-$it") }
         cards.take(64).forEach(::cancelOffscreen)
@@ -72,8 +73,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         assertNull(fixture.entry(cards[1]))
         assertEquals(ApprovalState.Submitting, fixture.entry(inFlight)?.approval)
 
-        holdGrant.complete(Unit)
-        runCurrent()
+        runStep { holdGrant.complete(Unit) }
         assertNull(fixture.entry(inFlight))
         assertEquals(64, model.state.value.entries.size)
     }
@@ -87,8 +87,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             fixture.allow(request, request)
             assertEquals(Status.Approving, fixture.status(request))
             fixture.model.cancel(request)
-            holdGrant.complete(Unit)
-            runCurrent()
+            runStep { holdGrant.complete(Unit) }
 
             assertAllowedAndSent(fixture, request)
             assertEquals(listOf(request.threadId to request.deviceId), fixture.grants)
@@ -101,14 +100,12 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
 
             fixture.recordHistory(request.threadId, request.actionId)
             val reopened = fixture.newOwner()
-            reopened.activate(request)
-            runCurrent()
+            runStep { reopened.activate(request) }
             assertEquals(
                 FollowupState.Sent,
                 reopened.currentState(request, fixture.clock.now()).followup,
             )
-            reopened.allow(request)
-            runCurrent()
+            runStep { reopened.allow(request) }
             assertEquals(1, fixture.grants.size)
             assertEquals(1, fixture.sends.size)
         }
@@ -255,8 +252,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
     fun directoryInvalidationDuringAReadFetchesTheNewDirectoryAndNoReadOccursBeforeUse() =
         runFixture { fixture ->
             val firstRead = CompletableDeferred<RemoteDeviceDirectorySnapshot>()
-            fixture.readDirectory = { firstRead.await() }
-            runCurrent()
+            runStep { fixture.readDirectory = { firstRead.await() } }
             fixture.emitDirectoryChange()
             assertEquals(0, fixture.directoryReads)
 
@@ -265,8 +261,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             assertEquals(1, fixture.directoryReads)
             fixture.emitDirectoryChange()
             fixture.setDirectory("Renamed desktop")
-            firstRead.complete(fixture.directory("Desktop"))
-            runCurrent()
+            runStep { firstRead.complete(fixture.directory("Desktop")) }
 
             assertEquals(2, fixture.directoryReads)
             assertEquals("Renamed desktop", fixture.deviceName())
@@ -316,12 +311,10 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         val oldDirectory = CompletableDeferred<RemoteDeviceDirectorySnapshot>()
         fixture.readDirectory = { oldDirectory.await() }
         fixture.emitDirectoryChange()
-        approve.complete(Unit)
-        runCurrent()
+        runStep { approve.complete(Unit) }
         assertEquals(Status.Allowed, fixture.status(noFollowup))
 
-        oldDirectory.complete(fixture.directory("Desktop"))
-        runCurrent()
+        runStep { oldDirectory.complete(fixture.directory("Desktop")) }
         assertEquals(Status.Allowed, fixture.status(noFollowup))
         assertEquals(2, fixture.directoryReads)
 
@@ -574,8 +567,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         fixture.allow(request)
         assertEquals(request.actionId, fixture.sends.single().clientEventId)
         fixture.recordHistory(delivery = FollowupDelivery.Revoked)
-        response.complete(Unit)
-        runCurrent()
+        runStep { response.complete(Unit) }
         assertEquals(FollowupState.Revoked, fixture.followup(request))
         assertEquals(FollowupState.Revoked, fixture.entry(request)?.followup)
         assertTrue(fixture.refreshedChats.isEmpty())
@@ -660,8 +652,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         fixture.activate(approvalCard)
         fixture.allow(approvalCard)
         fixture.model.deactivate(approvalCard)
-        holdGrant.complete(Unit)
-        runCurrent()
+        runStep { holdGrant.complete(Unit) }
 
         fixture.activate(approvalCard)
         assertEquals(Status.ApprovalFailed, fixture.status(approvalCard))
@@ -677,8 +668,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         fixture.activate(followupCard)
         fixture.allow(followupCard)
         fixture.model.deactivate(followupCard)
-        holdSend.complete(Unit)
-        runCurrent()
+        runStep { holdSend.complete(Unit) }
 
         repeat(2) { pass ->
             if (pass > 0) fixture.model.deactivate(followupCard)
@@ -701,7 +691,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     fun initialDirectoryFailureHidesCancelUntilDirectoryLoads() = runFixture { fixture ->
         var failDirectory = true
         fixture.readDirectory = {
-            if (failDirectory) throw httpError(503, retryAfterSeconds = 0)
+            if (failDirectory) throw httpError(503, retryAfter = 0)
             fixture.directory("Desktop", granted = false)
         }
         fun assertFlags(
@@ -748,7 +738,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
                     firstStarted.complete(Unit)
                     withContext(NonCancellable) {
                         releaseFirst.await()
-                        throw httpError(503, retryAfterSeconds = 0)
+                        throw httpError(503, retryAfter = 0)
                     }
                 }
                 else -> {
@@ -766,8 +756,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         firstStarted.await()
         assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
 
-        fixture.model.deactivate(request)
-        runCurrent()
+        runStep { fixture.model.deactivate(request) }
         assertEquals(DirectoryStatus.Initial, fixture.directoryStatus)
 
         // Reactivate to start refresh #3, then let cancelled refresh #2 throw ApiFailure.
@@ -775,12 +764,10 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         secondStarted.await()
         assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
 
-        releaseFirst.complete(Unit)
-        runCurrent()
+        runStep { releaseFirst.complete(Unit) }
         assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
 
-        releaseSecond.complete(Unit)
-        runCurrent()
+        runStep { releaseSecond.complete(Unit) }
         assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
         assertEquals("Desktop Fresh", fixture.state(request).deviceName)
     }
@@ -801,7 +788,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         var failRead = true
         val original = fixture.readDirectory
         fixture.readDirectory = {
-            if (failRead) throw httpError(503, retryAfterSeconds = 0)
+            if (failRead) throw httpError(503, retryAfter = 0)
             original()
         }
         fixture.emitDirectoryChange()
@@ -946,16 +933,14 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
                     listOf(RemoteDeviceService.EXEC),
                 )
             fixture.readDirectory = {
-                RemoteDeviceDirectorySnapshot(
-                    listOf(
-                        entry(request.deviceId, "Alpha Mac", firstAction, listOf("1h"), true),
-                        entry(
-                            secondDeviceId,
-                            "Beta Mac",
-                            RemoteWireAction.ASK,
-                            listOf("24h"),
-                            true,
-                        ),
+                directorySnapshot(
+                    entry(request.deviceId, "Alpha Mac", firstAction, listOf("1h"), true),
+                    entry(
+                        secondDeviceId,
+                        "Beta Mac",
+                        RemoteWireAction.ASK,
+                        listOf("24h"),
+                        true,
                     ),
                 )
             }
@@ -982,9 +967,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
             // and Allowed when already granted.
             val single = serviceRequest(RemoteDeviceService.EXEC)
             fixture.readDirectory = {
-                RemoteDeviceDirectorySnapshot(
-                    listOf(entry(request.deviceId, "Alpha Mac", firstAction, emptyList())),
-                )
+                directorySnapshot(entry(request.deviceId, "Alpha Mac", firstAction, emptyList()))
             }
             fixture.emitDirectoryChange()
             fixture.activate(single)
@@ -999,6 +982,11 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal abstract class RemoteDeviceActionFixture {
+    protected inline fun TestScope.runStep(action: () -> Unit) {
+        action()
+        runCurrent()
+    }
+
     protected val request =
         RemoteDeviceRequest(
             "01a24a49-3810-796a-a869-67ff8a19c3ee",
@@ -1167,17 +1155,15 @@ internal abstract class RemoteDeviceActionFixture {
             resourcePolicy: RemoteDeviceResourcePolicy? = null,
             unifiedAccess: Boolean? = null,
         ) =
-            RemoteDeviceDirectorySnapshot(
-                listOf(
-                    RemoteDeviceDirectoryEntry(
-                        request.deviceId,
-                        name,
-                        granted,
-                        expiry?.toString(),
-                        services = services,
-                        resourcePolicy = resourcePolicy,
-                        unifiedAccess = unifiedAccess,
-                    ),
+            directorySnapshot(
+                RemoteDeviceDirectoryEntry(
+                    request.deviceId,
+                    name,
+                    granted,
+                    expiry?.toString(),
+                    services = services,
+                    resourcePolicy = resourcePolicy,
+                    unifiedAccess = unifiedAccess,
                 ),
             )
 
@@ -1332,9 +1318,6 @@ internal abstract class RemoteDeviceActionFixture {
         assertTrue(label, fixture.sends.isEmpty())
     }
 
-    protected fun httpError(code: Int, message: String? = null, retryAfterSeconds: Long? = null) =
-        ApiFailure.Http(code, null, message, retryAfterSeconds)
-
     protected fun networkError(message: String = "offline") =
         ApiFailure.Network(IOException(message))
 
@@ -1352,3 +1335,6 @@ internal abstract class RemoteDeviceActionFixture {
         }
     }
 }
+
+internal fun directorySnapshot(vararg devices: RemoteDeviceDirectoryEntry) =
+    RemoteDeviceDirectorySnapshot(devices.asList())

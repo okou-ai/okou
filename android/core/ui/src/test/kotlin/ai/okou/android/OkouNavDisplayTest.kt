@@ -170,7 +170,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
     }
 
     @Test
-    fun imeVisibilitySuppressesPredictiveDragWhileDeliveringBackOnCommit() {
+    fun imeVisibilitySuppressesPredictiveDragWhileDeliveringBackOnCommit() =
         assertPredictiveDragSuppressedAndCommits {
             compose.runOnIdle {
                 val ime = WindowInsets.Type.ime()
@@ -182,7 +182,6 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                 )
             }
         }
-    }
 
     @Test
     fun reducedMotionSuppressesPredictiveDragWhileDeliveringBackOnCommit() {

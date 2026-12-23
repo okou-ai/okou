@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
@@ -39,8 +40,6 @@ import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -116,7 +115,6 @@ class ScopedSettingsColdStartEntryApplication : FreshWorkspaceAccessApplication(
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
@@ -200,8 +198,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
                 shadowOf(Looper.getMainLooper()).idle()
                 advanceFrame()
             }
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitMainIdle {
                 instructionsApp.instructionsRequested.isCompleted
             }
             advanceFrame()
@@ -311,9 +308,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         text(title).performScrollTo().performClick()
         authorizeWorkspace()
         compose.runOnIdle {
-            app.preferencesResponse.completeExceptionally(
-                ApiFailure.Http(400, "BAD_REQUEST", null, null),
-            )
+            app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST"))
         }
         val failure = str(UiR.string.chat_list_first_load_failed)
         waitExists(hasText(failure))
@@ -426,11 +421,9 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     }
 
     private fun failAccessCheck(
-        error: Throwable = ApiFailure.Http(400, "BAD_REQUEST", null, null),
-    ) {
-        compose.runOnIdle {
-            val _ = app.authorizationResponse.completeExceptionally(error)
-        }
+        error: Throwable = httpError(400, "BAD_REQUEST"),
+    ): Unit = compose.runOnIdle {
+        val _ = app.authorizationResponse.completeExceptionally(error)
     }
 
     private fun authorizeWorkspace() {

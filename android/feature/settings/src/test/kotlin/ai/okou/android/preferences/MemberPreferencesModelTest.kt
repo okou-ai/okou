@@ -5,6 +5,7 @@ package ai.okou.android.preferences
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouThemeMode
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -37,9 +38,6 @@ private fun testPreferences() =
         theme = MemberTheme.SYSTEM,
         colorTheme = MemberColorTheme.DEFAULT,
     )
-
-private fun httpError(code: Int, errorCode: String? = null, retryAfterSeconds: Long? = null) =
-    ApiFailure.Http(code, errorCode, null, retryAfterSeconds)
 
 private fun badRequestError() = httpError(400, "BAD_REQUEST")
 
@@ -172,6 +170,11 @@ private class PreferencesEnv(
 
     fun advanceTimeBy(ms: Long) = scope.advanceTimeBy(ms)
 
+    inline fun runStep(action: () -> Unit) {
+        action()
+        runCurrent()
+    }
+
     fun runCurrent() = scope.runCurrent()
 
     fun advance(ms: Long) {
@@ -290,7 +293,7 @@ class MemberPreferencesModelTest {
     fun preferenceRefreshKeepsConfirmedDataThroughTwoRetries() = check {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val confirmed = state.confirmed
-        api.load = { throw httpError(503, retryAfterSeconds = if (api.reads == 1) 0L else null) }
+        api.load = { throw httpError(503, retryAfter = if (api.reads == 1) 0L else null) }
         val started = currentTime
         refresh()
         assertReadTimes(started, started)
@@ -424,8 +427,7 @@ class MemberPreferencesModelTest {
     @Test
     fun ambiguousAppearanceSaveKeepsTheLocalValueAndOnlySavesTheNextEdit() = check {
         api.write = { throw ApiFailure.IncompatibleResponse() }
-        model.selectColorTheme(MemberColorTheme.BERRY_BLUSH)
-        runCurrent()
+        runStep { model.selectColorTheme(MemberColorTheme.BERRY_BLUSH) }
         assertStatus(PreferenceStatus.Ready)
         assertEquals(MemberColorTheme.BERRY_BLUSH, state.localSnapshot.colorTheme)
         assertEquals(MemberColorTheme.DEFAULT, state.confirmed.colorTheme)
@@ -517,7 +519,7 @@ class MemberPreferencesModelTest {
         triggerTimezoneConflict("Asia/Tokyo")
         val throttle =
             api.holdWrite({ it.timezone != null }) {
-                throw httpError(429, retryAfterSeconds = 10)
+                throw httpError(429, retryAfter = 10)
             }
         pickTimezone(state.timezone)
         model.selectTheme(MemberTheme.DARK)
@@ -579,7 +581,7 @@ class MemberPreferencesModelTest {
     @Test
     fun throttledLocaleSaveHonorsRetryAfterThenRollsBack() = check {
         val confirmed = state.locale
-        api.write = { throw httpError(429, retryAfterSeconds = 2L) }
+        api.write = { throw httpError(429, retryAfter = 2L) }
         model.selectLocale(MemberLocale.JA_JP)
         advance(3_999)
         assertEquals(MemberLocale.JA_JP, state.locale)
@@ -596,7 +598,7 @@ class MemberPreferencesModelTest {
     @Test
     fun anIndependentEditKeepsTheServerDelayForAStillPendingThrottledField() = check {
         api.write = { update ->
-            if (api.writeTimes.size == 1) throw httpError(429, retryAfterSeconds = 10)
+            if (api.writeTimes.size == 1) throw httpError(429, retryAfter = 10)
             api.persist(update)
         }
         pickLocale(MemberLocale.JA_JP)
@@ -619,7 +621,7 @@ class MemberPreferencesModelTest {
         val secondWrite = CompletableDeferred<Unit>()
         api.write = {
             if (api.writeTimes.size == 2) secondWrite.await()
-            throw httpError(429, retryAfterSeconds = 2L)
+            throw httpError(429, retryAfter = 2L)
         }
         val confirmed = state.locale
         model.selectLocale(MemberLocale.JA_JP)
@@ -645,8 +647,7 @@ class MemberPreferencesModelTest {
             assertEquals(MemberTheme.DARK, state.confirmed.theme)
 
             api.write = { throw badRequestError() }
-            model.selectTheme(MemberTheme.LIGHT)
-            runCurrent()
+            runStep { model.selectTheme(MemberTheme.LIGHT) }
             assertStatus(PreferenceStatus.Ready)
             assertEquals(MemberTheme.LIGHT, state.localSnapshot.theme)
             assertEquals(MemberTheme.DARK, state.confirmed.theme)
@@ -742,16 +743,14 @@ class MemberPreferencesRefreshTest {
         model.foreground(false)
         advanceTimeBy(10_001)
         assertTrue(api.readTimes.isEmpty())
-        model.foreground(true)
-        runCurrent()
+        runStep { model.foreground(true) }
         assertReadTimes(610_000L)
 
         model.showSettings(true)
         advanceTimeBy(600_000)
         model.showSettings(true)
         model.foreground(false)
-        model.foreground(true)
-        runCurrent()
+        runStep { model.foreground(true) }
         assertReadTimes(610_000L)
         closeSettings()
         assertReadTimes(610_000L, 1_210_000L)
@@ -786,7 +785,7 @@ class MemberPreferencesRefreshTest {
 
     @Test
     fun settingsEntryCancelsTheRetryWaitAndRetirementStopsTheNextRead() = check {
-        api.load = { throw httpError(503, retryAfterSeconds = 1) }
+        api.load = { throw httpError(503, retryAfter = 1) }
         model.foreground(true)
         advance(600_000)
         assertEquals(1, api.reads)
@@ -807,7 +806,7 @@ class MemberPreferencesRefreshTest {
     fun automaticRefreshKeepsItsRetryTimingAndBudgetAcrossPauses() = check {
         api.load = {
             when (api.reads) {
-                1 -> throw httpError(429, retryAfterSeconds = 30)
+                1 -> throw httpError(429, retryAfter = 30)
                 2,
                 3 -> throw offlineError()
                 else -> api.stored
@@ -829,8 +828,7 @@ class MemberPreferencesRefreshTest {
 
         model.foreground(false)
         advanceTimeBy(1_000)
-        model.foreground(true)
-        runCurrent()
+        runStep { model.foreground(true) }
         advance(1_999)
         assertReadTimes(600_000L, 630_000L)
         advance(1)
@@ -895,8 +893,7 @@ class MemberPreferencesRefreshTest {
     fun retryingAScheduleLeavesOtherSettingsAndLocalAppearanceInPlace() = check {
         api.write = { throw IOException("response lost") }
         openForegroundSettings()
-        model.selectTheme(MemberTheme.DARK)
-        runCurrent()
+        runStep { model.selectTheme(MemberTheme.DARK) }
 
         api.resetWrite()
         triggerTimezoneConflict("Asia/Tokyo")
@@ -966,8 +963,7 @@ private fun check(
         PreferencesEnv(this, model, service, store).block()
     } finally {
         try {
-            store.clear()
-            runCurrent()
+            runStep { store.clear() }
         } finally {
             Dispatchers.resetMain()
         }

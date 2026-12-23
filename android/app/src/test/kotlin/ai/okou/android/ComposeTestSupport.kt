@@ -18,9 +18,12 @@ import ai.okou.android.chat.WorkspaceRenameTarget
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Insets
 import android.os.Build
+import android.os.Bundle
 import android.os.Looper
 import android.view.View
 import android.view.WindowInsets
@@ -30,6 +33,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -47,7 +51,10 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -60,6 +67,9 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -75,10 +85,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -92,10 +104,42 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
 import org.junit.runners.model.MultipleFailureException
+import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+internal class TestBrowser {
+    private val opened = mutableListOf<Intent>()
+    var failure: RuntimeException? = null
+
+    @Composable
+    fun launcher(): Context {
+        val context = LocalContext.current
+        return remember(context) {
+            object : ContextWrapper(context) {
+                override fun startActivity(intent: Intent, options: Bundle?) {
+                    failure?.let { throw it }
+                    opened += intent
+                }
+            }
+        }
+    }
+
+    fun assertCustomTab(url: String) {
+        val intent = opened.single()
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(url, intent.dataString)
+        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+        assertNull(intent.`package`)
+    }
+}
 
 internal fun prepareTestApplicationPermissions(app: Application) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -107,76 +151,131 @@ internal fun prepareTestApplicationPermissions(app: Application) {
 
 internal interface ComposeRuleFixture {
     val compose: ComposeTestRule
+
+    fun node(
+        matcher: SemanticsMatcher,
+        useUnmergedTree: Boolean = false,
+    ) = compose.onNode(matcher, useUnmergedTree = useUnmergedTree)
+
+    fun tag(tag: String, useUnmergedTree: Boolean = false) =
+        compose.onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
+
+    fun text(
+        label: String,
+        substring: Boolean = false,
+        useUnmergedTree: Boolean = false,
+    ) = compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
+
+    fun desc(
+        label: String,
+        substring: Boolean = false,
+        useUnmergedTree: Boolean = false,
+    ) =
+        compose.onNodeWithContentDescription(
+            label,
+            substring = substring,
+            useUnmergedTree = useUnmergedTree,
+        )
+
+    fun clickBack() {
+        desc("Back").performClick()
+    }
+
+    fun assertMissing(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
+
+    fun assertDisplayed(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
+
+    fun advance(millis: Long) = compose.mainClock.advanceTimeBy(millis)
+
+    fun advanceFrame() = compose.mainClock.advanceTimeByFrame()
+
+    fun hasAny(matcher: SemanticsMatcher) =
+        compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+
+    fun waitExists(
+        matcher: SemanticsMatcher,
+        timeoutMillis: Long = 10_000,
+        useUnmergedTree: Boolean = false,
+    ) = compose.waitUntilExactlyOneExists(matcher, timeoutMillis, useUnmergedTree = useUnmergedTree)
+
+    fun waitTag(tag: String, timeoutMillis: Long = 10_000) =
+        waitExists(hasTestTag(tag), timeoutMillis)
+
+    fun waitDesc(label: String, timeoutMillis: Long = 10_000) =
+        waitExists(hasContentDescription(label), timeoutMillis)
+
+    fun waitGone(
+        matcher: SemanticsMatcher,
+        timeoutMillis: Long = 10_000,
+    ) = compose.waitUntilDoesNotExist(matcher, timeoutMillis)
+
+    fun waitAny(
+        matcher: SemanticsMatcher,
+        timeoutMillis: Long = 10_000,
+    ) = compose.waitUntil(timeoutMillis) { hasAny(matcher) }
+
+    fun waitIdle(
+        timeoutMillis: Long = 10_000,
+        condition: () -> Boolean,
+    ) = compose.waitUntil(timeoutMillis) { compose.runOnIdle(condition) }
+
+    fun waitIdle(
+        description: String,
+        timeoutMillis: Long = 10_000,
+        condition: () -> Boolean,
+    ) = compose.waitUntil(description, timeoutMillis) { compose.runOnIdle(condition) }
 }
+
+// Cache reads resume on Android's paused main looper, outside the Compose test clock.
+internal fun ComposeRuleFixture.waitMainIdle(
+    timeoutMillis: Long = 10_000,
+    condition: () -> Boolean,
+) =
+    compose.waitUntil(timeoutMillis) {
+        shadowOf(Looper.getMainLooper()).idle()
+        condition()
+    }
+
+internal fun ComposeRuleFixture.waitMainIdle(
+    conditionDescription: String,
+    timeoutMillis: Long = 10_000,
+    condition: () -> Boolean,
+) =
+    compose.waitUntil(conditionDescription, timeoutMillis) {
+        shadowOf(Looper.getMainLooper()).idle()
+        condition()
+    }
 
 internal interface MainActivityComposeFixture : ComposeRuleFixture {
     override val compose: AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>
 }
 
-internal fun ComposeRuleFixture.node(
-    matcher: SemanticsMatcher,
-    useUnmergedTree: Boolean = false,
-) = compose.onNode(matcher, useUnmergedTree = useUnmergedTree)
+@RunWith(RobolectricTestRunner::class)
+internal abstract class ActivityComposeFixture : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+}
 
-internal fun ComposeRuleFixture.tag(tag: String, useUnmergedTree: Boolean = false) =
-    compose.onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
+@RunWith(RobolectricTestRunner::class)
+internal abstract class MainActivityFixture : MainActivityComposeFixture {
+    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
+}
 
-internal fun ComposeRuleFixture.text(
-    label: String,
-    substring: Boolean = false,
-    useUnmergedTree: Boolean = false,
-) = compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
+@RunWith(RobolectricTestRunner::class)
+internal abstract class ContentComposeFixture : ComposeRuleFixture {
+    @get:Rule override val compose = createComposeRule()
+}
 
-internal fun ComposeRuleFixture.desc(
-    label: String,
-    substring: Boolean = false,
-    useUnmergedTree: Boolean = false,
-) =
-    compose.onNodeWithContentDescription(
-        label,
-        substring = substring,
-        useUnmergedTree = useUnmergedTree,
-    )
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+internal abstract class ActivityFileFixture : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val temporary = TemporaryFolder()
+}
 
-internal fun ComposeRuleFixture.advance(millis: Long) = compose.mainClock.advanceTimeBy(millis)
-
-internal fun ComposeRuleFixture.advanceFrame() = compose.mainClock.advanceTimeByFrame()
-
-internal fun ComposeRuleFixture.hasAny(matcher: SemanticsMatcher) =
-    compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
-
-internal fun ComposeRuleFixture.waitExists(
-    matcher: SemanticsMatcher,
-    timeoutMillis: Long = 10_000,
-    useUnmergedTree: Boolean = false,
-) = compose.waitUntilExactlyOneExists(matcher, timeoutMillis, useUnmergedTree = useUnmergedTree)
-
-internal fun ComposeRuleFixture.waitTag(tag: String, timeoutMillis: Long = 10_000) =
-    waitExists(hasTestTag(tag), timeoutMillis)
-
-internal fun ComposeRuleFixture.waitDesc(label: String, timeoutMillis: Long = 10_000) =
-    waitExists(hasContentDescription(label), timeoutMillis)
-
-internal fun ComposeRuleFixture.waitGone(
-    matcher: SemanticsMatcher,
-    timeoutMillis: Long = 10_000,
-) = compose.waitUntilDoesNotExist(matcher, timeoutMillis)
-
-internal fun ComposeRuleFixture.waitAny(
-    matcher: SemanticsMatcher,
-    timeoutMillis: Long = 10_000,
-) = compose.waitUntil(timeoutMillis) { hasAny(matcher) }
-
-internal fun ComposeRuleFixture.waitIdle(
-    timeoutMillis: Long = 10_000,
-    condition: () -> Boolean,
-) = compose.waitUntil(timeoutMillis) { compose.runOnIdle(condition) }
-
-internal fun ComposeRuleFixture.waitIdle(
-    description: String,
-    timeoutMillis: Long = 10_000,
-    condition: () -> Boolean,
-) = compose.waitUntil(description, timeoutMillis) { compose.runOnIdle(condition) }
+@RunWith(RobolectricTestRunner::class)
+internal abstract class EmptyComposeFixture : ComposeRuleFixture {
+    @get:Rule override val compose = createEmptyComposeRule()
+}
 
 internal fun MainActivityComposeFixture.recreate() = compose.activityRule.scenario.recreate()
 
@@ -193,6 +292,14 @@ internal fun testInputModeManager(
 
         override fun requestInputMode(inputMode: InputMode) = acceptRequests(inputMode)
     }
+
+internal val politeLiveRegion =
+    SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+internal val indeterminateProgress =
+    SemanticsMatcher.expectValue(
+        SemanticsProperties.ProgressBarRangeInfo,
+        ProgressBarRangeInfo.Indeterminate,
+    )
 
 internal fun hasFindMatchCount(count: Int): SemanticsMatcher =
     SemanticsMatcher.expectValue(
@@ -258,21 +365,6 @@ internal inline fun <T> ComposeTestRule.runWithManualClockResult(block: () -> T)
     }
 }
 
-internal inline fun releaseLatches(vararg latches: CountDownLatch, block: () -> Unit) {
-    try {
-        block()
-    } finally {
-        latches.forEach(CountDownLatch::countDown)
-    }
-}
-
-internal inline fun <T> releaseLatchesResult(vararg latches: CountDownLatch, block: () -> T): T =
-    try {
-        block()
-    } finally {
-        latches.forEach(CountDownLatch::countDown)
-    }
-
 internal fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {
     val layouts = mutableListOf<TextLayoutResult>()
     performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
@@ -319,6 +411,10 @@ internal fun testPngBytes(width: Int = 2, height: Int = 2, color: Int? = null): 
         bitmap.recycle()
     }
 }
+
+internal inline fun <reified T : ViewModel> ViewModelStore.testModel(
+    noinline create: CreationExtras.() -> T,
+): T = ViewModelProvider(this, viewModelFactory { initializer<T>(create) })[T::class.java]
 
 internal fun ViewModelStore.viewModelScopeJobs(): List<Job> =
     keys().mapNotNull { key -> get(key)?.viewModelScope?.coroutineContext?.get(Job) }
@@ -380,6 +476,10 @@ internal fun SemanticsNodeInteraction.press(key: Key): SemanticsNodeInteraction 
 
 internal fun SemanticsNodeInteraction.selectionRange(): TextRange =
     fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+
+internal fun assertExists(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
+    it.assertExists()
+}
 
 internal fun assertDisplayed(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
     it.assertIsDisplayed()
@@ -592,9 +692,7 @@ internal fun assertColorClose(
     expected: Color,
     tolerance: Float = FOCUS_OUTLINE_COLOR_TOLERANCE,
     message: String = "Pixel expected $expected but was $actual",
-) {
-    assertTrue(message, isColorClose(actual, expected, tolerance))
-}
+) = assertTrue(message, isColorClose(actual, expected, tolerance))
 
 internal fun assertFocusOutline(row: SemanticsNodeInteraction, surface: Color, outline: Color) {
     val pixels = row.captureToImage().toPixelMap()
@@ -610,9 +708,7 @@ internal fun ComposeContentTestRule.setOkouContent(
     dark: Boolean = false,
     palette: OkouColorPalette = OkouColorPalette.DEFAULT,
     content: @Composable () -> Unit,
-) {
-    setContent { OkouTheme(dark = dark, palette = palette, content = content) }
-}
+) = setContent { OkouTheme(dark = dark, palette = palette, content = content) }
 
 internal inline fun MainActivityComposeFixture.withLargeText(
     scale: Float = 2f,

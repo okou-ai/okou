@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
+import ai.okou.android.completeOnExit
 import ai.okou.android.resolvePalette
 import android.content.Intent
 import androidx.activity.ComponentActivity
@@ -856,7 +857,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 sendEntered.complete(Unit)
                 sendRelease.await()
             }
-            try {
+            completeOnExit(sendRelease) {
                 render(api, store)
                 waitForText("Continue")
                 requestFocus("Continue")
@@ -864,8 +865,6 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 compose.waitUntil(5_000) { sendEntered.isCompleted }
                 waitForText("Sending…")
                 text("Sending…").assertIsNotEnabled().assertIsFocused()
-            } finally {
-                sendRelease.complete(Unit)
             }
         }
     }

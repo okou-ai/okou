@@ -8,6 +8,8 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.connectors.ConnectorProblem
 import ai.okou.android.connectors.CustomConnectorAuthorizationStep
+import ai.okou.android.releaseLatches
+import ai.okou.android.str
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -324,7 +326,7 @@ class CustomConnectorConversationModelTest {
                 firstOauthCompletionGate = firstCheckGate,
             ),
         ) {
-            try {
+            releaseLatches(firstCheckGate) {
                 val id = "custom-oauth-in-flight-return"
                 openCustomAuth(id, connectRequest("Resume after in-flight return"))
                 customAuth.startOAuth()
@@ -340,8 +342,6 @@ class CustomConnectorConversationModelTest {
                 assertEquals(1, api.oauthCompletionRequests.get())
 
                 assertTrue(customAuth.onNativeAuthorizationReturn("ATTEMPT-123"))
-            } finally {
-                firstCheckGate.countDown()
             }
             awaitFollowup("custom-oauth-in-flight-return", FollowupState.Sent)
 
@@ -898,8 +898,6 @@ class CustomConnectorConversationModelTest {
     }
 
     private fun parseJson(raw: String) = Json.parseToJsonElement(raw).jsonObject
-
-    private fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
 
     private fun accountIntent(body: JsonObject) = body.getValue("account").jsonObject.str("intent")
 

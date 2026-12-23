@@ -292,7 +292,7 @@ internal class WorkspaceMenuMotionTest {
 
     private val keyboardMode = keyboardInputModeManager()
 
-    private fun setMenuContent(keyboard: Boolean = false, content: @Composable () -> Unit) {
+    private fun setMenuContent(keyboard: Boolean = false, content: @Composable () -> Unit) =
         compose.setContent {
             OkouTheme(false) {
                 val wrapped: @Composable () -> Unit = { Box(Modifier.padding(24.dp)) { content() } }
@@ -310,7 +310,6 @@ internal class WorkspaceMenuMotionTest {
                 }
             }
         }
-    }
 
     private fun advanceAndSettle(millis: Long = 400) {
         compose.mainClock.advanceTimeBy(millis)

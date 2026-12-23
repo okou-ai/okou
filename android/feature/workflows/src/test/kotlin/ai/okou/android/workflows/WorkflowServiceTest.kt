@@ -372,10 +372,7 @@ class WorkflowServiceTest {
             assertNull(expression, storedSchedule(expression).calendarPreset())
             val custom = checkNotNull(storedSchedule(expression).scheduleFields("UTC"))
             assertEquals(RuleFrequency.Custom, custom.frequency)
-            assertEquals(
-                Json.encodeToJsonElement(storedSchedule(expression)),
-                Json.encodeToJsonElement(RuleFields(custom).updateRequest()).jsonObject["schedule"],
-            )
+            assertSchedule(storedSchedule(expression), RuleFields(custom).updateRequest())
             assertEquals("Asia/Kathmandu", custom.timezone)
         }
     }
@@ -440,10 +437,7 @@ class WorkflowServiceTest {
             assertEquals("01:30", fields.time)
             assertNull(fields.copy(offset = null).once?.instant)
             assertEquals(Instant.parse(at), fields.once?.instant)
-            assertEquals(
-                Json.encodeToJsonElement(schedule),
-                Json.encodeToJsonElement(RuleFields(fields).updateRequest()).jsonObject["schedule"],
-            )
+            assertSchedule(schedule, RuleFields(fields).updateRequest())
         }
     }
 

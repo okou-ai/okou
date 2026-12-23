@@ -21,13 +21,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
@@ -47,7 +44,6 @@ class ProjectComposerRootApplication : ComposerRootApplication() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
@@ -84,8 +80,6 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
 
     private fun jsonError(status: Int, code: String, message: String) =
         jsonResponse("""{"error":{"code":"$code","message":"$message"}}""").setResponseCode(status)
-
-    private fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
 
     private fun startComposer(open: (() -> Unit)? = { text("New chat").performClick() }) {
         app.contextGate.countDown()
@@ -378,8 +372,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         awaitConversation { chats.uiState.value.threads.any { it.id == threadId } }
         waitExists(hasText("New conversation"))
         back.performClick()
-        text("Interviews").assertDoesNotExist()
-        tag("chat_$threadId").assertDoesNotExist()
+        assertMissing(text("Interviews"), tag("chat_$threadId"))
 
         app.fixture.chats.projectEvents = projectCreatedEventsHandler({ projectId })
         compose.runOnIdle { chats.invalidateProjectMetadata() }

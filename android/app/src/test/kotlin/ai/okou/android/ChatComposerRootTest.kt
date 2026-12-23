@@ -44,7 +44,6 @@ import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isOff
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
@@ -81,10 +80,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -134,8 +130,7 @@ open class DraftModelRootApplication : ComposerRootApplication() {
     }
 }
 
-internal abstract class ChatComposerRootTestFixture : MainActivityComposeFixture {
-    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
+internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
     protected var editorJob: Job? = null
         private set
 
@@ -149,27 +144,26 @@ internal abstract class ChatComposerRootTestFixture : MainActivityComposeFixture
     protected var cleanupApplication: ComposerRootApplication? = null
 
     protected fun messageText(eventId: String, text: String) =
-        compose.onNode(
+        node(
             hasText(text) and hasAnyAncestor(hasTestTag("message_$eventId")),
             useUnmergedTree = true,
         )
 
     protected fun messageDelivery(eventId: String, status: String) =
-        compose.onNode(
+        node(
             SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, status) and
                 hasAnyAncestor(hasTestTag("message_$eventId")),
             useUnmergedTree = true,
         )
 
-    protected fun awaitConversation(condition: () -> Boolean) {
+    protected fun awaitConversation(condition: () -> Boolean) =
         compose.waitUntil(10_000) {
             // Drive composition and Main-looper HTTP completions before reading the fixture.
             compose.onAllNodesWithTag("conversation").fetchSemanticsNodes()
             condition()
         }
-    }
 
-    protected fun captureOwners(activity: MainActivity = compose.activity) {
+    protected fun captureOwners(activity: MainActivity = compose.activity): Unit =
         compose.runOnIdle {
             val state = ViewModelProvider(activity)[SessionModel::class.java].uiState.value
             val opened = state.opening as? OpeningWorkspace.Authorized
@@ -179,7 +173,6 @@ internal abstract class ChatComposerRootTestFixture : MainActivityComposeFixture
             editor = composer
             listJob = chats.viewModelScope.coroutineContext[Job]
         }
-    }
 
     @After
     fun close() {
@@ -207,8 +200,6 @@ internal fun ChatComposerRootTestFixture.input() = tag("message_input")
 
 internal fun ChatComposerRootTestFixture.sendButton() = desc("Send")
 
-internal fun ChatComposerRootTestFixture.clickBack() = desc("Back").performClick()
-
 internal fun ChatComposerRootTestFixture.clickPickerBack() =
     node(hasContentDescription("Back") and inTag("model-picker")).performClick()
 
@@ -226,8 +217,6 @@ private fun inTag(name: String) = hasAnyAncestor(hasTestTag(name))
 private fun SemanticsNodeInteraction.shown() = assertIsDisplayed()
 
 private fun SemanticsNodeInteraction.gone() = assertDoesNotExist()
-
-private fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
 
 private fun ChatListApiFixture.interceptCommands(handler: (RecordedRequest) -> MockResponse?) {
     val prev = commandResponse
@@ -276,7 +265,6 @@ private fun ActivityScenario<MainActivity>.activity(): MainActivity {
     return checkNotNull(current)
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
@@ -317,7 +305,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
     private fun openPersonalChat(capture: Boolean = true) {
         rootApp.contextGate.countDown()
-        waitExists(hasText("Personal chat"), 10_000)
+        waitExists(hasText("Personal chat"))
         text("Personal chat").performClick()
         if (capture) captureOwners()
     }
@@ -368,8 +356,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         beforeStoreClose: () -> Unit = {},
     ) {
         compose.activityRule.scenario.close()
-        compose.waitUntil(10_000) {
-            shadowOf(Looper.getMainLooper()).idle()
+        waitMainIdle {
             editorJob?.isCompleted == true && listJob?.isCompleted == true
         }
         beforeStoreClose()
@@ -749,7 +736,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         app.journalStore = ComposerJournalStore(app, app.journalDirectory)
         val fresh = launchReplacement(app)
         text("New chat").performClick()
-        waitExists(hasTestTag("message_input") and hasText(prompt), 10_000)
+        waitExists(hasTestTag("message_input") and hasText(prompt))
         captureOwners(fresh.activity())
         sendButton().assertIsEnabled().performClick()
         awaitConversation { app.fixture.inputs.isNotEmpty() }
@@ -797,7 +784,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         waitIdle { warming.state.value.phase == ChatReadPhase.Ready }
         assertEquals(0, app.fixture.chats.readRequests.get())
         text("Personal chat").performClick()
-        waitExists(hasText("No messages yet"), 10_000)
+        waitExists(hasText("No messages yet"))
         text("No messages yet").assertExists()
         val input = input().assertIsEnabled()
         val mic = desc(app.getString(R.string.voice_record)).shown().assertIsEnabled()
@@ -865,7 +852,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     fun ordinaryComposerKeepsSingleLineHeightAndPadsMultilineGrowth() {
         openPersonalChat()
         val editor = hasTestTag("message_input") and isEnabled()
-        waitExists(editor, 10_000)
+        waitExists(editor)
         val input = node(editor)
         val card = tag("chat_input_card")
 
@@ -900,14 +887,13 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 "Please share the updated checklist with all channel owners.\n\n" +
                 lastParagraph
         fun id(seq: Long) = "50624000-0000-4000-8000-${seq.toString().padStart(12, '0')}"
-        fun reply(seq: Long, text: String) =
-            historyEventWire(id(seq), seq, payload = """{"content":${JsonPrimitive(text)}}""")
+        fun reply(seq: Long, text: String) = replyEventWire(id(seq), seq, text)
         val rows =
             listOf(
                 reply(1, "$earlier\n\nUse the approved release links."),
                 reply(2, "The email draft is checked."),
                 reply(3, latest),
-                historyEventWire(id(4), 4, type = "run.completed", payload = "null"),
+                completedEventWire(id(4), 4),
             )
         app.fixture.chats.historyCatchUp = { MockResponse().setResponseCode(503) }
         app.fixture.chats.historyRows = { req -> historyPage(rows, req, id(4)) }
@@ -1404,7 +1390,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         text("Manage chat").performClick()
         text("Archive chat").performClick()
         val undo = hasText("Undo")
-        waitExists(undo, 10_000)
+        waitExists(undo)
         tag("open_conversation_queue").performClick()
         val skip =
             hasContentDescription(
@@ -1422,7 +1408,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         compose.runOnIdle { history.invalidate(CHAT_PERSONAL) }
         awaitConversation { history.uiState.value.phase == HistoryPhase.Ready }
         val failure = hasText(str(R.string.conversation_skip_failed))
-        waitExists(failure, 10_000)
+        waitExists(failure)
         node(failure and inTag("queue_control_feedback")).shown()
         messageText(queuedId, prompt).shown()
         node(skip).assertIsEnabled()

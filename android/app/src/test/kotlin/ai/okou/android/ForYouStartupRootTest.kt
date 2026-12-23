@@ -36,8 +36,6 @@ import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private const val StartupMailId = "aaaaaa00-0000-4000-8000-000000000001"
@@ -135,7 +133,6 @@ class ConversationCardStartupApplication : HeldConversationStartupApplication() 
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
@@ -223,8 +220,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
 
         val message = str(R.string.for_you_read_failed)
         waitExists(hasText(message))
-        text(message).assertIsDisplayed()
-        text(NEXT_SUGGESTION_TITLE).assertIsDisplayed()
+        assertDisplayed(text(message), text(NEXT_SUGGESTION_TITLE))
     }
 
     @Test
@@ -332,8 +328,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
             )
         val browserFailure = str(BrowserR.string.conversation_browser_session_read_failed)
         waitExists(waiting, 5_000)
-        node(waiting).assertExists()
-        tag("browser-session-skeleton", useUnmergedTree = true).assertExists()
+        assertExists(node(waiting), tag("browser-session-skeleton", useUnmergedTree = true))
         compose.waitUntilNodeCount(hasTestTag("mail-review-skeleton"), 2, 5_000)
         browser.assertHasNoClickAction()
         browserTrailing.assertDoesNotExist()

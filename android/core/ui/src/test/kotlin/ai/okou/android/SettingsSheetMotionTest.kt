@@ -91,7 +91,7 @@ class SettingsSheetMotionTest {
     private val mountCounts = mutableMapOf<Int, Int>()
 
     @Test
-    fun phoneBottomSheetShrinkAndGrowKeepHeadingAnchoredToSheetTop() {
+    fun phoneBottomSheetShrinkAndGrowKeepHeadingAnchoredToSheetTop() =
         assertShrinkAndGrow(
             tag = "animated-sheet",
             anchorLabel = "Phone sheet bottom must remain anchored",
@@ -112,7 +112,6 @@ class SettingsSheetMotionTest {
                 )
             },
         )
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
@@ -443,12 +442,11 @@ class SettingsSheetMotionTest {
         compose.waitForIdle()
     }
 
-    private fun assertDpClose(message: String, expected: Dp, actual: Dp, tolerance: Dp = 1.dp) {
+    private fun assertDpClose(message: String, expected: Dp, actual: Dp, tolerance: Dp = 1.dp) =
         assertTrue(
             "$message: expected $expected ± $tolerance, saw $actual",
             abs(expected.value - actual.value) <= tolerance.value,
         )
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")

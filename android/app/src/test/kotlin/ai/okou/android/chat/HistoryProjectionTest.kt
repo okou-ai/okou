@@ -5,6 +5,7 @@ import ai.okou.android.chat.HistoryBlockKind.*
 import ai.okou.android.chat.HistoryExecution.*
 import ai.okou.android.chat.HistoryTriggerTemplate as Template
 import ai.okou.android.chat.WorkflowTriggerKind as TriggerKind
+import ai.okou.android.testHistoryEvent
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
@@ -454,10 +455,7 @@ class HistoryProjectionTest {
         run: String? = HISTORY_RUN,
         payload: String = "null",
         revoke: String? = null,
-    ) =
-        HistoryEvent.decode(
-            historyEventWire(id, seq, type = type, run = run, payload = payload, revoke = revoke),
-        )
+    ) = testHistoryEvent(id, seq, type = type, run = run, payload = payload, revoke = revoke)
 
     private fun output(id: String, seq: Long, text: String) =
         ev(id, seq, "output.message", payload = """{"content":"$text"}""")

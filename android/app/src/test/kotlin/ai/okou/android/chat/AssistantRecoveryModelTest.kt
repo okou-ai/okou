@@ -7,7 +7,10 @@ import ai.okou.android.RecoveryApiFixture.Companion.FAILURE
 import ai.okou.android.RecoveryApiFixture.Companion.failure as recoveryFailure
 import ai.okou.android.RecoveryApiFixture.Companion.input as recoveryInput
 import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.releaseLatches
+import ai.okou.android.replyEventWire
 import ai.okou.android.settings.SubscriptionResetOutcome as ResetOutcome
+import ai.okou.android.str
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -30,6 +33,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
 internal abstract class AssistantRecoveryTestFixture {
     @get:Rule val temporary = TemporaryFolder()
     protected val target = ComposerTarget(threadId = CHAT_PERSONAL)
@@ -277,10 +282,8 @@ internal abstract class AssistantRecoveryTestFixture {
         val entered = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
         install(entered, release)
-        try {
+        releaseLatches(release) {
             block(entered, release)
-        } finally {
-            release.countDown()
         }
     }
 
@@ -299,8 +302,6 @@ internal abstract class AssistantRecoveryTestFixture {
         )
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
     private val Fixture.recoveryData
         get() = checkNotNull(recovery.uiState.value.data)
@@ -310,8 +311,6 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
 
     private val Fixture.singleInputId
         get() = remote.inputs.single().str("clientEventId")
-
-    private fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
 
     private suspend fun Fixture.recoverAndWait(reset: Boolean = false, failure: String = FAILURE) {
         composer.recover(target, failure, reset)
@@ -1064,7 +1063,7 @@ class AssistantFailureTest {
         assertEquals(latest(input, failure), latest(input, failure, lateLegacy))
         assertEquals(
             latest(input, failure),
-            latest(input, failure, historyEventWire("blank", 3, payload = """{"content":" \n"}""")),
+            latest(input, failure, replyEventWire("blank", 3, " \n")),
         )
         assertEquals(
             AssistantFailure.Output("late-legacy", "Ordinary output error"),
@@ -1077,11 +1076,7 @@ class AssistantFailureTest {
         assertNull(latest(input, failure, recoveryInput(3)))
         assertEquals(FAILURE, latest(input, failure, queuedAutomation("queued"))?.id)
         assertNull(
-            latest(
-                input,
-                failure,
-                historyEventWire("answer", 3, payload = """{"content":"Later answer"}"""),
-            ),
+            latest(input, failure, replyEventWire("answer", 3, "Later answer")),
         )
     }
 

@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.chat.ConnectorCardPhase as Phase
+import ai.okou.android.completeOnExit
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice
 import ai.okou.android.connectors.PermissionDuration
 import kotlin.time.Clock
@@ -157,13 +158,11 @@ class ConnectorPolicyCommitTest {
             fixture.denyPolicyReads = false
             val release = CompletableDeferred<Unit>()
             fixture.onToken = { release.await() }
-            try {
+            completeOnExit(release) {
                 onChatChanges(change)
                 assertEquals(Phase.Unavailable, currentEntry(id)?.phase)
                 assertEquals(Phase.Unavailable, observeEntry(id, review.request).first()?.phase)
                 confirmPolicy(id, review)
-            } finally {
-                release.complete(Unit)
             }
             val restored = entries.first { it[id]?.phase != Phase.Reading }.getValue(id)
             assertEquals(Phase.Applied, restored.phase)
@@ -275,14 +274,12 @@ class ConnectorPolicyCommitTest {
                     }
                 }
             }
-            try {
+            completeOnExit(release) {
                 confirmPolicy(id, review)
                 waiting.await()
                 deactivate(id)
                 fixture.setFirewallGrant(gmail.slug, gmail.name, "deny")
                 onChatChanges(ChatChanges(connectorPermissions = true))
-            } finally {
-                release.complete(Unit)
             }
             val result = entries.first { it[id]?.phase != Phase.Applying }[id]
             assertTrue(result == null || result.phase == Phase.Ready)

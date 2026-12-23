@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ContentComposeFixture
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.assertDisplayed
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.foundation.layout.Box
@@ -26,11 +28,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -42,16 +40,11 @@ import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h780dp", application = TestOkouApplication::class)
-class ConversationMarkdownMathLayoutTest {
-    @get:Rule val compose = createComposeRule()
+internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
 
     private fun setMathContent(
         renderer: FakeMath = FakeMath(),
@@ -93,7 +86,7 @@ class ConversationMarkdownMathLayoutTest {
 
     private fun assertHorizontalScrolls(expectNonReversed: Boolean = false) {
         val scroller =
-            compose.onNode(
+            node(
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange),
                 useUnmergedTree = true,
             )
@@ -109,9 +102,9 @@ class ConversationMarkdownMathLayoutTest {
     fun inlineFormulaKeepsItsTextAndShrinksToTheNarrowColumn() {
         val raw = "\\(wide\\)"
         setMathContent { Box(Modifier.width(110.dp).testTag("column")) { MathMarkdown(raw) } }
-        val inline = compose.onNodeWithTag("conversation_math_inline", useUnmergedTree = true)
+        val inline = tag("conversation_math_inline", useUnmergedTree = true)
         inline.assertIsDisplayed()
-        compose.onNodeWithText(raw, useUnmergedTree = true).assertIsDisplayed()
+        text(raw, useUnmergedTree = true).assertIsDisplayed()
         val bounds = inline.getUnclippedBoundsInRoot()
         assertTrue(bounds.right - bounds.left <= 110.dp)
     }
@@ -154,7 +147,7 @@ class ConversationMarkdownMathLayoutTest {
                 Box(Modifier.width(260.dp)) { MathMarkdown(raw) }
             }
         }
-        compose.onNodeWithContentDescription(raw).assertIsDisplayed()
+        desc(raw).assertIsDisplayed()
         assertHorizontalScrolls()
     }
 
@@ -164,8 +157,8 @@ class ConversationMarkdownMathLayoutTest {
         setMathContent(locals = arrayOf(LocalLayoutDirection provides LayoutDirection.Rtl)) {
             Box(Modifier.width(260.dp).testTag("rtl_container")) { MathMarkdown(raw) }
         }
-        val container = compose.onNodeWithTag("rtl_container").getUnclippedBoundsInRoot()
-        val block = compose.onNodeWithTag("conversation_math_block", useUnmergedTree = true)
+        val container = tag("rtl_container").getUnclippedBoundsInRoot()
+        val block = tag("conversation_math_block", useUnmergedTree = true)
         block.assertIsDisplayed()
         assertEquals(container.left.value, block.getUnclippedBoundsInRoot().left.value, 1f)
         assertHorizontalScrolls(expectNonReversed = true)
@@ -200,7 +193,7 @@ class ConversationMarkdownMathLayoutTest {
             setMathContent(FakeMath(release), LocalBeforeRichContentResize provides { resized++ }) {
                 MathMarkdown(source.value)
             }
-        val fallback = compose.onNodeWithTag("conversation_math_fallback")
+        val fallback = tag("conversation_math_fallback")
         fallback.assertIsDisplayed()
         compose.runOnIdle {
             assertTrue(renderer.requests.isEmpty())
@@ -213,7 +206,7 @@ class ConversationMarkdownMathLayoutTest {
             assertEquals(0, resized)
             release.complete(Unit)
         }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_math_block"), 5_000)
+        waitExists(hasTestTag("conversation_math_block"), 5_000)
         fallback.assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, resized) }
     }
@@ -225,7 +218,7 @@ class ConversationMarkdownMathLayoutTest {
             ink = MaterialTheme.colorScheme.onSecondaryContainer.toArgb()
             ConversationShareChoice(reply("```math\nx^2\n```"), selected = true, onClick = {})
         }
-        compose.onNodeWithTag("conversation_math_block", useUnmergedTree = true).assertIsDisplayed()
+        tag("conversation_math_block", useUnmergedTree = true).assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(listOf(MathRenderRequest("x^2", true, ink)), renderer.requests)
         }
@@ -245,8 +238,7 @@ class ConversationMarkdownMathLayoutTest {
                     ),
             )
         }
-        compose.onNodeWithTag("conversation_find_hit").assertIsDisplayed()
-        compose.onNodeWithText("\\[invalid\\]").assertIsDisplayed()
+        assertDisplayed(tag("conversation_find_hit"), text("\\[invalid\\]"))
         compose.runOnIdle {
             assertEquals(listOf(MathRenderRequest("invalid", true, ink)), renderer.requests)
         }
@@ -280,10 +272,7 @@ class ConversationMarkdownMathLayoutTest {
                 ),
             )
         val renderer = setMathContent { ConversationMessageRow(ConversationMessage(message)) }
-        compose
-            .onNodeWithTag("conversation_math_inline", useUnmergedTree = true)
-            .assertIsDisplayed()
-        compose.onNodeWithText(suggestion).assertIsDisplayed()
+        assertDisplayed(tag("conversation_math_inline", useUnmergedTree = true), text(suggestion))
         compose.runOnIdle { assertEquals(listOf("x^2"), renderer.requests.map { it.source }) }
     }
 
@@ -319,7 +308,7 @@ class ConversationMarkdownMathLayoutTest {
         }
 
         val axis = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
-        val mathScroll = compose.onNode(axis and hasAnyAncestor(hasTestTag("math_page_1")))
+        val mathScroll = node(axis and hasAnyAncestor(hasTestTag("math_page_1")))
         fun range() =
             mathScroll.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
         assertTrue(range().maxValue() > 0f)
@@ -346,7 +335,7 @@ class ConversationMarkdownMathLayoutTest {
         awaitSettled(2)
 
         // Narrow display math has zero horizontal overflow and passes swipes directly to the pager.
-        val narrowMathScroll = compose.onNode(axis and hasAnyAncestor(hasTestTag("math_page_2")))
+        val narrowMathScroll = node(axis and hasAnyAncestor(hasTestTag("math_page_2")))
         assertEquals(
             0f,
             narrowMathScroll
@@ -355,8 +344,7 @@ class ConversationMarkdownMathLayoutTest {
                 .maxValue(),
             0f,
         )
-        compose
-            .onNode(
+        node(
                 hasTestTag("conversation_math_block") and hasAnyAncestor(hasTestTag("math_page_2")),
                 useUnmergedTree = true,
             )
@@ -374,13 +362,7 @@ class ConversationMarkdownMathLayoutTest {
         awaitSettled(0)
     }
 
-    private fun reply(source: String) =
-        HistoryMessage(
-            "reply",
-            null,
-            HistoryRole.Assistant,
-            listOf(HistoryBlock(HistoryBlockKind.Text, source)),
-        )
+    private fun reply(source: String) = testReply(source)
 
     private class FakeMath(
         private val release: CompletableDeferred<Unit>? = null,

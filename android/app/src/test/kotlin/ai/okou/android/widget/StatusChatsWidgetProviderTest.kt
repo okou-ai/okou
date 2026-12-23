@@ -427,12 +427,11 @@ class StatusChatsWidgetProviderTest {
 
     @Test
     fun twoRowLayoutsKeepActionIconsAndTilesUnclippedAtMinimumBreakpoints() {
-        fun assertMinTile(view: View, label: String) {
+        fun assertMinTile(view: View, label: String) =
             assertTrue(
                 "Expected $label >= 48x48dp, was ${view.width}x${view.height}px",
                 view.width >= dp(48) && view.height >= dp(48),
             )
-        }
 
         val smallCard =
             buildQuickCaptureLayout(app, QuickCaptureWidgetSize.Size2x2)
