@@ -1982,6 +1982,13 @@
       "title": "Gmail के अटैचमेंट पढ़ें?",
       "unavailable": "फ़ाइलें नहीं मिल सकीं। Gmail खाता, भेजने वाला, फ़ाइलों के नाम और आकार (कुल 25 MB तक) जाँचें।"
     },
+    "gmailTrigger": {
+      "authorize": "कनेक्ट करके बनाएँ",
+      "create": "ट्रिगर बनाएँ",
+      "created": "Gmail ट्रिगर बन गया",
+      "followup": "Gmail ट्रिगर बन गया है। जाँचें कि यह चालू है और आगे बढ़ें।",
+      "wrongMailbox": "यहाँ दिखाया गया Gmail खाता चुनें और फिर से कोशिश करें।"
+    },
     "holidayTemplates": {
       "empty": "त्योहारों के टेम्पलेट जल्द ही उपलब्ध होंगे। शुरुआत करने के लिए नीचे अपनी वेबसाइट का विवरण दें।",
       "title": "त्योहारों के टेम्पलेट"
@@ -6639,8 +6646,11 @@
         "addMessageTitle": "Gmail ऑटोमेशन जोड़ें",
         "allInboundMessages": "सभी आने वाले संदेश",
         "anyMessageRule": "जब कोई Gmail सन्देश आता है",
+        "authorize": "अनुमति दें और जारी रखें",
         "conditionField": "स्थिति {{number}} फ़ील्ड",
         "conditionOperator": "स्थिति {{number}} ऑपरेटर",
+        "confirmMailbox": "इस इनबॉक्स के लिए चालू करें",
+        "connect": "मिलते-जुलते संदेशों पर नज़र रखने के लिए मुझे Gmail की अनुमति चाहिए। यह खाता Okou से जुड़ा रहेगा।",
         "editLabel": "लेबल संपादित करें",
         "editMatch": "मिलान संपादित करें",
         "enterValue": "एक मान दर्ज करें",
@@ -6658,6 +6668,7 @@
         "labelNotFound": "कनेक्ट किए गए Gmail खाते में यह लेबल नहीं मिला। लेबल का नाम और कनेक्ट किया गया खाता जाँचें।",
         "labelPlaceholder": "सहायता",
         "labelSummary": "लेबल {{label}}",
+        "mailbox": "मैं किस इनबॉक्स पर नज़र रखूँ?",
         "messageMatchesRule": "जब Gmail संदेश {{summary}} से मेल खाता है",
         "newMessageDescription": "इस वर्कफ़्लो को मेल खाते ईमेल से चलाएँ।",
         "newMessageTitle": "Gmail नया संदेश",
@@ -6667,6 +6678,7 @@
           "doesNotContain": "शामिल नहीं है",
           "is": "है"
         },
+        "reconnect": "मिलते-जुलते संदेशों पर नज़र रखने के लिए कृपया यह Gmail खाता दोबारा कनेक्ट करें।",
         "removeCondition": "शर्त {{number}} हटाएँ",
         "saveLabel": "लेबल सहेजें",
         "saveMatch": "मैच सहेजें",
@@ -6677,6 +6689,7 @@
           "doesNotContainAny": "{{field}} में कोई भी {{value}} शामिल नहीं है",
           "threadId": "थ्रेड ID {{value}} है"
         },
+        "unavailable": "अभी इस इनबॉक्स तक मेरी पहुँच नहीं है। Gmail कनेक्शन जाँचें और फिर कोशिश करें।",
         "updateLabelAria": "Gmail लेबल ऑटोमेशन को अपडेट करें",
         "updateMessageAria": "Gmail नया संदेश ऑटोमेशन अद्यतन करें"
       },

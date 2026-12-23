@@ -1976,6 +1976,13 @@
       "title": "Baca lampiran Gmail?",
       "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
+    "gmailTrigger": {
+      "authorize": "Hubungkan dan buat",
+      "create": "Buat pemicu",
+      "created": "Pemicu Gmail dibuat",
+      "followup": "Pemicu Gmail sudah dibuat. Pastikan sudah aktif, lalu lanjutkan.",
+      "wrongMailbox": "Pilih akun Gmail yang tertera dan coba lagi."
+    },
     "holidayTemplates": {
       "empty": "Templat hari raya akan segera tersedia. Jelaskan situs web yang Anda inginkan di bawah ini untuk memulai.",
       "title": "Templat hari raya"
@@ -6608,8 +6615,11 @@
         "addMessageTitle": "Tambahkan otomatisasi Gmail",
         "allInboundMessages": "semua pesan masuk",
         "anyMessageRule": "Saat ada pesan Gmail masuk",
+        "authorize": "Izinkan dan lanjutkan",
         "conditionField": "Kolom kondisi {{number}}",
         "conditionOperator": "Operator kondisi {{number}}",
+        "confirmMailbox": "Aktifkan untuk kotak masuk ini",
+        "connect": "Saya perlu akses ke Gmail untuk memantau pesan yang sesuai. Akun ini akan tetap terhubung ke Okou.",
         "editLabel": "Ubah label",
         "editMatch": "Edit kecocokan",
         "enterValue": "Masukkan nilai",
@@ -6627,6 +6637,7 @@
         "labelNotFound": "Label tidak ditemukan di akun Gmail yang terhubung. Periksa nama label dan akun yang terhubung.",
         "labelPlaceholder": "Dukungan",
         "labelSummary": "Label {{label}}",
+        "mailbox": "Kotak masuk mana yang perlu saya pantau?",
         "messageMatchesRule": "Saat pesan Gmail cocok dengan {{summary}}",
         "newMessageDescription": "Jalankan workflow ini untuk email yang cocok.",
         "newMessageTitle": "Pesan baru Gmail",
@@ -6636,6 +6647,7 @@
           "doesNotContain": "Tidak mengandung",
           "is": "Adalah"
         },
+        "reconnect": "Hubungkan kembali akun Gmail ini agar saya dapat memantau pesan yang sesuai.",
         "removeCondition": "Hapus kondisi {{number}}",
         "saveLabel": "Simpan label",
         "saveMatch": "Simpan kecocokan",
@@ -6646,6 +6658,7 @@
           "doesNotContainAny": "{{field}} tidak mengandung salah satu dari {{value}}",
           "threadId": "ID thread adalah {{value}}"
         },
+        "unavailable": "Saya belum bisa mengakses kotak masuk ini. Periksa koneksi Gmail dan coba lagi.",
         "updateLabelAria": "Perbarui otomatisasi label Gmail",
         "updateMessageAria": "Perbarui otomatisasi pesan baru Gmail"
       },
