@@ -236,7 +236,7 @@ internal abstract class WorkflowRootTestFixture : MainActivityFixture() {
             waitExists(source)
         } catch (error: ComposeTimeoutException) {
             val history = compose.runOnUiThread {
-                currentReadySession()?.chats?.history?.uiState?.value
+                currentReadySession()?.history?.uiState?.value
             }
             val hasTrigger = history?.transcript?.persistedIds?.contains(WorkflowTriggerId)
             throw AssertionError(
@@ -2357,12 +2357,13 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             openWorkflowDetail()
             useInChat()
             desc("Send").assertIsEnabled().performClick()
-            val chats = readySession().chats
+            val ready = readySession()
+            val chats = ready.chats
             await { sendRecorded.count == 0L }
             val chat = checkNotNull(started.get())
             compose.runOnIdle { chats.refreshList() }
             waitIdle("workflow chat listed with its initial history loaded") {
-                val history = chats.history.uiState.value
+                val history = ready.history.uiState.value
                 chats.uiState.value.threads.any { it.id == chat } &&
                     history.thread?.id == chat &&
                     history.confirmation != null

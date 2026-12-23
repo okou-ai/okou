@@ -7,6 +7,7 @@ import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
+import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.retryAfterSeconds
@@ -389,10 +390,8 @@ internal sealed interface ThreadResolution {
 class ChatListModel
 internal constructor(
     private val service: ChatListService,
-    historyService: ConversationHistoryService,
     private val cache: ChatListCache,
     projectCache: ProjectListCache,
-    historyCache: ConversationHistoryCache,
     private val identity: WorkspaceIdentity,
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
@@ -403,7 +402,10 @@ internal constructor(
     private val remoteAccessVerified: () -> Boolean = { true },
     initiallyInForeground: Boolean = true,
     private val onNotificationsMayBeRead: ((Long) -> Unit)? = null,
-    runUsageService: ConversationRunUsageService? = null,
+    automaticReadSubmission: (String) -> Job?,
+    stopAutomaticRead: (String) -> Unit,
+    private val readDetail: suspend (String) -> ThreadDetail?,
+    private val onDeleted: (String) -> Unit,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatListUiState(filter = initialFilter))
     val uiState = mutable.asStateFlow()
@@ -412,7 +414,7 @@ internal constructor(
     internal fun isCacheStale(confirmedAt: Long): Boolean =
         contentReadCacheIsStale(confirmedAt, wallMillis())
 
-    private val readMutations =
+    internal val readMutations =
         ChatReadMutationOwner(
             service,
             mutable,
@@ -429,32 +431,9 @@ internal constructor(
             },
             indicatorsReading = { indicatorsJob?.isActive == true },
             readIndicatorsAfterWrite = ::readIndicatorsAfterWrite,
-            automaticReadSubmission = { history.automaticReadSubmission(it) },
-            stopAutomaticRead = { history.stopAutomaticRead(it) },
-            readDetail = { history.readBackgroundDetail(it) },
-        )
-    val history: ConversationHistoryModel =
-        ConversationHistoryModel(
-            historyService,
-            historyCache,
-            viewModelScope,
-            { current() },
-            onFailure,
-            { invalidateIndicators() },
-            dispatcher,
-            precedingReadWrite = readMutations::precedingWrite,
-            wallMillis = wallMillis,
-            markRead = { id, displayed ->
-                readMutations.acknowledgeDisplayedRead(id, displayed.readBoundary)
-            },
-            projectRead = { id, displayed ->
-                readMutations.projectAutomaticRead(id, displayed.readBoundary)
-            },
-            canConfirmCachedRead = { id, confirmation ->
-                mutable.value.canConfirmCachedRead(id, confirmation.readBoundary)
-            },
-            runUsageService = runUsageService,
-            remoteAccessVerified = remoteAccessVerified,
+            automaticReadSubmission = automaticReadSubmission,
+            stopAutomaticRead = stopAutomaticRead,
+            readDetail = readDetail,
         )
     private val sync = ChatListSync(service, dispatcher)
     private var confirmed: CachedChats? = null
@@ -1092,7 +1071,7 @@ internal constructor(
                 !confirmedPendingDeletes.add(threadId)
         )
             return
-        history.forgetDeletedHistory(threadId)
+        onDeleted(threadId)
     }
 
     private fun publishRows(state: ChatListUiState = mutable.value) {
@@ -1190,7 +1169,7 @@ internal constructor(
         requireCurrent()
         if (!remoteAccessVerified()) return null
         return try {
-            val detail = history.readBackgroundDetail(id)
+            val detail = readDetail(id)
             requireCurrent()
             if (detail == null) null else false
         } catch (cancelled: CancellationException) {
@@ -1237,11 +1216,6 @@ internal constructor(
         if (!current()) return
         if (projection.completeOutgoing(sortEventId, rejected)) publishRows()
         refreshList()
-    }
-
-    fun refreshAfterSend(threadId: String) {
-        refreshList()
-        if (history.uiState.value.thread?.id == threadId) history.refreshAfterSend(threadId)
     }
 
     fun refresh() {
@@ -1991,6 +1965,5 @@ internal constructor(
         pendingIndicatorWriteReads.clear()
         unreadCacheWrites.close()
         chatConfirmationWrites.close()
-        history.close()
     }
 }

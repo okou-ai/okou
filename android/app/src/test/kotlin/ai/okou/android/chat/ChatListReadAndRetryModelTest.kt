@@ -150,7 +150,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
         fun canConfirmCached() =
             model.uiState.value.canConfirmCachedRead(CHAT_IN_PROJECT, cached.readBoundary)
 
-        suspend fun awaitSynced() = model.history.uiState.first { it.confirmation != null }
+        suspend fun awaitSynced() = workspaceHistory.uiState.first { it.confirmation != null }
 
         fun confirm(c: HistoryConfirmation = cached, settle: Boolean = false) {
             visit.confirmDisplayed(c)
@@ -175,12 +175,12 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
             workspaceCache.saveHistory(cachedCheckpoint(), 100L)
             beforeOpen(model)
             val chat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
-            model.history.open(chat)
+            workspaceHistory.open(chat)
             val visit =
                 checkNotNull(
-                    model.history.beginVisit(chat.id, model.history.uiState.value.generation),
+                    workspaceHistory.beginVisit(chat.id, workspaceHistory.uiState.value.generation),
                 )
-            val cachedState = model.history.uiState.first { it.cachedConfirmation != null }
+            val cachedState = workspaceHistory.uiState.first { it.cachedConfirmation != null }
             VisitEnv(
                     this,
                     service,
@@ -207,7 +207,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
             assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
             assertFalse(CHAT_IN_PROJECT in model.uiState.value.unreadChatIds())
             assertFalse(CHAT_IN_PROJECT in model.uiState.value.projectUnreadChatIds())
-            assertNull(model.history.uiState.value.confirmation)
+            assertNull(workspaceHistory.uiState.value.confirmation)
 
             syncAndConfirm(checkCacheCleared = true)
             assertReadState(1, unread = false)
@@ -221,7 +221,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
         ) {
             confirm()
             assertReadState(1, unread = false)
-            model.history.endVisit(visit)
+            workspaceHistory.endVisit(visit)
             scope.advanceAndRun(3_000)
             assertReadState(2, unread = false)
             scope.advanceAndRun(3_000)
@@ -303,9 +303,9 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
             assertEquals(HistoryReadState.Failed, visit.readState.value)
 
             // A subsequent refresh starts a new round and retries cleanly once.
-            model.history.refresh()
+            workspaceHistory.refresh()
             val refreshed =
-                model.history.uiState.first {
+                workspaceHistory.uiState.first {
                     it.confirmation != null && it.confirmation != synced.confirmation
                 }
             visit.confirmDisplayed(checkNotNull(refreshed.confirmation))
@@ -362,7 +362,9 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
             assertFalse(unread())
             service.syncGate.complete(Unit)
             assertNull(
-                model.history.uiState.first { it.phase == HistoryPhase.Missing }.cachedConfirmation,
+                workspaceHistory.uiState
+                    .first { it.phase == HistoryPhase.Missing }
+                    .cachedConfirmation,
             )
             assertTrue(unread())
             missingReceipt.completeExceptionally(httpError(403))
@@ -385,19 +387,19 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
                 val projectChat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
                 val personalChat = model.uiState.value.threads.single { it.id == CHAT_PERSONAL }
                 for (chat in listOf(projectChat, personalChat)) {
-                    model.history.open(chat)
-                    val _ = model.history.uiState.first { it.phase == HistoryPhase.Ready }
+                    workspaceHistory.open(chat)
+                    val _ = workspaceHistory.uiState.first { it.phase == HistoryPhase.Ready }
                 }
 
                 holdSync = service.syncGate
-                model.history.open(projectChat)
-                val restored = model.history.uiState.value
+                workspaceHistory.open(projectChat)
+                val restored = workspaceHistory.uiState.value
                 assertEquals(ChatListSource.Cache, restored.source)
                 assertNull(restored.confirmation)
                 assertNotNull(restored.cachedConfirmation)
 
                 val visit =
-                    checkNotNull(model.history.beginVisit(projectChat.id, restored.generation))
+                    checkNotNull(workspaceHistory.beginVisit(projectChat.id, restored.generation))
                 val env =
                     VisitEnv(
                         this,
@@ -409,7 +411,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
                     )
                 env.confirm()
                 env.assertReadState(1, unread = false)
-                assertNull(model.history.uiState.value.confirmation)
+                assertNull(workspaceHistory.uiState.value.confirmation)
                 env.syncAndConfirm(checkCacheCleared = true)
                 assertEquals(1, service.submissions)
             }

@@ -13,6 +13,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.HistoryCatchUpRequest
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.auth.WorkspaceRealtime
+import ai.okou.android.auth.workspaceChats
 import ai.okou.android.completeOnExit
 import ai.okou.android.drainScopeJobs
 import ai.okou.android.historyEventWire
@@ -902,6 +903,7 @@ internal class ReadyChatListModel(
     val scope: TestScope,
     val api: ChatListApiFixture,
     val model: ChatListModel,
+    val history: ConversationHistoryModel,
     val warming: ChatHistoryWarming,
     val realtime: TestRealtimeService,
     val updates: ChatUpdatesModel,
@@ -912,9 +914,6 @@ internal class ReadyChatListModel(
     val errors: MutableList<Exception>,
     val allowed: AtomicBoolean,
 ) {
-    val history: ConversationHistoryModel
-        get() = model.history
-
     fun runCurrent() = scope.runCurrent()
 
     inline fun runStep(action: () -> Unit) = scope.runStep(action)
@@ -963,28 +962,25 @@ internal fun withReadyChatListModel(
                         val realtime = TestRealtimeService()
                         val onFailure: (Exception) -> Unit = onError ?: { errors += it }
                         val lease = owners.openChatCache(cache, api.identity, allowed::get)
-                        val model =
-                            ChatListModel(
-                                    api.service,
-                                    historyService = historyService(api.service),
-                                    cache = lease,
-                                    projectCache = lease,
-                                    historyCache = lease,
-                                    api.identity,
-                                    allowed::get,
-                                    onFailure,
-                                    dispatcher,
-                                    { testScheduler.currentTime },
-                                )
-                                .also {
-                                    owners.put("chats", it)
-                                    jobs += it.viewModelScope.coroutineContext.job
-                                }
+                        val (model, history) =
+                            owners.workspaceChats(
+                                api.service,
+                                historyService(api.service),
+                                lease,
+                                api.identity,
+                                allowed::get,
+                                onFailure,
+                                dispatcher,
+                                { testScheduler.currentTime },
+                            )
+                        jobs += model.viewModelScope.coroutineContext.job
+                        jobs += history.viewModelScope.coroutineContext.job
                         val warming =
                             owners.openHistoryWarming(
                                 warmingService(api.service),
                                 lease,
                                 model,
+                                history,
                                 allowed::get,
                                 onFailure,
                                 dispatcher,
@@ -997,6 +993,7 @@ internal fun withReadyChatListModel(
                             workspace.attach(
                                 realtime,
                                 model,
+                                history,
                                 warming,
                                 allowed::get,
                                 onFailure,
@@ -1010,12 +1007,12 @@ internal fun withReadyChatListModel(
                                     (!projects || it.projectsPhase == ChatReadPhase.Ready)
                             }
                         suspend fun awaitHistoryReady(detail: Boolean = false) =
-                            model.history.uiState.first {
+                            history.uiState.first {
                                 it.phase == HistoryPhase.Ready &&
                                     (!detail || it.detailPhase == ChatReadPhase.Ready)
                             }
                         fun openPersonal() =
-                            model.history.open(
+                            history.open(
                                 model.uiState.value.threads.single { it.id == CHAT_PERSONAL },
                             )
                         if (refreshMetadata) {
@@ -1041,6 +1038,7 @@ internal fun withReadyChatListModel(
                                 this,
                                 api,
                                 model,
+                                history,
                                 warming,
                                 realtime,
                                 updates,

@@ -1196,7 +1196,19 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
     fun replacedConversationIgnoresLateUncancellableResults() = runTest {
         val held = CompletableDeferred<Unit>()
         val started = CompletableDeferred<Unit>()
-        val service = Service()
+        val detailStarted = CompletableDeferred<Unit>()
+        val service =
+            Service(
+                onThreadDetail = { id ->
+                    if (id == CHAT_PERSONAL)
+                        withContext(NonCancellable) {
+                            detailStarted.complete(Unit)
+                            held.await()
+                            throw httpError(404, "CHAT_THREAD_NOT_FOUND")
+                        }
+                    ThreadDetail(CHAT_DATE)
+                },
+            )
         val readSingle = singlePageRowsRead { row(thread = it) }
         service.rowsRead = { id, cursor ->
             if (id == CHAT_PERSONAL)
@@ -1206,12 +1218,17 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                 }
             readSingle(id, cursor)
         }
-        withHistoryModel(service) { model, _ ->
+        withHistoryModel(service, gates = listOf(held)) { model, _ ->
             model.open(thread())
             started.await()
+            detailStarted.await()
             model.openReady(CHAT_IN_PROJECT)
+            val selected = model.uiState.first { it.detailPhase == ChatReadPhase.Ready }
             runStep { held.complete(Unit) }
             assertEquals(CHAT_IN_PROJECT, model.state.thread!!.id)
+            assertEquals(CHAT_DATE, model.state.detail?.lastReadAt)
+            assertEquals(selected.confirmation, model.state.confirmation)
+            assertEquals(HistoryPhase.Ready, model.state.phase)
             assertEquals(0, service.markCount)
         }
     }

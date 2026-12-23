@@ -5,6 +5,7 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
+import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.runWithCleanups
 import ai.okou.android.testConfirmedChat
@@ -38,10 +39,35 @@ internal fun ViewModelStore.openChatCache(
         put("chat-cache", object : ViewModel(lease) {})
     }
 
+internal fun listOnlyModel(
+    service: ChatListService,
+    cache: ChatCacheStore.Lease,
+    identity: WorkspaceIdentity,
+    dispatcher: CoroutineDispatcher,
+    readDetail: suspend (String) -> ThreadDetail?,
+    authorized: () -> Boolean = { true },
+    wallMillis: () -> Long = System::currentTimeMillis,
+): ChatListModel =
+    ChatListModel(
+        service = service,
+        cache = cache,
+        projectCache = cache,
+        identity = identity,
+        authorized = authorized,
+        onFailure = {},
+        dispatcher = dispatcher,
+        wallMillis = wallMillis,
+        automaticReadSubmission = { null },
+        stopAutomaticRead = {},
+        readDetail = readDetail,
+        onDeleted = {},
+    )
+
 internal fun ViewModelStore.openHistoryWarming(
     service: ChatHistoryWarmingService,
     cache: ChatHistoryWarmingCache,
     chats: ChatListModel,
+    history: ConversationHistoryModel,
     authorized: () -> Boolean,
     onFailure: (Exception) -> Unit,
     dispatcher: CoroutineDispatcher,
@@ -52,11 +78,11 @@ internal fun ViewModelStore.openHistoryWarming(
             cache,
             authorized,
             candidates = chats::historyWarmingCandidates,
-            selected = { chats.history.uiState.value.thread?.id },
+            selected = { history.uiState.value.thread?.id },
             onFailure,
             dispatcher,
             wallMillis,
-            onUnavailable = chats.history::forgetWarmedHistory,
+            onUnavailable = history::forgetWarmedHistory,
         )
         .also { put("warming", it) }
 

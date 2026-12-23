@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.workspaceChats
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
@@ -681,26 +682,22 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         val owners = ViewModelStore()
         try {
             try {
-                val (chats, composer) =
+                val (chats, history, composer) =
                     compose.runOnUiThread {
+                        val (list, history) =
+                            owners.workspaceChats(
+                                chatService,
+                                chatService,
+                                owners.openChatCache(cache, identity),
+                                identity,
+                                { true },
+                                { throw it },
+                                Dispatchers.Unconfined,
+                            )
                         val provider =
                             ViewModelProvider(
                                 owners,
                                 viewModelFactory {
-                                    initializer {
-                                        val lease = owners.openChatCache(cache, identity)
-                                        ChatListModel(
-                                            chatService,
-                                            historyService = chatService,
-                                            cache = lease,
-                                            projectCache = lease,
-                                            historyCache = lease,
-                                            identity,
-                                            { true },
-                                            { throw it },
-                                            dispatcher = Dispatchers.Unconfined,
-                                        )
-                                    }
                                     initializer {
                                         ChatComposerModel(
                                             TestChatComposerService(),
@@ -713,11 +710,8 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                                     }
                                 },
                             )
-                        val list =
-                            provider[ChatListModel::class.java].apply {
-                                activityForegroundChanged(true)
-                            }
-                        list to provider[ChatComposerModel::class.java]
+                        list.activityForegroundChanged(true)
+                        Triple(list, history, provider[ChatComposerModel::class.java])
                     }
                 val computers = buildModel(StubDirectoryService())
                 val pendingAppEntry = mutableStateOf<WorkspaceAppEntry?>(null)
@@ -726,6 +720,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                         models =
                             OkouAppModels(
                                 chats = chats,
+                                history = history,
                                 composer = composer,
                                 computers = computers,
                             ),

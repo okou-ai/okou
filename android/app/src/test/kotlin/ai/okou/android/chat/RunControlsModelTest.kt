@@ -167,19 +167,18 @@ internal abstract class RunControlsModelTestFixture {
     ) {
         val lease = cache.open(api.identity, authorized)
         val owners = ViewModelStore()
-        var history: ConversationHistoryModel? = null
         try {
-            val activeHistory =
+            val activeHistory = owners.testModel {
                 ConversationHistoryModel(
-                    api.service,
-                    lease,
-                    backgroundScope,
-                    authorized,
-                    { throw it },
-                    {},
-                    dispatcher,
+                    service = api.service,
+                    cache = lease,
+                    authorized = authorized,
+                    onFailure = { throw it },
+                    onRead = {},
+                    dispatcher = dispatcher,
                 )
-            history = activeHistory
+            }
+            activeHistory.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
             val controls =
                 RunControlsModel(
                         api.service,
@@ -205,11 +204,7 @@ internal abstract class RunControlsModelTestFixture {
             try {
                 owners.clear()
             } finally {
-                try {
-                    history?.close()
-                } finally {
-                    lease.close()
-                }
+                lease.close()
             }
         }
     }
@@ -795,6 +790,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 f.authorized.set(false)
                 f.owners.clear()
                 runStep { gate.open() }
+                assertNull(f.history.state.thread)
                 f.controls.stopRuns()
                 assertEquals(before.withAllUnknown(), f.controls.state)
                 f.assertPosts(1)

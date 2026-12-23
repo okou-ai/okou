@@ -23,6 +23,7 @@ import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationCodeReading
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationFindVisit
+import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationMermaidRenderer
@@ -168,6 +169,8 @@ internal data class WorkspaceModels(
 ) {
     val chats: ChatListModel? = dependencies.chats
     val cachedStartupChats: ChatListModel? = dependencies.cachedStartupChats
+    val history: ConversationHistoryModel? = dependencies.history
+    val authorizedHistory = history.takeIf { chats != null }
     val composer: ChatComposerModel? = dependencies.composer
     val controls: RunControlsModel? = dependencies.controls
     val projectExpansion: ProjectExpansionModel? = dependencies.projectExpansion
