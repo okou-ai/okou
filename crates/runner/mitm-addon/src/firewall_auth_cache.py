@@ -233,12 +233,10 @@ def invalidate_cached_firewall_headers(
     if not allow_client_retry:
         return False
 
-    # Discovery or expiry can start or finish refreshing this owner before
-    # the inference 401 arrives. Only the first rejected inference generation
-    # can retry, even if the next attempt outlasts the refresh cooldown.
-    if state.retryable_rejection is None and (
-        state.force_refresh_pending or state.in_flight is not None or state.cache is not None
-    ):
+    # The first rejected generation always has a replacement coming: the refresh
+    # requested above, or a renewal that already started or finished. No later
+    # generation can retry, even if it outlasts the refresh cooldown.
+    if state.retryable_rejection is None:
         state.retryable_rejection = cache_entry_identity
     return state.retryable_rejection is cache_entry_identity
 

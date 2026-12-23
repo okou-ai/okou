@@ -2019,8 +2019,9 @@ def responseheaders(flow: http.HTTPFlow) -> None:
     # stream downstream so an immediate client retry (or aborted error body)
     # observes the cleared cache and force-refresh marker.
     if flow_metadata.run_id(flow.metadata) and handle_response_auth_failure(flow, at_headers=True):
-        # A 401 starts AGY's own OAuth flow within the old attempt deadline.
-        # A 503 lets AGY start a fresh attempt without replaying the POST here.
+        # AGY's own OAuth flow is blocked, so even a 401 from a background poll
+        # signs it out and it abandons inference. It tolerates a 503 there and
+        # starts a fresh inference attempt without replaying the POST here.
         response_streaming.replace_with_empty_error(flow, 503)
         return
     codex_model_catalog_cache.observe_authenticated_models_etag(flow)

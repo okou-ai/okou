@@ -223,11 +223,17 @@ def _invalidate_network_admission(flow: http.HTTPFlow) -> None:
         invalidate_cached_firewall_headers(retained.cache_key, retained.cache_entry_identity)
 
 
+def _is_antigravity_request(flow: http.HTTPFlow) -> bool:
+    return (
+        flow_metadata.cli_agent_type(flow.metadata) == "antigravity"
+        and flow_metadata.firewall_name(flow.metadata) == "model-provider:antigravity"
+    )
+
+
 def _is_antigravity_inference(flow: http.HTTPFlow) -> bool:
     meta = flow.metadata
     return (
-        flow_metadata.cli_agent_type(meta) == "antigravity"
-        and flow_metadata.firewall_name(meta) == "model-provider:antigravity"
+        _is_antigravity_request(flow)
         and flow_metadata.firewall_base(meta) == "https://daily-cloudcode-pa.googleapis.com"
         and flow_metadata.firewall_rule_match(meta)
         in ("POST /v1internal:generateContent", "POST /v1internal:streamGenerateContent")
@@ -235,7 +241,7 @@ def _is_antigravity_inference(flow: http.HTTPFlow) -> bool:
 
 
 def handle_response_auth_failure(flow: http.HTTPFlow, *, at_headers: bool) -> bool:
-    """Invalidate rejected credentials and decide if the CLI can retry before output."""
+    """Invalidate rejected credentials and decide if the 401 must stay hidden from AGY."""
     # Invalidate firewall header cache on 401 so next request gets fresh headers.
     # Also request a force-refresh so the next /firewall/auth fetch refreshes
     # the access token regardless of DB tokenExpiresAt — the provider just told
@@ -257,13 +263,7 @@ def handle_response_auth_failure(flow: http.HTTPFlow, *, at_headers: bool) -> bo
             retry = invalidate_cached_firewall_headers(
                 cache_key,
                 cache_entry_identity,
-                allow_client_retry=(
-                    at_headers
-                    and _is_antigravity_inference(flow)
-                    and flow_metadata.firewall_action(flow.metadata) == "ALLOW"
-                    and flow.metadata.get(metadata_keys.AUTH_RESOLVED_SECRETS)
-                    == ["ANTIGRAVITY_ACCESS_TOKEN"]
-                ),
+                allow_client_retry=at_headers and _is_antigravity_request(flow),
             )
             if retry:
                 flow.metadata[metadata_keys.FIREWALL_ORIGINAL_STATUS] = flow.response.status_code

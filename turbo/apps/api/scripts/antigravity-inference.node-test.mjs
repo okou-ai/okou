@@ -29,8 +29,16 @@ const availableModels = {
   },
 };
 
-async function prompt(signal, firstResponse) {
+const experiments = { status: 200, body: { experiments: [] } };
+const emptyUnavailable = {
+  status: 503,
+  contentType: "text/plain",
+  rawBody: "",
+};
+
+async function prompt(signal, firstResponse, pollResponse = experiments) {
   const attempts = [];
+  let polls = 0;
   function respond({ host, pathname, rawBody }) {
     if (host !== cloudCode) {
       return;
@@ -39,7 +47,8 @@ async function prompt(signal, firstResponse) {
       return { status: 200, body: availableModels };
     }
     if (pathname === "/v1internal:listExperiments") {
-      return { status: 200, body: { experiments: [] } };
+      polls += 1;
+      return pollResponse;
     }
     if (pathname === "/v1internal:fetchAdminControls") {
       return { status: 200, body: {} };
@@ -87,18 +96,16 @@ async function prompt(signal, firstResponse) {
       );
     }
   }
-  return { ...result, attempts };
+  return { ...result, attempts, polls };
 }
 
 test(
-  "AGY retries the same prompt in a new attempt on an empty 503",
+  "AGY stays signed in and retries the same prompt on empty 503s",
   { timeout: 30_000 },
   async ({ signal }) => {
-    const result = await prompt(signal, {
-      status: 503,
-      contentType: "text/plain",
-      rawBody: "",
-    });
+    // AGY polls experiments every minute. A 401 there would sign it out.
+    const result = await prompt(signal, emptyUnavailable, emptyUnavailable);
+    assert.ok(result.polls > 0);
     assert.equal(result.answer.trim(), answer);
     assert.equal(result.stopReason, "end_turn");
     assert.equal(result.attempts.length, 2);

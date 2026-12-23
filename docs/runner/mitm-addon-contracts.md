@@ -982,18 +982,22 @@ Runner/addon ship together; older artifacts keep their embedded behavior until
 replaced, and normal artifact rollback restores it. No alternate buffered path,
 transparent retry, replay or body worker pool is provided.
 
-## Antigravity inference authentication
+## Antigravity authentication
 
 Only the API refreshes the Google grant. The Guest has placeholders and the
-Google token endpoint stays blocked. For an authorized Antigravity Cloud Code
-inference POST with a host-injected credential, a provider HTTP 401 at response
-headers can trigger one recovery per active Run, API and auth identity. The
-addon invalidates the consumed entry if it is still current and requests a
-forced refresh on the next auth fetch. An expiry renewal already in flight
-satisfies that request if it returns a different credential. An empty 503 lets
-AGY start a new attempt with its own deadline. The addon never retains a
-request for replay or interprets an error inside an already-started stream as
-a retry signal.
+Google token endpoint stays blocked, so AGY cannot repair a 401 itself. A 401
+on background Cloud Code requests, such as the `listExperiments` poll that AGY
+sends every minute, signs it out and ends the Run at the next inference. The
+addon therefore keeps a repairable 401 away from AGY. For every provider request
+with a host-injected credential, a provider HTTP 401 at response headers can
+trigger one recovery per active Run, API and auth identity. The addon
+invalidates the consumed entry if it is still current and requests a forced
+refresh on the next auth fetch. An expiry renewal already in flight satisfies
+that request if it returns a different credential. An empty 503 lets AGY start a
+new inference attempt with its own deadline. AGY tolerates it on background
+requests, but it does not retry account discovery at startup, so a rejection
+there can still end the Run. The addon never retains a request for replay or
+interprets an error inside an already-started stream as a retry signal.
 
 Concurrent rejections of the same entry share that decision and the existing
 auth fetch. They cannot invalidate its replacement or consume a new owner's

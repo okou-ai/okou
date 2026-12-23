@@ -22,17 +22,19 @@ from tests.requestheaders_helpers import await_requestheaders_result
 
 _HOST = "daily-cloudcode-pa.googleapis.com"
 _STREAM = "/v1internal:streamGenerateContent?alt=sse"
+_POLL = "/v1internal:listExperiments"
 _SECRET = "ANTIGRAVITY_ACCESS_TOKEN"
 
 
-def _antigravity_registry(tmp_path):
-    firewall_name = "model-provider:antigravity"
+def _antigravity_registry(
+    tmp_path, *, cli="antigravity", firewall_name="model-provider:antigravity"
+):
     return write_registry_with_cache(
         tmp_path,
         {
             "10.200.0.6": {
                 "runId": "antigravity-reconnect",
-                "cliAgentType": "antigravity",
+                "cliAgentType": cli,
                 "sandboxToken": "sandbox-token",
                 "firewallToken": "host-firewall-token",
                 "networkLogPath": str(tmp_path / "network.jsonl"),
@@ -72,6 +74,7 @@ def _antigravity_registry(tmp_path):
                                 "rules": [
                                     "POST /v1internal:loadCodeAssist",
                                     "POST /v1internal:fetchAvailableModels",
+                                    "POST /v1internal:listExperiments",
                                     "POST /v1internal:generateContent",
                                     "POST /v1internal:streamGenerateContent",
                                 ],
@@ -287,15 +290,17 @@ async def test_streamed_rejections_share_one_refresh_before_body_completion(
 
 
 @pytest.mark.parametrize("refresh_complete", [False, True])
-async def test_discovery_401_can_start_the_shared_refresh(
-    auth_endpoint, inference, refresh_complete
+async def test_rejected_background_poll_leaves_inference_recoverable(
+    tmp_path, auth_endpoint, inference, usage_records, refresh_complete
 ):
     auth_endpoint.queue_json_response(_grant("old"))
     auth_endpoint.queue_json_response(_grant("new", refreshed=True))
-    first, discovery = inference(), inference("/v1internal:loadCodeAssist")
-    for flow in (first, discovery):
+    first, poll = inference(), inference(_POLL)
+    for flow in (first, poll):
         assert await _upload(flow) == "Bearer old"
-    _pass_401(discovery)
+    # A 401 here would sign AGY out, and it would never retry the inference.
+    _reject(poll)
+    mitm_addon.response(poll)
     if refresh_complete:
         models = inference("/v1internal:fetchAvailableModels")
         assert await _upload(models) == "Bearer new"
@@ -304,14 +309,23 @@ async def test_discovery_401_can_start_the_shared_refresh(
 
     _reject(first)
     mitm_addon.response(first)
-    retry = inference()
-    assert await _upload(retry) == "Bearer new"
+    retry, next_poll = inference(), inference(_POLL)
+    for flow in (retry, next_poll):
+        assert await _upload(flow) == "Bearer new"
     retry.response = http.Response.make(200)
     mitm_addon.response(retry)
+    _pass_401(next_poll)
     assert [r.json_body().get("forceRefresh", False) for r in auth_endpoint.requests] == [
         False,
         True,
     ]
+    network = read_jsonl_entries_after_flush(tmp_path / "network.jsonl")
+    polls = [row for row in network if row["url"].endswith(_POLL)]
+    assert [(row["status"], row.get("firewall_error")) for row in polls] == [
+        (401, "antigravity_oauth_retry"),
+        (401, None),
+    ]
+    assert [row["status_code"] for row in usage_records] == [401, 200]
 
 
 @pytest.mark.parametrize("refresh_complete", [False, True])
@@ -334,12 +348,9 @@ async def test_late_401s_reuse_expiry_renewal(
             if refresh_complete:
                 release.set()
                 await renewal
-            if discovery_first:
-                _pass_401(discovery)
-            _reject(first)
-            mitm_addon.response(first)
-            if not discovery_first:
-                _pass_401(discovery)
+            for flow in (discovery, first) if discovery_first else (first, discovery):
+                _reject(flow)
+                mitm_addon.response(flow)
         finally:
             release.set()
             assert await renewal == "Bearer new"
@@ -486,12 +497,19 @@ async def test_forced_refresh_failure_preserves_host_status(
 
 
 @pytest.mark.parametrize(
-    ("path", "status"),
-    [("/v1internal:loadCodeAssist", 401), (_STREAM, 403), (_STREAM, 429), (_STREAM, 200)],
+    ("owner", "status"),
+    [
+        ({"cli": "codex"}, 401),
+        ({"firewall_name": "connector"}, 401),
+        ({}, 403),
+        ({}, 429),
+        ({}, 200),
+    ],
 )
-async def test_unrelated_responses_pass_through(auth_endpoint, inference, path, status):
+async def test_unrelated_responses_pass_through(tmp_path, auth_endpoint, inference, owner, status):
+    _antigravity_registry(tmp_path, **owner)
     auth_endpoint.queue_json_response(_grant("valid"))
-    flow = inference(path)
+    flow = inference()
     await _upload(flow)
     flow.response = http.Response.make(status, b"", {"Content-Type": "text/event-stream"})
     mitm_addon.responseheaders(flow)
