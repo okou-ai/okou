@@ -471,6 +471,9 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
   non-empty drafts, reply forks, `Send to` chip exit/re-entry motion, and
   `/` / `@` suggestion popups and full-screen fallbacks.
 - Resume a mixed draft from another device in New Chat and existing chats.
+  Include names and paths at the length limit with emoji in the message
+  and a quote note. Type beside them and verify that the caret lands after
+  the inserted text and each reference keeps its original target on send.
   Bind text in the focused note to a same-label skill on the other device,
   then continue typing without refocusing or breaking the reference. Repeat
   with the full-screen picker open in a short window, including an `@` path.
