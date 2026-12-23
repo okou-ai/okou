@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
+import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.TestChatComposerService
@@ -594,7 +595,8 @@ class ConversationActionCardsTest {
             val connector = harness.connectorModel("shared", fixture)
             val overlay = harness.connectorAuthorization(connector)
             val history = MutableStateFlow(ConversationUiState())
-            val model = harness.connectorAuthStore(fixture, overlay, history)
+            val composer = RecordingChatComposerService()
+            val model = harness.connectorAuthStore(fixture, overlay, history, composer)
             val id = "30000000-0000-4000-8000-000000000023"
             val request =
                 ConnectorConversationRequest(
@@ -615,8 +617,12 @@ class ConversationActionCardsTest {
                 runCurrent()
             }
 
+            // History can settle the card before the verification request returns.
+            model.authorizing.first { it == null }
             val settled = model.entries.awaitConnectorPhase(id, ConnectorCardPhase.Applied)
+            assertEquals(CONNECTOR_GMAIL_ACCOUNT, settled.verifiedConnectionId)
             assertEquals(FollowupState.Revoked, settled.followup)
+            assertTrue(composer.writes.isEmpty())
             assertNull(model.authorizing.value)
             assertNull(overlay.owner.value)
         }
