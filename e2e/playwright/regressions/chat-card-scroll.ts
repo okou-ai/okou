@@ -77,6 +77,8 @@ function measure(page: Page, selector: string) {
       throw new Error("Chat scroll container is missing");
     }
     return {
+      awayFromBottom:
+        document.querySelector("[data-scroll-to-bottom]") !== null,
       scrollTop: scroll.scrollTop,
       scrollHeight: scroll.scrollHeight,
       clientHeight: scroll.clientHeight,
@@ -190,12 +192,11 @@ async function main() {
                     );
                     return (
                       scroll &&
-                      Math.abs(
-                        scroll.scrollHeight -
-                          scroll.clientHeight -
-                          scroll.scrollTop -
-                          240,
-                      ) <= 1
+                      scroll.scrollHeight -
+                        scroll.clientHeight -
+                        scroll.scrollTop >
+                        10 &&
+                      document.querySelector("[data-scroll-to-bottom]") !== null
                     );
                   });
                 }
@@ -208,6 +209,14 @@ async function main() {
                   .locator(scenario.frame)
                   .elementHandles();
                 const before = await measure(page, scenario.frame);
+                assert.equal(
+                  before.awayFromBottom,
+                  position === "history",
+                  `${label}: unexpected initial bottom control`,
+                );
+                const initialGap =
+                  before.scrollHeight - before.clientHeight - before.scrollTop;
+
                 if (kind === "video") {
                   assert(
                     await page
@@ -293,8 +302,13 @@ async function main() {
                 const gap =
                   after.scrollHeight - after.clientHeight - after.scrollTop;
                 assert(
-                  Math.abs(gap - (position === "bottom" ? 0 : 240)) <= 1,
+                  Math.abs(gap - (position === "bottom" ? 0 : initialGap)) <= 1,
                   `${label}: lost the requested reading position`,
+                );
+                assert.equal(
+                  after.awayFromBottom,
+                  before.awayFromBottom,
+                  `${label}: bottom control changed`,
                 );
                 console.log(`${label}: passed`);
               } finally {

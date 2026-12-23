@@ -32,6 +32,11 @@ function createSelection() {
       if (target && previous && target !== previous) {
         set(selectedUrl$, target.url);
         const loaded = get(display$);
+        // Revisiting a failed item starts a fresh load, even after a video
+        // whose metadata no longer updates the gallery state.
+        if (loaded?.status === "failed") {
+          set(display$, undefined);
+        }
         const immediate = window.matchMedia(
           "(prefers-reduced-motion: reduce)",
         ).matches;

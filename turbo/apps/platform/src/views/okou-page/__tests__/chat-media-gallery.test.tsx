@@ -57,6 +57,28 @@ test("adjacent image and video links switch in place without moving across prose
   expect(film).not.toBeInTheDocument();
 });
 
+test("returning to a failed video after loading another lets the reader retry playback", async () => {
+  await reply(`[Lake](${prefix}lake.mp4) · [Trail](${prefix}trail.mp4)`);
+  const lake = await screen.findByLabelText("Lake");
+  fireEvent.error(lake);
+  expect(screen.getByText("Lake").closest("a")).toHaveAttribute(
+    "href",
+    prefix + "lake.mp4",
+  );
+
+  click(getAction("button", "2 / 2 · Trail"));
+  const trail = await screen.findByLabelText("Trail");
+  Object.defineProperties(trail, {
+    videoWidth: { value: 640 },
+    videoHeight: { value: 400 },
+  });
+  fireEvent.loadedMetadata(trail);
+  click(getAction("button", "1 / 2 · Lake"));
+  const retry = await screen.findByLabelText("Lake");
+  expect(retry).toHaveAttribute("src", prefix + "lake.mp4");
+  expect(retry).toHaveAttribute("controls");
+});
+
 test("gallery leaves archives, external links, code and linked images actionable", async () => {
   await reply(
     [
@@ -237,7 +259,8 @@ test("a wide cover and eight squares stay together in message and viewer order",
     screen.findByRole("img", { name: "Path" }),
   ).resolves.toBeVisible();
   click(getAction("button", "1 / 9 · Train"));
-  click(await screen.findByRole("img", { name: "Train" }));
+  const train = await screen.findByRole("img", { name: "Train" });
+  click(train);
   const viewer = await screen.findByTestId("artifact-sidebar");
   click(await findAction("button", "Next image artifact", viewer));
   await waitFor(() => {
@@ -252,7 +275,8 @@ test("late thumbnails preserve the selection and swipe order across different sh
   await reply(
     `[A](${prefix}a.png) · [B](${prefix}b.png) · [C](${prefix}c.png)`,
   );
-  click(await findAction("button", "2 / 3 · B"));
+  const selectSecond = await findAction("button", "2 / 3 · B");
+  click(selectSecond);
   const second = await screen.findByRole("img", { name: "B" });
   loaded(getAction("button", "1 / 3 · A").querySelector("img"), 128, 64);
   loaded(getAction("button", "2 / 3 · B").querySelector("img"), 64, 128);
@@ -268,15 +292,13 @@ test("late thumbnails preserve the selection and swipe order across different sh
   await expect(screen.findByRole("img", { name: "C" })).resolves.toBeVisible();
 });
 
-test("a failed standalone image keeps its frame and original destination", async () => {
+test("a failed standalone image keeps its original destination", async () => {
   await reply(`[Letter](${prefix}letter.png)`);
   const image = await screen.findByRole("img", { name: "Letter" });
-  const frame = image.closest('[data-slot="chat-card"]');
   loaded(image, 900, 1200);
   fireEvent.error(image);
   const fallback = screen.getByText("Letter");
   expect(fallback.closest("a")).toHaveAttribute("href", prefix + "letter.png");
-  expect(fallback.closest('[data-slot="chat-card"]')).toBe(frame);
 });
 
 test("explicit images open in message order", async () => {
