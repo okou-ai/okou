@@ -108,7 +108,7 @@ internal class ServerDraftSynchronizer(
         val journal = state.value.journal ?: return false
         val local = journal.drafts[target.key] ?: EditableComposerDraft()
         val pending = journal.pendingFor(target)
-        val updated = session(target.key).read(local, document, pending?.eventId, suggestion?.draft)
+        val updated = session(target.key).read(local, document, pending, suggestion?.draft)
         if (updated == null) {
             if (suggestion == null) syncStatus(target.key, ComposerSync.Unsupported)
             return false

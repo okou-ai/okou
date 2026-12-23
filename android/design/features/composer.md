@@ -131,19 +131,21 @@ draft (entry point chooses default destination; reopening restores chosen
 destination). Retain input, selection, scroll, and keyboard across resize,
 Back, and returns.
 
-- **First-send handoff:** When the first message establishes a chat, move any
-  follow-up text, recording, or file/camera pick into that new chat unless the
-  chat already has a draft or the user started editing from another New Chat
-  entry; on creation failure, keep follow-up edits with the restored draft.
+- **First-send handoff:** When the first message establishes a chat, move
+  follow-up text, visualization choices, recordings and file/camera picks
+  into that chat unless it already has a draft or the user started editing
+  from another New Chat entry. Leave an independent workspace draft in New
+  Chat. On creation failure, keep follow-up edits with the restored draft.
 - **Indicators & sync:** Update list draft indicators on meaningful local edits
   (pending/queued sends do not count as drafts). Persist locally and sync
   text, inline references, editable quotes, uploaded files, voice clips, and
   visualization choices silently with bounded retry. When only the choices
   change before a read succeeds, keep the incoming message, references and
-  attachments, including after an offline restart. Pause sync and leave the
-  server draft untouched
-  if Android cannot edit any part of it, including unknown attachment details
-  or malformed references in the body or quote notes. An empty list of parts
+  attachments, including after an offline restart. During a send, apply new
+  choices or a clear to a newer draft without bringing back the sent body.
+  Pause sync and leave the server draft untouched if Android cannot edit
+  any part of it, including unknown attachment details or malformed
+  references in the body or quote notes. An empty list of parts
   in a saved message is invalid. Each uploaded file needs an ID, filename and
   content type. File parts and attachment rows must agree on these fields
   and the number of copies. Each copy remains independently removable.
@@ -442,7 +444,9 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
 ## Verification
 
 - Check chart-only, multiple charts, edit, clear, switching chats, reopen and
-  retry with a newer choice. Verify keyboard return and reachable Send at 200%.
+  retry with a newer choice. Refresh a draft from another device before and
+  after send confirmation with only a chart edit pending. Verify keyboard
+  return and reachable Send at 200%.
 
 - Verify regular vs. compact composer bounds, IME inset tracking, voice tap and
   hold-to-record circular reveal (including RTL and 60s cap), and quoted

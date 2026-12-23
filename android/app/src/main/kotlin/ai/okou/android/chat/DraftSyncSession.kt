@@ -61,7 +61,7 @@ internal class DraftSyncSession {
     fun read(
         current: EditableComposerDraft,
         document: ComposerDraft,
-        pendingEventId: String?,
+        pending: PendingText?,
         suggestion: ComposerDraft? = null,
     ): EditableComposerDraft? {
         val snapshot = document["sync"] as? JsonObject
@@ -82,8 +82,7 @@ internal class DraftSyncSession {
         if (remote == null) return null
         val submitted =
             sameBase &&
-                (local.resetAfterSend ||
-                    pendingEventId != null && submission?.eventId == pendingEventId)
+                (local.resetAfterSend || pending != null && submission?.eventId == pending.eventId)
         // The plain editor may have independent edits while a forwarded draft is paused.
         // Only an explicit handoff can combine the two, and only for an unseen document.
         val separateEdits =
@@ -94,11 +93,18 @@ internal class DraftSyncSession {
         val useRemote = !submitted && (!local.dirty || separateEdits)
         val destination =
             if (useRemote) local.copy(resetAfterSend = false).refreshed(remote, snapshot)
-            // The first successful read can happen after an offline edit and journal reload.
-            // Take the unseen body and files only if the user edited just the selection.
-            else if (local.onlyVisualizationChanged && !submitted && pendingEventId == null)
-                local.refreshed(remote.copy(visualization = local.visualization), snapshot)
-            else
+            else if (!sameBase && local.onlyVisualizationChanged) {
+                // A first send can move the choice into a new chat. Read the workspace again
+                // at settlement instead of moving its independent message with that choice.
+                if (pending?.firstInput != null) {
+                    readable = false
+                    return local.copy(resetAfterSend = false)
+                }
+                // A replacement draft never belongs to the old send or its pending reset.
+                local
+                    .copy(resetAfterSend = false)
+                    .refreshed(remote.copy(visualization = local.visualization), snapshot)
+            } else
                 local.copy(
                     sync = document.syncForEdit(local),
                     resetAfterSend = sameBase && local.resetAfterSend,

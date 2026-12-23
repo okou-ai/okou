@@ -804,7 +804,7 @@ internal class ChatComposerOwner(
                 dirty = true,
                 revision = revision,
                 visualizationOnlyRevision =
-                    revision.takeIf { !draft.needsSave || draft.onlyVisualizationChanged },
+                    revision.takeIf { !draft.dirty || draft.onlyVisualizationChanged },
             )
         journal.commitDraftEdit(connection, target, key, edited)
     }

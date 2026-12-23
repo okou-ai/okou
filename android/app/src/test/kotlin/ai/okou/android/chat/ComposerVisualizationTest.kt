@@ -155,6 +155,106 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun firstReadDuringAQuickReplyKeepsTheWebMessageWithTheNextChoice() =
+        check { service, _, create ->
+            val read = service.gate()
+            val send = service.gate()
+            val file = attachmentRef()
+            val body = listOf(textDraftPart("From Web"), file.draftPart())
+            val version = DraftReceiptSync(1, 4, "remote", "current")
+            service.draftRead = {
+                read.await()
+                draftDocument(body, listOf(file)) + ("sync" to Json.encodeToJsonElement(version))
+            }
+            val commits = mutableListOf<ComposerDraft>()
+            service.draftCommit = { _, document ->
+                commits += document
+                DraftReceipt(version.copy(revision = 5), refresh = false)
+            }
+            service.write = {
+                send.await()
+                AcceptedInput(CHAT_PERSONAL)
+            }
+            val model = openModel(create)
+            editAndSend(model, existing, "Quick reply")
+            model.editVisualization(existing) { charts }
+            read.complete(Unit)
+            runCurrent()
+            assertEquals("From Web", model.entry().text)
+            assertTrue(commits.isEmpty())
+            send.complete(Unit)
+            advanceUntilIdle()
+            val saved = commits.single()
+            assertEquals(JsonPrimitive(false), saved["sent"])
+            assertEquals(Json.encodeToJsonElement(version), saved["sync"])
+            assertEquals(listOf(charts.part()) + body, saved.messageParts())
+            assertEquals(listOf(file), saved.attachmentReferences())
+            assertEquals("Quick reply", service.requests.single().prompt)
+        }
+
+    @Test
+    fun aRefreshAfterAcceptanceAppliesTheNextEditOnlyToTheReplacementDraft() {
+        for (replacement in listOf(false, true)) {
+            check { service, _, create ->
+                val original = plainDraftDocument("Original")
+                service.drafts[remote] = original
+                val model = openIdle(create)
+                val send = service.gate()
+                service.write = {
+                    send.await()
+                    AcceptedInput(CHAT_PERSONAL)
+                }
+                model.send(existing)
+                runCurrent()
+                val read = service.gate()
+                service.draftRead = {
+                    read.await()
+                    if (replacement) plainDraftDocument("From Web") else original
+                }
+                model.open(existing)
+                runCurrent()
+                send.complete(Unit)
+                runCurrent()
+                assertNull(model.entry().pending)
+                model.editVisualization(existing) { report }
+                read.complete(Unit)
+                advanceUntilIdle()
+                val expected = if (replacement) "From Web" else ""
+                assertEquals(expected, model.entry().text)
+                val saved = checkNotNull(service.drafts[remote]?.editableContent())
+                assertEquals(expected, saved.text)
+                assertEquals(report, saved.visualization)
+            }
+        }
+    }
+
+    @Test
+    fun firstSendMovesOnlyTheNextChoiceAndLeavesAnUnseenWorkspaceDraftInPlace() =
+        check { service, _, create ->
+            val workspace = ServerDraftTarget()
+            val original = plainDraftDocument("Workspace")
+            service.drafts[workspace] = original
+            val read = service.gate()
+            val readDraft = service.draftRead
+            service.draftRead = {
+                if (it == workspace) read.await()
+                readDraft(it)
+            }
+            val send = service.holdFirstInput()
+            val model = openModel(create, home)
+            editAndSend(model, home, "First")
+            model.editVisualization(home) { charts }
+            read.complete(Unit)
+            runCurrent()
+            send.complete(Unit)
+            advanceUntilIdle()
+            val thread = ServerDraftTarget(service.firstInputs.single().clientThreadId)
+            assertEquals(listOf(charts.part()), service.drafts[thread]?.messageParts())
+            assertEquals(original, service.drafts[workspace])
+            assertEquals("Workspace", model.uiState.value.journal?.drafts?.get("new:")?.text)
+        }
+
+    @Test
     fun clearingBeforeTheFirstReadCompletesDoesNotEraseTheWebMessage() =
         check { service, _, create ->
             val gate = service.gate()

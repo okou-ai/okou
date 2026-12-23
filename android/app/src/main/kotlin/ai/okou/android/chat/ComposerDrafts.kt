@@ -36,7 +36,7 @@ internal val EditableComposerDraft.needsSave: Boolean
     get() = dirty || resetAfterSend
 
 internal val EditableComposerDraft.onlyVisualizationChanged: Boolean
-    get() = dirty && !resetAfterSend && visualizationOnlyRevision == revision
+    get() = dirty && visualizationOnlyRevision == revision
 
 internal val EditableComposerDraft.inlineContent: ComposerInlineContent
     get() = ComposerInlineContent(text, mentions, structuredParts)
