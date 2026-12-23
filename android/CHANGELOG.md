@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.202.1](https://github.com/okou-ai/okou/compare/android-v0.202.0...android-v0.202.1) (2026-12-23)
+
+
+### Refactoring
+
+* **android:** isolate external conversation actions and overlays ([#58876](https://github.com/okou-ai/okou/issues/58876)) ([98b7b41](https://github.com/okou-ai/okou/commit/98b7b413f741fc0f8ee153dffb9a4427a9125b34))
+
 ## [0.202.0](https://github.com/okou-ai/okou/compare/android-v0.201.1...android-v0.202.0) (2026-12-23)
 
 
