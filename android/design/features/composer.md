@@ -14,8 +14,10 @@ and pane widths.
 - **Surface:** The branded iOS composer surface (`OkouComposerSurface`): the
   `card` fill (white in light) with the floating controls' `1dp` edge, the
   same focused or not, and no shadow or elevation, even over the scrolling
-  transcript; amber stays for `Send`. Text is `bodyLarge` `OnSurface`; the
-  single-line `What can I help with?` placeholder is `Placeholder`.
+  transcript. Reserve amber for `Send`. Use `OnSurface` text and the same
+  `bodyLarge` with `16sp` type and `24sp` line height for prose, typed
+  references and quote notes, even before the first reference is inserted.
+  The single-line `What can I help with?` placeholder is `Placeholder`.
 - **Capsule and open surface:** At one line the surface is a `48dp` capsule
   with `+` flush at its leading edge and the trailing action flush at its
   trailing edge. It opens, as iOS does, while the editor has focus or the
@@ -431,7 +433,7 @@ attachments.
   Add up to three computers and three artifacts.
 - Offer linked computers the member can see, including shared and offline
   computers. Offer the member’s whole artifacts from visible chats in the
-  current Project. New Chat uses the selected Project. Outside Projects or
+  current Project. New Message uses the selected Project. Outside Projects or
   before a Project has a chat, omit artifacts. Quoting selected text from an
   artifact remains a separate action.
 - Load each directory on demand. Keep other matches usable while loading or

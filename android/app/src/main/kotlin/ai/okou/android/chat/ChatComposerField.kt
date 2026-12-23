@@ -540,7 +540,7 @@ internal fun ChatComposerField(
         destination
             ?.takeIf { it.isProject }
             ?.let { stringResource(R.string.composer_project_destination, label, it.name) } ?: label
-    val textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
+    val textStyle = MaterialTheme.typography.userMessageBody.copy(color = colors.onSurface)
     val activeEffectiveMentions = activeController.liveMentions(activeMentions)
     val committedMentionsState = rememberUpdatedState(mentions)
     val lineHeight = with(LocalDensity.current) { textStyle.lineHeight.toDp() }

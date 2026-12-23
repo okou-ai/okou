@@ -58,7 +58,7 @@ class CaptureScenario {
             fixture.chats.interceptCommandPath(MentionCandidatesPath, "GET") {
                 mentionArtifacts(title)
             }
-            val draft = if (chinese) "请用 @$computer 更新 @wee" else "On @$computer update @wee"
+            val draft = if (chinese) "请用 @$computer 更新 " else "On @$computer update "
             val start = draft.indexOf('@')
             val mention =
                 ComposerInlineMention(
@@ -91,10 +91,20 @@ class CaptureScenario {
                         device.waitForIdle()
                         ScreenCapture.takeScreenshot("$name-$tag.png")
                     }
-                    text(UiR.string.composer_new).click()
+                    onFailure {
+                        val nodes =
+                            device.findObjects(app.pkgSelector()).mapNotNull {
+                                it.contentDescription ?: it.text
+                            }
+                        android.util.Log.e("MentionCapture", "$name visible controls $nodes")
+                    }
+                    text(R.string.chat_new_message).click()
                     check(
                         device.waitCondition {
-                            findObject(editText(true))?.text?.contains("@wee") == true
+                            findObject(editText(true))
+                                ?.text
+                                ?.contains(app.getString(R.string.inline_reference_computer)) ==
+                                true
                         },
                     ) {
                         "Draft not visible"
@@ -116,6 +126,22 @@ class CaptureScenario {
                     editor(enabled = true).click()
                     awaitIme(scenario, true)
                     check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END, KeyEvent.META_CTRL_ON))
+                    for (code in
+                        listOf(
+                            KeyEvent.KEYCODE_AT,
+                            KeyEvent.KEYCODE_W,
+                            KeyEvent.KEYCODE_E,
+                            KeyEvent.KEYCODE_E,
+                        )) {
+                        check(device.pressKeyCode(code))
+                    }
+                    check(
+                        device.waitCondition {
+                            findObject(editText(true).focused(true))?.text?.endsWith("@wee") == true
+                        },
+                    ) {
+                        "Expected query at the end of the bound draft"
+                    }
                     val detail =
                         app.getString(R.string.inline_reference_artifact) + " · Project chat"
                     val option =
@@ -129,7 +155,14 @@ class CaptureScenario {
                             ),
                         )
                     }
-                    desc(option)
+                    check(
+                        device.waitCondition {
+                            val row = findObject(app.pkgDesc(option))
+                            row != null && row.visibleBounds.height() >= 96
+                        },
+                    ) {
+                        "Artifact choice must have a full touch target"
+                    }
                     snap("picker")
                     desc(option).click()
                     check(

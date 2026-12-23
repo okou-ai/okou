@@ -70,10 +70,10 @@ titles.
 In [composer text](../features/composer.md#at-sign-mention-suggestions) and
 [user messages](../features/conversation.md#structured-feedback-and-inline-references),
 keep the localized type and name on the surrounding baseline in Medium weight.
-Use the surrounding role throughout the sentence. Sent user messages and their
-notes on quotes use `bodyLarge` at `16/24sp` to preserve inline spacing.
-Editors retain the theme's `bodyLarge`. Preserve smaller roles in compact
-previews. Center a decorative outlined symbol at 1.125 times the actual scaled
+Use the surrounding role throughout the sentence. The composer, sent user
+messages and notes on quotes use `bodyLarge` at `16/24sp` to preserve inline
+spacing. Preserve smaller roles in compact previews. Center a decorative
+outlined symbol at 1.125 times the actual scaled
 local font size (`18dp` at default `16sp`) within the existing line. At default
 size leave about `3dp` on each side of the symbol and `6dp` on each side of
 the short `1dp` vertical rule between type and name. Center both in their

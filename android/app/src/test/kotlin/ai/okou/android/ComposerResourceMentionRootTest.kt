@@ -67,7 +67,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             text("Research").performClick()
             waitTag("chat_$CHAT_IN_PROJECT")
             tag("chat_$CHAT_IN_PROJECT").performClick()
-        } else text("New chat").performClick()
+        } else text(str(R.string.chat_new_message)).performClick()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
         if (!existingChat) destination(CHAT_PROJECT)
@@ -109,7 +109,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun sameNameSelectionsBindDifferentIdsInPlaceAndSurviveAutosaveAndSend() =
-        withTouchModeDisabled {
+        withTouchMode(false) {
             val input = open()
             input.performClick().performTextInput("Before @wee  after @Weekly")
             input.performTextInputSelection(TextRange(11))
@@ -169,7 +169,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             input.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
         )
         sendButton().performClick()
-        val retry = hasContentDescription(str(R.string.composer_retry)) and hasClickAction()
+        val retry = hasText(str(R.string.conversation_delivery_retry)) and hasClickAction()
         waitExists(retry, useUnmergedTree = true)
         fixture.rejectSend = false
         node(retry, useUnmergedTree = true).performClick()
@@ -201,8 +201,8 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         awaitConversation { model.uiState.value.mentions(newChat) == listOf(replacement) }
         input.assertIsFocused()
         desc("Back").performClick()
-        waitExists(hasText("New chat"))
-        text("New chat").performClick()
+        waitExists(hasText(str(R.string.chat_new_message)))
+        text(str(R.string.chat_new_message)).performClick()
         waitExists(hasTestTag("message_input") and isEnabled())
         input().assertTextContains("Weekly", substring = true)
         sendButton().performClick()
@@ -258,8 +258,8 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
     @Config(qualifiers = "en-rUS-w600dp-h180dp")
     fun compactSearchIgnoresUnlinkedComputersAndPicksTheBoundDevice() {
         app.contextGate.countDown()
-        waitExists(hasText("New chat"))
-        text("New chat").performClick()
+        waitExists(hasText(str(R.string.chat_new_message)))
+        text(str(R.string.chat_new_message)).performClick()
         waitExists(hasTestTag("message_input") and isEnabled())
         val input = input()
         input.performClick().performTextInput("@unlinked")
@@ -356,8 +356,8 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             (app.authentication as TestAuthentication).state.value =
                 testAuthenticationState(workspace = "org-b")
             awaitConversation { session.uiState.value.ready?.identity?.workspaceId == "org-b" }
-            waitExists(hasText("New chat"))
-            text("New chat").performClick()
+            waitExists(hasText(str(R.string.chat_new_message)))
+            text(str(R.string.chat_new_message)).performClick()
             captureOwners()
             waitExists(hasTestTag("message_input") and isEnabled())
             input().performClick().performTextReplacement("@wee")
