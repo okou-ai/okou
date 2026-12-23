@@ -18,13 +18,15 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { pushSubscriptions } from "@okouai/db/schema/push-subscription";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 
-import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
 import { isUserInForeground$ } from "../external/realtime";
 import { settle } from "../utils";
-import { unreadIosNotificationThreadCondition } from "./ios-notification-query";
+import {
+  iosBadgeCount,
+  unreadIosNotificationThreadCondition,
+} from "./ios-notification-query";
 
 const log = logger("api:push");
 
@@ -247,18 +249,13 @@ const countUnreadIosThreadsByCutoff$ = command(
     const entries = [...distinct.entries()];
     const selection = Object.fromEntries(
       entries.map(([, cutoff], index) => {
-        return [
-          `c${index}`,
-          sql`count(*) filter (where ${unreadIosNotificationThreadCondition(userId, cutoff)})::int`.mapWith(
-            pgIntegerDecoder,
-          ),
-        ];
+        return [`c${index}`, iosBadgeCount(cutoff)];
       }),
     );
     const [row] = await get(db$)
       .select(selection)
       .from(chatThreads)
-      .where(eq(chatThreads.userId, userId));
+      .where(unreadIosNotificationThreadCondition(userId));
     signal.throwIfAborted();
     return new Map(
       entries.map(([key], index) => {

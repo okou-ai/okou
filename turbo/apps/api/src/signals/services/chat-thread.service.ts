@@ -58,7 +58,8 @@ import {
   pgTimestampWithoutTimezoneToDateSchema,
 } from "../../lib/db-raw-rows";
 import { chatThreadInitializationCtes } from "./chat-thread-initialization-plan";
-import { now, nowDate, nowDateSql } from "../../lib/time";
+import { nowDate, nowDateSql } from "../../lib/time";
+import { unreadWindowStart } from "./chat-thread-unread";
 import { safeSqlStateCode, isUniqueViolation } from "../../lib/pg-errors";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import type { CancelRunResult } from "./agent-run-terminal-transition.service";
@@ -118,7 +119,6 @@ export function chatThreadDraft(args: {
 const INDICATOR_LIMIT_PER_SOURCE = 50;
 /** Unread candidates read per request: the newest threads within the lookback. */
 export const INDICATOR_UNREAD_CANDIDATE_LIMIT = 128;
-export const INDICATOR_UNREAD_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 
 type IndicatorScope = {
   readonly userId: string;
@@ -193,7 +193,6 @@ export function chatIndicators(
       .orderBy(desc(activeAgentRuns.createdAt), desc(activeAgentRuns.runId))
       .limit(INDICATOR_LIMIT_PER_SOURCE);
 
-    const unreadCutoff = new Date(now() - INDICATOR_UNREAD_LOOKBACK_MS);
     const unread = db
       .select({
         threadId: chatThreads.id,
@@ -207,7 +206,7 @@ export function chatIndicators(
           eq(chatThreads.muted, false),
           eq(chatThreads.hidden, false),
           isNotNull(chatThreads.lastTerminalAt),
-          gte(chatThreads.lastTerminalAt, unreadCutoff),
+          gte(chatThreads.lastTerminalAt, unreadWindowStart()),
           or(
             isNull(chatThreads.lastReadAt),
             gt(chatThreads.lastTerminalAt, chatThreads.lastReadAt),
