@@ -1290,10 +1290,8 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
 
   remote
     .command("__daemon", { hidden: true })
-    .description(
-      "Internal detached tunnel daemon for a remote Desktop connection",
-    )
-    .argument("<connection-id>", "Desktop connection ID")
+    .description("Internal detached tunnel daemon for a remote connection")
+    .argument("<connection-id>", connectionIdHelp)
     .argument("<service>", "Service session")
     .action(
       withErrorHandler(async (connectionId: string, service: string) => {
