@@ -406,8 +406,9 @@ Ordinary API files do no such preparation.
 
 Only an awaited `setupApp({ context, routes, isolatePg: true })` in the timed
 test body claims the copy. Keep all business setup, requests and assertions in
-that body. Case teardown closes the claimed database after cleanup. A finished
-callback closes an unclaimed copy even if setup failed before selection.
+that body. Case teardown closes the claimed database after cleanup. Register
+the finished callback before awaiting preparation. If setup times out, the
+callback detaches the unclaimed copy immediately and closes it once ready.
 Cases that never select isolation still use shared PostgreSQL. Vitest includes
 hook time in reported case duration, so compare the timed body separately when
 diagnosing a timeout.

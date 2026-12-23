@@ -230,7 +230,7 @@ async function prepareGlobalCase({ task }: TestContext) {
 
   // Restore only the fixed baseline. Each case still selects its own
   // database in setupApp before any business setup or request.
-  onTestFinished(await prepareIsolatedBaseline());
+  await prepareIsolatedBaseline(onTestFinished);
 }
 
 beforeEach(prepareGlobalCase);
