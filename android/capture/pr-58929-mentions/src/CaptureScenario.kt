@@ -20,12 +20,20 @@ import org.junit.runner.RunWith
 class CaptureScenario {
     @Test
     fun mentions() {
+        capture("same-en", 360, 1f, false, sameName = true)
+        capture("same-zh", 320, 1.5f, true, sameName = true)
         capture("normal", 360, 1f, false)
         capture("large", 320, 1.5f, true)
         capture("largest", 320, 2f, false)
     }
 
-    private fun capture(name: String, width: Int, scale: Float, dark: Boolean) =
+    private fun capture(
+        name: String,
+        width: Int,
+        scale: Float,
+        dark: Boolean,
+        sameName: Boolean = false,
+    ) =
         runNativeCase("failure-$name.png", "failure-$name.xml") {
             val auth = preserveAuth()
             preserveAppState(clearPreferences = true)
@@ -50,15 +58,15 @@ class CaptureScenario {
             replace(app::initialPreferences, testPreferences().copy(locale = locale))
             locales.applicationLocales =
                 LocaleList.forLanguageTags(if (chinese) "zh-Hans" else "en-US")
-            val title = if (scale == 2f) "Weekly 项目进度 / December" else "Weekly 周报"
-            val computer = if (scale == 2f) "Mac" else title
+            val title = if (sameName) "Weekly 周报" else "Weekly 项目进度 / December"
+            val computer = if (sameName) title else "Mac"
             fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
                 mentionDevices(computer)
             }
             fixture.chats.interceptCommandPath(MentionCandidatesPath, "GET") {
                 mentionArtifacts(title)
             }
-            val draft = if (chinese) "请用 @$computer 更新 " else "On @$computer update "
+            val draft = if (chinese) "请用 @$computer 更新" else "On @$computer update"
             val start = draft.indexOf('@')
             val mention =
                 ComposerInlineMention(
@@ -129,6 +137,7 @@ class CaptureScenario {
                         check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
                         for (code in
                             listOf(
+                                KeyEvent.KEYCODE_SPACE,
                                 KeyEvent.KEYCODE_AT,
                                 KeyEvent.KEYCODE_W,
                                 KeyEvent.KEYCODE_E,
@@ -138,7 +147,7 @@ class CaptureScenario {
                         }
                         check(
                             device.waitCondition {
-                                readEditor(requireFocus = true)?.endsWith("@wee") == true
+                                readEditor(requireFocus = true)?.endsWith(" @wee") == true
                             },
                         ) {
                             "Expected query at the end of the bound draft"
