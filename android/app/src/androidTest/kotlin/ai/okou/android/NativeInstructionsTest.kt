@@ -21,10 +21,7 @@ import androidx.core.view.children
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.uiautomator.Condition
-import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiObject2
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
@@ -61,26 +58,10 @@ class NativeInstructionsTest {
             }
 
             val scenario = launchMain()
-            fun reveal(value: String) {
-                val target = app.pkgText(value)
-                val scrollable = app.pkgSelector().scrollable(true)
-                assertTrue(
-                    "Instructions control or scrollable content is visible: $value",
-                    device.waitCondition { hasObject(target) || hasObject(scrollable) },
-                )
-                if (!device.hasObject(target)) {
-                    // Compose exposes virtual descendants in the current window.
-                    val visible = Condition<UiObject2, Boolean> { _ -> device.hasObject(target) }
-                    if (device.findObject(scrollable)?.scrollUntil(Direction.UP, visible) != true) {
-                        device.findObject(scrollable)?.scrollUntil(Direction.DOWN, visible)
-                    }
-                }
-                text(value)
-            }
+            fun reveal(id: Int) = device.revealSetting(scenario, app.pkgText(id), app.getString(id))
             fun click(id: Int) {
-                val label = app.getString(id)
-                reveal(label)
-                checkNotNull(device.waitObject(app.pkgText(label).enabled(true))).click()
+                reveal(id)
+                checkNotNull(device.waitObject(app.pkgText(id).enabled(true))).click()
             }
             fun imeVisible() =
                 instrumentation.uiAutomation.windows.any {
@@ -90,7 +71,8 @@ class NativeInstructionsTest {
                 assertTrue(device.waitCondition { imeVisible() == visible })
             }
             device.openChatListSettings(app)
-            reveal(app.getString(SettingsR.string.appearance))
+            text(R.string.settings)
+            reveal(SettingsR.string.appearance)
             click(SettingsR.string.instructions_title)
             assertTrue(requestGate.started.await(10, TimeUnit.SECONDS))
             scenario.onActivity {
@@ -113,14 +95,14 @@ class NativeInstructionsTest {
             assertEquals(0, fixture.requests.count { it.method == "PUT" })
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             awaitIme(false)
-            reveal(app.getString(SettingsR.string.instructions_title))
+            reveal(SettingsR.string.instructions_title)
             device.waitForIdle()
             scenario.recreate()
             assertTrue(editor(requireFocus = true).text.contains("Native **instructions** 👋"))
             device.waitForIdle()
             assertFalse("Recreation reopened the dismissed keyboard", imeVisible())
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-            reveal(app.getString(SettingsR.string.instructions_unsaved))
+            reveal(SettingsR.string.instructions_unsaved)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             assertTrue(editor(requireFocus = true).text.contains("Native **instructions** 👋"))
 
@@ -138,7 +120,7 @@ class NativeInstructionsTest {
                 },
             )
             assertTrue(fixture.saved.content.contains("Native **instructions** 👋"))
-            reveal(app.getString(SettingsR.string.appearance))
+            reveal(SettingsR.string.appearance)
             fixture.beforeRead = {
                 refreshGate.hold()
             }
@@ -194,13 +176,13 @@ class NativeInstructionsTest {
             assertEquals(1, fixture.requests.count { it.method == "PUT" })
             assertTrue(text(app.getString(UiR.string.instructions_save)).isEnabled)
             click(UiR.string.settings_cancel)
-            reveal(app.getString(SettingsR.string.instructions_unsaved))
+            reveal(SettingsR.string.instructions_unsaved)
             device.confirmInstructionsDiscard(app)
-            reveal(app.getString(SettingsR.string.appearance))
+            reveal(SettingsR.string.appearance)
             click(SettingsR.string.instructions_title)
             assertEquals(webText, editor(expectedText = webText).text)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-            reveal(app.getString(SettingsR.string.appearance))
+            reveal(SettingsR.string.appearance)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             device.awaitChatList(app)
         }

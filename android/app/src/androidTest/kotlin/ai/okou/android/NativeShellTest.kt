@@ -16,6 +16,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Point
 import android.graphics.Rect
+import android.os.Build
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
@@ -141,14 +142,14 @@ class NativeShellTest {
                 await(
                     "Selected preference is fully visible on opening: ${app.getString(selected)}",
                 ) {
-                    val choice = findCurrent(appearanceOption(selected))
+                    val choice = device.findCurrent(appearanceOption(selected))
                     choice?.isChecked == true && choice.visibleBounds.height() >= minChoiceHeight
                 }
             }
             fun dismissPicker(selected: Int) {
                 assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
                 await("Preference picker is dismissed") {
-                    findCurrent(appearanceOption(selected)) == null
+                    device.findCurrent(appearanceOption(selected)) == null
                 }
             }
             launch()
@@ -157,7 +158,7 @@ class NativeShellTest {
             text(UpdatesR.string.updates_check)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             await("Update details are dismissed") {
-                findCurrent(label(UpdatesR.string.updates_check)) == null
+                device.findCurrent(label(UpdatesR.string.updates_check)) == null
             }
             openPicker(SettingsR.string.preference_color_theme, SettingsR.string.palette_default)
             option(SettingsR.string.palette_blue_horizon).click()
@@ -181,7 +182,7 @@ class NativeShellTest {
             openPicker(SettingsR.string.palette_blue_horizon, SettingsR.string.palette_blue_horizon)
             dismissPicker(SettingsR.string.palette_blue_horizon)
             await("Restored palette label is Traditional Chinese") {
-                findCurrent(app.pkgText("藍色地平線")) != null
+                device.findCurrent(app.pkgText("藍色地平線")) != null
             }
             openPicker(SettingsR.string.language_zh_hant, SettingsR.string.language_zh_hant)
             dismissPicker(SettingsR.string.language_zh_hant)
@@ -337,56 +338,8 @@ class NativeShellTest {
 
     private fun label(id: Int): BySelector = app.pkgText(id)
 
-    private fun findCurrent(target: BySelector): UiObject2? {
-        // API 35 can retain offscreen Compose descendants after a scroll without events.
-        check(automation.clearCache()) { "Native accessibility cache could not be cleared" }
-        return device.findObject(target)
-    }
-
-    private fun reveal(target: BySelector, value: String, inPicker: Boolean = false): UiObject2 {
-        val selector = app.pkgSelector().scrollable(true)
-        // The first choice can leave the lazy list after a swipe.
-        if (inPicker) selector.hasDescendant(app.pkgSelector().checkable(true))
-        val scroll = SettingsScroll(device)
-        val barTop = navigationBarTop()
-        var direction = if (inPicker) Direction.DOWN else Direction.UP
-        return requireNotNull(
-            device.waitFor {
-                try {
-                    val item = findCurrent(target)
-                    val container = findObject(selector)
-                    if (item != null && !item.visibleBounds.isEmpty) {
-                        // The page draws under the navigation bar, which takes the taps there.
-                        val clear = item.visibleBounds.centerY() < barTop
-                        if (clear || container?.canScroll(Direction.DOWN) != true) {
-                            return@waitFor item
-                        }
-                        direction = Direction.DOWN
-                    }
-                    if (container == null) return@waitFor null
-                    // The overview can retain a scroll. Search back to the top first.
-                    if (direction == Direction.UP && !container.canScroll(Direction.UP)) {
-                        direction = Direction.DOWN
-                    }
-                    if (container.canScroll(direction)) scroll.swipe(container, direction, 0.8f)
-                } catch (_: StaleObjectException) {
-                    // Re-read the current window within the same deadline.
-                }
-                null
-            },
-        ) {
-            "Native preference control not reachable: $value (direction=$direction)"
-        }
-    }
-
-    private fun navigationBarTop(): Int {
-        var bar = 0
-        requireNotNull(scenario).onActivity { activity ->
-            val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
-            bar = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
-        }
-        return device.displayHeight - bar
-    }
+    private fun reveal(target: BySelector, value: String, inPicker: Boolean = false) =
+        device.revealSetting(requireNotNull(scenario), target, value, inPicker)
 
     // Compose exposes the label as a child of the native checkable option.
     private fun appearanceOption(id: Int): BySelector =
@@ -881,6 +834,67 @@ internal fun Context.pkgText(id: Int): BySelector = pkgText(getString(id))
 internal fun Context.pkgDesc(desc: String): BySelector = By.pkg(packageName).desc(desc)
 
 internal fun Context.pkgDesc(id: Int): BySelector = pkgDesc(getString(id))
+
+private fun UiDevice.findCurrent(target: BySelector): UiObject2? {
+    // API 35 can retain offscreen Compose descendants after a scroll without events.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        check(InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()) {
+            "Native accessibility cache could not be cleared"
+        }
+    }
+    return findObject(target)
+}
+
+internal fun UiDevice.revealSetting(
+    scenario: ActivityScenario<MainActivity>,
+    target: BySelector,
+    value: String,
+    inPicker: Boolean = false,
+): UiObject2 {
+    val app = InstrumentationRegistry.getInstrumentation().targetContext
+    val selector = app.pkgSelector().scrollable(true)
+    // The first choice can leave the lazy list after a swipe.
+    if (inPicker) selector.hasDescendant(app.pkgSelector().checkable(true))
+    val scroll = SettingsScroll(this)
+    val barTop = navigationBarTop(scenario)
+    var direction = if (inPicker) Direction.DOWN else Direction.UP
+    return requireNotNull(
+        waitFor {
+            try {
+                val item = findCurrent(target)
+                val container = findObject(selector)
+                if (item != null && !item.visibleBounds.isEmpty) {
+                    // The page draws under the navigation bar, which takes the taps there.
+                    val clear = item.visibleBounds.centerY() < barTop
+                    if (clear || container?.canScroll(Direction.DOWN) != true) {
+                        return@waitFor item
+                    }
+                    direction = Direction.DOWN
+                }
+                if (container == null) return@waitFor null
+                // The overview can retain a scroll. Search back to the top first.
+                if (direction == Direction.UP && !container.canScroll(Direction.UP)) {
+                    direction = Direction.DOWN
+                }
+                if (container.canScroll(direction)) scroll.swipe(container, direction, 0.8f)
+            } catch (_: StaleObjectException) {
+                // Re-read the current window within the same deadline.
+            }
+            null
+        },
+    ) {
+        "Native preference control not reachable: $value (direction=$direction)"
+    }
+}
+
+private fun UiDevice.navigationBarTop(scenario: ActivityScenario<MainActivity>): Int {
+    var bar = 0
+    scenario.onActivity { activity ->
+        val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+        bar = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+    }
+    return displayHeight - bar
+}
 
 internal fun UiObject2.canScroll(direction: Direction): Boolean {
     val actionId =
