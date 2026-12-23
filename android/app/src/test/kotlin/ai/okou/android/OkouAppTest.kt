@@ -853,35 +853,30 @@ internal class OkouAppTest : ActivityComposeFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h960dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun shortNewChatEditorFitsOneLineAtLargeFontScale() {
-        setWindowSize(540, 320, beforeContent = true)
+    fun largeTextEditorKeepsWholeLinesAndFocusAcrossResize() {
         render(fontScale = 2f)
         text("New Message").performClick()
         val input = tag("message_input").assertIsDisplayed()
-        input.performTextReplacement("First line\nSecond line")
-        val layout = input.textLayoutResult()
-        assertEquals(1, layout.lineCount)
-        input.assertHeightIsEqualTo(
-            with(compose.density) { layout.getLineBottom(0).toDp() } + 16.dp,
-        )
-        assertEquals("First line Second line".length, layout.getLineEnd(0))
-        desc("Send").assertIsDisplayed()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w320dp-h960dp")
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun largeTextEditorFitsCompleteLinesAtTheHeightCap() {
-        render(fontScale = 2f)
-        compose.onNodeWithText("New Message").performClick()
-        val input = compose.onNodeWithTag("message_input")
-        input.performClick().performTextReplacement("On\nMac\nupdate\nWeekly\n项目进度\nDecember")
+        val draft = "On\nMac\nupdate\nWeekly\n项目进度\nDecember"
+        input.performClick().performTextReplacement(draft)
         val layout = input.textLayoutResult()
         // Three rendered rows fit within the 160dp cap at 200%. A fourth would be clipped.
         val height = with(compose.density) { layout.getLineBottom(2).toDp() } + 12.dp
         input.assertHeightIsEqualTo(height).assertIsFocused()
-        compose.onNodeWithContentDescription("Send").assertIsDisplayed().assertIsEnabled()
+        waitForSendBeforeResize()
+        setWindowSize(540, 320)
+        val compact = input.textLayoutResult()
+        assertEquals(1, compact.lineCount)
+        input
+            .assertHeightIsEqualTo(
+                with(compose.density) { compact.getLineBottom(0).toDp() } + 16.dp,
+            )
+            .assertIsFocused()
+        assertEquals(draft.length, compact.getLineEnd(0))
+        assertEquals(draft, input.fetchSemanticsNode().config[SemanticsProperties.InputText].text)
+        desc("Send").assertIsDisplayed().assertIsEnabled()
     }
 
     @Test
