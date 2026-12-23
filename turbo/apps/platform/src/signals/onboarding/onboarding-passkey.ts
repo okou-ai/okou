@@ -10,6 +10,7 @@ import {
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
 import { command, computed, state } from "ccstate";
 import { delay } from "signal-timers";
+import { IN_VITEST } from "../../env.ts";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -21,8 +22,7 @@ import {
 } from "../auth.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
-import { monotonicNow } from "../../lib/time.ts";
-import { resetSignal, waitLoopUntil } from "../utils.ts";
+import { requestWithDeadline } from "../utils.ts";
 import { pageVersion$ } from "../page-signal.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
@@ -104,35 +104,16 @@ export const onboardingPasskey$ = computed((get) => {
 
 function createPasskeyStep() {
   const eligibility$ = state<Promise<boolean>>(Promise.resolve(false));
-  const resetCheck$ = resetSignal();
-  const preflight$ = command(async ({ set }, parent: AbortSignal) => {
-    const signal = set(resetCheck$, parent);
-    // Bound the whole optional check, including non-cancellable WebAuthn.
-    const deadline = monotonicNow() + 1500;
-    const [result] = await Promise.allSettled([
-      Promise.race([
-        set(checkPasskey$, signal),
-        waitLoopUntil(
-          () => {
-            const remaining = deadline - monotonicNow();
-            return remaining <= 0 || { nextIntervalMs: remaining };
-          },
-          1500,
-          signal,
-        ),
-      ]),
-    ]);
-    if (!signal.aborted) {
-      set(resetCheck$);
-    }
-    parent.throwIfAborted();
-    if (result.status === "rejected") {
-      throw result.reason;
-    }
-    return result.value === true;
-  });
   const startCheck$ = command(({ set }, signal: AbortSignal) => {
-    set(eligibility$, set(preflight$, signal));
+    // Include the non-cancellable WebAuthn probe in the optional check budget.
+    const check = requestWithDeadline(
+      (requestSignal) => {
+        return set(checkPasskey$, requestSignal);
+      },
+      1500,
+      signal,
+    );
+    set(eligibility$, check);
   });
   const stage$ = state<"capabilities" | "offer" | "added">("capabilities");
   return {
@@ -207,7 +188,8 @@ function createPasskeyStep() {
         }
 
         set(stage$, "added");
-        await delay(1500, { signal });
+        await delay(IN_VITEST ? 0 : 1500, { signal });
+        signal.throwIfAborted();
         assertCurrent();
         set(finishPasskey$);
       },

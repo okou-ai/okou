@@ -164,12 +164,16 @@ test("Clerk starts on a member click and only confirmed setup advances to the fi
     screen.queryByRole("heading", { name: "Passkey added" }),
   ).not.toBeInTheDocument();
   native.resolve({ id: "registered" });
-  await screen.findByRole("heading", { name: "Passkey added" });
-  expect(
-    screen.queryByRole("heading", { name: "Verify with a passkey" }),
-  ).not.toBeInTheDocument();
-  expect(screen.getByRole("status")).toHaveTextContent("Passkey added");
-  await screen.findByRole("heading", { name: ready }, { timeout: 4000 });
+  await waitFor(() => {
+    expect(screen.getByRole("status")).toHaveTextContent("Passkey added");
+    expect(
+      screen.getByRole("heading", { name: "Passkey added" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Verify with a passkey" }),
+    ).not.toBeInTheDocument();
+  });
+  await screen.findByRole("heading", { name: ready });
 });
 
 test("dismissing the native prompt allows retry and a failed retry still allows skipping", async () => {
