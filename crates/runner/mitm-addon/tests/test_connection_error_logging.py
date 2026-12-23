@@ -26,8 +26,11 @@ from tests.request_handler_helpers import _sandbox_without_firewalls, _write_reg
 class _UnprocessedError(str):
     """Untrusted native errors must not be interpolated or scanned for logging."""
 
-    def __hash__(self):
-        raise AssertionError("native error hashed")
+    hashes = 0
+
+    def __hash__(self) -> int:
+        self.hashes += 1
+        return super().__hash__()
 
     def __str__(self):
         raise AssertionError("native error converted to string")
@@ -85,6 +88,7 @@ async def test_connection_error_is_projected_before_log_processing(
 
     assert flow.error is native_error
     assert flow.error.msg is original
+    assert original.hashes == 0
     assert encoded_logs == ["network", "proxy"]
     [network] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     [proxy] = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
@@ -122,6 +126,7 @@ async def test_oversized_connection_error_with_disabled_log_paths(
         assert mitm_addon.error(flow) is None
 
     assert flow.error.msg is original
+    assert original.hashes == 0
     for enabled, name in ((network_enabled, "net.jsonl"), (proxy_enabled, "proxy.jsonl")):
         path = tmp_path / name
         if enabled:
