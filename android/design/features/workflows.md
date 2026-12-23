@@ -17,6 +17,13 @@ that search before recording recent use, even if chat started loading first.
 If search closes before the result arrives, chat can fetch just the command
 fields it needs. Only command fields and confirmed recent IDs are cached on disk.
 
+When a chat creates a workflow, refresh the open catalog and that chat's
+active command suggestions. Preserve the [current query and visible order](composer.md#slash-workflow-suggestions).
+Rule changes refresh the open directory and selected detail. Connection and
+account access changes recheck connector availability. On reconnect, refresh
+all active views. Keep edits in place and wait for pending saves before
+refreshing the affected workflow.
+
 A command refresh updates known names, titles and purposes by ID, including
 chat automation headings. It cannot change permissions, remove a shared row
 or its personal rules, or extend their cache lifetimes. A newer command read

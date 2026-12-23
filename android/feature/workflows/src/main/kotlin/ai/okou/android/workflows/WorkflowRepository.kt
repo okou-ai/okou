@@ -13,10 +13,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -87,8 +89,10 @@ class WorkflowRepository(
     val state = mutable.asStateFlow()
     private val cacheUpdates = Mutex()
     private val recentUpdates = Mutex()
+    private val suggestionVisits = mutableMapOf<Job, String?>()
     private var commandRead: Job? = null
     private var pendingCommands: WorkflowRangeAttempt? = null
+    private var commandsInvalidated = false
     private var sequence = 0L
     private var commandSequence = 0L
     internal val catalogRead = WorkflowRangeRead()
@@ -180,6 +184,23 @@ class WorkflowRepository(
         return authorized() && !current.failed && !current.snapshot?.workflows.isNullOrEmpty()
     }
 
+    suspend fun showSuggestions(threadId: String?) {
+        val visit = currentCoroutineContext().job
+        suggestionVisits[visit] = threadId
+        try {
+            refresh()
+            awaitCancellation()
+        } finally {
+            suggestionVisits.remove(visit)
+        }
+    }
+
+    internal fun refreshSuggestions(threads: Set<String>, resync: Boolean) {
+        if (suggestionVisits.values.none { resync || it in threads }) return
+        // Keep accepted sends waiting for the same job until it has current command IDs.
+        if (pendingCommands != null) commandsInvalidated = true else refreshCatalog()
+    }
+
     fun refresh() {
         val pendingCatalog = refreshCatalog() ?: return
         if (recentRead?.isActive == true) return
@@ -226,7 +247,12 @@ class WorkflowRepository(
                     retryBoundedRead(authorized) {
                         val workflows =
                             try {
-                                readCommands()
+                                var commands: List<ComposerWorkflow>
+                                do {
+                                    commandsInvalidated = false
+                                    commands = readCommands()
+                                } while (commandsInvalidated && authorized())
+                                commands
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (error: Exception) {

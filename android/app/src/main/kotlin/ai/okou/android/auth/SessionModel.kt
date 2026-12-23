@@ -1799,12 +1799,26 @@ class SessionModel(
             owner.workflowService?.let { service ->
                 workspaceModel {
                     WorkflowModel(
-                        service,
-                        authorized = { current(ticket, snapshot) },
-                        onFailure = { workspaceFailure(ticket, snapshot, it) },
-                        onRunAccepted = chats.history::invalidate,
-                        commandCache = composerJournal.workflowCacheFile(identity),
-                    )
+                            service,
+                            authorized = { current(ticket, snapshot) },
+                            onFailure = { workspaceFailure(ticket, snapshot, it) },
+                            onRunAccepted = chats.history::invalidate,
+                            commandCache = composerJournal.workflowCacheFile(identity),
+                        )
+                        .also { workflows ->
+                            workflows.viewModelScope.launch {
+                                realtime.changes.collect { changes ->
+                                    workflows.realtimeChanged(
+                                        automationThreads = changes.automationThreads,
+                                        workflowThreads = changes.workflowThreads,
+                                        connectionsChanged =
+                                            changes.connectorSlugs.isNotEmpty() ||
+                                                changes.connectorAccountAccess,
+                                        resync = changes.resync,
+                                    )
+                                }
+                            }
+                        }
                 }
             }
         val connectorPermissions = workspaceModel {

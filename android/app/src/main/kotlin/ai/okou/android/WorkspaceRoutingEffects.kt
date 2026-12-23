@@ -389,16 +389,6 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
             workflows.showChatAutomations(automationChat)
             onDispose { workflows.showChatAutomations(null) }
         }
-        val automationChanges = models.dependencies.automationChanges
-        if (automationChat != null && automationChanges != null) {
-            LaunchedEffect(workflows, automationChanges, automationChat) {
-                automationChanges.collect { changes ->
-                    if (changes.resync || automationChat in changes.automationThreads) {
-                        workflows.invalidateChatAutomations(automationChat)
-                    }
-                }
-            }
-        }
         LifecycleResumeEffect(workflows) {
             workflows.foregroundChanged(true)
             onPauseOrDispose { workflows.foregroundChanged(false) }

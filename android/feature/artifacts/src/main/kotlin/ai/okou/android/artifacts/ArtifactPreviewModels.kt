@@ -52,6 +52,7 @@ data class ArtifactCatalogChange(
     override val list: Boolean = false,
     override val messageThreads: Set<String> = emptySet(),
     override val artifactThreads: Set<String> = emptySet(),
+    override val workflowThreads: Set<String> = emptySet(),
 ) : ArtifactCatalogChanges
 
 interface ArtifactMarkdownContent {

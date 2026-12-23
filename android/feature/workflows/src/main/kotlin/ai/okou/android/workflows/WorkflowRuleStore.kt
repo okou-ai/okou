@@ -81,6 +81,11 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
     fun cachedChat(threadId: String, unresolved: Set<String>) =
         chats.getFresh(threadId)?.let { chat(threadId, unresolved) }
 
+    // Drop the list receipt only. Detail and directory still own the confirmed rules.
+    fun invalidateChats(threads: Set<String>, resync: Boolean) {
+        if (resync) chats.clear() else threads.forEach { chats.remove(it) }
+    }
+
     fun replaceChat(
         threadId: String,
         rules: List<WorkflowAutomation>,
@@ -176,9 +181,16 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
         for (group in groups.values) group.detach(threadId)
     }
 
-    fun prune(directoryLoaded: Boolean, hasDetail: (String) -> Boolean) {
+    fun prune(
+        directoryLoaded: Boolean,
+        activeChat: String? = null,
+        hasDetail: (String) -> Boolean,
+    ) {
         groups.entries.removeAll { (id, group) ->
-            (group.system || !directoryLoaded) && !hasDetail(id) && group.threadId !in chats.keys
+            (group.system || !directoryLoaded) &&
+                !hasDetail(id) &&
+                group.threadId !in chats.keys &&
+                (activeChat == null || group.threadId != activeChat)
         }
     }
 

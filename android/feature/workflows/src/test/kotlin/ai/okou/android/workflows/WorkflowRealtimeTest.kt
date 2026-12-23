@@ -1,0 +1,191 @@
+package ai.okou.android.workflows
+
+import ai.okou.android.api.generated.workflows.WorkflowAutomation
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
+    @Test
+    fun closedChatsLoseOnlyAffectedSnapshotsWithoutNetworkReads() = workflowTest {
+        val one = service.boundRule()
+        val reads = mutableListOf<String>()
+        service.chatRead = {
+            reads += it
+            if (it == "one") listOf(one) else emptyList()
+        }
+        showChat("one")
+        showChat("two")
+        showChat(null)
+        model.realtimeChanged(automationThreads = setOf("two"))
+        runCurrent()
+        assertEquals(listOf("one", "two"), reads)
+        model.showChatAutomations("one")
+        assertEquals(listOf(one), model.chatAutomations.value.rules)
+        model.showChatAutomations("two")
+        assertNull(model.chatAutomations.value.rules)
+        runCurrent()
+        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+
+        showChat(null)
+        model.realtimeChanged(resync = true)
+        runCurrent()
+        assertEquals(listOf("one", "two", "two"), reads)
+        model.showChatAutomations("one")
+        assertNull(model.chatAutomations.value.rules)
+        assertEquals(0, service.catalogReads + service.ruleReads + service.connectionReads)
+    }
+
+    @Test
+    fun onlyTheOpenThreadRestartsAndAnOlderResponseCannotRestoreItsRule() = workflowTest {
+        val rule = service.boundRule()
+        val late = CompletableDeferred<Unit>()
+        val reads = mutableListOf<String>()
+        service.chatRead = { thread ->
+            reads += thread
+            when (reads.size) {
+                1 ->
+                    withContext(NonCancellable) {
+                        late.await()
+                        listOf(rule)
+                    }
+                2 -> listOf(rule.paused())
+                else -> emptyList()
+            }
+        }
+        showChat("one")
+        model.realtimeChanged(automationThreads = setOf("two"))
+        runCurrent()
+        assertEquals(listOf("one"), reads)
+        model.realtimeChanged(automationThreads = setOf("one", "two"))
+        runCurrent()
+        assertEquals(listOf(rule.paused()), model.chatAutomations.value.rules)
+        release(late)
+        assertEquals(listOf(rule.paused()), model.chatAutomations.value.rules)
+        model.realtimeChanged(resync = true, automationThreads = setOf("one"))
+        runCurrent()
+        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+        assertEquals(listOf("one", "one", "one"), reads)
+    }
+
+    @Test
+    fun connectorChangesRecheckChatAvailabilityWithoutRereadingRules() = workflowTest {
+        val rule =
+            service
+                .gmailRule(null)
+                .copy(
+                    chatThreadId = "one",
+                    workflow = service.boundRule().workflow,
+                )
+        var reads = 0
+        service.chatRead = {
+            reads++
+            listOf(rule)
+        }
+        showChat("one")
+        assertTrue(rule.needsConnection(ui.connections))
+        service.connectionsRead = { setOf("gmail") }
+        model.realtimeChanged(connectionsChanged = true)
+        runCurrent()
+        assertFalse(rule.needsConnection(ui.connections))
+        assertEquals(1, reads)
+        assertEquals(2, service.connectionReads)
+        showChat(null)
+        model.realtimeChanged(connectionsChanged = true)
+        runCurrent()
+        assertEquals(2, service.connectionReads)
+        model.showChatAutomations("one")
+        assertNull(ui.connections)
+    }
+
+    @Test
+    fun remoteRuleEditRefreshesTheDirectoryAndDetailWhileKeepingTheLocalTime() = workflowTest {
+        val rule = openRule(service.weeklyRule().copy(schedule = cronSchedule("0 9 * * 1")))
+        model.edit(checkNotNull(rule.editableRule("UTC")))
+        val editing = ui.editing as WorkflowEditSession.Rule
+        editing.editSchedule { it.copy(time = "10:00") }
+        val updated = rule.copy(schedule = cronSchedule("0 9 * * 2"))
+        service.setSingleRule(updated)
+        model.realtimeChanged(automationThreads = setOf("one"))
+        runCurrent()
+        assertEquals(listOf(updated), rulesFor())
+        assertEquals(listOf(updated), automations)
+        assertSame(editing, ui.editing)
+        assertEquals("10:00", editing.draft.value.schedule.time)
+        assertEquals(setOf(2), editing.draft.value.schedule.weeklyDays)
+        assertEquals(1, service.catalogReads)
+    }
+
+    @Test
+    fun signalsDuringAPauseWaitForTheReceiptAndRefreshOnce() = workflowTest {
+        val rule = openRule()
+        val receipt = CompletableDeferred<WorkflowAutomation>()
+        service.toggle = { _, _ -> receipt.await() }
+        toggleAndRun(rule)
+        repeat(2) { model.realtimeChanged(automationThreads = setOf("one")) }
+        runCurrent()
+        assertEquals(1, service.ruleReads)
+        assertEquals(1, service.detailReads)
+        service.setSingleRule(rule.paused())
+        completeAndRun(receipt, rule.paused())
+        assertEquals(2, service.ruleReads)
+        assertEquals(2, service.detailReads)
+        assertRuleSettled(rule.paused())
+    }
+
+    @Test
+    fun searchOnlyLoadsTheCatalogAndLosesAuthorityOverALateRead() = workflowTestWithAuth { auth ->
+        service.catalogRead = { emptyList() }
+        openSearch()
+        val held = service.holdCatalog()
+        model.realtimeChanged(workflowThreads = setOf("one", "two"), resync = true)
+        runCurrent()
+        assertEquals(2, service.catalogReads)
+        auth.authorized = false
+        completeAndRun(held, summaryList)
+        assertTrue(checkNotNull(ui.catalog).isEmpty())
+        model.realtimeChanged(resync = true)
+        runCurrent()
+        assertEquals(2, service.catalogReads)
+        assertEquals(0, service.connectionReads + service.ruleReads + service.detailReads)
+    }
+
+    @Test
+    fun matchingCreationDuringLookupKeepsAcceptedSendsWaitingForTheNewCommand() = workflowTest {
+        val old = CompletableDeferred<List<ComposerWorkflow>>()
+        val command = catalogList.single().command
+        service.commandRead = { old.await() }
+        val visit = scope.launch { model.repository.showSuggestions("one") }
+        try {
+            runCurrent()
+            model.repository.recordUse(setOf(command.name))
+            runCurrent()
+            service.commandRead = { listOf(command) }
+            repeat(2) { model.realtimeChanged(workflowThreads = setOf("one")) }
+            completeAndRun(old, emptyList())
+            assertEquals(listOf(command), commands)
+            assertEquals(listOf(listOf(command.id)), service.usageWrites)
+            assertEquals(2, service.commandReads)
+            model.realtimeChanged(workflowThreads = setOf("two"))
+            runCurrent()
+            assertEquals(2, service.commandReads)
+            service.commandRead = { emptyList() }
+            model.realtimeChanged(resync = true)
+            runCurrent()
+            assertTrue(checkNotNull(commands).isEmpty())
+        } finally {
+            visit.cancelAndJoin()
+        }
+        model.realtimeChanged(workflowThreads = setOf("one"))
+        runCurrent()
+        assertEquals(3, service.commandReads)
+    }
+}

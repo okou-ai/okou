@@ -313,7 +313,6 @@ internal fun SessionRoot(
                                 connectors = entries?.connectors,
                                 computers = entries?.computers,
                                 workflows = entries?.workflows,
-                                automationChanges = entries?.realtime?.changes,
                                 defaultModel = ready?.settings?.defaultModel,
                                 memberPreferences = ready?.preferences,
                                 forYou = ready?.forYou ?: opened?.forYou ?: cached?.forYou,
