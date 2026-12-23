@@ -1048,10 +1048,14 @@ put, short-circuit, and error counters at job end.
 
 With `OKOU_ANDROID_CI_BUILD_CACHE`, Gradle caches Kotlin and Java compilation,
 KSP, per-module `lintAnalyze*` tasks, R8 minification (`minify*WithR8`), and
-cacheable artifact transforms. The CI `release-smoke` and `play-bundle` jobs
-also set `OKOU_ANDROID_CI_VERSION_CODE=1` on shallow checkouts so commit-count
-`versionCode` churn does not invalidate R8 cache keys across commits with
-identical Android bytecode and resources.
+cacheable artifact transforms. Only `release-smoke` and `play-bundle` set
+`OKOU_ANDROID_CI_VERSION_CODE=1` and replace `version.txt` with `0.0.1` in
+their temporary checkouts after validating the source version. This keeps
+commit counts and release bumps from invalidating R8 cache entries when
+the other inputs are unchanged. Identify the CI APK and mapping by the
+revision in the artifact name. Other Android checks, local builds, Release
+Please and manual APK builds use the original `version.txt`.
+
 `lintReport*`, tests, capture scenarios, formatting checks, and packaging still
 run on each runner. Signing and local builds do not set
 `OKOU_GRADLE_REMOTE_CACHE_URL` or `OKOU_ANDROID_CI_VERSION_CODE` and never read
