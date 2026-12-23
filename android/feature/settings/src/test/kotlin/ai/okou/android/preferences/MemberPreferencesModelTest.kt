@@ -963,7 +963,8 @@ private fun check(
         PreferencesEnv(this, model, service, store).block()
     } finally {
         try {
-            runStep { store.clear() }
+            store.clear()
+            runCurrent()
         } finally {
             Dispatchers.resetMain()
         }
