@@ -200,18 +200,19 @@ internal class ChatComposerOwner(
 
     fun attachmentFile(key: String): File = attachmentUploads.file(key)
 
+    fun draftChanged(connection: Connection, id: String) {
+        val target = ServerDraftTarget(id.takeUnless { it == "new" })
+        if (
+            target.key in mutable.value.journal?.drafts.orEmpty() ||
+                target.threadId == null ||
+                target.threadId == connection.history?.uiState?.value?.thread?.id
+        )
+            draftSynchronizer.synchronize(connection, target, refresh = true)
+    }
+
     fun attach(connection: Connection) {
         connections += connection
         if (!connection.current()) return
-        connection.chatList?.onDraftChanged = { id ->
-            val target = ServerDraftTarget(id.takeUnless { it == "new" })
-            if (
-                target.key in mutable.value.journal?.drafts.orEmpty() ||
-                    target.threadId == null ||
-                    target.threadId == connection.history?.uiState?.value?.thread?.id
-            )
-                draftSynchronizer.synchronize(connection, target, refresh = true)
-        }
         connection.chatList?.onAcceptedChatMissing = { acknowledge(connection, it) }
         val journal = mutable.value.journal
         if (journal == null) restoreJournal()
@@ -224,7 +225,6 @@ internal class ChatComposerOwner(
     }
 
     fun detach(connection: Connection): Boolean {
-        connection.chatList?.onDraftChanged = null
         connection.chatList?.onAcceptedChatMissing = null
         val retiredUploads = attachmentUploads.retire(connection)
         val retiredDrafts = draftSynchronizer.retire(connection)

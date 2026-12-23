@@ -4,11 +4,13 @@ import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.ChatCameraCapture
+import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConversationMermaidRenderer
+import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.LocalVoicePlayback
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.RunControlsModel
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.TimeZone
+import kotlinx.coroutines.flow.Flow
 
 @Stable
 internal data class OkouAppModels(
@@ -59,12 +62,14 @@ internal data class OkouAppModels(
     val controls: RunControlsModel? = null,
     val projectExpansion: ProjectExpansionModel? = null,
     val recovery: AssistantRecoveryModel? = null,
+    val sharing: ConversationSharingModel? = null,
     val artifacts: ArtifactCatalogModel? = null,
     val chatArtifacts: ArtifactCatalogModel? = null,
     val workspaceSearch: WorkspaceSearchModel? = null,
     val connectors: ConnectorModel? = null,
     val computers: RemoteDeviceDirectoryModel? = null,
     val workflows: WorkflowModel? = null,
+    val automationChanges: Flow<ChatChanges>? = null,
     val defaultModel: DefaultModelSettings? = null,
     val memberPreferences: MemberPreferencesModel? = null,
     val forYou: ForYouModel? = null,
@@ -276,7 +281,6 @@ private fun WorkspaceContentHost(
     )
 
     val session = rememberWorkspaceConversationSession(state)
-    state.platform.activeShare = session.activeShare
     host.conversationDebugVisibility(session.visibleConversationId != null)
 
     WorkspaceHubVisibilityEffects(state)

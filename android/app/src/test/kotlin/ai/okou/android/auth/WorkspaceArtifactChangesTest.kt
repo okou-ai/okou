@@ -156,11 +156,15 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
         workspaceTest { session, _, fixture, sharing ->
             val ready = session.readyWorkspace()
             val catalog = openCatalog(ready)
-            val chats = ready.chats
-            assertTrue(chats.shareConversation(CHAT_PERSONAL, SHARE_ANSWER_ID))
-            chats.closeConversationShare(checkNotNull(chats.shareVisit.value))
-            assertTrue(chats.shareConversation(CHAT_PERSONAL, SHARE_ANSWER_ID))
-            val visit = checkNotNull(chats.shareVisit.value)
+            val owner = ready.sharing
+            assertTrue(owner.open(CHAT_PERSONAL))
+            val first = checkNotNull(owner.visit.value)
+            assertFalse(owner.open(CHAT_PERSONAL, SHARE_ANSWER_ID))
+            owner.close(first)
+            assertTrue(owner.open(CHAT_PERSONAL, SHARE_ANSWER_ID))
+            val visit = checkNotNull(owner.visit.value)
+            owner.close(first)
+            assertSame(visit, owner.visit.value)
             visit.state.first { it.canCreate }
             sharing.createStatus = 503
             sharing.linkAvailable = false
@@ -175,7 +179,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             visit.create()
             visit.state.first { it.link != null }
             catalog.first { it.page?.items?.none { item -> item.id == fixture.summary.id } == true }
-            chats.closeConversationShare(visit)
+            owner.close(visit)
             runCurrent()
             assertEquals(1, sharing.creates.size)
             assertEquals(
@@ -184,12 +188,43 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             )
         }
 
+    @Test
+    fun replacingTheWorkspaceRetiresAnInFlightShare() = workspaceTest { session, api, _, _ ->
+        val ready = session.readyWorkspace()
+        openCatalog(ready)
+        val owner = ready.sharing
+        assertTrue(owner.open(CHAT_PERSONAL, SHARE_ANSWER_ID))
+        val visit = checkNotNull(owner.visit.value)
+        visit.state.first { it.canCreate }
+        withGate { gate ->
+            api.interceptCommandPath(
+                "/api/chat-threads/$CHAT_PERSONAL/shared-threads/visibility",
+                method = "POST",
+            ) {
+                gate.hold()
+                null
+            }
+            visit.create()
+            gate.awaitEntered()
+            session.chooseWorkspace("org-b", session.uiState.value.generation)
+            runCurrent()
+            assertFalse(owner.available)
+            assertNull(owner.visit.value)
+            assertFalse(owner.open(CHAT_PERSONAL))
+        }
+        val next = session.readyWorkspace()
+        assertEquals("org-b", next.identity.workspaceId)
+        assertNull(next.sharing.visit.value)
+        assertNull(visit.state.value.link)
+    }
+
     private fun TestScope.startRealtime(ready: ReadyWorkspace) = ready.run {
         jobs += chats.viewModelScope.coroutineContext.job
+        jobs += sharing.viewModelScope.coroutineContext.job
         jobs += chatArtifacts.viewModelScope.coroutineContext.job
         jobs += artifacts.viewModelScope.coroutineContext.job
         chats.activityForegroundChanged(true)
-        chats.updates.foreground(true)
+        updates.foreground(true)
         runCurrent()
     }
 

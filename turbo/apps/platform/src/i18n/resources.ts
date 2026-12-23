@@ -1,4 +1,4 @@
-import { fetchResource } from "../lib/resource-fetch.ts";
+import { fetchStartupResource } from "../lib/resource-fetch.ts";
 import {
   DEFAULT_USER_LOCALE,
   SUPPORTED_USER_LOCALES,
@@ -96,9 +96,9 @@ export async function loadLocaleResources(
     return { common: enUSCommon };
   }
 
-  const response = await fetchResource(
+  const response = await fetchStartupResource(
     new URL(localeResourceUrl(locale), location.href),
-    {},
+    { resource: "locale", operation: "app" },
     signal,
   );
   if (!response.ok) {

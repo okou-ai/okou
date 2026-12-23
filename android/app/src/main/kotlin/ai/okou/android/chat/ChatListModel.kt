@@ -15,7 +15,6 @@ import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
 import ai.okou.android.monotonicTimeSource
 import ai.okou.android.nextPaneFeedbackOrder
-import ai.okou.android.push.AndroidNotificationReconciler
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -33,9 +32,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -400,22 +397,17 @@ internal constructor(
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    realtime: RealtimeService? = null,
     private val monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
     private val wallMillis: () -> Long = System::currentTimeMillis,
     initialFilter: ChatListFilter = ChatListFilter.Inbox,
     private val remoteAccessVerified: () -> Boolean = { true },
     initiallyInForeground: Boolean = true,
     private val onNotificationsMayBeRead: ((Long) -> Unit)? = null,
-    private val shareService: ConversationShareService? = null,
-    private val onShareCreated: (String) -> Unit = {},
     runUsageService: ConversationRunUsageService? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatListUiState(filter = initialFilter))
     val uiState = mutable.asStateFlow()
     @Volatile private var retired = false
-    private val mutableChatChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 16)
-    internal val chatChanges = mutableChatChanges.asSharedFlow()
 
     internal fun isCacheStale(confirmedAt: Long): Boolean =
         contentReadCacheIsStale(confirmedAt, wallMillis())
@@ -464,49 +456,6 @@ internal constructor(
             runUsageService = runUsageService,
             remoteAccessVerified = remoteAccessVerified,
         )
-    private val mutableShareVisit = MutableStateFlow<ConversationShareVisit?>(null)
-    internal val shareVisit = mutableShareVisit.asStateFlow()
-    internal val conversationSharingAvailable: Boolean
-        get() = shareService != null && current() && remoteAccessVerified()
-
-    private fun shareHistory(threadId: String): HistoryTranscript? =
-        history.uiState.value
-            .takeIf {
-                it.thread?.id == threadId && it.phase != HistoryPhase.Missing
-            }
-            ?.transcript
-
-    internal fun canShareConversation(threadId: String): Boolean {
-        if (!conversationSharingAvailable) return false
-        val transcript = shareHistory(threadId) ?: return false
-        return transcript.messages.asReversed().any { it.eligibleForConversationShare(transcript) }
-    }
-
-    internal fun shareConversation(threadId: String, replyId: String? = null): Boolean {
-        val service = shareService ?: return false
-        if (mutableShareVisit.value != null || !canShareConversation(threadId)) return false
-        val visit =
-            ConversationShareVisit(
-                threadId,
-                service,
-                viewModelScope,
-                history = { shareHistory(threadId) },
-                authorized = { current() && remoteAccessVerified() },
-                onSessionFailure = onFailure,
-                onCreated = { onShareCreated(threadId) },
-                replyId = replyId,
-            )
-        mutableShareVisit.value = visit
-        visit.prepare()
-        return true
-    }
-
-    internal fun closeConversationShare(visit: ConversationShareVisit) {
-        if (mutableShareVisit.value !== visit) return
-        visit.close()
-        mutableShareVisit.value = null
-    }
-
     private val sync = ChatListSync(service, dispatcher)
     private var confirmed: CachedChats? = null
     private var persistedCacheEpoch: Long? = null
@@ -596,7 +545,6 @@ internal constructor(
     private var pendingListRead: ListReadBatch? = null
     private val acceptedChatsToVerify = mutableSetOf<String>()
     private val verifyingAcceptedChats = mutableSetOf<String>()
-    internal var onDraftChanged: ((String) -> Unit)? = null
     internal var onAcceptedChatMissing: ((String) -> Unit)? = null
     // Reconciliation survives transport backoff and lasts until a read publishes successfully.
     private var completedActivityReconciliation: Any? = null
@@ -657,46 +605,6 @@ internal constructor(
             wallMillis,
             onUnavailable = history::forgetWarmedHistory,
         )
-    val updates =
-        ChatUpdatesModel(
-            realtime,
-            viewModelScope,
-            { current() },
-            onFailure,
-            history.output,
-            foregroundChanged = warming::foreground,
-        ) { changes ->
-            if (current()) {
-                changes.draftTargets.forEach { onDraftChanged?.invoke(it) }
-                if (!mutableChatChanges.tryEmit(changes)) {
-                    viewModelScope.launch { mutableChatChanges.emit(changes) }
-                }
-                if (changes.resync || changes.list) {
-                    refreshList()
-                    projectOwner.invalidate()
-                }
-                if (changes.resync || changes.indicators || changes.readCursor)
-                    requestIndicators(
-                        immediate = changes.resync || changes.readCursor,
-                        verifyReadCursors = changes.resync || changes.readCursor,
-                    )
-                if (changes.resync || changes.list || changes.indicators || changes.readCursor) {
-                    onNotificationsMayBeRead?.invoke(
-                        AndroidNotificationReconciler.ABLY_RECONCILE_DEBOUNCE_MILLIS,
-                    )
-                }
-                if (changes.resync) {
-                    history.invalidate()
-                    history.invalidateDetail()
-                    history.invalidateUsage()
-                } else {
-                    changes.messageThreads.forEach { history.invalidateLive(it) }
-                    changes.detailThreads.forEach { history.invalidateDetail(it) }
-                    changes.usageThreads.forEach { history.invalidateUsage(it) }
-                }
-                if (changes.resync || changes.messageThreads.isNotEmpty()) warming.invalidate()
-            }
-        }
 
     init {
         viewModelScope.launch { for (ignored in listReadRequests) readPendingListBatch() }
@@ -1886,7 +1794,7 @@ internal constructor(
         requestIndicators(immediate = true)
     }
 
-    private fun requestIndicators(immediate: Boolean, verifyReadCursors: Boolean = false) {
+    internal fun requestIndicators(immediate: Boolean, verifyReadCursors: Boolean = false) {
         if (!needsListRead || !current() || !remoteAccessVerified()) return
         indicatorsInvalidated = true
         immediateIndicators = immediateIndicators || immediate
@@ -2082,7 +1990,6 @@ internal constructor(
 
     override fun onCleared() {
         retired = true
-        updates.close()
         warming.close()
         resetListReadFailures()
         listReadRequests.close()

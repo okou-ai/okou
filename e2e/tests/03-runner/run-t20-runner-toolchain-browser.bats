@@ -17,7 +17,7 @@ teardown() {
     runner_e2e_teardown_test
 }
 
-@test "deployed runner executes gh and reads a local page with Chromium" {
+@test "deployed runner executes gh, the Okou browser plugin and a Chromium page" {
     local browser_marker="RUNNER_BROWSER_DOM_${TEST_ID}"
     local output_marker="RUNNER_TOOLCHAIN_OK_${TEST_ID}"
     local prompt
@@ -26,6 +26,9 @@ set -euo pipefail
 
 gh_version="$(gh --version | sed -n '1p')"
 grep -Eq '^gh version [0-9]+\.[0-9]+\.[0-9]+([.-][[:alnum:].-]+)?([[:space:]]|$)' <<<"$gh_version"
+
+plugin_help="$(agent-browser plugin run okou help)"
+jq -e '.success == true and (.usage | any(contains("agent-browser plugin run okou capabilities.get")))' <<<"$plugin_help" >/dev/null
 
 browser_session="runner-toolchain-__TEST_ID__"
 browser_marker="__BROWSER_MARKER__"

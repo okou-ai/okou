@@ -34,6 +34,7 @@ import ai.okou.android.api.generated.ProjectSnapshotVariant1ProjectsItem
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.WorkspaceRealtime
 import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.chat.ChatRowAction as Action
@@ -379,6 +380,9 @@ internal abstract class ChatListModelTestFixture {
     protected lateinit var workspaceCache: ChatCacheStore.Lease
         private set
 
+    protected lateinit var updates: ChatUpdatesModel
+        private set
+
     protected fun cache(directory: File, dispatcher: CoroutineDispatcher = Dispatchers.IO) =
         ChatCacheStore(ApplicationProvider.getApplicationContext(), directory, dispatcher).also {
             caches += it
@@ -665,7 +669,6 @@ internal abstract class ChatListModelTestFixture {
         workspace: WorkspaceIdentity = identity,
         authorized: () -> Boolean = { true },
         onFailure: (Exception) -> Unit = {},
-        realtime: TestRealtimeService? = null,
         monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
         wallMillis: () -> Long = System::currentTimeMillis,
         onNotificationsMayBeRead: ((Long) -> Unit)? = null,
@@ -687,7 +690,6 @@ internal abstract class ChatListModelTestFixture {
                         authorized,
                         onFailure,
                         dispatcher,
-                        realtime,
                         monotonicMillis = monotonicMillis,
                         wallMillis = wallMillis,
                         onNotificationsMayBeRead = onNotificationsMayBeRead,
@@ -739,7 +741,7 @@ internal abstract class ChatListModelTestFixture {
     ) {
         val store = ViewModelStore()
         withMainDispatcher(store) { dispatcher ->
-            exercise(
+            val model =
                 createModel(
                     store,
                     service,
@@ -747,12 +749,24 @@ internal abstract class ChatListModelTestFixture {
                     dispatcher,
                     authorized = authorized,
                     onFailure = onFailure,
-                    realtime = realtime,
                     monotonicMillis = { testScheduler.currentTime },
                     wallMillis = wallMillis,
                     onNotificationsMayBeRead = onNotificationsMayBeRead,
-                ),
-            )
+                )
+            if (realtime != null) {
+                val workspace = WorkspaceRealtime()
+                store.put("realtime", workspace)
+                updates =
+                    workspace.attach(
+                        realtime,
+                        model,
+                        authorized,
+                        onFailure,
+                        onDraftChanged = {},
+                        onNotificationsMayBeRead = { onNotificationsMayBeRead?.invoke(it) },
+                    )
+            }
+            exercise(model)
         }
     }
 
@@ -843,7 +857,7 @@ internal abstract class ChatListModelTestFixture {
         val service = Service().apply(setup)
         withCatchUpModel(service, realtime) { model ->
             model.refresh()
-            model.updates.foreground(true)
+            updates.foreground(true)
             if (settle) advanceUntilIdle() else runCurrent()
             exercise(service, realtime, model)
         }
@@ -3845,7 +3859,7 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
                     }
                 }
             withCatchUpModel(service, realtime) { model ->
-                model.updates.foreground(true)
+                updates.foreground(true)
                 advanceUntilIdle()
                 model.createProject("Research")
                 advanceUntilIdle()
@@ -5940,13 +5954,16 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
             assertImmediate { deleteProject(model) }
 
             // Ably read-cursor invalidation triggers debounced reconcile (350L).
-            triggers.clear()
-            model.updates.foreground(true)
+            updates.foreground(true)
             runCurrent()
+            triggers.clear()
             realtime.invalidate(ChatChanges(readCursor = true))
             runCurrent()
-            assertTrue(AndroidNotificationReconciler.ABLY_RECONCILE_DEBOUNCE_MILLIS in triggers)
-            model.updates.foreground(false)
+            assertEquals(
+                listOf(AndroidNotificationReconciler.ABLY_RECONCILE_DEBOUNCE_MILLIS),
+                triggers,
+            )
+            updates.foreground(false)
             runCurrent()
         }
     }

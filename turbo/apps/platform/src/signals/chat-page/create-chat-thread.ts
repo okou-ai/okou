@@ -1,3 +1,5 @@
+import { gmailTriggerLink } from "@okouai/api-contracts/validators/gmail-trigger";
+import { createGmailTriggerRegistry } from "./gmail-trigger.ts";
 import {
   gmailAttachmentRequest,
   isGmailRunFile,
@@ -838,6 +840,7 @@ function latestRunFinishCreatedAtFromRaw(
 }
 
 interface EventTreeRegistries {
+  readonly gmailTriggers: ReturnType<typeof createGmailTriggerRegistry>;
   readonly gmailAttachments: ReturnType<typeof createGmailAttachmentRegistry>;
   readonly chatActionContext: ChatActionContext;
   readonly subscriptionResetCardSignals: ReturnType<
@@ -899,33 +902,25 @@ function createCardRefRegistrar(
       { type: kind, descriptor }: CardDescriptorBlock,
     ): MarkdownCardRef => {
       switch (kind) {
+        case "gmail-trigger": {
+          const { register$ } = cards.gmailTriggers;
+          return { kind, signals: set(register$, descriptor) };
+        }
         case "gmail-attachment": {
           const signals = set(cards.gmailAttachments.register$, descriptor);
           return { kind, signals };
         }
         case "subscription-reset": {
-          return {
-            kind,
-            signals: set(
-              cards.subscriptionResetCardSignals.register$,
-              descriptor,
-            ),
-          };
+          const { register$ } = cards.subscriptionResetCardSignals;
+          return { kind, signals: set(register$, descriptor) };
         }
         case "connector-action": {
-          return {
-            kind,
-            signals: set(cards.connectorCardSignals.register$, descriptor),
-          };
+          const { register$ } = cards.connectorCardSignals;
+          return { kind, signals: set(register$, descriptor) };
         }
         case "connector-account-action": {
-          return {
-            kind,
-            signals: set(
-              cards.connectorAccountActionCardSignals.register$,
-              descriptor,
-            ),
-          };
+          const { register$ } = cards.connectorAccountActionCardSignals;
+          return { kind, signals: set(register$, descriptor) };
         }
         case "remote-device-approval": {
           const { register$ } = cards.remoteDeviceApprovalSignals;
@@ -1025,7 +1020,7 @@ interface EventBodyIdentity {
   /** Finalizing the same text can complete a URL or enable code highlighting. */
   readonly streaming: boolean;
   readonly chatFormsEnabled: boolean;
-  readonly gmailAttachmentEnabled: boolean;
+  readonly gmailActionsEnabled: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
 }
 
@@ -1050,7 +1045,7 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry.workflowRecap === body.workflowRecap &&
     entry.streaming === body.streaming &&
     entry.chatFormsEnabled === body.chatFormsEnabled &&
-    entry.gmailAttachmentEnabled === body.gmailAttachmentEnabled &&
+    entry.gmailActionsEnabled === body.gmailActionsEnabled &&
     entry.htmlPreview === body.htmlPreview
   );
 }
@@ -1152,6 +1147,7 @@ function needsTreeFeatures(event: ChatEvent): boolean {
     !content ||
     !(
       hasChatFormContent(event, content) ||
+      content.includes("#gmail-trigger?") ||
       content.includes("#gmail-attachment") ||
       (event.eventType === "output.message" && content.includes("html-preview"))
     )
@@ -1185,7 +1181,7 @@ function hasChatFormContent(event: ChatEvent, content: string) {
   );
 }
 
-function allowsGmailAttachment(
+function allowsGmailAction(
   threadId: string,
   event: ChatEvent,
   features: Readonly<Record<FeatureSwitchKey, boolean>> | undefined,
@@ -1194,7 +1190,12 @@ function allowsGmailAttachment(
   return (
     features?.[FeatureSwitchKey.GoogleOAuthRemediation] === true &&
     event.eventType === "output.message" &&
-    gmailAttachmentRequest(content, threadId) !== null
+    !(
+      content.includes("#gmail-attachment?") &&
+      content.includes("#gmail-trigger?")
+    ) &&
+    (gmailAttachmentRequest(content, threadId) !== null ||
+      gmailTriggerLink(content, threadId) !== null)
   );
 }
 
@@ -1223,14 +1224,9 @@ function planEventTreeUpdates(
       chatFormsEnabled:
         features?.[FeatureSwitchKey.ChatForms] === true &&
         hasChatFormContent(event, content),
-      gmailAttachmentEnabled:
+      gmailActionsEnabled:
         !streaming &&
-        allowsGmailAttachment(
-          chatActionContext.threadId,
-          event,
-          features,
-          content,
-        ),
+        allowsGmailAction(chatActionContext.threadId, event, features, content),
       htmlPreview:
         features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
         event.eventType === "output.message" &&
@@ -1243,7 +1239,7 @@ function planEventTreeUpdates(
     const plan = planChatEventBody(
       body,
       eventId,
-      body.gmailAttachmentEnabled
+      body.gmailActionsEnabled
         ? chatActionContext
         : { threadId: chatActionContext.threadId },
     );
@@ -1566,6 +1562,7 @@ function createPagedEventResources({
   const { eventTrees$, ensureEventTrees$, diagramCodesForEvents$ } =
     createEventTreeSignals({
       chatActionContext,
+      gmailTriggers: createGmailTriggerRegistry(receipts$),
       gmailAttachments: createGmailAttachmentRegistry(
         receipts$,
         threadConnectors,
@@ -2898,12 +2895,15 @@ function createChatThreadComposerSignals(
   const { modelSelection, messageActions } = options;
   const composerModelSelection$ = computed(
     async (get): Promise<ModelProviderSelection> => {
-      const selectedModel = await get(modelSelection.effectiveSelectedModel$);
-      const modelSettings = get(modelSelection.modelSettings$);
+      // Both mounted computations refresh together when the identity changes.
+      const [selectedModel, codexServiceTier] = await Promise.all([
+        get(modelSelection.effectiveSelectedModel$),
+        get(modelSelection.codexServiceTier$),
+      ]);
       return {
         selectedModel,
-        codexServiceTier: await get(modelSelection.codexServiceTier$),
-        modelSettings,
+        codexServiceTier,
+        modelSettings: get(modelSelection.modelSettings$),
       };
     },
   );
@@ -3136,7 +3136,7 @@ export function createChatPanelSignals(
   const messages = createChatThreadMessagePipeline({
     chatActionContext: {
       threadId,
-      gmailAttachmentEnabled: true,
+      gmailActionsEnabled: true,
     },
     chatEvents,
     activity,

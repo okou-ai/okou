@@ -11,7 +11,7 @@ import type {
 } from "@okouai/api-contracts/client/types";
 import type { IDBPDatabase } from "idb";
 
-import { fetchResource } from "../../lib/resource-fetch.ts";
+import { fetchStartupResource } from "../../lib/resource-fetch.ts";
 import { captureSentryLogError, sentryLogContext } from "../../lib/sentry.ts";
 import { now } from "../../lib/time.ts";
 import type { ApiClientFactory } from "../api-client.ts";
@@ -822,7 +822,11 @@ export class ChatDatabaseRuntime {
     if (snapshot.status !== 200) {
       throw new ChatDatabaseHttpError(snapshot.status);
     }
-    const response = await fetchResource(snapshot.body.url, {}, signal);
+    const response = await fetchStartupResource(
+      snapshot.body.url,
+      { resource: "snapshot", operation: "chat_events" },
+      signal,
+    );
     if (!response.ok) {
       throw new ChatDatabaseHttpError(response.status);
     }

@@ -2000,6 +2000,13 @@
       "title": "Leggere gli allegati di Gmail?",
       "unavailable": "Download non riuscito. Verifica l’account Gmail, il mittente, i nomi dei file e le dimensioni (25 MB in totale)."
     },
+    "gmailTrigger": {
+      "authorize": "Collega e crea",
+      "create": "Crea attivatore",
+      "created": "Attivatore Gmail creato",
+      "followup": "L’attivatore Gmail è stato creato. Verifica che sia attivo e continua.",
+      "wrongMailbox": "Scegli l’account Gmail indicato e riprova."
+    },
     "holidayTemplates": {
       "empty": "I modelli per le feste saranno disponibili a breve. Per iniziare, descrivi il tuo sito qui sotto.",
       "title": "Modelli per le feste"
@@ -3204,7 +3211,7 @@
       "uninstalling": "Disinstallazione..."
     },
     "authorizationWindow": {
-      "description": "Identità verificata. {{connector}} si apre in una nuova finestra. Accedi e autorizza l'accesso per completare.",
+      "description": "{{connector}} si apre in una nuova finestra. Accedi e autorizza l'accesso per completare.",
       "open": "Apri {{connector}}",
       "titleConnect": "Continua a collegare {{connector}}",
       "titleReconnect": "Continua a ricollegare {{connector}}"
@@ -6703,8 +6710,11 @@
         "addMessageTitle": "Aggiungi l'automazione Gmail",
         "allInboundMessages": "tutti i messaggi in entrata",
         "anyMessageRule": "Quando arriva un messaggio Gmail",
+        "authorize": "Autorizza e continua",
         "conditionField": "Condizione campo {{number}}",
         "conditionOperator": "Condizione {{number}} operatore",
+        "confirmMailbox": "Abilita per questa casella",
+        "connect": "Mi serve l’accesso a Gmail per rilevare i messaggi corrispondenti. Questo account resterà collegato a Okou.",
         "editLabel": "Modifica etichetta",
         "editMatch": "Modifica corrispondenza",
         "enterValue": "Inserisci un valore",
@@ -6722,6 +6732,7 @@
         "labelNotFound": "Etichetta non trovata nell’account Gmail collegato. Controlla il nome dell’etichetta e l’account collegato.",
         "labelPlaceholder": "Supporto",
         "labelSummary": "Etichetta {{label}}",
+        "mailbox": "Quale casella di posta devo monitorare?",
         "messageMatchesRule": "Quando il messaggio Gmail corrisponde a {{summary}}",
         "newMessageDescription": "Esegui questo flusso di lavoro dall'e-mail corrispondente.",
         "newMessageTitle": "Gmail nuovo messaggio",
@@ -6731,6 +6742,7 @@
           "doesNotContain": "Non contiene",
           "is": "Lo è"
         },
+        "reconnect": "Ricollega questo account Gmail per consentirmi di rilevare i messaggi corrispondenti.",
         "removeCondition": "Rimuovi condizione {{number}}",
         "saveLabel": "Salva etichetta",
         "saveMatch": "Salva partita",
@@ -6741,6 +6753,7 @@
           "doesNotContainAny": "{{field}} non contiene nessuno di {{value}}",
           "threadId": "L'ID della discussione è {{value}}"
         },
+        "unavailable": "Non riesco ad accedere a questa casella. Controlla la connessione a Gmail e riprova.",
         "updateLabelAria": "Aggiorna l'automazione delle etichette Gmail",
         "updateMessageAria": "Aggiorna l'automazione dei nuovi messaggi Gmail"
       },

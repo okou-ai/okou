@@ -1,3 +1,4 @@
+import { GMAIL_MAILBOX_REQUIRED } from "@okouai/api-contracts/validators/gmail-trigger";
 import {
   initClient,
   type ServerInferRequest,
@@ -120,11 +121,39 @@ export async function listWorkspaceWorkflowAutomations(): Promise<
 export async function createWorkflowAutomation(
   workflowId: string,
   body: WorkflowAutomationCreateRequest,
-): Promise<WorkflowAutomationSummary> {
+  mailbox?: string,
+) {
   const config = await getClientConfig();
   const client = initClient(workflowAutomationsContract, config);
-  const result = await client.create({ params: { workflowId }, body });
-  if (result.status === 201) return result.body;
+  const gmail =
+    body.kind === "event" &&
+    (body.eventType === "gmail-new-message" ||
+      body.eventType === "gmail-label-applied")
+      ? body.eventConfig
+      : undefined;
+  if (mailbox !== undefined && !gmail)
+    throw new Error("--gmail-mailbox only applies to Gmail automations");
+  // Older APIs must not ignore a requested email and watch their default.
+  const result =
+    gmail && mailbox !== undefined
+      ? await client.createForMailbox({
+          params: { workflowId },
+          body: { mailbox, eventConfig: gmail },
+        })
+      : await client.create({ params: { workflowId }, body });
+  if (result.status === 201)
+    return { kind: "created", automation: result.body } as const;
+  if (
+    gmail &&
+    result.status === 400 &&
+    result.body.error.code === GMAIL_MAILBOX_REQUIRED
+  ) {
+    return {
+      kind: "review",
+      config: gmail,
+      message: result.body.error.message,
+    } as const;
+  }
   handleError(result, `Failed to add automation to workflow "${workflowId}"`);
 }
 

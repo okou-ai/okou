@@ -106,6 +106,7 @@ struct ComputerSurface: UIViewRepresentable {
   @Environment(\.computerOrientation) private var orientation
   let stream: ComputerStream
   let keyboard: Bool
+  let trackpad: Bool
 
   func makeCoordinator() -> ComputerStream { stream }
 
@@ -115,6 +116,7 @@ struct ComputerSurface: UIViewRepresentable {
 
   func updateUIView(_ view: UIView, context: Context) {
     stream.viewport?.avoidKeyboard(keyboard)
+    stream.viewport?.useTrackpad(trackpad && stream.frame.canType)
     (view as? ComputerTerminalContainer)?.update(stream.frame)
   }
 

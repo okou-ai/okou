@@ -20,6 +20,7 @@ import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.AssistantRecoveryService
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
+import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatCheckpoint
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatCursor
@@ -49,6 +50,7 @@ import ai.okou.android.updates.ControlledUpdates
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.UpdateInfo
 import ai.okou.android.updates.updateRelease
+import android.os.Looper
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -75,6 +77,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpRect
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -88,6 +91,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -517,6 +521,47 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             text(str(SettingsR.string.settings_built_in_tools)),
         )
         text("Follow system").assertExists()
+    }
+
+    @Test
+    @Config(application = FreshWorkspaceAccessApplication::class)
+    fun realtimeWaitsForReadyAndStaysConnectedInSettingsUntilStopped() {
+        val source = app.realtimeService as TestRealtimeService
+        awaitCachedRow()
+        assertEquals(0, source.opened.get())
+        complete(auth = true, org = true, list = true, waitAuthorized = true)
+        assertEquals(0, source.opened.get())
+        complete(prefs = true, waitReady = true)
+        await { source.opened.get() == 1 }
+
+        fun changeLimit(limit: Long) {
+            onIdle {
+                app.workspaceComputerLimit = limit
+                source.invalidate(ChatChanges(organization = true))
+            }
+            await { sessionState().ready?.organization?.computerLimit == limit }
+        }
+
+        compose.openChatListSettings()
+        text("Display mode").assertIsEnabled()
+        changeLimit(11)
+        assertEquals(1, source.opened.get())
+        assertEquals(0, source.closed.get())
+
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        await {
+            shadowOf(Looper.getMainLooper()).idle()
+            source.closed.get() == 1
+        }
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        await { source.opened.get() == 2 }
+        text("Display mode").assertIsEnabled()
+        changeLimit(12)
+        clickBack()
+        desc("Settings").assertIsEnabled()
+        assertEquals(2, source.opened.get())
+        assertEquals(1, source.closed.get())
     }
 
     @Test

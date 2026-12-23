@@ -1,7 +1,16 @@
-name: Android Release APK
+name: Android Release APK or Play AAB
+run-name: Build Android ${{ inputs.format }} from ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
+    inputs:
+      format:
+        description: Package to build (apk for the website, aab for Google Play)
+        type: choice
+        default: apk
+        options:
+          - apk
+          - aab
 
 permissions:
   contents: read
@@ -63,6 +72,8 @@ jobs:
     environment: production
     permissions:
       contents: read
+    env:
+      PACKAGE_FORMAT: ${{ inputs.format }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,6 +89,10 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$PACKAGE_FORMAT" != apk && "$PACKAGE_FORMAT" != aab ]]; then
+            echo 'Expected apk or aab' >&2
+            exit 1
+          fi
           version=$(cat android/version.txt)
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo 'Android version.txt must contain an x.y.z version' >&2
@@ -88,6 +103,7 @@ jobs:
           {
             echo "version=$version"
             echo "version_code=$version_code"
+            echo "package=okou-android-$version.$PACKAGE_FORMAT"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -118,7 +134,7 @@ jobs:
           pattern: node-jni-*
           merge-multiple: true
           path: ${{ runner.temp }}/node-jni
-      - name: Build unsigned Android APK
+      - name: Build unsigned website APK or Play bundle
         env:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
@@ -132,17 +148,29 @@ jobs:
           set -euo pipefail
           : "${SENTRY_DSN_ANDROID:?Set the public Android Sentry DSN}"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          bash .github/scripts/artifacts/build-okou-android-apk.sh "$ANDROID_VERSION" "$RUNNER_TEMP/android-release"
-      - name: Sign and verify Android APK
+          if [[ "$PACKAGE_FORMAT" == apk ]]; then
+            bash .github/scripts/artifacts/build-okou-android-apk.sh "$ANDROID_VERSION" "$RUNNER_TEMP/android-release"
+          else
+            bash .github/scripts/artifacts/build-okou-android-aab.sh
+            mkdir -p "$RUNNER_TEMP/android-release"
+            gzip -n -c android/app/build/outputs/mapping/play/mapping.txt \
+              > "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION-mapping.txt.gz"
+          fi
+      - name: Sign and verify Android package
         env:
           ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
           ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
           ANDROID_RELEASE_KEY_ALIAS: ${{ vars.ANDROID_RELEASE_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          bash .github/scripts/artifacts/sign-okou-android-apk.sh "$ANDROID_VERSION" \
-            "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION-unsigned.apk" \
-            "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION.apk"
+          prefix="$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION"
+          if [[ "$PACKAGE_FORMAT" == apk ]]; then
+            bash .github/scripts/artifacts/sign-okou-android-apk.sh "$ANDROID_VERSION" \
+              "$prefix-unsigned.apk" "$prefix.apk"
+          else
+            bash .github/scripts/artifacts/sign-okou-android-aab.sh \
+              android/app/build/outputs/bundle/play/app-play.aab "$prefix.aab"
+          fi
       - name: Install verified Android Sentry CLI
         run: |
           set -euo pipefail
@@ -159,15 +187,15 @@ jobs:
         run: |
           set -euo pipefail
           python3 android/scripts/upload-sentry-mapping.py \
-            "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION.apk" \
+            "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION.$PACKAGE_FORMAT" \
             "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION-mapping.txt.gz" \
             --cli "$RUNNER_TEMP/sentry-cli"
-      - name: Upload signed Android Release APK
-        id: apk-artifact
+      - name: Upload signed Android package
+        id: package-artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: okou-android-${{ steps.build-meta.outputs.version }}.apk
-          path: ${{ runner.temp }}/android-release/okou-android-${{ steps.build-meta.outputs.version }}.apk
+          name: ${{ steps.build-meta.outputs.package }}
+          path: ${{ runner.temp }}/android-release/${{ steps.build-meta.outputs.package }}
           archive: false
           if-no-files-found: error
           overwrite: true
@@ -182,22 +210,22 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
-      - name: Summarize Android Release APK build
+      - name: Summarize Android build
         env:
-          APK_ARTIFACT_URL: ${{ steps.apk-artifact.outputs.artifact-url }}
+          PACKAGE_ARTIFACT_URL: ${{ steps.package-artifact.outputs.artifact-url }}
           MAPPING_ARTIFACT_URL: ${{ steps.mapping-artifact.outputs.artifact-url }}
           VERSION_CODE: ${{ steps.build-meta.outputs.version_code }}
         run: |
           set -euo pipefail
-          apk="$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION.apk"
-          sha256=$(sha256sum "$apk")
+          package="okou-android-$ANDROID_VERSION.$PACKAGE_FORMAT"
+          sha256=$(sha256sum "$RUNNER_TEMP/android-release/$package")
           sha256=${sha256%% *}
           {
-            printf "### Android Release APK (manual \`main\` build)\n\n"
+            printf "### Android %s (manual \`main\` build)\n\n" "${PACKAGE_FORMAT^^}"
             printf -- "- Commit: \`%s\`\n" "$GITHUB_SHA"
             printf -- "- Version: \`%s\` (\`versionCode\` \`%s\`)\n" "$ANDROID_VERSION" "$VERSION_CODE"
-            printf -- "- Signed APK SHA-256: \`%s\`\n" "$sha256"
+            printf -- "- Signed %s SHA-256: \`%s\`\n" "${PACKAGE_FORMAT^^}" "$sha256"
             printf -- "- Sentry: enabled (\`SENTRY_DSN_ANDROID\` configured; R8 mapping uploaded by ProGuard UUID)\n"
-            printf -- "- Signed APK: [Download \`okou-android-%s.apk\`](%s) (retained 1 day)\n" "$ANDROID_VERSION" "$APK_ARTIFACT_URL"
+            printf -- "- Signed %s: [Download \`%s\`](%s) (retained 1 day)\n" "${PACKAGE_FORMAT^^}" "$package" "$PACKAGE_ARTIFACT_URL"
             printf -- "- R8 mapping: [Download \`okou-android-%s-mapping.txt.gz\`](%s) (retained 1 day)\n" "$ANDROID_VERSION" "$MAPPING_ARTIFACT_URL"
           } >> "$GITHUB_STEP_SUMMARY"

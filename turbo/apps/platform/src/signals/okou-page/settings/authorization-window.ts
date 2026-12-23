@@ -1,5 +1,6 @@
 import type { ConnectorAccountIdentityFields } from "@okouai/api-contracts/contracts/connector-accounts";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
+import { openIsolatedWindow } from "@okouai/ui";
 import { command, computed, state } from "ccstate";
 import { createDeferredPromise, type DeferredPromise } from "../../utils.ts";
 
@@ -49,9 +50,8 @@ export const authorizationWindowRequest$ = computed((get) => {
 });
 
 /**
- * Waits for the user to open the provider's authorization window. After an
- * identity prompt the flow is no longer inside the click that started it, so a
- * popup blocker would stop the window; the dialog's button supplies a new click.
+ * After an identity prompt or a failed opener isolation, the dialog supplies
+ * a fresh user gesture to open the provider's window.
  */
 export const requestAuthorizationWindow$ = command(
   async (
@@ -79,15 +79,14 @@ export const openRequestedAuthorizationWindow$ = command(({ get, set }) => {
   if (!pending) {
     return;
   }
-  set(pending$, null);
   const { url, features } = pending.request;
-  const opened = window.open("about:blank", "_blank", features);
-  if (opened) {
-    opened.opener = null;
-    opened.location.href = url;
+  const opened = openIsolatedWindow(features);
+  if (opened.kind === "opened") {
+    opened.window.location.href = url;
   }
+  set(pending$, null);
   pending.outcome.resolve(
-    opened ? { kind: "opened", window: opened } : { kind: "blocked" },
+    opened.kind === "opened" ? opened : { kind: "blocked" },
   );
 });
 
