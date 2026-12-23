@@ -25,11 +25,11 @@ export function useComposerActions(signals: ComposerSignals) {
   const [submissionLoadable, submit] = useLoadableSet(
     signals.submission.activatePrimaryAction$,
   );
-  const hasCurrentSubmission = useGet(signals.submission.hasCurrentInvocation$);
+  const invocation = useGet(signals.submission.currentInvocation$);
   return {
     bind: bindVoiceShortcut,
     submit,
-    submitting: hasCurrentSubmission && submissionLoadable.state === "loading",
+    pendingAction: submissionLoadable.state === "loading" ? invocation : null,
   };
 }
 
@@ -53,7 +53,8 @@ export function useComposerPrimaryAction(
   const selectedModelOauthAvailable =
     useLastResolved(signals.model.selectedModelOauthAvailable$) ?? true;
   return selectedModelOauthAvailable &&
-    (!actions.submitting || availableAction === "stop") &&
+    (actions.pendingAction === null ||
+      (availableAction === "stop" && actions.pendingAction !== "stop")) &&
     voiceDraft.state === "hasData" &&
     voiceDraft.data.status === "idle"
     ? availableAction
