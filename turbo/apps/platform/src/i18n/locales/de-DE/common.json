@@ -6191,7 +6191,7 @@
         "computerDescription": "Gilt für alle Computer, auch für gemeinsam genutzte. Eine kürzere Frist begrenzt auch bestehende Zugriffe.",
         "computerLimit": "Maximale Zugriffsdauer für Computer",
         "computerUpgradeDescription": "Lege fest, wie lange Mitglieder Zugriff auf Computer gewähren können. Das gilt auch für gemeinsam genutzte Computer.",
-        "description": "Nach 10 Minuten müssen Mitglieder ihre Identität erneut bestätigen, bevor sie Zugriff gewähren oder ein Terminal oder einen Remotedesktop öffnen.",
+        "description": "Nach 60 Minuten müssen Mitglieder ihre Identität erneut bestätigen, bevor sie Zugriff gewähren oder ein Terminal oder einen Remotedesktop öffnen.",
         "limitFailed": "Die Zugriffsdauer konnte nicht gespeichert werden.",
         "noLimit": "Unbegrenzt",
         "sectionTitle": "Sicherheit",

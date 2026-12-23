@@ -6249,7 +6249,7 @@
         "computerDescription": "Vale para todos os computadores, inclusive os compartilhados. Reduzir o limite também encurta os acessos em vigor.",
         "computerLimit": "Duração máxima do acesso a computadores",
         "computerUpgradeDescription": "Limite o tempo de acesso a todos os computadores, inclusive os compartilhados.",
-        "description": "Após 10 minutos, os membros precisam confirmar a identidade novamente antes de conceder acesso ou abrir um terminal ou uma área de trabalho remota.",
+        "description": "Após 60 minutos, os membros precisam confirmar a identidade novamente antes de conceder acesso ou abrir um terminal ou uma área de trabalho remota.",
         "limitFailed": "Não foi possível salvar o limite de acesso.",
         "noLimit": "Sem limite",
         "sectionTitle": "Segurança",

@@ -6161,7 +6161,7 @@
         "computerDescription": "Berlaku untuk semua komputer, termasuk komputer bersama. Batas yang lebih singkat juga membatasi sisa waktu akses yang sudah diberikan.",
         "computerLimit": "Durasi maksimum akses komputer",
         "computerUpgradeDescription": "Batasi durasi akses untuk semua komputer, termasuk komputer bersama.",
-        "description": "Setelah 10 menit, anggota harus memverifikasi ulang identitas sebelum memberikan akses atau membuka terminal atau desktop jarak jauh.",
+        "description": "Setelah 60 menit, anggota harus memverifikasi ulang identitas sebelum memberikan akses atau membuka terminal atau desktop jarak jauh.",
         "limitFailed": "Gagal menyimpan batas akses komputer.",
         "noLimit": "Tanpa batas",
         "sectionTitle": "Keamanan",

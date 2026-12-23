@@ -447,6 +447,9 @@ test("a Team admin can manage verification without an upsell when computer limit
   });
   expect(control).toBeChecked();
   expect(control).toBeEnabled();
+  expect(screen.getByRole("dialog")).toHaveTextContent(
+    "verify their identity again after 60 minutes",
+  );
   await expect(
     screen.findByText("Maximum computer access duration"),
   ).resolves.toBeInTheDocument();
