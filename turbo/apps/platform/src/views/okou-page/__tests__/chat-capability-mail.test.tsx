@@ -648,13 +648,16 @@ test("a connected Gmail mailbox needs no bounce prompt after sending", async () 
   expect(sends).toHaveLength(1);
 });
 
-test("dismissing the optional bounce card in chat leaves the sent email intact", async () => {
+test("the bounce controls stay inside the sent card and dismiss without opening the email", async () => {
   const { panel, opened, sends } = await sendForBounceCheck("add");
   await within(panel).findByText(enableBounceChecks);
   expect(screen.getAllByText(enableBounceChecks)).toHaveLength(1);
   await closeMail(panel);
-  await screen.findByText(enableBounceChecks);
-  click(await findButton("Not now"));
+  const card = await screen.findByTestId("mail-draft-card-shell");
+  await within(card).findByText(enableBounceChecks);
+  expect(within(card).getByText(/planner@example\.com/u)).toBeInTheDocument();
+  click(labelledButton("Not now", card));
+  expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
   expect(screen.queryByText(enableBounceChecks)).toBeNull();
   expect(opened.calls).toHaveLength(0);
   expect(sends).toHaveLength(1);
@@ -684,7 +687,7 @@ test.each(["add", "reconnect", "wrong"] as const)(
     const enable = await within(panel).findByText(enableBounceChecks);
     expect(
       within(panel).getByText(
-        "planner@example.com will stay connected to Okou after you allow access.",
+        "planner@example.com will stay connected to Okou.",
       ),
     ).toBeInTheDocument();
     click(enable);

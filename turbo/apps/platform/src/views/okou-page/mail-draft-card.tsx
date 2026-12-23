@@ -27,19 +27,6 @@ interface MailDraftCardProps {
   readonly signals: MailDraftSignals;
 }
 
-const MAIL_DRAFT_CARD_HEIGHT_CLASS = "h-[76px]";
-
-function MailDraftCardShell({ children }: { readonly children: ReactNode }) {
-  return (
-    <div
-      data-testid="mail-draft-card-shell"
-      className={cn("w-full max-w-xl", MAIL_DRAFT_CARD_HEIGHT_CLASS)}
-    >
-      {children}
-    </div>
-  );
-}
-
 function statusLabel(status: MailDraftStatus): string {
   switch (status) {
     case "draft": {
@@ -367,7 +354,7 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
       data-mail-draft-status={draft.status}
       onClick={openDraft}
       className={cn(
-        "flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] border bg-card px-4 py-3 text-left transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+        "flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] not-last:rounded-b-none border bg-card px-4 py-3 text-left transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
         selected ? "border-ring/60 bg-muted/20" : "border-border/70",
       )}
     >
@@ -378,12 +365,14 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
 
 export function MailDraftCard({ signals }: MailDraftCardProps) {
   const selected = useGet(activeSidebarMailDraftId$) === signals.mailDraftId;
+  // Keep the original row stable while the optional footer loads or closes.
   return (
-    <>
-      <MailDraftCardShell>
-        <MailDraftCardState signals={signals} />
-      </MailDraftCardShell>
-      {!selected ? <GmailBounceAccessCard signals={signals} /> : null}
-    </>
+    <div
+      data-testid="mail-draft-card-shell"
+      className="w-full max-w-xl [&>:first-child]:h-[76px]"
+    >
+      <MailDraftCardState signals={signals} />
+      {!selected ? <GmailBounceAccessCard signals={signals} attached /> : null}
+    </div>
   );
 }

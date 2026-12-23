@@ -2158,7 +2158,7 @@
       "bcc": "bcc",
       "bounceAccess": {
         "account": "Dopo l’autorizzazione, {{email}} resterà collegato a Okou.",
-        "description": "Email inviata. Posso accedere a Gmail per verificare se il messaggio torna indietro?",
+        "description": "Posso controllare in Gmail se l’email torna indietro?",
         "enable": "Verifica mancato recapito",
         "enabled": "Verificherò il mancato recapito dal prossimo controllo programmato.",
         "later": "Non ora",

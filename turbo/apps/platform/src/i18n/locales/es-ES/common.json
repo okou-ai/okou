@@ -2158,7 +2158,7 @@
       "bcc": "BCC",
       "bounceAccess": {
         "account": "{{email}} seguirá conectado a Okou al dar permiso.",
-        "description": "Correo enviado. ¿Me das acceso a Gmail para comprobar si se devuelve el mensaje?",
+        "description": "¿Puedo revisar Gmail para detectar devoluciones?",
         "enable": "Detectar devoluciones",
         "enabled": "Buscaré devoluciones en la próxima comprobación programada.",
         "later": "Ahora no",

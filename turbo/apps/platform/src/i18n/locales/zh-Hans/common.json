@@ -2116,7 +2116,7 @@
       "bcc": "密送",
       "bounceAccess": {
         "account": "授权后，{{email}} 会与 Okou 保持连接。",
-        "description": "邮件已发送。我还没法帮你检查这封邮件有没有被退回，需要授权我查看 Gmail。",
+        "description": "允许我查看 Gmail，我就能帮你留意退信。",
         "enable": "开启退信检测",
         "enabled": "已开启退信检测，我会从下一次检查开始留意。",
         "later": "暂不开启",

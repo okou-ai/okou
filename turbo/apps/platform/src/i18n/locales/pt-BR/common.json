@@ -2158,7 +2158,7 @@
       "bcc": "cco",
       "bounceAccess": {
         "account": "Após a autorização, {{email}} continuará conectado ao Okou.",
-        "description": "E-mail enviado. Posso acessar o Gmail para verificar se esta mensagem foi devolvida?",
+        "description": "Posso verificar no Gmail se o e-mail voltou?",
         "enable": "Detectar devoluções",
         "enabled": "Vou verificar as devoluções a partir da próxima checagem agendada.",
         "later": "Agora não",

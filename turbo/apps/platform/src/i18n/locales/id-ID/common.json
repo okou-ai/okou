@@ -2116,7 +2116,7 @@
       "bcc": "bcc",
       "bounceAccess": {
         "account": "Setelah diizinkan, {{email}} akan tetap terhubung ke Okou.",
-        "description": "Email terkirim. Boleh saya mengakses Gmail untuk memeriksa apakah email ini gagal terkirim?",
+        "description": "Boleh saya cek email yang gagal terkirim di Gmail?",
         "enable": "Aktifkan pemeriksaan",
         "enabled": "Saya akan memantau kegagalan pengiriman mulai pemeriksaan berikutnya.",
         "later": "Nanti saja",

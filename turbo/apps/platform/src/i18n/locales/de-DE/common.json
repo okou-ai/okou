@@ -2131,7 +2131,7 @@
       "bcc": "BCC",
       "bounceAccess": {
         "account": "{{email}} bleibt nach deiner Freigabe mit Okou verbunden.",
-        "description": "E-Mail gesendet. Darf ich auf Gmail zugreifen, um zu prüfen, ob die E-Mail zurückkommt?",
+        "description": "Darf ich in Gmail nach Rückläufern sehen?",
         "enable": "Zustellfehler prüfen",
         "enabled": "Ab der nächsten Prüfung achte ich auf Zustellfehler.",
         "later": "Jetzt nicht",
