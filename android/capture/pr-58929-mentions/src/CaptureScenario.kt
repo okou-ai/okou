@@ -122,9 +122,11 @@ class CaptureScenario {
                                 DraftSendDestination(CHAT_PROJECT),
                             )
                         }
-                        editor(enabled = true).click()
+                        val field = editor(enabled = true).visibleBounds
+                        // At 200% the draft wraps. A center tap can land in the first line.
+                        check(device.click(field.right - 16, field.bottom - 16))
                         awaitIme(scenario, true)
-                        check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END, KeyEvent.META_CTRL_ON))
+                        check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
                         for (code in
                             listOf(
                                 KeyEvent.KEYCODE_AT,
