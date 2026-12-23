@@ -223,6 +223,30 @@ function captureTerminalSignals() {
   return signals;
 }
 
+test("a recommendation is not acknowledged or woken when task admission fails", async () => {
+  createRouteMocks(context).clerk.session(
+    `user_${randomUUID()}`,
+    `org_${randomUUID()}`,
+  );
+  // A misconfigured deployment cannot seal the task input at admission.
+  mockEnv("SECRETS_ENCRYPTION_KEY", "x".repeat(64));
+  const host = workerHost();
+  const response = await host.request("/api/onboarding/recommendations", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer clerk-session",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ industry: "operations", locale: "en-US" }),
+  });
+
+  expect(response.status).toBe(500);
+  await expect(response.json()).resolves.toStrictEqual({
+    error: "Internal server error",
+  });
+  expect(host.workflowKeys).toStrictEqual([]);
+});
+
 test("a Web send reaches the Runner once across retries when Workflow wakes fail", async () => {
   const fixture = createChatEventsFixture(context);
   const { actor } = await fixture.entitledNativeChatActor();

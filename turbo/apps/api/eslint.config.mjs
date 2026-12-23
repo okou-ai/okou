@@ -457,6 +457,29 @@ export default [
       "ccstate/no-create-store": "error",
     },
   },
+  // Only independent task entry points may bind a new graph. Admission
+  // inside a request or a task must use that invocation's existing Store.
+  {
+    files: ["src/worker.ts"],
+    rules: {
+      "ccstate/no-create-store": [
+        "error",
+        {
+          rpcHandlers: [
+            "admitQueueMonitor$",
+            "runQueueMonitor$",
+            "runWorkflowProgress$",
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/signals/services/api-continuation.service.ts"],
+    rules: {
+      "ccstate/no-create-store": ["error", { rpcHandlers: ["consume$"] }],
+    },
+  },
   {
     files: ["src/signals/services/telegram-data.service.ts"],
     rules: {
