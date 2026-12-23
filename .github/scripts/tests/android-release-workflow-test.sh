@@ -500,7 +500,7 @@ with tempfile.TemporaryDirectory() as work:
         version_file.write_text(version + '\n')
         subprocess.run(command, cwd=work, check=True)
         assert version_file.read_text() == '0.0.1\n'
-    for invalid in ('invalid-version', '1.2.' + '3' * 61):
+    for invalid in ('invalid-version', '1.2.' + '3' * 61, '1.2.3\x00'):
         version_file.write_text(invalid)
         result = subprocess.run(command, cwd=work, capture_output=True)
         assert result.returncode != 0 and version_file.read_text() == invalid
