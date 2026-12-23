@@ -439,7 +439,8 @@ struct ComputersView: View {
           description: Text(
             viewer == nil
               ? "Availability is checked when you connect."
-              : "Resource data isn’t available for this shared computer."))
+              : "Resource data isn’t available for this shared computer.")
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if !reachable {
         if directory.loading && presence == nil {
@@ -448,7 +449,8 @@ struct ComputersView: View {
           ContentUnavailableView(
             presence?.status == .offline ? "This computer is offline" : "Status unavailable",
             systemImage: "wifi.slash",
-            description: Text("Make sure Okou is online on this computer, then refresh the list."))
+            description: Text("Make sure Okou is online on this computer, then refresh the list.")
+          )
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       } else if computer.supportsResources, let client = model.computerClient {
@@ -458,7 +460,8 @@ struct ComputersView: View {
       } else {
         ContentUnavailableView(
           "Resource data unavailable", systemImage: "waveform.path.ecg",
-          description: Text("This computer doesn’t support resource monitoring."))
+          description: Text("This computer doesn’t support resource monitoring.")
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
       HStack {
