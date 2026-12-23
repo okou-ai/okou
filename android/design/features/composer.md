@@ -211,7 +211,9 @@ In existing chats, model, reasoning effort, and fast-mode changes apply
 optimistically and save silently in order without blocking `Send` (running
 tasks retain launch settings; changing effort preserves compatible speed tiers
 including Ultrafast selected elsewhere). Failed or uncertain saves roll back
-only that change with one panel or conversation Snackbar.
+only that change with one panel or conversation Snackbar. Use
+`Couldn’t save the model change for this chat.` for a known failure and
+`Couldn’t confirm the model change for this chat.` for an unknown outcome.
 
 ## Slash workflow suggestions
 

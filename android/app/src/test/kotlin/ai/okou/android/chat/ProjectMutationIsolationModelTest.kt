@@ -520,9 +520,9 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         fast: Boolean? = null,
     ) = saveConversationModel(CHAT_PERSONAL, model, effort, fast)
 
-    private fun ChatListModel.dismissSingleSaveFailure() {
+    private fun ChatListModel.dismissSingleSaveFailure(expected: Int) {
         val failure = checkNotNull(edits).failures.single()
-        assertEquals(R.string.chat_model_save_failed, failure.value)
+        assertEquals(expected, failure.value)
         dismissConversationModelFailure(CHAT_PERSONAL, failure)
     }
 
@@ -651,7 +651,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             assertNull(chat(CHAT_PERSONAL).withModelEdits(model.edits).selectedModel)
             assertEquals("accepted", chat(CHAT_IN_PROJECT).selectedModel)
             assertEquals(setOf(CHAT_PERSONAL), st().conversationModelEdits.keys)
-            model.dismissSingleSaveFailure()
+            model.dismissSingleSaveFailure(R.string.chat_model_save_failed)
             assertTrue(st().conversationModelEdits.isEmpty())
         }
     }
@@ -704,7 +704,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             assertEquals("next-model", model.confirmedChat.selectedModel)
             assertEquals("MEDIUM", model.confirmedChat.effortOf("next-model"))
             assertTrue(checkNotNull(model.edits).pending.isEmpty())
-            model.dismissSingleSaveFailure()
+            model.dismissSingleSaveFailure(R.string.chat_model_save_unconfirmed)
             assertNull(model.edits)
         }
     }
@@ -810,7 +810,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             assertEquals(listOf("first-fail", "second-fail"), service.models)
             val failures = checkNotNull(model.edits).failures
             assertEquals(1, failures.size)
-            assertEquals(R.string.chat_model_save_failed, failures.single().value)
+            assertEquals(R.string.chat_model_save_unconfirmed, failures.single().value)
         }
     }
 

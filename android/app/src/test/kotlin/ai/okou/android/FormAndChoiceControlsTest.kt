@@ -340,7 +340,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                             grantKind = ConnectorAuthGrantKind.None,
                         ),
                     ),
-                    googleSecurityWarning = false,
                     hasPermissions = false,
                 )
             compose.setOkouContent {

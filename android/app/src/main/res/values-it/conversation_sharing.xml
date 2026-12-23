@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Condivide uno snapshot dei messaggi selezionati, degli allegati e degli artefatti collegati. I nuovi messaggi non sono inclusi.</string>
-    <string name="conversation_share_incomplete">Il link potrebbe includere contenuti assenti dall’anteprima.</string>
+    <string name="conversation_share_snapshot_hint">Condivide uno snapshot dei messaggi selezionati con tutte le opzioni, gli allegati e gli artefatti collegati. I nuovi messaggi sono esclusi.</string>
     <string name="conversation_share_title">Condividi conversazione</string>
     <string name="conversation_share_all">Seleziona tutto</string>
     <string name="conversation_share_clear">Deseleziona tutto</string>

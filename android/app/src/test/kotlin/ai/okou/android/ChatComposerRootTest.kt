@@ -532,7 +532,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 assertTrue(sent.keys.none { it in setOf("inputModel", "model", "runOptions") })
                 assertEquals(1, requests.size)
 
-                val saveFailure = hasText("Couldn’t confirm the model change for this chat.")
+                val saveFailure = hasText("Couldn’t save the model change for this chat.")
                 val inPicker = inTag("model-picker")
                 val inFeedback = inTag("conversation_feedback")
                 fun waitSingleFailure(host: SemanticsMatcher) {

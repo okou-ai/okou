@@ -444,12 +444,8 @@ private fun ArtifactAccessChoices(
         if (confirmed.organization.isNullOrBlank())
             stringResource(R.string.artifact_workspace_unnamed_hint)
         else stringResource(R.string.artifact_workspace_link_hint, confirmed.organization)
-    val workspaceNotice =
-        when {
-            confirmed.audience == ArtifactAudience.ORGANIZATION -> null
-            confirmed.audienceRole == null -> R.string.artifact_workspace_legacy_hint
-            else -> R.string.artifact_workspace_role_hint
-        }
+    val needsWorkspaceRole =
+        confirmed.audience != ArtifactAudience.ORGANIZATION && confirmed.audienceRole != null
     val enteringPublic =
         confirmed.audience != ArtifactAudience.PUBLIC && confirmed.audienceRole != null
     ShareLinkScopeChoices(
@@ -464,8 +460,9 @@ private fun ArtifactAccessChoices(
                 ShareLinkChoice(
                     ArtifactAudience.ORGANIZATION,
                     R.string.artifact_link_workspace,
-                    if (workspaceNotice == null) workspaceHint
-                    else "$workspaceHint ${stringResource(workspaceNotice)}",
+                    if (needsWorkspaceRole)
+                        "$workspaceHint ${stringResource(R.string.artifact_workspace_role_hint)}"
+                    else workspaceHint,
                 ),
                 ShareLinkChoice(
                     ArtifactAudience.PUBLIC,

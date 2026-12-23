@@ -63,15 +63,18 @@ thereafter). Direct opens from a workflow use
   `Reauthorize`, or `Reconnect`), [Access policy row](#access-policy-row),
   divider, proactive `Reconnect` for healthy `Connected` accounts when
   supported, `Rename` (trimmed nonblank `<= 255` chars), and
-  `Disconnect account` (shared destructive confirmation explaining impact on
-  chats and automations; removing the last account leaves service detail open).
+  `Disconnect account` (shared destructive confirmation identifying the
+  connection that chats and automations will lose, with the explicit chat
+  selection count when positive). Removing the last account leaves service
+  detail open.
 - **Optimistic policy writes:** Selecting a policy displays immediately
   (projecting remaining duration for timed grants until server confirmation)
   and saves silently in the background without locking Rename, Disconnect,
   Back, or dismissal. Coalesce consecutive selections in order; on bounded
   failure or unknown outcome, revert only the failed write (invalidating stale
-  policy if unknown) and show one `Couldn’t confirm the access policy change.`
-  Snackbar in the open panel or service detail.
+  policy if unknown). Show one Snackbar in the open panel or service detail.
+  Use `Couldn’t save the access policy change.` for a known failure and
+  `Couldn’t confirm the access policy change.` for an unknown outcome.
 
 ### Access policy row
 

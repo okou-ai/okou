@@ -58,7 +58,7 @@
     <string name="connector_name_preset_company">会社</string>
     <string name="connector_disconnect">アカウントの接続を解除</string>
     <string name="connector_disconnect_title">このアカウントの接続を解除しますか？</string>
-    <string name="connector_disconnect_copy">このアカウントを使うチャットや自動化では、別の接続を選ぶ必要がある場合があります。他のアカウントは引き続き利用できます。</string>
+    <string name="connector_disconnect_copy">チャットと自動化でこの接続を利用できなくなります。他のアカウントの接続は維持されます。</string>
     <string name="connector_loading">コネクターを読み込み中…</string>
     <string name="connector_loading_accounts">アカウントを読み込み中…</string>
     <string name="connector_loading_permissions">権限を読み込み中…</string>
@@ -74,7 +74,6 @@
     <string name="connector_no_method">このサービスのアカウント設定はここでは利用できません。</string>
     <string name="connector_authorize_browser">提供元のページでアカウントを選択し、アクセス権限を確認します。</string>
     <string name="connector_authorize_no_auth">提供元にログインせずにこのサービスを有効にできます。</string>
-    <string name="connector_google_warning">続行する前に、Google からアプリのセキュリティに関する通知の確認を求められる場合があります。</string>
     <string name="connector_continue_provider">提供元に進む</string>
     <string name="connector_open_provider">提供元のページを開く</string>
     <string name="connector_return_browser">認証が完了したら Okou に戻り、接続を確認してください。</string>
@@ -116,7 +115,8 @@
     <plurals name="connector_impact_count">
         <item quantity="other">%d件のチャットでこのアカウントが明示的に選択されています。</item>
     </plurals>
-    <string name="chat_connector_save_failed">アクセス ポリシーの変更を確認できませんでした。</string>
+    <string name="chat_connector_save_failed">アクセス ポリシーの変更を保存できませんでした。</string>
+    <string name="chat_connector_save_unconfirmed">アクセス ポリシーの変更を確認できませんでした。</string>
     <string name="connector_device_denied">サービス提供元が認証を拒否しました。</string>
     <string name="connector_device_expired">デバイスコードの有効期限が切れました。認証をやり直してください。</string>
     <string name="connector_device_failed">デバイス認証を完了できませんでした。</string>
