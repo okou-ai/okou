@@ -5,13 +5,6 @@ import Darwin
 import IOKit.pwr_mgt
 import OkouCore
 
-enum WindowMode: String, CaseIterable {
-  case status = "Status"
-  case computers = "Computers"
-  case logs = "Logs"
-  case settings = "Settings"
-}
-
 struct DesktopConfiguration: Decodable {
   let platformUrl: URL
   let clerkPublishableKey: String
@@ -126,7 +119,7 @@ final class DesktopModel: ObservableObject {
   }
   var ready: Bool { workspaceReady && permissionsReady }
   var windowModes: [WindowMode] {
-    WindowMode.allCases.filter { $0 != .computers || computersAvailable }
+    WindowMode.visible(computersAvailable: computersAvailable)
   }
   func canShow(_ mode: WindowMode) -> Bool {
     guard !preparing, workspaceReady else { return false }

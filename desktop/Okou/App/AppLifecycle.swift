@@ -30,10 +30,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private lazy var checkForUpdatesItem = item(
     "Check for Updates...", action: #selector(checkForUpdates), enabled: false)
   private lazy var settingsItem = item("Settings...", action: #selector(showSettings), key: ",")
-  private lazy var statusViewItem = item("Status", action: #selector(showStatus), key: "1")
-  private lazy var computersViewItem = item("Computers", action: #selector(showComputers), key: "4")
-  private lazy var logsViewItem = item("Logs", action: #selector(showLogs), key: "2")
-  private lazy var settingsViewItem = item("Settings", action: #selector(showSettings), key: "3")
+  private lazy var viewItems = WindowMode.allCases.map { mode in
+    let action: Selector = switch mode {
+    case .status: #selector(showStatus)
+    case .computers: #selector(showComputers)
+    case .logs: #selector(showLogs)
+    case .settings: #selector(showSettings)
+    }
+    return (mode, item(mode.rawValue, action: action))
+  }
   private lazy var mainMenu = makeMainMenu()
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -622,12 +627,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     if model.canCheckForUpdates != canCheckForUpdates {
       model.canCheckForUpdates = canCheckForUpdates
     }
-    let viewItems: [(NSMenuItem, WindowMode)] = [
-      (statusViewItem, .status), (computersViewItem, .computers),
-      (logsViewItem, .logs), (settingsViewItem, .settings),
-    ]
-    computersViewItem.isHidden = !model.computersAvailable
-    for (menuItem, mode) in viewItems {
+    let visibleModes = model.windowModes
+    for (mode, menuItem) in viewItems {
+      mode.updateMenuItem(menuItem, in: visibleModes)
       let enabled = model.canShow(mode)
       if menuItem.isEnabled != enabled { menuItem.isEnabled = enabled }
       let state: NSControl.StateValue = model.windowMode == mode ? .on : .off
@@ -667,10 +669,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     main.addItem(editing)
     let viewMenu = NSMenu(title: "View")
     viewMenu.autoenablesItems = false
-    viewMenu.addItem(statusViewItem)
-    viewMenu.addItem(computersViewItem)
-    viewMenu.addItem(logsViewItem)
-    viewMenu.addItem(settingsViewItem)
+    for (_, menuItem) in viewItems { viewMenu.addItem(menuItem) }
     let view = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
     view.submenu = viewMenu
     main.addItem(view)
