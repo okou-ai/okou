@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/react";
-import type { BrowserOptions, Contexts, User } from "@sentry/react";
+import type { BrowserOptions } from "@sentry/react";
 import { match } from "path-to-regexp";
 
 import { setLogErrorHandler } from "../signals/log.ts";
@@ -9,36 +9,13 @@ import { NativeNavigationFault } from "../signals/browser/navigation/rejection.t
 import { fetchFailureContext } from "./network-error.ts";
 import { resolvePlatformRuntimeConfig } from "./platform-host.ts";
 import { SENTRY_APPLICATION_KEY } from "./sentry-application-key.ts";
+import {
+  isSentryLogContextArgument,
+  SENTRY_LOG_CONTEXT,
+  sentryLogContext,
+} from "./sentry-log-context.ts";
 import { redactProofUrl } from "./redact-proof-url.ts";
 import { StorageUploadError } from "./storage-upload-error.ts";
-
-type SentryTags = Parameters<typeof Sentry.setTags>[0];
-
-interface SentryLoggerContext {
-  readonly contexts?: Contexts;
-  readonly tags?: SentryTags;
-  readonly user?: User;
-}
-
-const SENTRY_LOG_CONTEXT = Symbol("okou.sentry-log-context");
-
-interface SentryLogContextArgument {
-  readonly [SENTRY_LOG_CONTEXT]: SentryLoggerContext;
-}
-
-function isSentryLogContextArgument(
-  value: unknown,
-): value is SentryLogContextArgument {
-  return (
-    typeof value === "object" && value !== null && SENTRY_LOG_CONTEXT in value
-  );
-}
-
-export function sentryLogContext(
-  context: SentryLoggerContext,
-): SentryLogContextArgument {
-  return { [SENTRY_LOG_CONTEXT]: context };
-}
 
 function redactDiagnosticUrls<T>(
   data: Record<string, T>,
@@ -250,4 +227,4 @@ export function clearSentryUser() {
   Sentry.setUser(null);
 }
 
-export { Sentry };
+export { Sentry, sentryLogContext };

@@ -38,7 +38,7 @@ export function markGetFailure(
       // The generated route template never contains the expanded parameters.
       operation: read.resource === "api" ? read.route.path : read.operation,
       signal: signal ? (signal.aborted ? "aborted" : "active") : "absent",
-      root_aborted: window._okou?.rootSignal.aborted,
+      root_aborted: globalThis.window?._okou?.rootSignal.aborted,
     },
   });
 }

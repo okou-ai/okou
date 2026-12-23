@@ -4,7 +4,7 @@ import { IN_VITEST } from "../env.ts";
 import { now } from "../lib/time.ts";
 import { ApiError } from "../lib/api-error.ts";
 import { fetchFailureContext } from "../lib/network-error.ts";
-import { sentryLogContext } from "../lib/sentry.ts";
+import { sentryLogContext } from "../lib/sentry-log-context.ts";
 import { logger } from "./log.ts";
 
 const L = logger("Promise");
