@@ -9,6 +9,8 @@ import android.view.View
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -687,8 +689,20 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val span = text.spanStyles.single { it.start == 0 && it.end == text.length - 1 }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
         assertEquals(Color.Unspecified, span.item.background)
-        assertEquals(colors.onPrimaryContainer, span.item.color)
+        assertEquals(colors.onSurface, span.item.color)
         assertEquals(FontWeight.Medium, span.item.fontWeight)
+
+        val fill = colors.primary.copy(alpha = .12f).compositeOver(colors.surfaceContainer)
+        assertTrue(input.captureToImage().toPixelMap().containsColor(fill, tolerance = .01f))
+        input.performTextInputSelection(TextRange(0, "@Research ".length))
+        val selection = colors.primary.copy(alpha = if (dark) .28f else .4f)
+        assertTrue(
+            input
+                .captureToImage()
+                .toPixelMap()
+                .containsColor(selection.compositeOver(fill), tolerance = .01f),
+        )
+        input.assertRawDraft("@Research ")
     }
 
     private fun openMentionComposer(name: String = "New chat"): SemanticsNodeInteraction {

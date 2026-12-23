@@ -347,8 +347,8 @@ Keep the bound `@Title` token in the draft. Show the shared
 [inline reference](../shared/foundations.md#inline-references) in its place,
 including in text between quotes and notes below them. Use the same
 [symbols and types as the sent message](conversation.md#structured-feedback-and-inline-references).
-Use the same low-contrast rounded fill in each editor. Keep the selection and
-caret visible above it as the text scrolls or wraps. Typing or pasting the
+Match the bubble’s theme tint and fine outline in each editor. Keep the
+selection and caret visible as text scrolls or wraps. Typing or pasting the
 same text leaves it unbound. Copy and cut preserve the
 editable text without the display prefix.
 Arrow keys cross the token in one press, taps snap to boundaries, Backspace at
@@ -461,7 +461,8 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
   Verify keyboard return and reachable Send at 200%.
 
 - Check short and wrapped references with the keyboard open, at narrow widths
-  and with large fonts. Verify scrolling, caret and selection, composition,
+  and with large fonts. Check the tint and selection after theme changes.
+  Verify scrolling, caret and selection, composition,
   copy, whole-reference deletion and reachable Send in each editor.
 - Verify regular vs. compact composer bounds, IME inset tracking, voice tap and
   hold-to-record circular reveal (including RTL and 60s cap), and quoted

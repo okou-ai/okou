@@ -4,11 +4,13 @@ import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouColorPalette
+import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.assertColorClose
 import ai.okou.android.bounds
+import ai.okou.android.containsColor
 import ai.okou.android.focus
 import ai.okou.android.resolvePalette
 import ai.okou.android.setOkouContent
@@ -358,12 +360,41 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val pixels = node.captureToImage().toPixelMap()
         val scheme = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val bubble = scheme.surfaceContainerHigh
-        val fill = scheme.referenceFill.compositeOver(bubble)
+        val fill = scheme.primary.copy(alpha = .12f).compositeOver(scheme.surfaceContainer)
         assertColorClose(pixels[sample.x.toInt(), sample.y.toInt()], fill, .01f)
         val bottom = layout.getLineBottom(line).toInt() - 1
         assertColorClose(pixels[sample.x.toInt(), bottom], bubble, .01f)
         val prose = layout.getBoundingBox(text.indexOf(" text")).center
         assertColorClose(pixels[prose.x.toInt(), prose.y.toInt()], bubble, .01f)
+    }
+
+    @Test
+    fun findKeepsTheReferenceTintWhenTheWorkspacePaletteChanges() {
+        val message = entry(textPart("See "), artifactPart("Weekly"))
+        val highlight =
+            ConversationFindHighlight(
+                ConversationFindTarget(message.message.id, null, initiallyHighlighted = true),
+                reveal = null,
+            )
+        val palette = mutableStateOf(OkouColorPalette.DEEP_LAGOON)
+        compose.setContent {
+            OkouTheme(dark = true, palette = palette.value) {
+                ConversationMessageRow(message, findHighlight = highlight)
+            }
+        }
+        val label = rawText("See Artifact Weekly")
+        for (choice in listOf(OkouColorPalette.DEEP_LAGOON, OkouColorPalette.BERRY_BLUSH)) {
+            compose.runOnIdle { palette.value = choice }
+            val colors = resolvePalette(choice, dark = true)
+            val fill = colors.primary.copy(alpha = .12f).compositeOver(colors.surfaceContainer)
+            val pixels = label.captureToImage().toPixelMap()
+            assertTrue(pixels.containsColor(colors.secondaryContainer))
+            assertTrue(pixels.containsColor(fill, tolerance = .01f))
+            assertEquals(
+                colors.onSurface,
+                label.textLayoutResult().layoutInput.text.spanStyles.single().item.color,
+            )
+        }
     }
 
     @Test

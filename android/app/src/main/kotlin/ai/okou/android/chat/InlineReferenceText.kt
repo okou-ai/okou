@@ -1,16 +1,20 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import android.content.ClipData
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +27,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
@@ -119,11 +125,22 @@ internal fun referenceMarks(kinds: List<ReferenceKind>): Map<ReferenceKind, Refe
 internal val ColorScheme.referenceStyle: SpanStyle
     // The icon and divider already reserve their own spacing. Extra tracking on every
     // spacer can push a closing punctuation mark onto a line of its own at 200% scale.
-    get() =
-        SpanStyle(color = onPrimaryContainer, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
+    get() = SpanStyle(color = onSurface, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
 
-internal val ColorScheme.referenceFill: Color
-    get() = surfaceContainerLowest.copy(alpha = .72f)
+// Use the same base under the tint even when Find changes the surrounding surface.
+private val ColorScheme.referenceFill: Color
+    get() = primary.copy(alpha = .12f).compositeOver(surfaceContainer)
+
+@Composable
+internal fun WithReferenceSelectionColors(hasReferences: Boolean, content: @Composable () -> Unit) {
+    val native = LocalTextSelectionColors.current
+    // In dark mode the default selection over the tint makes the background too light.
+    val selection =
+        if (hasReferences && LocalOkouDarkMode.current) {
+            TextSelectionColors(native.handleColor, native.backgroundColor.copy(alpha = .28f))
+        } else native
+    CompositionLocalProvider(LocalTextSelectionColors provides selection, content = content)
+}
 
 // Selection paths can fill the rest of a line at a soft break. Use the occupied width of
 // each line in the isolated label, including RTL runs, and leave the line spacing clear.
@@ -174,6 +191,9 @@ internal fun Modifier.referenceDecoration(
         val corner = CornerRadius(4.dp.toPx())
         val tint = ColorFilter.tint(colors.onPrimaryContainer)
         val fill = colors.referenceFill
+        val border = colors.primary.copy(alpha = .16f)
+        val hairline = Stroke()
+        val separator = colors.primary.copy(alpha = .32f)
         val decorations =
             input.text.spanStyles.mapNotNull { span ->
                 val mark =
@@ -205,6 +225,7 @@ internal fun Modifier.referenceDecoration(
                     for (item in decorations) {
                         for (line in item.lines) {
                             drawRoundRect(fill, line.topLeft, line.size, corner)
+                            drawRoundRect(border, line.topLeft, line.size, corner, style = hairline)
                         }
                         translate(
                             item.iconCenter.x - iconSize / 2,
@@ -216,7 +237,7 @@ internal fun Modifier.referenceDecoration(
                         }
                         val divider = item.divider
                         drawLine(
-                            colors.outlineVariant,
+                            separator,
                             Offset(divider.left, divider.center.y - em * .4f),
                             Offset(divider.left, divider.center.y + em * .4f),
                             1.dp.toPx(),
@@ -277,15 +298,17 @@ internal fun InlineUserText(
             }
         }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    Text(
-        visual,
-        modifier =
-            Modifier.semantics { text = AnnotatedString(readable) }
-                .referenceDecoration(marks.values, colors) { layout },
-        style = style,
-        color = foreground,
-        onTextLayout = { layout = it },
-    )
+    WithReferenceSelectionColors(marks.isNotEmpty()) {
+        Text(
+            visual,
+            modifier =
+                Modifier.semantics { text = AnnotatedString(readable) }
+                    .referenceDecoration(marks.values, colors) { layout },
+            style = style,
+            color = foreground,
+            onTextLayout = { layout = it },
+        )
+    }
 }
 
 // Copy uses the selected subsequences, including partial selections across quotes. Only

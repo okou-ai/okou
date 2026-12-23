@@ -114,9 +114,9 @@ creates no transcript notice.
   selected browser profile names), `Artifact` (`description`), `Template`
   (`slideshow`), workspace `File` (`description`) or `Folder` (`folder_open`)
   with the full path, and `Skill` (`extension`) with its slash name.
-  Match the editor’s colored symbols, text and rounded fill. Leave the line
-  spacing and adjacent prose clear when a long label wraps. Keep the editor’s
-  normal line breaking so a short label can move with its symbol.
+  Match the editor’s tinted background, accented symbol and body text color.
+  Leave line spacing and adjacent prose clear when a long label wraps. Keep
+  the editor’s normal line breaking so a short label can move with its symbol.
   Keep references read-only and visible on their own. Keep originating turns
   in the source row. Show unsupported or malformed parts as `bodySmall`
   `OnSurfaceVariant` placeholders.
@@ -548,8 +548,9 @@ the full-page empty state when no rules deliver here.
   mixed languages, wrapped labels, light/dark themes and large text.
 
 - Compare ordinary and referenced lines, repeated names, mixed scripts,
-  long paths and notes under selection and Find in both themes. Check
-  TalkBack labels, copy and sharing, including at narrow widths and large fonts.
+  long paths and notes under selection and Find across workspace palettes
+  in light and dark modes. Check TalkBack labels, copy and sharing, including
+  at narrow widths and large fonts.
 - Check sent voice playback from the time and icon, pause, resume, delayed
   buffering, failure, clip advancement and replay. Verify mixed text stays
   selectable, sharing stays read-only and the row fits in both themes at
