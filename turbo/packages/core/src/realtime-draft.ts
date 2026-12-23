@@ -1,7 +1,3 @@
-import {
-  readStoredFilePart,
-  readStoredDraftFiles,
-} from "@okouai/api-contracts/contracts/stored-message-parts";
 import * as Y from "yjs";
 import { diffArrays } from "diff";
 import {
@@ -126,11 +122,7 @@ export function editDraft(
   return Y.encodeStateAsUpdate(doc);
 }
 
-export function mergeDraft(
-  current: Uint8Array,
-  branch: Uint8Array,
-  apiBase: string,
-) {
+export function mergeDraft(current: Uint8Array, branch: Uint8Array) {
   const doc = openDraft(current);
   Y.applyUpdate(doc, branch);
   const parts: unknown[] = [];
@@ -144,21 +136,19 @@ export function mergeDraft(
   }
   if (text) parts.push({ type: "text", text });
   const message = parts.length
-    ? userMessageInputDocumentSchema.parse({
-        version: 1,
-        parts: parts.map(readStoredFilePart),
-      })
+    ? userMessageInputDocumentSchema.parse({ version: 1, parts })
     : null;
   const metadata = doc.getMap<string>("metadata");
   const preset = metadata.get("preset");
-  const attachments = readStoredDraftFiles(
-    parts,
-    (id) => {
-      const raw = metadata.get("file:" + id);
-      return raw ? persistedAttachmentSchema.parse(JSON.parse(raw)) : undefined;
-    },
-    apiBase,
-  );
+  // Android restores each file by its position in the message.
+  const fileIds =
+    message?.parts.flatMap((part) => {
+      return part.type === "file" ? [part.fileId] : [];
+    }) ?? [];
+  const attachments = fileIds.flatMap((id) => {
+    const raw = metadata.get("file:" + id);
+    return raw ? [persistedAttachmentSchema.parse(JSON.parse(raw))] : [];
+  });
   const content: DraftContent = {
     draftUserMessage: message,
     draftAttachments: message && attachments.length ? attachments : null,

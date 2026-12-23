@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readStoredDraftMessage } from "../../validators/chat-threads";
-import { readStoredDraftFiles } from "../stored-message-parts";
 
 import {
   chatThreadByIdContract,
@@ -92,53 +90,6 @@ describe("chat message response contract", () => {
     };
 
     expect(chatThreadDraftSchema.parse(response)).toStrictEqual(response);
-  });
-
-  it("restores completed and unfinished image drafts in send order", () => {
-    const file = {
-      type: "file",
-      fileId: "original",
-      filenameSnapshot: "screen.jpg",
-      contentType: "image/jpeg",
-    };
-    const pending = { ...file, annotations: { marks: [] } };
-    const parts = [{ ...pending, annotatedFileId: "png" }, pending];
-    const original = {
-      id: "original",
-      filename: "screen.jpg",
-      url: "https://files.example/screen.jpg",
-      size: 42,
-      contentType: "image/jpeg",
-    };
-    const draft = chatThreadDraftSchema.parse({
-      draftUserMessage: readStoredDraftMessage({ version: 1, parts }),
-      draftAttachments: readStoredDraftFiles(
-        parts,
-        (id) => {
-          return id === original.id ? original : undefined;
-        },
-        "https://api.example",
-      ),
-    });
-    expect(draft.draftAttachments).toStrictEqual([
-      {
-        id: "png",
-        filename: "screen.annotated.png",
-        url: "https://api.example/api/web/file-url?file_id=png",
-        size: 0,
-        contentType: "image/png",
-      },
-      original,
-    ]);
-    expect(draft.draftUserMessage?.parts).toStrictEqual([
-      {
-        type: "file",
-        fileId: "png",
-        filenameSnapshot: "screen.annotated.png",
-        contentType: "image/png",
-      },
-      file,
-    ]);
   });
 
   it("requires userMessage for non-empty thread drafts", () => {

@@ -1,4 +1,4 @@
-import { readStoredDraft } from "./stored-draft";
+import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
 import { instructions } from "@okouai/db/schema/instructions";
 import { command } from "ccstate";
 import {
@@ -218,7 +218,8 @@ function threadSourceStep<T extends { readonly id: string }>(
       `chat-threads/${thread.id}.json`,
       {
         ...thread,
-        ...readStoredDraft(draftValues),
+        draftUserMessage: readStoredDraftMessage(draftValues.draftUserMessage),
+        draftAttachments: draftValues.draftAttachments,
       },
       {
         sourceKind: "chat-thread",

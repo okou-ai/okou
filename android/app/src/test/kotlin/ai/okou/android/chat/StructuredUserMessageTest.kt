@@ -51,9 +51,8 @@ class StructuredUserMessageTest {
         id: String = "f1",
         name: String = "brief.pdf",
         mime: String = "application/pdf",
-        extra: String = "",
     ) =
-        """{"type":"file","fileId":"$id","filenameSnapshot":${JsonPrimitive(name)},"contentType":"$mime"$extra}"""
+        """{"type":"file","fileId":"$id","filenameSnapshot":${JsonPrimitive(name)},"contentType":"$mime"}"""
 
     private fun fb(quote: String = "Quote", note: String = "", src: String? = null) =
         """{"type":"feedback","quote":${JsonPrimitive(quote)}${if (src != null) ""","source":$src""" else ""},"note":[$note]}"""
@@ -435,24 +434,21 @@ class StructuredUserMessageTest {
 
     @Test
     fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
-        val original =
-            filePart("original", ".photo", "image/jpeg", ""","annotatedFileId":"marked"""")
+        val original = filePart("photo", "first.png", "image/png")
         val first = message(eventParts(original, id = "first", seq = 1))
         val second =
             message(
-                eventParts(filePart("marked", "updated.png", "image/png"), id = "second", seq = 2),
+                eventParts(filePart("photo", "updated.png", "image/png"), id = "second", seq = 2),
             )
-        assertEquals(".photo.annotated.png", first.blocks.userSummaryText())
         val rows = listOf(ConversationMessage(second), ConversationMessage(first))
         assertEquals(
-            ".photo.annotated.png",
+            "first.png",
             second.blocks.single().sharedFilename(rows.sharedAttachmentNames()),
         )
         assertEquals(
             "updated.png",
             second.blocks.single().sharedFilename(rows.take(1).sharedAttachmentNames()),
         )
-        assertTrue(partsMsg(original.replace("\"marked\"", "123")).hasIncompleteSharePreview())
     }
 
     @Test

@@ -1,5 +1,5 @@
-import { readStoredDraft } from "../services/stored-draft";
 import { composerDraftArtifactTransforms } from "@okouai/api-contracts/client-transforms/artifact-mention-drafts";
+import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
 import { command } from "ccstate";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { composerDrafts } from "@okouai/db/schema/composer-draft";
@@ -50,7 +50,10 @@ const getComposerDraft$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   return {
     status: 200 as const,
-    body: readStoredDraft(draft),
+    body: {
+      draftUserMessage: readStoredDraftMessage(draft?.draftUserMessage),
+      draftAttachments: draft?.draftAttachments ?? null,
+    },
   };
 });
 

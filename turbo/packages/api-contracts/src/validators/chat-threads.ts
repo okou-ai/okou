@@ -617,7 +617,7 @@ function draftReference(part: zInfer<typeof remoteDeviceMentionSchema>) {
 
 export function readStoredDraftMessage(value: unknown) {
   if (value == null) return null;
-  const message = readStoredMessageParts(value);
+  const message = readStoredMessageParts(value, "draft");
   if (
     typeof message === "object" &&
     message !== null &&

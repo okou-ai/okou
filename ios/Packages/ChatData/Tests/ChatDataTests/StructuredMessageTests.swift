@@ -51,7 +51,6 @@ final class StructuredMessageTests: XCTestCase {
       #"[{"type":"source","kind":"mcp","clientId":"research-client","clientName":"Research client"},{"type":"text","text":"Research this."}]"#,
       #"[{"type":"feedback","quote":"Keep this quoted passage.","note":[{"type":"text","text":"Please revise it."}],"source":{"type":"mail","id":"private-mail-id","status":"draft"}}]"#,
       #"[{"type":"template","titleSnapshot":"Saved style","template":{"type":"illustration","selection":{"illustrationStyleId":"saved-style"}}}]"#,
-      #"[{"type":"file","fileId":"original-image","filenameSnapshot":"marked.jpg","contentType":"image/jpeg","annotatedFileId":"marked-image"}]"#,
       #"""
       [
         {"type":"feedback","quote":"First file","note":[],"source":{"type":"artifact","fileId":"file-a","filenameSnapshot":"Original.md","artifactId":"artifact"}},
@@ -94,7 +93,7 @@ final class StructuredMessageTests: XCTestCase {
     let cache = directory.cache(scope: scope)
     let history = try await ChatSync(client: fixture.client, cache: cache).eventHistory(
       threadID: thread)
-    XCTAssertEqual(history.messages.count, 8)
+    XCTAssertEqual(history.messages.count, 7)
     XCTAssertEqual(history.messages[0].userMessage?.annotation?.kind, "slack")
     XCTAssertEqual(
       history.messages[0].userMessage?.annotation?.href, "https://example.slack.com/archives/C1/p1")
@@ -107,20 +106,17 @@ final class StructuredMessageTests: XCTestCase {
     XCTAssertTrue(history.messages[3].copyText.contains("Please revise it."))
     XCTAssertFalse(history.messages[3].copyText.contains("private-mail-id"))
     XCTAssertEqual(history.messages[4].copyText, "Saved style")
-    XCTAssertEqual(history.messages[5].attachments.first?.id, "marked-image")
-    XCTAssertEqual(history.messages[5].attachments.first?.filename, "marked.annotated.png")
-    XCTAssertEqual(history.messages[5].attachments.first?.contentType, "image/png")
     XCTAssertEqual(
-      history.messages[6].userMessage?.bodyParts.map(\.source),
+      history.messages[5].userMessage?.bodyParts.map(\.source),
       [
         .artifact(fileId: "file-a", filenameSnapshot: "Original.md", artifactId: "artifact"),
         .artifact(fileId: "file-b", filenameSnapshot: "Original.md", artifactId: "artifact"),
         .artifact(fileId: "file-a", filenameSnapshot: "Renamed.md", artifactId: nil)
       ])
 
-    XCTAssertEqual(history.messages[7].copyText, "Review Saved artifact title")
+    XCTAssertEqual(history.messages[6].copyText, "Review Saved artifact title")
     XCTAssertEqual(
-      history.messages[7].userMessage?.bodyParts.last?.artifactId,
+      history.messages[6].userMessage?.bodyParts.last?.artifactId,
       "40000000-0000-4000-8000-000000000072")
 
     online.withLock { $0 = false }

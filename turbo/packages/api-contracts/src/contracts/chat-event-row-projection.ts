@@ -84,6 +84,7 @@ export function chatEventFromRow(source: ChatEventRow): ChatEvent {
         row.eventType,
         "userMessage",
       ),
+      "event",
     ) as UserMessageDocument;
   };
   const candidates: Record<ChatEventType, () => ChatEvent> = {

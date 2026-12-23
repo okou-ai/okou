@@ -1,5 +1,3 @@
-import { readStoredDraft } from "./stored-draft";
-import { apiBackendUrl } from "../../lib/api-backend-url";
 import { createHash, createHmac } from "node:crypto";
 import { command, computed } from "ccstate";
 import { and, eq } from "drizzle-orm";
@@ -11,7 +9,10 @@ import {
   mergeDraft,
   type DraftContent,
 } from "@okouai/core/realtime-draft";
-import type { DraftSnapshot } from "@okouai/api-contracts/validators/chat-threads";
+import {
+  readStoredDraftMessage,
+  type DraftSnapshot,
+} from "@okouai/api-contracts/validators/chat-threads";
 import type { ChatThreadDraftRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatThreadDrafts } from "@okouai/db/schema/chat-thread-draft";
@@ -133,7 +134,7 @@ async function readSnapshot(db: ReadonlyDb, target: Target) {
     : editDraft(emptyDraft(), content, 1);
   return {
     ...content,
-    ...readStoredDraft(content),
+    draftUserMessage: readStoredDraftMessage(content.draftUserMessage),
     sync: signed(
       target,
       draft?.draftEpoch ?? 0,
@@ -288,7 +289,6 @@ const writeDraft$ = command(
       const merged = mergeDraft(
         sent ? emptyDraft() : Buffer.from(ydoc, "base64"),
         branch,
-        apiBackendUrl(),
       );
       const fields = {
         draftEpoch: sent ? epoch + 1 : epoch,
