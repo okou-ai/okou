@@ -58,9 +58,12 @@ final class ComputerViewerTests: XCTestCase {
     XCTAssertFalse(old.supportsDesktop)
     XCTAssertFalse(old.supportsTerminal)
     let url = try XCTUnwrap(URL(string: "https://example.test"))
-    XCTAssertEqual(
-      owned.terminalURL(platform: url)?.absoluteString,
-      "https://example.test/computers?scope=remote-control&terminal=\(host)&sidebar=1")
+    for computer in [owned, shared] {
+      XCTAssertEqual(
+        computer.terminalURL(platform: url)?.absoluteString,
+        "https://example.test/computers?scope=remote-control&terminal=\(host)&sidebar=1")
+    }
+    XCTAssertNil(old.terminalURL(platform: url))
   }
 
   func testMuxReadsAcrossRecordsAndStopsAtFin() async throws {
