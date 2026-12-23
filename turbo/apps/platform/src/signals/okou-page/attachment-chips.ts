@@ -7,15 +7,12 @@ import {
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
 import { command, computed, state } from "ccstate";
-import {
-  openArtifactSidebar$,
-  openThreadArtifactSplitView$,
-} from "../chat-page/thread-sidebar-coordinator.ts";
+import { openArtifactSidebar$ } from "../chat-page/panel-coordinator.ts";
 import {
   createMarkdownPreviewTree,
   type MarkdownPreviewTreeComputed,
 } from "../markdown-preview-tree.ts";
-import type { ArtifactRefInput } from "../chat-page/thread-sidebar.ts";
+import type { ArtifactRefInput } from "../chat-page/thread-panel.ts";
 import { previewAttachmentFromUrl } from "../chat-page/parse-body-blocks.ts";
 import {
   createTextPreviewComputed,
@@ -196,10 +193,7 @@ const publishLightbox$ = command(
       thread
         ? {
             ...entry,
-            artifactReads: set(
-              thread.sidebar.artifactDetails.register$,
-              entry.url,
-            ),
+            artifactReads: set(thread.cardArtifactDetails.register$, entry.url),
           }
         : entry,
     );
@@ -252,11 +246,7 @@ export const closeLightboxWithDialogExit$ = command(
 export const openLightboxInSplitView$ = command(
   ({ set }, preview: AttachmentLightboxState, signal: AbortSignal) => {
     if (
-      set(
-        openThreadArtifactSplitView$,
-        attachmentSidebarRef(preview),
-        preview.threadId,
-      )
+      set(openArtifactSidebar$, attachmentSidebarRef(preview), preview.threadId)
     ) {
       set(closeLightboxWithDialogExit$, signal);
     }
@@ -295,10 +285,6 @@ function attachmentSidebarRef(
     groupId: value.groupId,
     filename: value.filename ?? attachment.filename,
     ...(contentType ? { contentType } : {}),
-    // The caller's preview content rides along, so the sidebar reuses the
-    // already-fetched text instead of fetching its own copy.
-    ...(value.text$ ? { text$: value.text$ } : {}),
-    ...(value.preview ? { preview: value.preview } : {}),
     ...share,
   };
 }

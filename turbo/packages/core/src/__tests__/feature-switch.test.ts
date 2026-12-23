@@ -28,6 +28,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
+    FeatureSwitchKey.ProjectGitStatus,
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
@@ -296,6 +297,9 @@ describe("getFeatureSwitchMetadata", () => {
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
+      "beta",
+    );
+    expect(metadata[FeatureSwitchKey.ProjectGitStatus].rolloutStage).toBe(
       "beta",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");

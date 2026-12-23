@@ -2,7 +2,10 @@ import { chatSearchContract } from "@okouai/api-contracts/contracts/chat-threads
 import { screen, within, waitFor } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import { project, projectEditor } from "./project-editor-fixtures.ts";
 import { mockNow } from "../../../lib/time.ts";
 import {
@@ -244,7 +247,8 @@ test("org-switcher-001 Join an invitation, then choose the existing Design membe
     });
   });
   const acceptance = createDeferredPromise<void>(context.signal);
-  await directory(context, () => {
+  const original = createTestRuntime(context);
+  const openDirectory = await directory(original, () => {
     return acceptance.promise;
   });
   const trigger = await switchButton();
@@ -278,7 +282,13 @@ test("org-switcher-001 Join an invitation, then choose the existing Design membe
   });
   expect(panel).not.toBeInTheDocument();
   expect(window.location.pathname).toBe("/");
-  const rail = screen.getByTestId("labeled-nav-rail");
+  // A workspace switch navigates the document. Open Settings on the new
+  // runtime with the membership actually selected by the switcher.
+  const path = window.location.pathname;
+  original.dispose();
+  await openDirectory(context, path);
+  await within(await switchButton()).findByRole("img", { name: design.name });
+  const rail = await screen.findByTestId("labeled-nav-rail");
   click(within(rail).getByLabelText("Taylor"));
   const account = await screen.findByRole("menu");
   click(within(account).getByText("Settings"));

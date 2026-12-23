@@ -16,7 +16,7 @@ import {
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   changeSharing$,
   editSharing$,
@@ -81,7 +81,7 @@ export function RemoteSharingDialog() {
   const draft = useGet(sharingDraft$);
   const edit = useSet(editSharing$);
   const change = useSet(changeSharing$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const [request, save] = useLoadableSet(saveSharing$);
   const { t } = useTranslation();
   if (!draft) {

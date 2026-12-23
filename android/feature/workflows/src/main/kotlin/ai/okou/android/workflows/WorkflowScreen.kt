@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -468,6 +469,7 @@ private fun String.ruleIdFromEditorFocusKey(): String? = takeIf {
 
 @Composable
 private fun WorkflowCatalogHeaderRow(
+    onImport: () -> Unit,
     @StringRes heading: Int,
     canCreate: Boolean,
     canNavigate: Boolean,
@@ -485,16 +487,24 @@ private fun WorkflowCatalogHeaderRow(
             actionEnabled || pending,
             onCreateFocusRestored,
         )
-    Row(
+    FlowRow(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.End,
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         WorkspaceSearchGroupHeading(
             stringResource(heading),
-            Modifier.weight(1f),
+            Modifier,
             topPadding = 0.dp,
             bottomPadding = 0.dp,
+        )
+        // Keep the heading at the start and trailing actions at the end, even on a wrapped line.
+        Spacer(Modifier.weight(1f))
+        OkouActionButton(
+            label = stringResource(R.string.workflow_import),
+            onClick = onImport,
+            enabled = actionEnabled,
+            treatment = OkouActionTreatment.Text,
         )
         OkouActionButton(
             label = stringResource(R.string.workflow_new),
@@ -550,6 +560,7 @@ internal fun workflowReturnRowPosition(
 
 @Composable
 fun WorkflowCatalogBody(
+    model: WorkflowModel?,
     state: WorkflowState,
     scope: WorkflowScope,
     selectedId: String?,
@@ -575,6 +586,7 @@ fun WorkflowCatalogBody(
     filterFocus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
+    if (model != null) key(model) { WorkflowImportDialog(model.imports) }
     val inputEnabled = state.editing == null
     val restoreRow = returnFocus.pending?.rowKey
     val resumed = rememberDestinationResumed()
@@ -689,6 +701,7 @@ fun WorkflowCatalogBody(
             rows.isNotEmpty()
     val headerRow: @Composable () -> Unit = {
         WorkflowCatalogHeaderRow(
+            onImport = { model?.imports?.open() },
             heading = leadingHeading,
             canCreate = canCreate,
             canNavigate = canNavigate,

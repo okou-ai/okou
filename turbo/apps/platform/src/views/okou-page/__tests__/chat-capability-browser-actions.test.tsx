@@ -559,7 +559,7 @@ test("chat-capability-browser-actions-005 the example page follows its live, sto
   expect(
     panel.getByRole("img", { name: "Live browser view" }),
   ).toBeInTheDocument();
-  expect(browser.openRequests).toBe(1);
+  expect(browser.openRequests).toBe(0);
   // Clicking an already-selected live card keeps the viewer without restarting.
   click(card);
   browser.cdp.navigate(
@@ -571,7 +571,7 @@ test("chat-capability-browser-actions-005 the example page follows its live, sto
       "https://example.com/still-live",
     );
   });
-  expect(browser.openRequests).toBe(1);
+  expect(browser.openRequests).toBe(0);
   browser.cdp.navigate(
     browser.cdp.pageSession("example-page"),
     "https://example.com",

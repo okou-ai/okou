@@ -2,8 +2,8 @@ import type { MailDraftStatus } from "@okouai/api-contracts/contracts/mail";
 import { Toggle, ToggleGroup } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import type {
+  ThreadMailSignals,
   MailResult,
   ThreadMailFilter,
 } from "../../signals/chat-page/thread-mail.ts";
@@ -13,7 +13,7 @@ export function MailFilters({
   rows,
   batchTotal,
 }: {
-  readonly signals: Pick<ChatPanelSignals["mail"], "filter$" | "setFilter$">;
+  readonly signals: Pick<ThreadMailSignals, "filter$" | "setFilter$">;
   readonly rows: readonly { readonly status: MailDraftStatus | null }[];
   readonly batchTotal?: number;
 }) {

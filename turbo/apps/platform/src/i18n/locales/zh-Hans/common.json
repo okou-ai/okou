@@ -1177,12 +1177,10 @@
       "starting": "正在启动…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} 正在工作",
       "handBack": "交还",
       "handBackMessage": "我在浏览器里操作完了，请继续。",
       "memberInControl": "你正在操作",
-      "takeOver": "接管",
-      "takeOverMessage": "我先接管浏览器，在我交还之前请不要操作它。"
+      "takeOver": "接管"
     },
     "reclaimHint_one": "面板打开时保留，闲置 {{formattedCount}} 分钟后回收。",
     "reclaimHint_other": "面板打开时保留，闲置 {{formattedCount}} 分钟后回收。",
@@ -5185,6 +5183,25 @@
         "title": "开始你的第一个任务"
       }
     }
+  },
+  "projectGit": {
+    "clean": "无改动",
+    "count": "{{n}} 个文件",
+    "diff": "Diff",
+    "empty": "没有文本改动",
+    "failed": "无法读取改动",
+    "file": "文件",
+    "noPreview": "文件不可用、过大或为二进制文件",
+    "notRepository": "非 Git 目录",
+    "offline": "电脑未连接或无权访问",
+    "resize": "调整变更文件列表高度",
+    "review": "查看 {{name}} 的改动",
+    "staged": "已暂存",
+    "title": "{{name}} · 项目改动",
+    "tooLarge": "改动过多，无法预览",
+    "unstaged": "未暂存",
+    "unsupported": "请更新 Okou Node 后查看改动",
+    "untracked": "未跟踪"
   },
   "projects": {
     "back": "返回",

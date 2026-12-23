@@ -18,7 +18,6 @@ import {
   type DeferredPromise,
 } from "../utils.ts";
 import { detachBrowser } from "./reporting.ts";
-import { pageSignal$ } from "../page-signal.ts";
 
 import type {
   AddressSubmitNotice,
@@ -1178,80 +1177,77 @@ function createRootObservation(
   );
   const supersedeRecovery$ = createRecoverySupersession(context);
   return onRef(
-    command(
-      async ({ get, set }, root: HTMLDivElement, mountSignal: AbortSignal) => {
-        const signal = AbortSignal.any([mountSignal, get(pageSignal$)]);
-        signal.throwIfAborted();
-        set(context.documentHidden$, document.hidden);
-        document.addEventListener(
-          "visibilitychange",
-          () => {
-            detachBrowser(
-              set(updatePause$, !document.hidden, signal),
-              Reason.DomCallback,
-              "browser visibility",
-            );
-          },
-          { signal },
-        );
-        signal.addEventListener(
-          "abort",
-          () => {
-            const recovery = get(context.recovery$);
-            if (
-              recovery &&
-              root.contains(recovery.nodes.surface.node) &&
-              !recovery.completion.settled()
-            ) {
-              recovery.completion.reject(cancelled());
-            }
-            set(context.resetObservation$);
-            set(context.changeNotification$, null);
-            const lease = get(installed$);
-            if (lease && root.contains(lease.identity.nodes.surface.node)) {
-              set(retireLease$, lease);
-            }
-            // A reopened viewer starts watching before its native connection
-            // mounts. It must not observe the previous viewer's last failure.
-            set(context.model.transition$, { type: "reset" });
-          },
-          { once: true },
-        );
-        set(mountRecovery$, signal);
-        // Only actual mount and semantic publishers wake reconciliation. Registration
-        // precedes the snapshot so notifications cannot fall between read and wait.
-        while (!signal.aborted) {
-          const notification = createDeferredPromise<void>(signal);
-          set(context.changeNotification$, notification);
-          const observation = set(context.resetObservation$, signal);
-          const nodes = get(nodes$);
-          const mountedNodes =
-            nodes &&
-            Object.values(nodes).every((mounted) => {
-              return root.contains(mounted.node);
-            })
-              ? nodes
-              : null;
-          const request = get(connection$);
-          set(supersedeRecovery$, request, mountedNodes);
-          if (!get(context.paused$)) {
-            const [result] = await Promise.allSettled([
-              set(observeConnection$, request, mountedNodes, observation),
-            ]);
-            signal.throwIfAborted();
-            if (result.status === "rejected" && !isAbortError(result.reason)) {
-              // The coordinator reports only when the current episode stops retrying.
-              set(observer$, null);
-            }
+    command(async ({ get, set }, root: HTMLDivElement, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      set(context.documentHidden$, document.hidden);
+      document.addEventListener(
+        "visibilitychange",
+        () => {
+          detachBrowser(
+            set(updatePause$, !document.hidden, signal),
+            Reason.DomCallback,
+            "browser visibility",
+          );
+        },
+        { signal },
+      );
+      signal.addEventListener(
+        "abort",
+        () => {
+          const recovery = get(context.recovery$);
+          if (
+            recovery &&
+            root.contains(recovery.nodes.surface.node) &&
+            !recovery.completion.settled()
+          ) {
+            recovery.completion.reject(cancelled());
           }
-          await notification.promise;
+          set(context.resetObservation$);
+          set(context.changeNotification$, null);
+          const lease = get(installed$);
+          if (lease && root.contains(lease.identity.nodes.surface.node)) {
+            set(retireLease$, lease);
+          }
+          // A reopened viewer starts watching before its native connection
+          // mounts. It must not observe the previous viewer's last failure.
+          set(context.model.transition$, { type: "reset" });
+        },
+        { once: true },
+      );
+      set(mountRecovery$, signal);
+      // Only actual mount and semantic publishers wake reconciliation. Registration
+      // precedes the snapshot so notifications cannot fall between read and wait.
+      while (!signal.aborted) {
+        const notification = createDeferredPromise<void>(signal);
+        set(context.changeNotification$, notification);
+        const observation = set(context.resetObservation$, signal);
+        const nodes = get(nodes$);
+        const mountedNodes =
+          nodes &&
+          Object.values(nodes).every((mounted) => {
+            return root.contains(mounted.node);
+          })
+            ? nodes
+            : null;
+        const request = get(connection$);
+        set(supersedeRecovery$, request, mountedNodes);
+        if (!get(context.paused$)) {
+          const [result] = await Promise.allSettled([
+            set(observeConnection$, request, mountedNodes, observation),
+          ]);
           signal.throwIfAborted();
-          if (get(context.changeNotification$) === notification) {
-            set(context.changeNotification$, null);
+          if (result.status === "rejected" && !isAbortError(result.reason)) {
+            // The coordinator reports only when the current episode stops retrying.
+            set(observer$, null);
           }
         }
-      },
-    ),
+        await notification.promise;
+        signal.throwIfAborted();
+        if (get(context.changeNotification$) === notification) {
+          set(context.changeNotification$, null);
+        }
+      }
+    }),
   );
 }
 

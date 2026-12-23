@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_import">匯入技能</string>
+    <string name="workflow_copy_prompt">複製指令</string>
+    <string name="workflow_copy_again">再次複製</string>
+    <string name="workflow_import_help">將指令複製到電腦上所選的工具中執行。指令含臨時憑證，僅限在你自己的工作階段使用。</string>
+    <string name="workflow_waiting">指令已複製，等待匯入…</string>
+    <string name="workflow_session_expired">工作階段已過期。請複製新指令繼續。</string>
+    <string name="workflow_imported">已匯入為私人工作流程</string>
+    <string name="workflow_copy_failed">無法複製指令，請再試一次。</string>
+    <string name="workflow_import_results_failed">無法重新整理已匯入的技能。</string>
+</resources>

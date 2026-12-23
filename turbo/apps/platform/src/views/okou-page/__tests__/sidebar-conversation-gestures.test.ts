@@ -221,9 +221,9 @@ test("sidebar-pinned-links-010 Alt-click opens the other conversation beside the
     altKey: true,
   });
   await waitFor(() => {
-    return expect(new URLSearchParams(location.search).get("sidebar")).toBe(
-      incident.id,
-    );
+    return expect(
+      new URLSearchParams(location.search).get("pnl_threadId"),
+    ).toBe(incident.id);
   });
   expect(location.pathname).toBe(route(release.id));
   await expect(

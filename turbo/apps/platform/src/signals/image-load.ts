@@ -75,7 +75,7 @@ declare module "hast" {
   }
 }
 
-function mediaImageUrl(node: Element): string | undefined {
+export function mediaImageUrl(node: Element): string | undefined {
   if (node.tagName === "img") {
     const src = node.properties.src;
     return typeof src === "string" && isSafeMediaUrl(src) ? src : undefined;

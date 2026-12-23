@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import type { Store } from "ccstate";
 import { StoreProvider, useGet, useSet } from "ccstate-react";
+import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
 import { SharedTooltipProvider } from "@okouai/ui";
 import { Toaster } from "@okouai/ui/components/ui/sonner";
 import { ErrorBoundary } from "./error-boundary.tsx";
@@ -71,18 +72,20 @@ export const setupRouter = (
   render(
     <StrictMode>
       <StoreProvider value={store}>
-        <SharedTooltipProvider>
-          <ErrorBoundary>
-            <ClerkOptionsProvider>
-              <Router />
-            </ClerkOptionsProvider>
-            <FeatureGuideDialog />
-            <AuthorizationWindowDialog />
-            <BillingFeedbackSurvey />
-            <InstatusStatusNotice />
-          </ErrorBoundary>
-          <AppToaster />
-        </SharedTooltipProvider>
+        <ViewLifetime value={signal}>
+          <SharedTooltipProvider>
+            <ErrorBoundary>
+              <ClerkOptionsProvider>
+                <Router />
+              </ClerkOptionsProvider>
+              <FeatureGuideDialog />
+              <AuthorizationWindowDialog />
+              <BillingFeedbackSurvey />
+              <InstatusStatusNotice />
+            </ErrorBoundary>
+            <AppToaster />
+          </SharedTooltipProvider>
+        </ViewLifetime>
       </StoreProvider>
     </StrictMode>,
   );

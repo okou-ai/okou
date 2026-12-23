@@ -117,11 +117,16 @@ export const importPresentationTemplateDeck$ = command(
     signal: AbortSignal,
   ): Promise<boolean> => {
     const { signals, file } = args;
+    signal.throwIfAborted();
+    // Leave the creation picker on file selection, before starting the upload.
+    set(signals.create.setMode$, null);
     await set(signals.draft.uploadAttachment$, file, signal);
     signal.throwIfAborted();
-    // Import analyses the source, regardless of which creation task opened
-    // the picker. Do not append that task's generation instructions.
-    set(signals.create.setMode$, null, false);
+    // A creation task opened during upload must not add its instructions to
+    // the import. Clear it without moving focus back to the editor.
+    if (get(signals.create.mode$) !== null) {
+      set(signals.create.setMode$, null, false);
+    }
     set(signals.draft.setDraftInput$, customTemplateImportPrompt());
 
     const action = await get(signals.submission.primaryAction$);

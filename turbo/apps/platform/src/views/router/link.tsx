@@ -1,37 +1,17 @@
-import { useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import type { MouseEvent, Ref } from "react";
 import {
   generateRouterPath,
+  routeHref$,
+  type NavigateToOptions,
   detachedNavigateTo$,
 } from "../../signals/route.ts";
 import { shouldHandleLinkClick } from "./link-click.ts";
 
 type PathName = Parameters<typeof generateRouterPath>[0];
-type PathParams = Parameters<typeof generateRouterPath>[1];
-
-interface NavigationOptions {
-  pathParams?: PathParams;
-  searchParams?: URLSearchParams;
-  hash?: string;
-}
-
-function buildHref(
-  path: string,
-  searchParams?: URLSearchParams,
-  hash?: string,
-): string {
-  const search = searchParams?.toString();
-  const fragment = hash ? (hash.startsWith("#") ? hash : `#${hash}`) : "";
-  return `${search ? `${path}?${search}` : path}${fragment}`;
-}
-
-// ---------------------------------------------------------------------------
-// Link component
-// ---------------------------------------------------------------------------
-
 interface LinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
   pathname: PathName;
-  options?: NavigationOptions;
+  options?: NavigateToOptions;
   ref?: Ref<HTMLAnchorElement>;
 }
 
@@ -44,8 +24,7 @@ export function Link({
   ...rest
 }: LinkProps) {
   const navigate = useSet(detachedNavigateTo$);
-  const path = generateRouterPath(pathname, options?.pathParams);
-  const href = buildHref(path, options?.searchParams, options?.hash);
+  const href = useGet(routeHref$)(pathname, options);
 
   const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(e);

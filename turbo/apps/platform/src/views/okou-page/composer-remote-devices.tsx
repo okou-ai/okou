@@ -3,7 +3,7 @@ import {
   ServicePermissionButton,
   serviceSummary,
 } from "./remote-service-permissions.tsx";
-import { openThreadRemote$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { Button } from "@okouai/ui";
@@ -55,7 +55,7 @@ export function NodeShortcut({
       onClick={() => {
         open(threadId, {
           connectionId: paired.id,
-          name: device.displayName,
+
           type: "dashboard",
         });
       }}
@@ -83,7 +83,7 @@ export function NodeShortcut({
                   onClick={() => {
                     open(threadId, {
                       connectionId: paired.id,
-                      name: device.displayName,
+
                       type: tab,
                     });
                   }}

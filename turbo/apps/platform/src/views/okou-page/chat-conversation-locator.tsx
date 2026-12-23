@@ -6,7 +6,7 @@ import {
   type LocatorPreview,
 } from "../../signals/chat-page/chat-conversation-locator.ts";
 import { onDomEventFn } from "../../signals/utils.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { monthDayTimeFormat$ } from "../../signals/locale-formatters.ts";
 
 const TICK_PITCH_PX = 10;
@@ -101,7 +101,7 @@ function ConversationLocatorRail({ thread }: { thread: ChatPanelSignals }) {
   const trackPointer = useSet(thread.locator.trackPointer$);
   const leaveRail = useSet(thread.locator.leaveRail$);
   const jumpToPointer = useSet(thread.locator.jumpToPointer$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   return (
     <div
@@ -117,7 +117,7 @@ function ConversationLocatorRail({ thread }: { thread: ChatPanelSignals }) {
         leaveRail();
       }}
       onClick={onDomEventFn(async () => {
-        await jumpToPointer(pageSignal);
+        await jumpToPointer(viewSignal);
       })}
       className={cn(
         // Hidden on narrow viewports: the rail needs a gutter the phone

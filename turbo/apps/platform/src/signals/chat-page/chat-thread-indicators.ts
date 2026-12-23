@@ -1,3 +1,8 @@
+import {
+  syncVisibleGitFolders$,
+  reloadThreadGit$,
+  hasGitConsumers$,
+} from "../projects/project-git.ts";
 import { command, computed, state } from "ccstate";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 
@@ -71,18 +76,10 @@ const warmThread$ = debounceCommand(
   },
 );
 
-const refreshChatThreadIndicators$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<void> => {
-    signal.throwIfAborted();
-    const before = get(optimisticReadMarks$);
-    set(reloadChatThreadIndicators$);
-    const indicators = await get(chatThreadIndicators$);
-    signal.throwIfAborted();
-    set(reconcileReadMarks$, before, indicators.unreadAt);
-
+const warmNewlyActiveThreads$ = command(
+  ({ get, set }, current: ReadonlySet<string>, signal: AbortSignal) => {
     const baseline$ = get(activeBaseline$);
     const previous = get(baseline$);
-    const current = activeIds(indicators.threads);
     set(baseline$, current);
     if (!previous) {
       return;
@@ -94,6 +91,37 @@ const refreshChatThreadIndicators$ = command(
           Reason.Daemon,
           "warm newly active chat",
         );
+      }
+    }
+  },
+);
+
+const refreshChatThreadIndicators$ = command(
+  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    signal.throwIfAborted();
+    const marks = get(optimisticReadMarks$);
+    const previous = get(hasGitConsumers$)
+      ? get(sidebarActiveThreadIds$)
+      : undefined;
+    set(reloadChatThreadIndicators$);
+    const [indicators, before, after] = await Promise.all([
+      get(chatThreadIndicators$),
+      previous,
+      get(sidebarActiveThreadIds$),
+    ]);
+    signal.throwIfAborted();
+    set(reconcileReadMarks$, marks, indicators.unreadAt);
+    set(warmNewlyActiveThreads$, after, signal);
+    set(syncVisibleGitFolders$);
+    if (before) {
+      const changed = new Set(before);
+      for (const id of after) {
+        if (!changed.delete(id)) {
+          changed.add(id);
+        }
+      }
+      if (changed.size) {
+        await set(reloadThreadGit$, changed, signal);
       }
     }
   },

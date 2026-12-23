@@ -1,3 +1,4 @@
+import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-context";
 import type {
   ChatThreadWorkspace,
@@ -40,7 +41,6 @@ import {
   trimUserMessageForSend,
   type EditorDocumentSnapshot,
 } from "../okou-page/user-message-document-codec.ts";
-import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { createNewThreadRecord, sendRawEvent$ } from "./send-raw-event.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import type { ChatForwardContext } from "./chat-forward.ts";
@@ -57,7 +57,6 @@ import {
 } from "./optimistic-chat-events.ts";
 import { prepareUserMessageFromDraft$ } from "./resolve-draft-attachments.ts";
 
-const SIDEBAR_PARAM = "sidebar";
 const PWA_COMPOSE_PARAM = "compose";
 
 const L = logger("NewChatThread");
@@ -238,9 +237,6 @@ const routeMainChatThread$ = command(
   ) => {
     signal.throwIfAborted();
     const next = new URLSearchParams(args.searchParams ?? get(searchParams$));
-    if (next.get(SIDEBAR_PARAM) === args.threadId) {
-      next.delete(SIDEBAR_PARAM);
-    }
     // The mobile compose parameter applies only on the start page.
     next.delete(PWA_COMPOSE_PARAM);
     set(detachedNavigateTo$, "/chats/:threadId", {

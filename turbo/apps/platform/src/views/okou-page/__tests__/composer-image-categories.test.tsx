@@ -328,6 +328,7 @@ test.each([
 ])(
   "$category sends $title with the original brief",
   async ({ category, title, slug }) => {
+    mockSmallTemplateCatalog(context, category);
     const chat = await setupImagePage();
     const editor = await findComposerEditor();
     const brief = "Illustrate a passenger ferry.";
@@ -541,6 +542,7 @@ test("replacing or removing a social design keeps the size selected in Image", a
 });
 
 test("Escape cancels browsing and Auto clears the chosen size", async () => {
+  mockSmallTemplateCatalog(context);
   const chat = await setupImagePage();
   await fill(await findComposerEditor(), "Draw an ocean.");
   await openCreateTab("Image");
@@ -574,6 +576,7 @@ test("Escape cancels browsing and Auto clears the chosen size", async () => {
 });
 
 test("on mobile the model and size open independently and show the selected ratio", async () => {
+  mockSmallTemplateCatalog(context);
   context.mocks.browser.matchMedia((query) => {
     return query === "(width < 640px)";
   });

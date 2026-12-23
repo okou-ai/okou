@@ -197,14 +197,15 @@ export const listChromeProfiles$ = command(
   },
 );
 
-export const acquireControl$ = command(
-  async ({ get }, connectionId: string, signal: AbortSignal) => {
+function createControlAcquisition(dedicated: boolean) {
+  return command(async ({ get }, connectionId: string, signal: AbortSignal) => {
     const started = monotonicNow();
     signal.throwIfAborted();
     const api = get(apiClient$)(nodeTunnelContract);
     const pureBrowserDialer = get(pureBrowserIrohDialer$);
 
-    const lease = await get(controlPool$).acquire(
+    const pool = dedicated ? createControlPool(now) : get(controlPool$);
+    const lease = await pool.acquire(
       connectionId,
       signal,
       async (owner, existing) => {
@@ -220,11 +221,13 @@ export const acquireControl$ = command(
     );
     signal.throwIfAborted();
     return lease;
-  },
-);
+  });
+}
+export const acquireControl$ = createControlAcquisition(false);
+export const acquireDedicatedControl$ = createControlAcquisition(true);
 
 /** Sends one `svc:fs` GET and returns the decoded JSON body. */
-const requestNodeFs$ = command(
+export const requestNodeFs$ = command(
   async (
     { set },
     connectionId: string,
@@ -260,7 +263,7 @@ const requestNodeFs$ = command(
   },
 );
 
-async function fetchNodeJson(
+export async function fetchNodeJson(
   session: NodeTunnelSession,
   path: string,
   signal: AbortSignal,
@@ -273,7 +276,7 @@ async function fetchNodeJson(
   return { status: response.status, body: await response.json() };
 }
 
-function errorCode(body: unknown): string | undefined {
+export function errorCode(body: unknown): string | undefined {
   if (
     typeof body === "object" &&
     body !== null &&

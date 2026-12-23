@@ -7,7 +7,6 @@ import {
   type Computed,
   type State,
 } from "ccstate";
-import { mailContract } from "@okouai/api-contracts/client/mail";
 import type {
   MailDraftBatchMember,
   MailDraftStatus,
@@ -17,7 +16,6 @@ import type {
 import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import { mailDraftBatchRefUrl } from "@okouai/core/mail-draft-batch";
 
-import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { rootVersion$ } from "../root-signal.ts";
@@ -343,7 +341,10 @@ function createBatchRowsRef() {
   );
 }
 
-function createBatchSummarySignals(batchId: string) {
+function createBatchSummarySignals(
+  batchId: string,
+  registry: MailDraftCardSignalsRegistry,
+) {
   const batchReloadVersion$ = state(0);
   let lastPreview: MailDraftBatchCardPreview | null | undefined;
   let knownMembers: ReadonlyMap<string, MailDraftStatus | null> | null = null;
@@ -354,11 +355,9 @@ function createBatchSummarySignals(batchId: string) {
     async (get): Promise<StoredMailDraftBatch | null> => {
       get(batchReloadVersion$);
       const seq = ++storedBatchSeq;
-      const response = await accept(
-        get(apiClient$)(mailContract).getBatch({
-          params: { batchId },
-        }),
-        [200, 404],
+      const response = await get(registry.reads$).batch(
+        get(apiClient$),
+        batchId,
       );
       if (response.status === 200) {
         if (seq === storedBatchSeq) {
@@ -517,7 +516,7 @@ function createBatchReviewSignals(
 
   const startReview$ = command(({ get, set }, ownerSignal: AbortSignal) => {
     const drafts = get(memberDrafts$);
-    if (drafts.length === 0) {
+    if (ownerSignal.aborted || drafts.length === 0) {
       return;
     }
     const reviewSignal = set(resetReviewSignal$, ownerSignal);
@@ -733,7 +732,10 @@ export function createMailDraftBatchSignals(
   const originalUrl = url.href;
   const href = `${url.pathname}${url.search}`;
 
-  const { readStoredStatus, ...summary } = createBatchSummarySignals(batchId);
+  const { readStoredStatus, ...summary } = createBatchSummarySignals(
+    batchId,
+    registry,
+  );
   const review = createBatchReviewSignals(
     batchId,
     registry,

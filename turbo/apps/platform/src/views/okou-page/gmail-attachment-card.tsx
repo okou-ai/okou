@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button, cn } from "@okouai/ui";
 import { Check, Paperclip } from "lucide-react";
 import type { GmailAttachmentSignals } from "../../signals/chat-page/gmail-attachment.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 import {
@@ -14,7 +14,7 @@ import {
 
 function useAttachmentApproval(signals: GmailAttachmentSignals) {
   const status = useGet(signals.status$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const cancel = useSet(signals.cancel$);
   const [operation, approve] = useLoadableSet(signals.approve$);
   const access = useLoadable(signals.access$);
@@ -48,7 +48,7 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
       access.state === "loading" ||
       (access.state === "hasData" && !access.data),
     onApprove: () => {
-      detach(approve(retryCheck, pageSignal), Reason.DomCallback);
+      detach(approve(retryCheck, viewSignal), Reason.DomCallback);
     },
   };
 }

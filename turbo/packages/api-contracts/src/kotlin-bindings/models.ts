@@ -815,14 +815,18 @@ object CanonicalEmptyArraySerializer : KSerializer<CanonicalEmptyArray> {
         return [`${declaration}: ${propertyType}${defaultValue},`];
       },
     );
+    const inheritance = parent ? ` : ${parent}` : "";
     if (fields.length === 0) {
-      declarations.push(
-        `@Serializable\ndata object ${name}${parent ? ` : ${parent}` : ""}`,
-      );
+      declarations.push(`@Serializable\ndata object ${name}${inheritance}`);
       return name;
     }
+    const kind =
+      currentBinding?.representation === "sensitive" &&
+      currentBinding.name === name
+        ? "class"
+        : "data class";
     declarations.push(
-      `@Serializable\ndata class ${name}(\n${fields.join("\n")}\n)${parent ? ` : ${parent}` : ""}`,
+      `@Serializable\n${kind} ${name}(\n${fields.join("\n")}\n)${inheritance}`,
     );
     return name;
   }

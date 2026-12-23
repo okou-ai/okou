@@ -827,6 +827,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 Column(Modifier.fillMaxSize()) {
                     FocusProbeBox(fallbackFocus, "workflow-fallback")
                     WorkflowCatalogBody(
+                        model = null,
                         state = WorkflowState(catalog = emptyList()),
                         scope = WorkflowScope.All,
                         selectedId = null,

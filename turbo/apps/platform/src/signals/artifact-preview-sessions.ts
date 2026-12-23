@@ -12,7 +12,7 @@ import { getHostedSiteShareScope } from "./hosted-site-sharing.ts";
 import { isHostedSiteUrl } from "./chat-page/parse-body-blocks.ts";
 import {
   artifactFavoriteScope,
-  type ArtifactFavoriteTarget,
+  type ArtifactFavoriteSource,
 } from "./artifact-favorites.ts";
 
 interface ArtifactPreviewSelection extends ArtifactShareSource {
@@ -21,7 +21,7 @@ interface ArtifactPreviewSelection extends ArtifactShareSource {
     | Computed<Promise<ArtifactDeletionIdentity | null>>;
   readonly shareAvailable?: boolean;
   readonly managementAvailable?: boolean;
-  readonly favoriteTarget?: ArtifactFavoriteTarget;
+  readonly favoriteTarget?: ArtifactFavoriteSource;
 }
 
 function sameShareSource(

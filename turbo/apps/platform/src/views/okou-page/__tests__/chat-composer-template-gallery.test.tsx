@@ -523,6 +523,36 @@ test("chat-composer-presentation-import-002 importing from home opens the new co
   });
 });
 
+test("chat-composer-presentation-import-003 a deck import keeps its own instructions when Document opens during upload", async () => {
+  const sent = captureTemplateSubmission(context);
+  const { file, fileId } = uploadedDeck("pending.pptx");
+  const started = context.mocks.deferred<void>();
+  const upload = context.mocks.deferred<void>();
+  context.mocks.http.put("https://mock-upload.r2.test/" + fileId, async () => {
+    started.resolve();
+    await upload.promise;
+    return new HttpResponse(null, { status: 200 });
+  });
+
+  await setupPage({ context, path: "/" });
+  await importDeck(file);
+  await started.promise;
+  const documentTask = await findAction("button", "Document");
+  expect(documentTask).toBeEnabled();
+  click(documentTask);
+  await expect(
+    screen.findByLabelText("Remove Document"),
+  ).resolves.toBeVisible();
+  upload.resolve();
+
+  const { userMessage } = await sent.promise;
+  const guidance = userMessage?.parts.find((part) => {
+    return part.type === "additional_info";
+  })?.text;
+  expect(guidance).toContain("okou user-template publish");
+  expect(guidance).not.toContain("Create a document.");
+});
+
 async function presentationDraft() {
   context.mocks.data.userPreferences({ presentationFormat: "html" });
   const sent = captureTemplateSubmission(context);

@@ -1188,12 +1188,10 @@
       "starting": "Avvio…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} sta lavorando",
       "handBack": "Restituisci",
       "handBackMessage": "Ho finito nel browser. Continua pure.",
       "memberInControl": "Hai il controllo",
-      "takeOver": "Prendi il controllo",
-      "takeOverMessage": "Ho preso il controllo del browser. Non usarlo finché non te lo restituisco."
+      "takeOver": "Prendi il controllo"
     },
     "reclaimHint_one": "Mantenuto con il pannello aperto; rilasciato dopo {{formattedCount}} minuto di inattività.",
     "reclaimHint_many": "Mantenuto con il pannello aperto; rilasciato dopo {{formattedCount}} minuti di inattività.",
@@ -5260,6 +5258,25 @@
         "title": "Iniziamo la tua prima attività"
       }
     }
+  },
+  "projectGit": {
+    "clean": "Nessuna modifica",
+    "count": "File · {{n}}",
+    "diff": "Diff",
+    "empty": "Nessuna modifica al testo",
+    "failed": "Lettura non riuscita",
+    "file": "File",
+    "noPreview": "Anteprima non disponibile",
+    "notRepository": "Nessun repository Git",
+    "offline": "Computer non disponibile",
+    "resize": "Regola altezza dell’elenco dei file",
+    "review": "Vedi modifiche in {{name}}",
+    "staged": "In stage",
+    "title": "Modifiche in {{name}}",
+    "tooLarge": "Troppe modifiche",
+    "unstaged": "Non in stage",
+    "unsupported": "Aggiorna Okou Node",
+    "untracked": "Non tracciati"
   },
   "projects": {
     "back": "Indietro",

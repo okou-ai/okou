@@ -2,7 +2,7 @@ import { selectGmailEnable$ } from "../../signals/workflows-page/gmail-trigger.t
 import { GmailEnableCard } from "./gmail-trigger.tsx";
 import type { ReactElement } from "react";
 import { Avatar } from "@base-ui/react/avatar";
-import { useGet, useLoadable, useLastResolved, useSet } from "ccstate-react";
+import { useLoadable, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type {
   WorkflowOwnerProfile,
@@ -32,7 +32,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { currentOrgInfo$ } from "../../signals/auth.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   loadWorkflowOwnerProfile$,
@@ -457,7 +457,7 @@ export function WorkflowTooltip({
   readonly children: ReactElement;
 }) {
   const scope = useLoadable(workflowOwnerProfileIdentity$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [result, load] = useLoadableSet(loadWorkflowOwnerProfile$);
   const profile =
     scope.state === "hasData" &&
@@ -471,7 +471,7 @@ export function WorkflowTooltip({
       <Tooltip
         onOpenChange={(open) => {
           if (open) {
-            detach(load(workflow.id, pageSignal), Reason.DomCallback);
+            detach(load(workflow.id, viewSignal), Reason.DomCallback);
           }
         }}
       >

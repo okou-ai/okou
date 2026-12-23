@@ -34,13 +34,13 @@ test("chat-private-artifact-previews-004 reopening an image preserves its origin
   await conversation(context, { chatEvents: [userRow(fileParts([file]))] });
   const card = await imageCard(file.filename);
   const thumb = card.src;
-  click(card);
+  click(await findAction("link", "Preview " + file.filename));
   const panel = await previewImage(file.url);
   click(await findAction("button", "Close artifact", panel));
   await waitFor(() => {
     return expect(panel).not.toBeInTheDocument();
   });
-  click(card);
+  click(await findAction("link", "Preview " + file.filename));
   await previewImage(file.url);
   expect(
     within(
@@ -56,7 +56,7 @@ test("chat-private-artifact-previews-006 a private upload keeps its original lin
   const card = await imageCard(file.filename);
   expect(card.closest("a")).toHaveAttribute("href", file.url);
   const thumb = card.src;
-  click(card);
+  click(await findAction("link", "Preview " + file.filename));
   await previewImage(file.url);
   expect(
     within(

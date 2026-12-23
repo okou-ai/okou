@@ -9,7 +9,7 @@ import {
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import type { SocialImageChip } from "../../signals/okou-page/composer-social-image.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 
 function SocialImageReference({
@@ -22,7 +22,7 @@ function SocialImageReference({
   const { t } = useTranslation();
   const { design, url } = chip.selection;
   const remove = useSet(composer.taskChips.removeSocialImage$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <InlineReferenceContent host={chip.host}>
       <span
@@ -47,7 +47,7 @@ function SocialImageReference({
           )}
           className="flex h-full w-7 shrink-0 items-center justify-center rounded-r-md text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground focus-visible:bg-state-hover"
           onClick={() => {
-            detach(remove(chip, pageSignal), Reason.DomCallback);
+            detach(remove(chip, viewSignal), Reason.DomCallback);
           }}
         >
           <X className="size-3" aria-hidden />
