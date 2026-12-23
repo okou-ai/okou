@@ -2085,6 +2085,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "허용하고 계속하기",
+      "attachmentsFailed": "첨부파일을 불러올 수 없습니다. 다시 시도하거나 Gmail에서 메일을 열어 보세요.",
       "batch": {
         "bouncedCount_other": "{{count}}통 반송됨",
         "collapseAll": "모두 접기",
@@ -2128,6 +2130,9 @@
       "bounceShowLess": "접기",
       "cc": "참조",
       "closeDetails": "이메일 세부정보 닫기",
+      "connectedAccountNotice": "허용하면 {{email}} 계정이 Okou에 계속 연결됩니다.",
+      "connectForAttachment": "아직 ‘{{filename}}’의 내용을 볼 수 없어요. Gmail에서 이 파일을 불러와도 될까요?",
+      "connectForAttachments": "아직 이 이메일에 어떤 파일이 첨부되어 있는지 볼 수 없어요. Gmail에서 확인해도 될까요?",
       "deleted": "이 초안은 삭제되었습니다.",
       "deletedEmail": "삭제된 이메일: {{subject}}",
       "details": "이메일 세부정보",
@@ -2140,6 +2145,7 @@
       "gmailTrashDescription": "Google에서 Gmail 임시보관 메일을 휴지통으로 이동하기 전에 각각 확인을 요청합니다. 선택한 다른 임시보관 메일은 삭제됩니다.",
       "gmailTrashed": "휴지통으로 이동됨",
       "gmailTrashUnknown": "Gmail에서 임시보관 메일이 휴지통으로 이동했는지 확인하세요. 다시 시도하지 마세요.",
+      "loadAttachments": "첨부파일 불러오기",
       "loadFailed": "임시보관 메일을 불러오지 못했습니다",
       "loadingDetails": "이메일 세부정보 로딩 중",
       "manager": {
@@ -2178,6 +2184,7 @@
         "title": "이메일"
       },
       "needReconnect": "다시 연결 필요",
+      "noAttachments": "첨부파일 없음",
       "noMessage": "(메시지 없음)",
       "noRecipient": "수신자 없음",
       "noSubject": "(제목 없음)",

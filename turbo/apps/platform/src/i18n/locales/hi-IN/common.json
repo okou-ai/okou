@@ -2091,6 +2091,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "अनुमति दें और आगे बढ़ें",
+      "attachmentsFailed": "अटैचमेंट लोड नहीं हो सके। फिर से कोशिश करें या Gmail में ईमेल खोलें।",
       "batch": {
         "bouncedCount_one": "{{count}} वापस आया",
         "bouncedCount_other": "{{count}} वापस आए",
@@ -2145,6 +2147,9 @@
       "bounceShowLess": "कम दिखाएँ",
       "cc": "प्रतिलिपि",
       "closeDetails": "ईमेल विवरण बंद करें",
+      "connectedAccountNotice": "अनुमति देने के बाद {{email}} का खाता Okou से जुड़ा रहेगा।",
+      "connectForAttachment": "मुझे अभी “{{filename}}” की सामग्री नहीं दिख रही है। क्या मैं इसे Gmail से लोड कर लूँ?",
+      "connectForAttachments": "मुझे अभी नहीं दिख रहा कि इस ईमेल के साथ कौन-सी फ़ाइलें हैं। क्या मैं Gmail में देख लूँ?",
       "deleted": "यह ड्राफ्ट हटा दिया गया था.",
       "deletedEmail": "हटाया गया ईमेल: {{subject}}",
       "details": "ईमेल विवरण",
@@ -2157,6 +2162,7 @@
       "gmailTrashDescription": "Gmail के हर ड्राफ़्ट को ट्रैश में भेजने से पहले Google आपसे पुष्टि माँगेगा। चुने गए अन्य ड्राफ़्ट मिटा दिए जाएँगे।",
       "gmailTrashed": "ट्रैश में भेजा गया",
       "gmailTrashUnknown": "Gmail में जाँचें कि ड्राफ़्ट ट्रैश में गया है या नहीं। दोबारा कोशिश न करें।",
+      "loadAttachments": "अटैचमेंट लोड करें",
       "loadFailed": "ड्राफ़्ट लोड नहीं हो सका",
       "loadingDetails": "ईमेल विवरण लोड हो रहा है",
       "manager": {
@@ -2195,6 +2201,7 @@
         "title": "ईमेल"
       },
       "needReconnect": "पुनः कनेक्ट करने की आवश्यकता है",
+      "noAttachments": "कोई अटैचमेंट नहीं",
       "noMessage": "(कोई संदेश नहीं)",
       "noRecipient": "कोई प्राप्तकर्ता नहीं",
       "noSubject": "(कोई विषय नहीं)",

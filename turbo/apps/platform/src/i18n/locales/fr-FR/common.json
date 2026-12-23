@@ -2109,6 +2109,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Autoriser et continuer",
+      "attachmentsFailed": "Impossible de charger les pièces jointes. Réessayez ou ouvrez le message dans Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} non remis",
         "bouncedCount_many": "{{count}} non remis",
@@ -2174,6 +2176,9 @@
       "bounceShowLess": "Afficher moins",
       "cc": "cc",
       "closeDetails": "Fermer les détails de l'email",
+      "connectedAccountNotice": "Une fois l’accès autorisé, le compte {{email}} restera connecté à Okou.",
+      "connectForAttachment": "Je ne peux pas encore ouvrir « {{filename}} ». Tu m’autorises à charger ce fichier depuis Gmail ?",
+      "connectForAttachments": "Je ne vois pas encore les pièces jointes de cet e-mail. Tu m’autorises à vérifier dans Gmail ?",
       "deleted": "Ce brouillon a été supprimé.",
       "deletedEmail": "Email supprimé : {{subject}}",
       "details": "Détails de l'email",
@@ -2186,6 +2191,7 @@
       "gmailTrashDescription": "Google demandera confirmation avant de mettre chaque brouillon Gmail à la corbeille. Les autres brouillons sélectionnés seront supprimés.",
       "gmailTrashed": "Mis à la corbeille",
       "gmailTrashUnknown": "Vérifiez dans Gmail si le brouillon est dans la corbeille. Ne réessayez pas.",
+      "loadAttachments": "Charger les pièces jointes",
       "loadFailed": "Impossible de charger le brouillon",
       "loadingDetails": "Chargement des détails de l'email",
       "manager": {
@@ -2224,6 +2230,7 @@
         "title": "E-mails"
       },
       "needReconnect": "Besoin de reconnexion",
+      "noAttachments": "Aucune pièce jointe",
       "noMessage": "(Pas de message)",
       "noRecipient": "Aucun destinataire",
       "noSubject": "(Pas de sujet)",

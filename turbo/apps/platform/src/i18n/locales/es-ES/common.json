@@ -2109,6 +2109,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Permitir y continuar",
+      "attachmentsFailed": "No se pudieron cargar los archivos adjuntos. Inténtalo de nuevo o abre el mensaje en Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} devuelto",
         "bouncedCount_many": "{{count}} devueltos",
@@ -2174,6 +2176,9 @@
       "bounceShowLess": "Ver menos",
       "cc": "cc",
       "closeDetails": "Cerrar detalles del correo",
+      "connectedAccountNotice": "Si das permiso, {{email}} seguirá conectado a Okou.",
+      "connectForAttachment": "Aún no puedo abrir «{{filename}}». ¿Me das permiso para cargarlo desde Gmail?",
+      "connectForAttachments": "Aún no puedo ver qué archivos hay adjuntos en este correo. ¿Me das permiso para consultarlo en Gmail?",
       "deleted": "Este borrador fue eliminado.",
       "deletedEmail": "Correo electrónico eliminado: {{subject}}",
       "details": "Detalles del correo electrónico",
@@ -2186,6 +2191,7 @@
       "gmailTrashDescription": "Google pedirá confirmación antes de mover cada borrador de Gmail a la papelera. Los demás borradores seleccionados se eliminarán.",
       "gmailTrashed": "Movido a la papelera",
       "gmailTrashUnknown": "Comprueba si el borrador está en la papelera de Gmail. No vuelvas a intentarlo.",
+      "loadAttachments": "Cargar archivos adjuntos",
       "loadFailed": "No se pudo cargar el borrador",
       "loadingDetails": "Cargando detalles del correo electrónico",
       "manager": {
@@ -2224,6 +2230,7 @@
         "title": "Correos"
       },
       "needReconnect": "Debes volver a conectar",
+      "noAttachments": "Sin archivos adjuntos",
       "noMessage": "(Sin mensaje)",
       "noRecipient": "Sin destinatario",
       "noSubject": "(Sin asunto)",

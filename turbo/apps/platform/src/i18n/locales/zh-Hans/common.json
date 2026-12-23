@@ -2085,6 +2085,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "授权并继续",
+      "attachmentsFailed": "无法加载附件。请重试或在 Gmail 中打开邮件。",
       "batch": {
         "bouncedCount_other": "已退信 {{count}} 封",
         "collapseAll": "全部收起",
@@ -2128,6 +2130,9 @@
       "bounceShowLess": "收起",
       "cc": "抄送",
       "closeDetails": "关闭邮件详情",
+      "connectedAccountNotice": "授权后，{{email}} 会与 Okou 保持连接。",
+      "connectForAttachment": "我还看不到「{{filename}}」的内容。可以授权我从 Gmail 读取它吗？",
+      "connectForAttachments": "我还看不到这封邮件有哪些附件。可以授权我去 Gmail 看看吗？",
       "deleted": "这封草稿已删除。",
       "deletedEmail": "已删除的邮件：{{subject}}",
       "details": "邮件详情",
@@ -2140,6 +2145,7 @@
       "gmailTrashDescription": "Google 会在每封 Gmail 草稿移入回收站前单独请求确认。其他选中的草稿将被删除。",
       "gmailTrashed": "已移入回收站",
       "gmailTrashUnknown": "请前往 Gmail 核实这封草稿是否已移入回收站。请勿重试。",
+      "loadAttachments": "加载附件",
       "loadFailed": "草稿加载失败",
       "loadingDetails": "正在加载邮件详情",
       "manager": {
@@ -2178,6 +2184,7 @@
         "title": "邮件"
       },
       "needReconnect": "需要重新连接",
+      "noAttachments": "没有附件",
       "noMessage": "（无正文）",
       "noRecipient": "无收件人",
       "noSubject": "（无主题）",

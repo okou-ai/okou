@@ -2085,6 +2085,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "許可して続ける",
+      "attachmentsFailed": "添付ファイルを読み込めませんでした。もう一度試すか、Gmail でメールを開いてください。",
       "batch": {
         "bouncedCount_other": "配信失敗 {{count}} 通",
         "collapseAll": "すべて折りたたむ",
@@ -2128,6 +2130,9 @@
       "bounceShowLess": "折りたたむ",
       "cc": "cc",
       "closeDetails": "メールの詳細を閉じる",
+      "connectedAccountNotice": "許可すると、{{email}} は Okou に接続されたままになります。",
+      "connectForAttachment": "まだ「{{filename}}」の中身を確認できません。Gmail からこのファイルを読み込んでもいいですか？",
+      "connectForAttachments": "このメールの添付ファイルがまだ見えません。Gmail で確認してもいいですか？",
       "deleted": "この下書きは削除されました。",
       "deletedEmail": "削除されたメール: {{subject}}",
       "details": "メールの詳細",
@@ -2140,6 +2145,7 @@
       "gmailTrashDescription": "Gmail の下書きをゴミ箱に移動する前に、Google が 1 件ずつ確認します。選択した他の下書きは削除されます。",
       "gmailTrashed": "ゴミ箱に移動しました",
       "gmailTrashUnknown": "下書きがゴミ箱に移動したか Gmail で確認してください。再試行しないでください。",
+      "loadAttachments": "添付ファイルを読み込む",
       "loadFailed": "下書きを読み込めませんでした",
       "loadingDetails": "メールの詳細を読み込んでいます",
       "manager": {
@@ -2178,6 +2184,7 @@
         "title": "メール"
       },
       "needReconnect": "再接続が必要です",
+      "noAttachments": "添付ファイルはありません",
       "noMessage": "(メッセージなし)",
       "noRecipient": "受信者がいません",
       "noSubject": "(件名なし)",

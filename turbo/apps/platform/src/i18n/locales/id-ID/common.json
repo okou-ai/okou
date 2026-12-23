@@ -2085,6 +2085,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Izinkan dan lanjutkan",
+      "attachmentsFailed": "Lampiran gagal dimuat. Coba lagi atau buka email di Gmail.",
       "batch": {
         "bouncedCount_other": "{{count}} dikembalikan",
         "collapseAll": "Ciutkan semua",
@@ -2128,6 +2130,9 @@
       "bounceShowLess": "Tampilkan lebih sedikit",
       "cc": "cc",
       "closeDetails": "Tutup detail email",
+      "connectedAccountNotice": "Setelah Anda memberi izin, {{email}} akan tetap terhubung ke Okou.",
+      "connectForAttachment": "Saya belum bisa membuka “{{filename}}”. Boleh saya memuatnya dari Gmail?",
+      "connectForAttachments": "Saya belum bisa melihat lampiran email ini. Boleh saya cek di Gmail?",
       "deleted": "Draf ini telah dihapus.",
       "deletedEmail": "Email dihapus: {{subject}}",
       "details": "Detail email",
@@ -2140,6 +2145,7 @@
       "gmailTrashDescription": "Google akan meminta konfirmasi sebelum memindahkan setiap draf Gmail ke Sampah. Draf lain yang dipilih akan dihapus.",
       "gmailTrashed": "Dipindahkan ke Sampah",
       "gmailTrashUnknown": "Periksa di Gmail apakah draf sudah dipindahkan ke Sampah. Jangan coba lagi.",
+      "loadAttachments": "Muat lampiran",
       "loadFailed": "Draf gagal dimuat",
       "loadingDetails": "Memuat detail email",
       "manager": {
@@ -2178,6 +2184,7 @@
         "title": "Email"
       },
       "needReconnect": "Perlu sambungkan ulang",
+      "noAttachments": "Tidak ada lampiran",
       "noMessage": "(Tidak ada pesan)",
       "noRecipient": "Tidak ada penerima",
       "noSubject": "(Tidak ada subjek)",

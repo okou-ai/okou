@@ -16,7 +16,12 @@ import {
   mailDraftBatchSchema,
 } from "@okouai/core/mail-draft-batch";
 
-import { badRequestMessage, conflict, notFound } from "../../lib/error";
+import {
+  badRequestMessage,
+  conflict,
+  notFound,
+  providerUnavailable,
+} from "../../lib/error";
 import { env } from "../../lib/env";
 import { mapConcurrent } from "../../lib/map-concurrent";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -28,6 +33,7 @@ import {
   createMailDraftBatch$,
   deleteMailDraft$,
   getMailDraftAttachment$,
+  previewGmailAttachments$,
   loadOwnedMailDraftBatch$,
   mailDraftBatchSummary,
   getMailDraft$,
@@ -38,6 +44,7 @@ import {
   sendMailDrafts$,
   reviewMailDraftMember$,
   reviewGmailDraft$,
+  type MailDraftAttachmentSuccess,
   type MailDraftLinkMutationResult,
   type MailDraftMutationResult,
   type MailDraftRateLimitedResult,
@@ -311,6 +318,84 @@ function attachmentResponseContentType(contentType: string): string {
   return contentType;
 }
 
+function attachmentResponse(
+  result: MailDraftAttachmentSuccess,
+  cacheControl: string,
+) {
+  const headers = new Headers();
+  headers.set(
+    "Content-Type",
+    attachmentResponseContentType(result.contentType),
+  );
+  headers.set("Content-Length", String(result.content.byteLength));
+  headers.set("Cache-Control", cacheControl);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set(
+    "Content-Disposition",
+    `attachment; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
+  );
+  const body = new Uint8Array(result.content.byteLength);
+  body.set(result.content);
+  return new Response(body, { status: 200, headers });
+}
+
+function reviewedAttachment(
+  route:
+    | typeof mailContract.listReviewedGmailAttachments
+    | typeof mailContract.getReviewedGmailAttachment,
+) {
+  const params$ = pathParamsOf(route);
+  const body$ = bodyResultOf(route);
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const { orgId, userId } = get(organizationAuthContext$);
+    const body = await get(body$);
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const result = await set(
+      previewGmailAttachments$,
+      {
+        orgId,
+        userId,
+        ...get(params$),
+        ...body.data,
+      },
+      signal,
+    );
+    switch (result.kind) {
+      case "connect": {
+        const response = conflict(
+          "Connect Gmail for this mailbox to view attachments",
+        );
+        return {
+          status: response.status,
+          body: {
+            ...response.body,
+            connection: { email: result.email, account: result.account },
+          },
+        };
+      }
+      case "unavailable": {
+        return notFound("Gmail attachment unavailable");
+      }
+      case "failed": {
+        return providerUnavailable("Could not load Gmail attachments");
+      }
+      case "list": {
+        return {
+          status: 200 as const,
+          body: { attachments: result.attachments },
+        };
+      }
+      case "ok": {
+        return attachmentResponse(result, "private, no-store");
+      }
+    }
+  });
+}
+
 const getAttachmentInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -331,21 +416,7 @@ const getAttachmentInner$ = command(
         return conflict(result.message);
       }
       case "ok": {
-        const headers = new Headers();
-        headers.set(
-          "Content-Type",
-          attachmentResponseContentType(result.contentType),
-        );
-        headers.set("Content-Length", String(result.content.byteLength));
-        headers.set("Cache-Control", "private, max-age=300");
-        headers.set("X-Content-Type-Options", "nosniff");
-        headers.set(
-          "Content-Disposition",
-          `attachment; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
-        );
-        const body = new Uint8Array(result.content.byteLength);
-        body.set(result.content);
-        return new Response(body, { status: 200, headers });
+        return attachmentResponse(result, "private, max-age=300");
       }
     }
   },
@@ -507,6 +578,20 @@ export const mailRoutes: readonly RouteEntry[] = [
     route: mailContract.getDraft,
     handler: authRoute(mailDraftHumanAuth, getDraftInner$),
     responseTransforms: mailDraftGetIosTransforms,
+  },
+  {
+    route: mailContract.listReviewedGmailAttachments,
+    handler: authRoute(
+      mailDraftHumanAuth,
+      reviewedAttachment(mailContract.listReviewedGmailAttachments),
+    ),
+  },
+  {
+    route: mailContract.getReviewedGmailAttachment,
+    handler: authRoute(
+      mailDraftHumanAuth,
+      reviewedAttachment(mailContract.getReviewedGmailAttachment),
+    ),
   },
   {
     route: mailContract.getAttachment,
