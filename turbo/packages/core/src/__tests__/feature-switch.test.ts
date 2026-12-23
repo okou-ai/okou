@@ -28,6 +28,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
+    FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
     FeatureSwitchKey.ForYouReflection,
@@ -64,8 +65,10 @@ describe("isFeatureEnabled", () => {
     expect(isFeatureEnabled(key, { orgId, overrides })).toBe(true);
   });
 
-  it("keeps session restore opt-in even for staff", () => {
-    const key = FeatureSwitchKey.SessionRestore;
+  it.each([
+    FeatureSwitchKey.SessionRestore,
+    FeatureSwitchKey.ChatReplyModelAvatar,
+  ])("keeps %s opt-in even for staff", (key) => {
     const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
     expect(isFeatureEnabled(key, {})).toBe(false);

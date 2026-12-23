@@ -491,7 +491,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             assertEquals(1_700_000_000_000L, workspaceCache.loadProjects()?.confirmedAt)
 
             wallNow = 1_700_000_123_000L
-            model.warming.warmThread(CHAT_IN_PROJECT)
+            warming.warmThread(CHAT_IN_PROJECT)
             assertEquals(
                 1_700_000_123_000L,
                 workspaceCache.loadHistory(CHAT_IN_PROJECT)?.confirmedAt,
@@ -520,9 +520,9 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         fast: Boolean? = null,
     ) = saveConversationModel(CHAT_PERSONAL, model, effort, fast)
 
-    private fun ChatListModel.dismissSingleSaveFailure() {
+    private fun ChatListModel.dismissSingleSaveFailure(expected: Int) {
         val failure = checkNotNull(edits).failures.single()
-        assertEquals(R.string.chat_model_save_failed, failure.value)
+        assertEquals(expected, failure.value)
         dismissConversationModelFailure(CHAT_PERSONAL, failure)
     }
 
@@ -651,7 +651,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             assertNull(chat(CHAT_PERSONAL).withModelEdits(model.edits).selectedModel)
             assertEquals("accepted", chat(CHAT_IN_PROJECT).selectedModel)
             assertEquals(setOf(CHAT_PERSONAL), st().conversationModelEdits.keys)
-            model.dismissSingleSaveFailure()
+            model.dismissSingleSaveFailure(R.string.chat_model_save_failed)
             assertTrue(st().conversationModelEdits.isEmpty())
         }
     }
@@ -704,7 +704,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             assertEquals("next-model", model.confirmedChat.selectedModel)
             assertEquals("MEDIUM", model.confirmedChat.effortOf("next-model"))
             assertTrue(checkNotNull(model.edits).pending.isEmpty())
-            model.dismissSingleSaveFailure()
+            model.dismissSingleSaveFailure(R.string.chat_model_save_unconfirmed)
             assertNull(model.edits)
         }
     }
@@ -793,25 +793,30 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun consecutiveFailedModelEditsDeduplicateRollbackNotices() {
-        val holdFirst = gate()
-        modelEditTest({ request ->
-            if (request.model == "first-fail") {
-                holdFirst.await()
-                httpFail(503)
-            }
-            httpFail(400)
-        }) { service, model ->
-            model.selectModel("first-fail")
-            runCurrent()
-            model.selectModel("second-fail")
-            release(holdFirst)
+    fun consecutiveFailedModelEditsKeepOneNoticeForTheCombinedOutcome() {
+        fun checkFailures(first: Int, second: Int, expected: Int) {
+            val holdFirst = gate()
+            modelEditTest({ request ->
+                if (request.model == "first-fail") {
+                    holdFirst.await()
+                    httpFail(first)
+                }
+                httpFail(second)
+            }) { service, model ->
+                model.selectModel("first-fail")
+                runCurrent()
+                model.selectModel("second-fail")
+                release(holdFirst)
 
-            assertEquals(listOf("first-fail", "second-fail"), service.models)
-            val failures = checkNotNull(model.edits).failures
-            assertEquals(1, failures.size)
-            assertEquals(R.string.chat_model_save_failed, failures.single().value)
+                assertEquals(listOf("first-fail", "second-fail"), service.models)
+                model.dismissSingleSaveFailure(expected)
+                assertNull(model.edits)
+            }
         }
+
+        checkFailures(400, 400, R.string.chat_model_save_failed)
+        checkFailures(503, 400, R.string.chat_model_save_unconfirmed)
+        checkFailures(400, 503, R.string.chat_model_save_unconfirmed)
     }
 
     private inner class ModelService(private val write: suspend (SetThreadModelRequest) -> Unit) :

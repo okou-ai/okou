@@ -434,18 +434,22 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
     fun lateAdminAndQueuedWorkspaceReadsHonorTheDismissedBalanceNotice() =
         withSettingsApi { api, fixture ->
             val grantAdmin = CompletableDeferred<Boolean>()
-            var roleReads = 0
+            val releaseBilling = gate()
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun recoveryBilling() =
+                        api.service.recoveryBilling().also {
+                            fixture.billingStatus = 400
+                            releaseBilling.await()
+                        }
+                }
             val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val billing = WorkspaceSettingsRealtimeInvalidation(billing = true)
             val model =
                 settings(
                     api,
-                    readWorkspaceAdmin = {
-                        if (++roleReads == 1) grantAdmin.await()
-                        else {
-                            fixture.billingStatus = 400
-                            true
-                        }
-                    },
+                    service = service,
+                    readWorkspaceAdmin = { grantAdmin.await() },
                     realtimeInvalidations = invalidations,
                 )
             val balance = model.creditBalance
@@ -454,21 +458,29 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
 
             // Only the personal read can run while the first role lookup is pending.
             fixture.usagePackStatus = 400
-            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            invalidations.emit(billing)
             val notice =
                 checkNotNull(balance.state.first { it.refreshFailure != null }.refreshFailure)
             balance.dismissRefreshFailure(notice)
 
-            // Granting access triggers a member pack read. The workspace balance loads, then
-            // the queued billing refresh fails. Neither should repeat the dismissed notice.
+            // The fresh role check grants access. Its member pack failure stays dismissed.
             grantAdmin.complete(true)
-            val late =
-                balance.state.first {
-                    it.memberCredits.initialFailure && it.workspaceCredits.unavailable
-                }
+            val late = balance.state.first { it.memberCredits.initialFailure }
             assertNotNull(late.usagePack.value)
-            assertNotNull(late.workspaceCredits.value)
             assertNull(late.refreshFailure)
+
+            // Queue another refresh behind the authorized balance read and dismiss its notice.
+            invalidations.emit(billing)
+            val next =
+                checkNotNull(balance.state.first { it.refreshFailure != null }.refreshFailure)
+            assertNotSame(notice, next)
+            balance.dismissRefreshFailure(next)
+            releaseBilling.complete(Unit)
+            val queued = balance.state.first { it.workspaceCredits.unavailable }
+            assertTrue(queued.memberCredits.initialFailure)
+            assertNotNull(queued.usagePack.value)
+            assertNotNull(queued.workspaceCredits.value)
+            assertNull(queued.refreshFailure)
         }
 
     @Test

@@ -1984,8 +1984,44 @@
       "wrongMailbox": "请用卡片上的 Gmail 邮箱授权后重试。"
     },
     "holidayTemplates": {
-      "empty": "节日模板即将上线。也可以先在下方描述你想制作的网站。",
-      "title": "节日模板"
+      "aurora": {
+        "description": "转动镜子，让光线点亮所有灯笼。",
+        "sample": "做一个给小朋友玩的反射解谜游戏，每点亮一盏灯笼，就出现一只不同的小动物。",
+        "title": "极光魔镜"
+      },
+      "booth": {
+        "description": "给四连拍加上圣诞贴纸，印出复古大头贴。",
+        "sample": "做一个婚礼拍照亭，让宾客拍完照后给新人留言，再下载印有婚礼日期的照片条。",
+        "title": "圣诞拍照亭"
+      },
+      "cards": "制作贺卡",
+      "fill": "填入示例",
+      "fireworks": {
+        "description": "轻点夜空，让照片和心愿随烟花绽放。",
+        "sample": "做一个海港跨年倒计时，零点时让团队合照和大家的新年愿望随烟花一起出现。",
+        "title": "许愿烟花"
+      },
+      "hint": "想把这个网站改成什么样？",
+      "open": "打开此网站",
+      "reference": "参考《{{title}}》制作网站（{{url}}）。",
+      "request": "你的需求",
+      "title": "圣诞创作工厂",
+      "together": {
+        "description": "在雪地写下留言，和朋友一起点亮圣诞树。",
+        "sample": "做一个我和妹妹的雪地乐园。两个人一起长按时，点亮我们小时候住过的小屋。",
+        "title": "一起看雪"
+      },
+      "train": {
+        "description": "把照片和心愿印在开往 2027 的车票上。",
+        "sample": "改成送给好友的生日专列，每一站展示一年的合照，终点打开一封生日信。",
+        "title": "2026 年的末班车"
+      },
+      "tree": {
+        "description": "把照片挂上树，写一封圣诞寄语。",
+        "sample": "做一棵家庭回忆树，挂上十二个月的合照。点开每张照片，都能读到当月的一段故事。",
+        "title": "星光圣诞树"
+      },
+      "tryIt": "试玩"
     },
     "homePage": {
       "getStarted": {
@@ -2385,6 +2421,7 @@
       "keepGoing": "继续",
       "keepGoingAt": "继续 · {{timestamp}}",
       "modelChangedTo": "模型已切换为{{model}}",
+      "modelWorkedFor": "{{model}} 用时 {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} 个成果",
       "relatedArtifactCount_other": "{{formattedCount}} 个成果",
       "relatedArtifacts": "相关成果",

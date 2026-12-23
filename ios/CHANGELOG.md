@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.128.1](https://github.com/okou-ai/okou/compare/ios-v0.128.0...ios-v0.128.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ios:** default to trackpad and distinguish pinches from scrolling ([#58944](https://github.com/okou-ai/okou/issues/58944)) ([39432e5](https://github.com/okou-ai/okou/commit/39432e599b8a68f72da6770b55466f9ac35eb483))
+
+
+### CI
+
+* **ios:** bound inherited release compiler cache history ([#58942](https://github.com/okou-ai/okou/issues/58942)) ([a634c23](https://github.com/okou-ai/okou/commit/a634c2326b9a6fa92b2be0943de8b300d748f8a0))
+* **ios:** start testflight checks in parallel with production builds ([#58943](https://github.com/okou-ai/okou/issues/58943)) ([614478a](https://github.com/okou-ai/okou/commit/614478aea6a50021ebfd4b73f28ae5e6889ab775))
+
+
+### Refactoring
+
+* **ios:** group fixture request rules by api path root ([#58914](https://github.com/okou-ai/okou/issues/58914)) ([121dcf1](https://github.com/okou-ai/okou/commit/121dcf112424753639aa65d9fb802c04fac3a85b))
+
 ## [0.128.0](https://github.com/okou-ai/okou/compare/ios-v0.127.0...ios-v0.128.0) (2026-12-23)
 
 

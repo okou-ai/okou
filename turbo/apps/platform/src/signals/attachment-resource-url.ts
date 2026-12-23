@@ -203,7 +203,7 @@ interface AttachmentThumbnailSize {
   readonly height?: number;
 }
 
-interface AttachmentThumbnailSource {
+export interface AttachmentThumbnailSource {
   readonly url: string;
   readonly contentType?: string;
 }

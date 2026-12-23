@@ -3,6 +3,9 @@ package ai.okou.android.workflows
 import ai.okou.android.OkouTheme
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.api.generated.workflows.WorkflowAccess
+import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
+import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
@@ -11,6 +14,8 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventCo
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventType
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3Kind
 import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
+import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.WorkflowTab
@@ -27,7 +32,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -246,6 +253,150 @@ class WorkflowHostUiTest {
         } finally {
             store.clear()
         }
+    }
+
+    @Test
+    fun sharingPreservesLocalChoiceUntilConfirmedThenFollowsNewReads() = withModel { model ->
+        val privateDetail = testWorkflowDetail()
+        val shared = privateDetail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
+        val viewers =
+            WorkflowAccess(
+                WorkflowAccessVisibility.ORGANIZATION,
+                WorkflowAccessOrganizationRole.VIEWER,
+                true,
+                true,
+            )
+        val initial =
+            WorkflowState().copy(detail = privateDetail, sharing = WorkflowSharing.Private)
+        val state = mutableStateOf(initial)
+        compose.setContent {
+            OkouTheme {
+                WorkflowOwnerActions(model, state.value, checkNotNull(state.value.detail), true)
+            }
+        }
+        compose.onNodeWithContentDescription("Actions for Release Check").performClick()
+        compose.onNodeWithText("Sharing").performClick()
+        val save = compose.onNodeWithText("Save")
+        save.assertIsNotEnabled()
+        val editors = compose.onNodeWithText("Workspace members can edit")
+        editors.performClick()
+        // A lost receipt leaves the previous private detail visible during readback.
+        compose.runOnIdle { state.value = state.value.copy(sharing = null) }
+        editors.assertIsSelected().assertIsNotEnabled()
+        save.assertIsNotEnabled()
+        // The refreshed workflow can be shared before the separate role read completes.
+        compose.runOnIdle { state.value = state.value.copy(detail = shared) }
+        editors.assertIsSelected().assertIsNotEnabled()
+        save.assertIsNotEnabled()
+        compose.runOnIdle {
+            state.value = state.value.copy(sharing = WorkflowSharing.Shared(viewers))
+        }
+        editors.assertIsSelected()
+        save.assertIsEnabled()
+        compose.runOnIdle {
+            state.value =
+                state.value.copy(
+                    sharing =
+                        WorkflowSharing.Shared(
+                            viewers.copy(organizationRole = WorkflowAccessOrganizationRole.EDITOR),
+                        ),
+                )
+        }
+        save.assertIsNotEnabled()
+        compose.runOnIdle { state.value = initial }
+        compose.onNodeWithText("Only me").assertIsSelected()
+        save.assertIsNotEnabled()
+    }
+
+    @Test
+    fun openFileFollowsTheSharedRoleWithoutReopening() = withModel { model ->
+        val file = WorkflowDetailFileContentsItem("notes.txt", "one")
+        val detail =
+            testWorkflowDetail()
+                .copy(
+                    visibility = WorkflowDetailVisibility.PUBLIC,
+                    canManage = false,
+                    files = listOf(WorkflowDetailFilesItem(file.path, 3.0)),
+                    fileContents = listOf(file),
+                )
+        val editing = WorkflowEditSession.File(WorkflowEdit.File(file))
+        val pending = WorkflowState().copy(detail = detail, editing = editing)
+        val state = mutableStateOf(pending)
+        compose.setContent {
+            OkouTheme {
+                WorkflowEditor(
+                    detail = detail,
+                    editing = editing,
+                    state = state.value,
+                    model = model,
+                    wide = false,
+                    feedback = {},
+                    discarding = false,
+                    onCancel = {},
+                    onViewConnection = null,
+                    restoreConnectionFocus = false,
+                    onConnectionFocusRestored = {},
+                )
+            }
+        }
+        val save = compose.onNodeWithTag("workflow_save")
+        val field = compose.onNodeWithContentDescription("File content")
+        compose.onNodeWithText(file.content).assertIsDisplayed()
+        field.assertDoesNotExist()
+        save.assertDoesNotExist()
+
+        val editor =
+            WorkflowAccess(
+                WorkflowAccessVisibility.ORGANIZATION,
+                WorkflowAccessOrganizationRole.EDITOR,
+                true,
+                false,
+            )
+        compose.runOnIdle { state.value = pending.copy(sharing = WorkflowSharing.Shared(editor)) }
+        field.assertIsEnabled()
+        save.assertIsNotEnabled()
+        val viewer =
+            editor.copy(organizationRole = WorkflowAccessOrganizationRole.VIEWER, canEdit = false)
+        compose.runOnIdle { state.value = pending.copy(sharing = WorkflowSharing.Shared(viewer)) }
+        field.assertDoesNotExist()
+        save.assertDoesNotExist()
+        compose.onNodeWithText(file.content).assertIsDisplayed()
+    }
+
+    @Test
+    fun deletingAFileRequiresNewConfirmationOnlyWhenItsOwnContentsChange() = withModel { model ->
+        val path = "notes.txt"
+        fun detail(notes: String, other: String) =
+            testWorkflowDetail()
+                .copy(
+                    files =
+                        listOf(
+                            WorkflowDetailFilesItem(path, 3.0),
+                            WorkflowDetailFilesItem("other.txt", 3.0),
+                        ),
+                    fileContents =
+                        listOf(
+                            WorkflowDetailFileContentsItem(path, notes),
+                            WorkflowDetailFileContentsItem("other.txt", other),
+                        ),
+                )
+        val current = mutableStateOf(detail("one", "one"))
+        compose.setContent {
+            OkouTheme {
+                val workflow = current.value
+                val state = WorkflowState().copy(detail = workflow)
+                WorkflowFileRow(model, state, workflow, path, enabled = true)
+            }
+        }
+        compose.onNodeWithContentDescription("Actions for $path").performClick()
+        compose.onNodeWithText("Delete").performClick()
+        val dialog = compose.onNodeWithText("Delete file")
+        dialog.assertExists()
+        compose.runOnIdle { current.value = detail("one", "two") }
+        dialog.assertExists()
+        compose.runOnIdle { current.value = detail("two", "two") }
+        dialog.assertDoesNotExist()
+        compose.onNodeWithText(path).assertIsEnabled()
     }
 
     @Test

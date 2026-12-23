@@ -223,6 +223,30 @@ function captureTerminalSignals() {
   return signals;
 }
 
+test("a recommendation is not acknowledged or woken when task admission fails", async () => {
+  createRouteMocks(context).clerk.session(
+    `user_${randomUUID()}`,
+    `org_${randomUUID()}`,
+  );
+  // A misconfigured deployment cannot seal the task input at admission.
+  mockEnv("SECRETS_ENCRYPTION_KEY", "x".repeat(64));
+  const host = workerHost();
+  const response = await host.request("/api/onboarding/recommendations", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer clerk-session",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ industry: "operations", locale: "en-US" }),
+  });
+
+  expect(response.status).toBe(500);
+  await expect(response.json()).resolves.toStrictEqual({
+    error: "Internal server error",
+  });
+  expect(host.workflowKeys).toStrictEqual([]);
+});
+
 test("a Web send reaches the Runner once across retries when Workflow wakes fail", async () => {
   const fixture = createChatEventsFixture(context);
   const { actor } = await fixture.entitledNativeChatActor();
@@ -327,7 +351,9 @@ test("worker-lifecycle-009 leaves delivery and settlement for fresh Workers when
   await expect(delivery.tasks.consumeContinuation(id)).resolves.toBe("idle");
   expect(signals).toStrictEqual(["chatIndicatorsChanged"]);
 
-  // Delivery also wakes the released-slot pick and push. Recover each key once.
+  // In addition to settlement, delivery must persist both the released-slot
+  // pick and push before its own receipt is complete. Recover each key once.
+  expect(delivery.workflowKeys).toHaveLength(3);
   const recovery = workerHost();
   for (const key of delivery.workflowKeys) {
     await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe(

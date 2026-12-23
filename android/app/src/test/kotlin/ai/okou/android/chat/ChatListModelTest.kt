@@ -380,6 +380,9 @@ internal abstract class ChatListModelTestFixture {
     protected lateinit var workspaceCache: ChatCacheStore.Lease
         private set
 
+    protected lateinit var warming: ChatHistoryWarming
+        private set
+
     protected lateinit var updates: ChatUpdatesModel
         private set
 
@@ -681,11 +684,9 @@ internal abstract class ChatListModelTestFixture {
                     ChatListModel(
                         service = object : ChatListService by service {},
                         historyService = service,
-                        warmingService = service,
                         cache = workspaceCache,
                         projectCache = workspaceCache,
                         historyCache = workspaceCache,
-                        warmingCache = workspaceCache,
                         workspace,
                         authorized,
                         onFailure,
@@ -753,6 +754,16 @@ internal abstract class ChatListModelTestFixture {
                     wallMillis = wallMillis,
                     onNotificationsMayBeRead = onNotificationsMayBeRead,
                 )
+            warming =
+                store.openHistoryWarming(
+                    service,
+                    workspaceCache,
+                    model,
+                    authorized,
+                    onFailure,
+                    dispatcher,
+                    wallMillis,
+                )
             if (realtime != null) {
                 val workspace = WorkspaceRealtime()
                 store.put("realtime", workspace)
@@ -760,6 +771,7 @@ internal abstract class ChatListModelTestFixture {
                     workspace.attach(
                         realtime,
                         model,
+                        warming,
                         authorized,
                         onFailure,
                         onDraftChanged = {},

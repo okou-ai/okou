@@ -138,6 +138,8 @@ internal fun artifactImageLabel(): String = stringResource(ArtifactsR.string.art
 
 @Composable
 internal fun conversationMarkdownEmbeds(
+    blocks: List<MarkdownBlock>,
+    compactReply: Boolean,
     artifacts: ChatArtifactActions?,
     focusPrefix: String,
     artifactTurnKey: String,
@@ -179,7 +181,30 @@ internal fun conversationMarkdownEmbeds(
                 }
             }
         }
+    val galleries =
+        remember(
+            blocks,
+            focusPrefix,
+            artifacts?.mediaGalleryEnabled,
+            renderImage != null,
+            compactReply,
+            links?.canOpenNonMail,
+            findImage,
+        ) {
+            if (
+                artifacts?.mediaGalleryEnabled == true &&
+                    renderImage != null &&
+                    !compactReply &&
+                    findImage == null
+            )
+                blocks.replyMediaSpans(focusPrefix, links?.canOpenNonMail == true)
+            else emptyMap()
+        }
     return MarkdownEmbedSlots(
+        media = galleries,
+        renderMedia = { items ->
+            if (artifacts != null) ConversationMediaGallery(items, artifacts, links)
+        },
         mermaidPreview = mermaidPreview,
         htmlImages = htmlImages,
         renderCard = renderCard,

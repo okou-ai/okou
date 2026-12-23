@@ -67,7 +67,6 @@
     <string name="computers_cloud_busy_notice">Tous les ordinateurs cloud sont occupés. Les nouveaux messages attendront qu’une place se libère.</string>
     <string name="computers_cloud_active_chats">Mes discussions actives</string>
     <string name="computers_cloud_no_active_chats">Aucune discussion active pour le moment.</string>
-    <string name="computers_cloud_scope_hint">Certaines exécutions actives peuvent provenir de tâches en arrière-plan ou de discussions archivées.</string>
     <string name="computers_cloud_load_failed">Impossible de charger l’état des ordinateurs cloud</string>
     <string name="computers_cloud_refresh_failed">Impossible d’actualiser l’état des ordinateurs cloud. Affichage du dernier état chargé.</string>
     <string name="computers_cloud_loading">Chargement de l’état des ordinateurs cloud</string>

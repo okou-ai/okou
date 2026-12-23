@@ -1990,8 +1990,44 @@
       "wrongMailbox": "Wähle das angezeigte Gmail-Konto und versuche es erneut."
     },
     "holidayTemplates": {
-      "empty": "Festtagsvorlagen sind bald verfügbar. Beschreibe unten deine Website, um loszulegen.",
-      "title": "Festtagsvorlagen"
+      "aurora": {
+        "description": "Drehe die Spiegel, bis alle Laternen leuchten.",
+        "sample": "Erstelle ein Spiegelrätsel für Kinder. Mit jeder leuchtenden Laterne soll ein anderes Tier erscheinen.",
+        "title": "Polarlichtspiegel"
+      },
+      "booth": {
+        "description": "Erstelle einen Fotostreifen aus vier Bildern.",
+        "sample": "Erstelle eine Hochzeitsfotobox mit Grüßen an das Brautpaar und Fotostreifen mit Hochzeitsdatum.",
+        "title": "Weihnachtsfotobox"
+      },
+      "cards": "Karte gestalten",
+      "fill": "Beispiel einfügen",
+      "fireworks": {
+        "description": "Lass Fotos und Wünsche am Himmel erstrahlen.",
+        "sample": "Erstelle einen Silvester-Countdown am Hafen. Zeige um Mitternacht unsere Teamfotos und Wünsche im Feuerwerk.",
+        "title": "Wunschfeuerwerk"
+      },
+      "hint": "Was möchtest du ändern?",
+      "open": "Website öffnen",
+      "reference": "Erstelle eine Website nach dem Vorbild von {{title}} ({{url}}).",
+      "request": "Deine Wünsche",
+      "title": "Weihnachtswerkstatt",
+      "together": {
+        "description": "Schreibt in den Schnee und lasst den Baum leuchten.",
+        "sample": "Gestalte eine Schneelandschaft für meine Schwester und mich. Wenn wir beide gedrückt halten, soll unser Elternhaus aufleuchten.",
+        "title": "Schnee zu zweit"
+      },
+      "train": {
+        "description": "Drucke deinen Wunsch auf eine Fahrkarte ins Jahr 2027.",
+        "sample": "Mach daraus einen Geburtstagszug mit einem Fotojahr pro Halt und einem Brief am Ziel.",
+        "title": "Der letzte Zug 2026"
+      },
+      "tree": {
+        "description": "Schmücke den Baum mit Fotos und einem Gruß.",
+        "sample": "Hänge für jeden Monat ein Familienfoto an den Baum. Beim Antippen soll eine kurze Erinnerung erscheinen.",
+        "title": "Sternenbaum"
+      },
+      "tryIt": "Ausprobieren"
     },
     "homePage": {
       "getStarted": {
@@ -2402,6 +2438,7 @@
       "keepGoing": "Fortsetzen",
       "keepGoingAt": "Fortsetzen · {{timestamp}}",
       "modelChangedTo": "Modell wurde auf {{model}} geändert",
+      "modelWorkedFor": "{{model}} arbeitete {{duration}} lang",
       "relatedArtifactCount_one": "{{formattedCount}} Artefakt",
       "relatedArtifactCount_other": "{{formattedCount}} Artefakte",
       "relatedArtifacts": "Zugehörige Artefakte",

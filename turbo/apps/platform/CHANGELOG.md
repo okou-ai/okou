@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1349.0](https://github.com/okou-ai/okou/compare/app-v0.1348.0...app-v0.1349.0) (2026-12-23)
+
+
+### Features
+
+* **app:** add interactive websites and greeting cards to christmas studio ([#58925](https://github.com/okou-ai/okou/issues/58925)) ([d0ad42a](https://github.com/okou-ai/okou/commit/d0ad42aaed9fc151bd8eaacaa1e858e5a5e54edf))
+
+
+### Bug Fixes
+
+* **app:** bound passkey and ably requests and cancel gmail card reads on unmount ([#58938](https://github.com/okou-ai/okou/issues/58938)) ([f14d7cd](https://github.com/okou-ai/okou/commit/f14d7cd627c0d04622dad4e69358d9ba0ccb8f9a))
+* **app:** recover expired session reads without replaying mutations ([#58923](https://github.com/okou-ai/okou/issues/58923)) ([8f0d904](https://github.com/okou-ai/okou/commit/8f0d9046a5d9508cff224c9a8663af2e9c48421b))
+* **platform:** give billing and model reads the app lifetime ([#58948](https://github.com/okou-ai/okou/issues/58948)) ([a75be00](https://github.com/okou-ai/okou/commit/a75be0088785e6b5a0608a373f95aba4dc64c447))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.103.1
+    * @okouai/core bumped to 8.1027.1
+    * @okouai/ui bumped to 1.33.28
+
 ## [0.1348.0](https://github.com/okou-ai/okou/compare/app-v0.1347.2...app-v0.1348.0) (2026-12-23)
 
 

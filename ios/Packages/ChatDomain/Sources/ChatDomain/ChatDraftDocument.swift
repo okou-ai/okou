@@ -93,14 +93,15 @@ public struct ChatDraftDocument: Codable, Equatable, Sendable {
   }
 
   public static func isInline(_ part: MessageJSON) -> Bool {
-    ["text", "chat_thread", "remote_device", "artifact", "template"].contains(
-      part["type"]?.string ?? "")
+    ["text", "chat_thread", "remote_device", "project", "artifact", "workspace_file", "template"]
+      .contains(
+        part["type"]?.string ?? "")
   }
 
   private static func isEditableInline(_ part: MessageJSON) -> Bool {
     switch part["type"]?.string {
     case "text": part["remoteDeviceId"] == nil && part["chromeProfiles"] == nil
-    case "artifact": ChatUserMessage.Part.isArtifactMention(part)
+    case "artifact", "project", "workspace_file": ChatUserMessage.Part.isMention(part)
     case "remote_device":
       part["deviceId"]?.string.flatMap(UUID.init(uuidString:)) != nil
         && part["nameSnapshot"]?.string?.isEmpty == false
@@ -139,7 +140,10 @@ public struct ChatDraftDocument: Codable, Equatable, Sendable {
       if part["type"]?.string == "text" {
         return !(part["text"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       }
-      return ["voice", "chat_thread", "remote_device", "artifact", "feedback"].contains(
+      return [
+        "voice", "chat_thread", "remote_device", "project", "artifact", "workspace_file",
+        "feedback"
+      ].contains(
         part["type"]?.string ?? "")
     }
   }
@@ -149,7 +153,8 @@ public struct ChatDraftDocument: Codable, Equatable, Sendable {
       switch part["type"]?.string {
       case "text", "file", "voice": return nil
       case "chat_thread", "artifact", "template": return part["titleSnapshot"]?.string
-      case "remote_device": return part["nameSnapshot"]?.string
+      case "remote_device", "project": return part["nameSnapshot"]?.string
+      case "workspace_file": return part["path"]?.string
       case "feedback": return nil
       case "source": return "Source context"
       case "additional_info": return "Additional context"
