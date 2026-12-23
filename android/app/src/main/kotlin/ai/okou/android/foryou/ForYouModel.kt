@@ -251,8 +251,10 @@ internal constructor(
                         val attempt = responses.attempt(card.id)
                         card.takeUnless { attempt.optionId == "custom" && attempt.accepted }
                     }
+                    val direction = refreshedDirection(cards, responses)
                     acknowledgeSettledDirections(responses, page.receipts.orEmpty())
-                    mutable.value = pruneForDeck(cards).copy(refreshFailure = null)
+                    mutable.value =
+                        pruneForDeck(cards).copy(direction = direction, refreshFailure = null)
                     null
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -276,6 +278,29 @@ internal constructor(
                         )
             }
         }
+    }
+
+    private suspend fun refreshedDirection(
+        cards: List<ForYouCard>,
+        responses: ForYouResponses,
+    ): ForYouDirection? {
+        val state = mutable.value
+        val editor = state.direction ?: return null
+        val previous = state.current as? ForYouCard.Suggestion ?: return null
+        val updated =
+            cards.firstOrNull { it.id == editor.cardId } as? ForYouCard.Suggestion ?: return null
+        val id = updated.content.customOption.threadId
+        if (
+            id == previous.content.customOption.threadId ||
+                responses.attempt(editor.cardId).submitted
+        )
+            return editor
+
+        // Publish the changed card and its destination together under the deck's retry budget.
+        val chat = id?.let { service.source(it) }
+        requireCurrent()
+        // The user can close the editor while the lookup is in flight.
+        return mutable.value.direction?.copy(chat = chat)
     }
 
     private fun pruneForDeck(cards: List<ForYouCard>): ForYouState {

@@ -67,7 +67,9 @@ internal fun WorkspaceForYouEditor(
                             if (chat == null) 0.dp
                             else composerDestinationHeadroom() - ChatComposerTopInset,
                     ),
-            isCurrentDestination = isCurrentDestination,
+            isCurrentDestination = {
+                isCurrentDestination() && model.state.value.direction == direction
+            },
             sendAvailable = open && !busy && (!entry.text.isBlankWebDraft() || input.mentions.isNotEmpty()),
             attachmentPicker = attachmentPicker,
             openUploadedAttachment = openUploadedAttachment,

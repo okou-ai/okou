@@ -199,9 +199,14 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
         dockWrite.assertIsDisplayed()
     }
 
-    protected fun openDirectionEditor(destination: String = "Personal chat") {
+    /** A direction for an existing chat names it; one that starts a new chat says nothing. */
+    protected fun openDirectionEditor(destination: String? = "Personal chat") {
         dockWrite.performClick()
-        awaitDestination(destination)
+        if (destination != null) awaitDestination(destination)
+        else {
+            compose.waitUntil(10_000) { input.fetchSemanticsNodeOrNull() != null }
+            tag("composer_destination").assertDoesNotExist()
+        }
     }
 
     protected fun awaitDestination(name: String) {
@@ -459,6 +464,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         startDirectionDraft(destination = null, withAttachment = true)
         sendAndFail()
         awaitText(revisedTitle)
+        awaitDestination("Personal chat")
         notesAttachment.assertIsDisplayed()
         assertTrue(fixture.composer.inputs.isEmpty())
         fixture.composer.rejectSend = false
@@ -496,7 +502,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         releaseLatches(*releases.toTypedArray()) {
             startDirectionDraft(withAttachment = true)
             closeDirection()
-            openDirection("Personal chat")
+            openDirectionEditor()
             input.assertTextContains(SUGGESTION_NOTE)
             val options = optionsButton.assertIsEnabled()
             val optionsBounds = options.getUnclippedBoundsInRoot()
@@ -682,7 +688,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         checkFocus: Boolean = false,
     ) {
         openFeed()
-        openDirection(destination)
+        openDirectionEditor(destination)
         if (checkFocus) input.assertIsFocused()
         input.performTextInput(SUGGESTION_NOTE)
         if (withAttachment) addUploadedAttachment()
@@ -788,16 +794,6 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
                 ?.getOrNull(SemanticsProperties.StateDescription) == size
         }
         notesAttachment.assertIsDisplayed()
-    }
-
-    /** A direction for an existing chat names it; one that starts a new chat says nothing. */
-    private fun openDirection(destination: String?) {
-        dockWrite.performClick()
-        if (destination != null) awaitDestination(destination)
-        else {
-            compose.waitUntil(10_000) { input.fetchSemanticsNodeOrNull() != null }
-            tag("composer_destination").assertDoesNotExist()
-        }
     }
 }
 
@@ -1400,6 +1396,68 @@ internal class ForYouRootTest : ForYouRootFixture() {
         assertEquals(1, fixture.composer.created.size)
         assertEquals(2, fixture.consumes.size)
         assertTrue(fixture.composer.drafts.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun refreshingTheDirectionTargetKeepsTheNoteAndIgnoresThePreviousSend() {
+        openFeed()
+        openDirectionEditor()
+        input.performTextInput(SUGGESTION_NOTE)
+        val previousSend =
+            checkNotNull(
+                send.assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+            )
+
+        feed.firstDirectionThread = null
+        feed.firstSuggestionTitle = "Plan a separate follow-up"
+        compose.runWithManualClock {
+            val model = reloadFeed()
+            waitUntilMainIdle {
+                val card = model.state.value.current as? ForYouCard.Suggestion
+                card?.content?.title == feed.firstSuggestionTitle
+            }
+            text(FIRST_SUGGESTION_TITLE).assertExists()
+            compose.runOnIdle { assertTrue(previousSend()) }
+        }
+
+        tag("composer_destination").assertDoesNotExist()
+        input.assertTextContains(SUGGESTION_NOTE)
+        assertTrue(feed.composer.created.isEmpty())
+        assertTrue(feed.composer.inputs.isEmpty())
+        send.assertIsEnabled().performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(feed.composer.created.single()["clientThreadId"], accepted["threadId"])
+        assertEquals(SUGGESTION_NOTE, accepted.string("prompt"))
+    }
+
+    @Test
+    fun closingTheEditorDuringADestinationRefreshKeepsItClosedAndPreservesTheNote() {
+        feed.firstDirectionThread = null
+        feed.firstPresetThread = null
+        openFeed()
+        openDirectionEditor(null)
+        input.performTextInput(SUGGESTION_NOTE)
+
+        val lookup = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        application.afterSourceResponse = {
+            if (lookup.complete(Unit)) release.await()
+        }
+        completeOnExit(release) {
+            feed.firstDirectionThread = CHAT_PERSONAL
+            feed.firstSuggestionTitle = "Continue the interview follow-up"
+            reloadFeed()
+            waitUntilMainIdle { lookup.isCompleted }
+            closeDirection()
+        }
+
+        awaitText(feed.firstSuggestionTitle)
+        input.assertDoesNotExist()
+        openDirectionEditor()
+        input.assertTextContains(SUGGESTION_NOTE)
+        assertTrue(feed.composer.inputs.isEmpty())
     }
 
     @Test
