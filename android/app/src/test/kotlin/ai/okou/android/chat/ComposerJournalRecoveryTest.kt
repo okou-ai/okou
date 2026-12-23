@@ -1119,10 +1119,17 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
 internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
     private val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
 
-    private suspend fun Fixture.sendDuringSupersededSave(reject: Boolean) {
+    private enum class Delivery {
+        Pending,
+        Accepted,
+        RetryDuringRefresh,
+        RetryAfterRefresh,
+    }
+
+    private suspend fun Fixture.sendDuringSupersededSave(delivery: Delivery) {
         val original = syncSnapshot(4)
         val newer = syncSnapshot(7, epoch = 2)
-        api.drafts[path] = JsonObject(plainDraftDocument("") + ("sync" to original))
+        api.drafts[path] = JsonObject(plainDraftDocument("Saved") + ("sync" to original))
         val saving = CompletableDeferred<Unit>()
         val releaseSave = CountDownLatch(1)
         api.chats.interceptCommandPath(path, "PUT") { request ->
@@ -1135,25 +1142,48 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
         }
         val model = open()
         model.awaitSync()
+        val oldList = SavedDraftMarker.currentOrder()
+        val refreshing = CompletableDeferred<Unit>()
+        val releaseRead = CountDownLatch(1)
+        fun retry() {
+            val receipt = checkNotNull(model.entry().receipt)
+            assertEquals(TextDisposition.Rejected, receipt.disposition)
+            api.rejectSend = false
+            model.retryRejectedSend(CHAT_PERSONAL, receipt.eventId)
+            assertNotNull(model.entry().pending)
+        }
         model.edit(target, "Original")
         try {
             saving.await()
             // Web sent the previous draft and started another before Android's save arrived.
             api.drafts[path] = JsonObject(plainDraftDocument("From Web") + ("sync" to newer))
-            api.rejectSend = reject
-            model.send(target)
-            model.uiState.first { it.entry(target).receipt != null && target.key !in it.busy }
+            val newerList = SavedDraftMarker.currentOrder()
+            api.beforeDraftRead = {
+                refreshing.complete(Unit)
+                check(releaseRead.await(15, TimeUnit.SECONDS))
+            }
+            if (delivery == Delivery.Pending) holdSend(model)
+            else {
+                api.rejectSend = delivery != Delivery.Accepted
+                model.send(target)
+                model.uiState.first { it.entry(target).receipt != null && target.key !in it.busy }
+            }
+            releaseSave.countDown()
+            refreshing.await()
+            if (delivery == Delivery.RetryDuringRefresh) retry()
+            val flags = model.uiState.value.listDraftFlags()
+            val marked = setOf(CHAT_PERSONAL)
+            assertTrue(draftThreadIdsFromFlags(marked, flags, oldList).isEmpty())
+            assertEquals(marked, draftThreadIdsFromFlags(marked, flags, newerList))
+            assertTrue(draftThreadIdsFromFlags(emptySet(), flags, newerList).isEmpty())
         } finally {
             releaseSave.countDown()
+            releaseRead.countDown()
+            releaseSend.countDown()
         }
 
-        val refreshed = model.awaitSync(durable = true)
-        val receipt = checkNotNull(refreshed.entry(target).receipt)
-        if (reject) {
-            assertEquals(TextDisposition.Rejected, receipt.disposition)
-            api.rejectSend = false
-            model.retryRejectedSend(CHAT_PERSONAL, receipt.eventId)
-        }
+        model.awaitSync(durable = true)
+        if (delivery == Delivery.RetryAfterRefresh) retry()
         val settled =
             model.uiState.first {
                 it.entry(target).receipt?.disposition == TextDisposition.Accepted &&
@@ -1169,13 +1199,23 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
     }
 
     @Test
+    fun supersededAutosaveReleasesTheListMarkerWhileSending() = check { f ->
+        f.sendDuringSupersededSave(Delivery.Pending)
+    }
+
+    @Test
     fun supersededAutosavePreservesTheNewWebDraftAfterAcceptance() = check { f ->
-        f.sendDuringSupersededSave(reject = false)
+        f.sendDuringSupersededSave(Delivery.Accepted)
+    }
+
+    @Test
+    fun retryDuringRefreshDoesNotHideTheNewWebDraft() = check { f ->
+        f.sendDuringSupersededSave(Delivery.RetryDuringRefresh)
     }
 
     @Test
     fun retryAfterASupersededAutosaveLeavesTheNewerDraftAlone() = check { f ->
-        f.sendDuringSupersededSave(reject = true)
+        f.sendDuringSupersededSave(Delivery.RetryAfterRefresh)
     }
 
     @Test

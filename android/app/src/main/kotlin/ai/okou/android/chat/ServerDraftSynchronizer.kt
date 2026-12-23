@@ -225,7 +225,7 @@ internal class ServerDraftSynchronizer(
         val service = connection.service
         val session = session(target.key)
         val reset = write == DraftSyncSession.Write.Reset
-        val pendingReset = if (reset) SavedDraftMarker(hasContent = false) else null
+        val started = SavedDraftMarker.nextOrder()
         val receipt =
             if (write is DraftSyncSession.Write.Patch) {
                 // A replacement connection may read this PATCH before this worker gets a
@@ -275,10 +275,12 @@ internal class ServerDraftSynchronizer(
             else journal.copy(drafts = journal.drafts + (target.key to updated))
         val marker =
             if (receipt?.refresh == true) {
-                // The server can return a different epoch without applying this write.
-                // Keep the optimistic reset behind any list read started during the request.
                 refresh = true
-                pendingReset
+                // A superseded signed write drops its base. Retire the old marker, but let
+                // a list read started during the write describe the next draft immediately.
+                if (reset || updated.sync == null)
+                    SavedDraftMarker(hasContent = false, order = started)
+                else null
             } else SavedDraftMarker(!reset && draft.hasContent)
         target.publishDraft(changed, marker)
         return true

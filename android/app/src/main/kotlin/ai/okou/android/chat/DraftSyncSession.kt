@@ -193,10 +193,11 @@ internal class DraftSyncSession {
         // A refresh in another epoch returns the remote baseline without applying our write.
         // Until the reread, no send or retry owns that unseen version.
         val superseded = confirmed.refresh && snapshot["epoch"] != sent.sync?.get("epoch")
+        if (superseded) submission = null
         val edited = current.revision != sent.revision
         return current.copy(
             sync = snapshot.takeUnless { superseded },
-            resetAfterSend = current.resetAfterSend && !sent.resetAfterSend,
+            resetAfterSend = current.resetAfterSend && !sent.resetAfterSend && !superseded,
             dirty = current.dirty && (edited || (sent.resetAfterSend && current.hasContent)),
         )
     }

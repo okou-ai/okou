@@ -489,7 +489,8 @@ rejected, access-lost, or process exit.
   If the save response is lost, check which draft is on the server before
   retrying or clearing it. If a late save response indicates that another
   device already sent the draft, preserve that device's next draft through
-  acceptance or retry.
+  acceptance or retry. While its contents reload, show the new draft as soon
+  as the chat list confirms it.
   If a newer refresh is pending, check it before clearing or saving.
   When sending a draft prepared by For You, a refresh of that draft still
   allows clearing it after acceptance or saving follow-up edits after
