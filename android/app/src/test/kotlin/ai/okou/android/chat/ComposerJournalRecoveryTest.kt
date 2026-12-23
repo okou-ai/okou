@@ -64,13 +64,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-class ComposerJournalRecoveryTest {
+internal abstract class ComposerJournalTestFixture {
     @get:Rule val temporary = TemporaryFolder()
-    private val target = ComposerTarget(threadId = CHAT_PERSONAL)
+    protected val target = ComposerTarget(threadId = CHAT_PERSONAL)
 
-    private class Fixture(val root: File, private val dispatcher: TestDispatcher) {
+    protected class Fixture(val root: File, private val dispatcher: TestDispatcher) {
         val api = ComposerApiFixture()
         val releaseSend = CountDownLatch(1)
         private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -149,7 +147,7 @@ class ComposerJournalRecoveryTest {
         fun posts() = api.requests.count { it.method == "POST" }
     }
 
-    private fun check(action: suspend TestScope.(Fixture) -> Unit) = runTest {
+    protected fun check(action: suspend TestScope.(Fixture) -> Unit) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         try {
@@ -164,13 +162,13 @@ class ComposerJournalRecoveryTest {
         }
     }
 
-    private suspend fun ChatComposerModel.awaitPersistence(
+    protected suspend fun ChatComposerModel.awaitPersistence(
         p: ComposerPersistence = ComposerPersistence.Durable,
     ) = uiState.first { it.persistence == p }
 
-    private suspend fun ChatComposerModel.awaitLoaded() = uiState.first { it.journal != null }
+    protected suspend fun ChatComposerModel.awaitLoaded() = uiState.first { it.journal != null }
 
-    private suspend fun ChatComposerModel.awaitSync(
+    protected suspend fun ChatComposerModel.awaitSync(
         sync: ComposerSync = ComposerSync.Saved,
         durable: Boolean = false,
         vararg dests: ComposerTarget = arrayOf(target),
@@ -179,13 +177,21 @@ class ComposerJournalRecoveryTest {
             (!durable || s.persistence == ComposerPersistence.Durable)
     }
 
-    private suspend fun ChatComposerModel.editDurable(text: String, dest: ComposerTarget = target) {
+    protected suspend fun ChatComposerModel.editDurable(
+        text: String,
+        dest: ComposerTarget = target,
+    ) {
         edit(dest, text)
         awaitPersistence()
     }
 
-    private fun ChatComposerModel.entry(dest: ComposerTarget = target) = uiState.value.entry(dest)
+    protected fun ChatComposerModel.entry(dest: ComposerTarget = target) = uiState.value.entry(dest)
+}
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+internal class ComposerJournalPersistenceTest : ComposerJournalTestFixture() {
     @Test
     fun offlineEditsCoalesceAndLifecycleFlushCommitsTheLatestDraft() = check { f ->
         val model = f.model(service = null)
@@ -383,7 +389,12 @@ class ComposerJournalRecoveryTest {
             if (backup.isDirectory) restore()
         }
     }
+}
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+internal class ComposerJournalRecoveryTest : ComposerJournalTestFixture() {
     private suspend fun pending(
         f: Fixture,
         dest: ComposerTarget = target,
@@ -407,9 +418,9 @@ class ComposerJournalRecoveryTest {
         return model
     }
 
-    private fun syncSnapshot(revision: Int) =
+    private fun syncSnapshot(revision: Int, epoch: Int = 1) =
         Json.parseToJsonElement(
-            """{"epoch":1,"revision":$revision,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
+            """{"epoch":$epoch,"revision":$revision,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
         )
 
     private fun Fixture.acceptSyncedDrafts(
@@ -461,8 +472,7 @@ class ComposerJournalRecoveryTest {
         assertEquals("Keep this follow-up", body.plainText())
     }
 
-    @Test
-    fun rejectedRetrySavesDeletionOfTheLastReferenceFromAnotherDevice() = check { f ->
+    private suspend fun rejectOriginal(f: Fixture): Pair<ChatComposerModel, String> {
         val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
         f.api.drafts[path] =
             JsonObject(plainDraftDocument("Original") + ("sync" to syncSnapshot(4)))
@@ -478,8 +488,28 @@ class ComposerJournalRecoveryTest {
             }
         val eventId = checkNotNull(rejected.entry(target).receipt).eventId
         assertFalse(checkNotNull(rejected.draft(target)).dirty)
+        return model to eventId
+    }
 
-        val sync = syncSnapshot(7)
+    @Test
+    fun acceptedRetryClearsTheOriginalSignedDraftOnce() = check { f ->
+        val (model, eventId) = rejectOriginal(f)
+        f.api.rejectSend = false
+        model.retryRejectedSend(CHAT_PERSONAL, eventId)
+        model.uiState.first {
+            it.entry(target).receipt?.disposition == TextDisposition.Accepted &&
+                it.draft(target)?.dirty == false
+        }
+        val reset = f.api.requests.single { it.method == "PUT" }.jsonBody()
+        assertEquals(syncSnapshot(4), reset["sync"])
+        assertEquals(JsonPrimitive(true), reset["sent"])
+        assertEquals(JsonNull, reset["draftUserMessage"])
+    }
+
+    private suspend fun rejectAndRefresh(f: Fixture): Pair<ChatComposerModel, String> {
+        val (model, eventId) = rejectOriginal(f)
+        val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+        val sync = syncSnapshot(7, epoch = 2)
         val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
         val mention = ComposerInlineMention(0, artifact.title.length, artifact)
         val remote = plainDraftDocument(artifact.title, mentions = listOf(mention))
@@ -488,7 +518,30 @@ class ComposerJournalRecoveryTest {
         val refreshed = model.uiState.first { it.draft(target)?.sync == sync }
         assertEquals(listOf(mention), refreshed.mentions(target))
         assertTrue(refreshed.canRetryRejectedSend(CHAT_PERSONAL, eventId))
+        return model to eventId
+    }
 
+    @Test
+    fun acceptedRetryLeavesTheNewDraftFromAnotherDeviceUntouched() = check { f ->
+        val (model, eventId) = rejectAndRefresh(f)
+        f.api.rejectSend = false
+        model.retryRejectedSend(CHAT_PERSONAL, eventId)
+        val state =
+            model.uiState.first {
+                it.entry(target).receipt?.disposition == TextDisposition.Accepted &&
+                    it.draft(target)?.dirty == false
+            }
+        assertEquals("Original", f.api.inputs.getValue(eventId)["prompt"]?.jsonPrimitive?.content)
+        assertEquals(
+            ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan"),
+            state.mentions(target).single().target,
+        )
+        assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
+    }
+
+    @Test
+    fun rejectedRetrySavesDeletionOfTheLastReferenceFromAnotherDevice() = check { f ->
+        val (model, eventId) = rejectAndRefresh(f)
         val retrying = CompletableDeferred<Unit>()
         f.api.beforeSendReturn = {
             retrying.complete(Unit)
@@ -505,9 +558,45 @@ class ComposerJournalRecoveryTest {
             }
         assertEquals(TextDisposition.Rejected, settled.entry(target).receipt?.disposition)
         val clear = f.api.requests.single { it.method == "PUT" }.jsonBody()
-        assertEquals(sync, clear["sync"])
+        assertEquals(syncSnapshot(7, epoch = 2), clear["sync"])
         assertEquals(JsonPrimitive(false), clear["sent"])
         assertEquals(JsonNull, clear["draftUserMessage"])
+    }
+
+    @Test
+    fun interruptedSendReopensTheSignedDraftWithoutUploadingAnEmptyEdit() = check { f ->
+        val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+        val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
+        val mention = ComposerInlineMention(0, artifact.title.length, artifact)
+        val remote = plainDraftDocument(artifact.title, mentions = listOf(mention))
+        f.api.drafts[path] = JsonObject(remote + ("sync" to syncSnapshot(4)))
+        f.acceptSyncedDrafts(path)
+        val sending = CompletableDeferred<Unit>()
+        f.api.beforeSendReturn = {
+            sending.complete(Unit)
+            check(f.releaseSend.await(15, TimeUnit.SECONDS))
+        }
+        val model = f.open()
+        model.awaitSync()
+        model.send(target)
+        sending.await()
+        model.awaitPersistence()
+
+        val read = CompletableDeferred<Unit>()
+        f.api.beforeDraftRead = { read.complete(Unit) }
+        model.open(target)
+        read.await()
+        val inFlight = model.awaitSync()
+        assertNotNull(inFlight.entry(target).pending)
+        assertFalse(checkNotNull(inFlight.draft(target)).hasContent)
+
+        f.reopen()
+        f.releaseSend.countDown()
+        val restored = f.open().awaitSync(durable = true)
+        assertEquals(listOf(mention), restored.mentions(target))
+        assertNull(restored.entry(target).pending)
+        assertEquals(1, f.posts())
+        assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
     }
 
     @Test

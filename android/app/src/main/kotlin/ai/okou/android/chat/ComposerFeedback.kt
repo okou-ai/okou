@@ -463,7 +463,8 @@ internal fun EditableComposerDraft.cleared(): EditableComposerDraft =
         mentions = emptyList(),
         feedbackBlocks = emptyList(),
         textGaps = emptyList(),
-        dirty = true,
+        // Only acceptance can clear a signed draft. A process restart drops pending sends.
+        dirty = sync == null || resetAfterSend,
         revision = revision + 1,
     )
 

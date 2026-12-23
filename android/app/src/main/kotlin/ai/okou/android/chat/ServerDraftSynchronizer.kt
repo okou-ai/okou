@@ -124,11 +124,18 @@ internal class ServerDraftSynchronizer(
                                 ),
                             )
                         }
-                        if (!local.dirty && local.revision == before.revision) {
+                        // A signed send leaves a clean, empty editor until delivery settles.
+                        val awaitingSend =
+                            if (target.threadId == null) state.value.firstInputPending
+                            else
+                                journal.entries[target.key]?.pending?.clearedDraftRevision ==
+                                    local.revision
+                        if (!local.dirty && local.revision == before.revision && !awaitingSend) {
                             val updated = local.refreshed(remote, sync)
                             if (updated != local) {
+                                val next = updated.copy(revision = local.revision + 1)
                                 replace(
-                                    journal.copy(drafts = journal.drafts + (target.key to updated)),
+                                    journal.copy(drafts = journal.drafts + (target.key to next)),
                                 )
                                 (local.attachments - updated.attachments.toSet()).forEach {
                                     discardAttachment(it.key)

@@ -357,8 +357,9 @@ rejected, access-lost, or process exit.
   `error` icon (`Not sent`), exposing a `48 × 48dp` `Retry this same message`
   target while safely replayable in memory. Resume syncing follow-up edits,
   including deletion of the last reference during a retry. For signed drafts,
-  the editor clearing automatically on Send must not erase the server draft
-  if the send fails.
+  clear the server draft only after acceptance. If the app exits before
+  confirmation, reopen the saved draft. Retrying a rejected message keeps
+  any draft edited or received from another device since rejection.
 - **Acceptance:** Remove spinner immediately and merge seamlessly when history
   syncs.
 

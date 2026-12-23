@@ -33,7 +33,7 @@ data class PendingText(
     @Transient val attachmentFiles: Map<String, File> = emptyMap(),
     val firstInput: PendingFirstInput? = null,
     val directionDispatchAtMillis: Long? = null,
-    // Retries keep the original clear so a later deletion counts as an edit.
+    // Only a send that cleared this editor can reset the signed server draft.
     @Transient val clearedDraftRevision: Long? = null,
 ) {
     internal val resolvedAttachments: List<ChatAttachmentReference> by

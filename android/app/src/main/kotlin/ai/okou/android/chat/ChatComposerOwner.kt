@@ -1815,8 +1815,12 @@ internal class ChatComposerOwner(
         val pending = checkNotNull(state.receiptMessages[eventId]?.rejectedSend)
         val target = ComposerTarget(threadId)
         val op = begin(connection, target.key) ?: return
+        // Retry the frozen message without clearing a draft edited or refreshed since rejection.
+        val retry =
+            if (pending.clearedDraftRevision == state.draft(target)?.revision) pending
+            else pending.copy(clearedDraftRevision = null)
         userInitiatedEventIds.add(pending.eventId)
-        put(target.key, state.entry(target).copy(pending = pending, receipt = null))
+        put(target.key, state.entry(target).copy(pending = retry, receipt = null))
         dispatch(op)
     }
 
@@ -2609,7 +2613,7 @@ internal class ChatComposerOwner(
         }
         val source = if (newChat) "new:" else destination
         val previous = journal.drafts[source]
-        if (!fork && previous?.sync != null) {
+        if (!fork && previous?.sync != null && pending.clearedDraftRevision != null) {
             val local = drafts.getValue(source)
             val sent =
                 disposition != TextDisposition.Rejected && disposition != TextDisposition.Revoked
