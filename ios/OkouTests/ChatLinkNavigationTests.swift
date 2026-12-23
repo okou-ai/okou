@@ -192,10 +192,7 @@ final class ChatLinkFixture: Sendable {
         case "/api/indicators":
           return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
         case "/api/chat-threads/\(Self.sourceID)/metadata":
-          return ChatHTTPResponse(
-            body:
-              "{\"id\":\"\(Self.sourceID)\",\"selectedModel\":null,\"modelSettings\":{},\"serviceTier\":null}"
-          )
+          return ChatHTTPResponse.threadMetadata(id: Self.sourceID)
         case "/api/chat-threads/\(Self.sourceID)/event-snapshot":
           return missingHistorySnapshot()
         case "/api/chat-threads/\(Self.sourceID)":

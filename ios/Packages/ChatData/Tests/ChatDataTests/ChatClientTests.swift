@@ -15,7 +15,7 @@ final class ChatClientTests: XCTestCase {
         throw URLError(.unsupportedURL)
       }
       seen.withLock { $0.append(request) }
-      return ChatHTTPResponse(body: "{}")
+      return ChatHTTPResponse(body: #"{"enabled":[]}"#)
     }
     var sessions = Set<String>()
     for channel in ClientDistribution.allCases {

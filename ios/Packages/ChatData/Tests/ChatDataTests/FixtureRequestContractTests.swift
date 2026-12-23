@@ -160,7 +160,7 @@ final class FixtureRequestContractTests: XCTestCase {
       onHandledRequest: { request in receipts.withLock { $0.append(chatRequestBody(request)) } },
       handler: { request in
         try requireChatEventTarget(request, threadID: owner)
-        return try ChatHTTPResponse(json: ["threadId": owner])
+        return try ChatHTTPResponse(status: 201, json: ["threadId": owner])
       })
     let path = "/api/chat/events"
     func body(for thread: String) throws -> Data {

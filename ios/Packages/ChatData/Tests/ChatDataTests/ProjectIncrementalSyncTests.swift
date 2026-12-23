@@ -88,7 +88,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
         reads.withLock { $0.append("events since \(cursor)") }
         let current = phase.withLock { $0 }
         if cursor == 2, current == 1 {
-          return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Try again"}}"#)
+          return ChatHTTPResponse(status: 409, errorCode: "CONFLICT", message: "Try again")
         }
         let events = [
           projectEvent(2, name: "Renamed"),
@@ -107,7 +107,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
     do {
       _ = try await first.projectList()
       XCTFail("A failed page must remain a failed read")
-    } catch let error as APIClientError { XCTAssertEqual(error.statusCode, 503) }
+    } catch let error as APIClientError { XCTAssertEqual(error.statusCode, 409) }
     phase.withLock { $0 = 2 }
     reads.withLock { $0.removeAll() }
     let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))

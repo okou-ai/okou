@@ -244,9 +244,13 @@ public final class ConnectorAccessHTTPFixture: Sendable {
     }
     if path == "/api/connector-catalog/slack/permissions" {
       return ChatHTTPResponse(
-        body:
-          "{\"permissions\":{\"connectorSlug\":\"slack\",\"label\":\"Slack\",\"permissions\":[{\"name\":\"read\",\"description\":\"Read messages\"},{\"name\":\"write\",\"description\":\"Send messages\"}],\"defaultPolicy\":{\"permissionDefault\":\"ask\",\"permissionOverrides\":null,\"unknownPolicy\":\"ask\"},\"categories\":null}}"
-      )
+        body: """
+          {"permissions":{"connectorSlug":"slack","label":"Slack","permissionCount":2,
+           "icon":{"url":"https://icons.example.invalid/slack.svg","invertInDarkMode":false},
+           "permissions":[{"name":"read","description":"Read messages"},{"name":"write","description":"Send messages"}],
+           "defaultPolicy":{"permissionDefault":"ask","permissionOverrides":{},"unknownPolicy":"ask"},
+           "categories":null}}
+          """)
     }
     return nil
   }

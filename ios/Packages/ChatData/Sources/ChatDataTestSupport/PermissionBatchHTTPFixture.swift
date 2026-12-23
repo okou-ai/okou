@@ -127,21 +127,23 @@ public final class PermissionBatchHTTPFixture: Sendable {
       return try state.withLock { value in
         value.requests.append(request)
         if request.httpMethod == "GET", path == threadPath + "/metadata" {
-          return Self.response([
-            "id": value.metadataThreadID,
-            "computerUseHostId": NSNull(), "cloudBrowserEnabled": false
-          ])
+          return ChatHTTPResponse.threadMetadata(id: value.metadataThreadID)
         }
         if let (slug, label) = metadata {
           if let status = value.metadataStatus[slug], status != 200 {
             return try ChatHTTPResponse.accessFailure(status, message: "Permission request failed")
           }
+          let permissions = items.filter { $0["connectorSlug"] == slug }.map {
+            ["name": $0["permission"]!, "description": "Use \($0["permission"]!)"]
+          }
           return Self.response([
             "permissions": [
               "connectorSlug": slug, "label": label,
-              "permissions": items.filter { $0["connectorSlug"] == slug }.map {
-                ["name": $0["permission"]!, "description": "Use \($0["permission"]!)"]
-              },
+              "icon": [
+                "url": "https://icons.example.invalid/\(slug).svg", "invertInDarkMode": false
+              ],
+              "permissionCount": permissions.count, "permissions": permissions,
+              "categories": NSNull(),
               "defaultPolicy": ["permissionDefault": "ask", "unknownPolicy": "ask"]
             ]
           ])

@@ -190,15 +190,17 @@ private struct ArtifactReadFixture {
     }
     owner.addTeardownBlock { await server.stop() }
     let origin = try await server.start()
-    let references: Set<String> = [
-      "image00001.png", "image00002.png", "image00002"
+    let targets = [
+      "image00001.png": "87000000-0000-4000-8000-000000000001",
+      "image00002.png": "87000000-0000-4000-8000-000000000002",
+      "image00002": "87000000-0000-4000-8000-000000000002"
     ]
     let http = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       if request.url?.path == "/api/artifacts/by-url",
         let link = request.url.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) })?
           .queryItems?.first(where: { $0.name == "url" })?.value,
-        references.contains(where: { link == "/artifacts/" + $0 })
+        targets.keys.contains(where: { link == "/artifacts/" + $0 })
       {
         let status = state.value.withLock { $0.detailStatus }
         await beforeDetail(link)
@@ -207,17 +209,20 @@ private struct ArtifactReadFixture {
         }
         return ChatHTTPResponse(
           body: """
-            {"filename":"\(name)","contentType":"\(contentType)","size":100,"preview":{"kind":"\(ChatArtifact(source: .reference("id", fragment: ""), filename: name, contentType: contentType).kind.rawValue)"}}
+            {"url":"\(link)","filename":"\(name)","contentType":"\(contentType)","size":\(bytes.count),
+             "preview":{"kind":"image","imageUrl":"\(origin)/image"}}
             """)
       }
-      guard let id = request.url?.lastPathComponent, references.contains(id),
+      guard let id = request.url?.lastPathComponent, let target = targets[id],
         request.url?.path == "/api/artifact-references/\(id)"
       else { throw URLError(.unsupportedURL) }
       state.value.withLock { $0.references.append(id) }
       await beforeResolve(request)
       return ChatHTTPResponse(
         body: """
-          {"url":"\(origin)/image","downloadUrl":"\(origin)/image","filename":"\(name)","contentType":"\(contentType)"}
+          {"url":"\(origin)/image","downloadUrl":"\(origin)/image","filename":"\(name)",
+           "contentType":"\(contentType)","expiresAt":"2030-10-21T00:00:00Z",
+           "target":{"kind":"file","id":"\(target)"}}
           """)
     }
     let commands = ChatCommands(client: http.client, sync: ChatSync(client: http.client))

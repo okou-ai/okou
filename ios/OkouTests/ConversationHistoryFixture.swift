@@ -139,10 +139,7 @@ final class ConversationHistoryFixture: Sendable {
       return ChatHTTPResponse(
         body: #"{"connections":[],"nextCursor":null,"defaultConnection":null}"#)
     case path + "/metadata":
-      return ChatHTTPResponse(
-        body:
-          "{\"id\":\"\(Self.threadID)\",\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
-      )
+      return ChatHTTPResponse.threadMetadata(id: Self.threadID)
     default: return nil
     }
   }

@@ -146,9 +146,8 @@ private final class ForkFixture: Sendable {
             $0.creations.append(data)
             $0.threadID = input.clientThreadId
           }
-          return ChatHTTPResponse(
-            status: 201,
-            body: "{\"id\":\"\(input.clientThreadId)\",\"createdAt\":\"2026-10-20T10:00:00Z\"}")
+          return try ChatHTTPResponse.createdThread(
+            id: input.clientThreadId, createdAt: "2026-10-20T10:00:00Z")
         case ("GET", "/api/chat-threads/\(createdThreadID)") where !createdThreadID.isEmpty:
           return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
         case ("GET", "/api/chat-threads/\(createdThreadID)/event-snapshot")
@@ -158,10 +157,7 @@ private final class ForkFixture: Sendable {
         where !createdThreadID.isEmpty:
           return try chatEventRowsResponse(request, threadID: createdThreadID, rows: [])
         case ("GET", "/api/chat-threads/\(createdThreadID)/metadata") where !createdThreadID.isEmpty:
-          return ChatHTTPResponse(
-            body:
-              "{\"id\":\"\(writes.value.withLock { $0.threadID })\",\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
-          )
+          return ChatHTTPResponse.threadMetadata(id: writes.value.withLock { $0.threadID })
         default: throw URLError(.unsupportedURL)
         }
       })

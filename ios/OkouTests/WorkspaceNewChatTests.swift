@@ -45,15 +45,18 @@ final class WorkspaceNewChatTests: XCTestCase {
     for committed in [true, false] {
       let directory = CacheTestDirectory(owner: self)
       let fixture = AttachmentFlowFixture(failSend: true, acceptBeforeFailure: committed)
-      let store = fixture.http.workspace(draftsIn: directory)
-      await store.prepareWorkspaceComposer()
-      store.newChatDraft = "One first input"
-      await store.sendNewChat()
-      let attempt = try XCTUnwrap(store.shell.firstInput)
-      XCTAssertNil(store.selectedThreadID)
-      XCTAssertEqual(store.newChatDraft, "One first input")
-      await store.sendNewChat()
-      await store.close().value
+      let attempt: WorkspaceStore.FirstInputAttempt
+      do {
+        let store = fixture.http.workspace(draftsIn: directory)
+        defer { await store.close().value }
+        await store.prepareWorkspaceComposer()
+        store.newChatDraft = "One first input"
+        await store.sendNewChat()
+        attempt = try XCTUnwrap(store.shell.firstInput)
+        XCTAssertNil(store.selectedThreadID)
+        XCTAssertEqual(store.newChatDraft, "One first input")
+        await store.sendNewChat()
+      }
 
       let restored = fixture.http.workspace(draftsIn: directory)
       defer { await restored.close().value }
@@ -88,11 +91,11 @@ final class WorkspaceNewChatTests: XCTestCase {
       if request.url?.path == "/api/v2/models" { return userModelsResponse() }
       if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
         posts.withLock { $0 += 1 }
-        return ChatHTTPResponse(status: 409, body: #"{"error":{"message":"Conflict"}}"#)
+        return ChatHTTPResponse(status: 409, errorCode: "CONFLICT", message: "Conflict")
       }
       guard request.httpMethod == "GET", request.url?.path.hasSuffix("/status") == true
       else { throw URLError(.unsupportedURL) }
-      return ChatHTTPResponse(status: 404, body: #"{"error":{"message":"Not found"}}"#)
+      return ChatHTTPResponse(status: 404, errorCode: "NOT_FOUND", message: "Not found")
     }
     let store = fixture.workspace()
     defer { await store.close().value }
@@ -115,11 +118,13 @@ final class WorkspaceNewChatTests: XCTestCase {
         if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
           posts.withLock { $0 += 1 }
           return ChatHTTPResponse(
-            status: rejected ? 400 : 503, body: #"{"error":{"message":"Unavailable"}}"#)
+            status: rejected ? 400 : 503,
+            errorCode: rejected ? "BAD_REQUEST" : "EVENT_DELIVERY_UNAVAILABLE",
+            message: "Unavailable")
         }
         guard request.httpMethod == "GET", request.url?.path.hasSuffix("/status") == true
         else { throw URLError(.unsupportedURL) }
-        return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Unavailable"}}"#)
+        throw URLError(.cannotConnectToHost)
       }
       let store = fixture.workspace()
       defer { await store.close().value }

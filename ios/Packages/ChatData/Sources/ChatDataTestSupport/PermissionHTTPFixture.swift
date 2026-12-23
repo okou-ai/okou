@@ -121,10 +121,7 @@ public final class PermissionHTTPFixture: Sendable {
         if let followup { return followup }
         if let history { return history }
         if request.httpMethod == "GET", path == threadPath + "/metadata" {
-          return ChatHTTPResponse(
-            body: """
-              {"id":"\(value.metadataThreadID)","computerUseHostId":null,"cloudBrowserEnabled":false}
-              """)
+          return ChatHTTPResponse.threadMetadata(id: value.metadataThreadID)
         }
         if permissionRead {
           if path == "/api/connector-permissions" {
@@ -140,7 +137,10 @@ public final class PermissionHTTPFixture: Sendable {
           }
           return ChatHTTPResponse(
             body: """
-              {"permissions":{"connectorSlug":"gmail","label":"Gmail","permissions":[{"name":"\(value.permission)","description":"Send email from your account"}],"defaultPolicy":{"permissionDefault":"\(value.defaultPolicy)","unknownPolicy":"ask"}}}
+              {"permissions":{"connectorSlug":"gmail","label":"Gmail","permissionCount":1,
+               "icon":{"url":"https://icons.example.invalid/gmail.svg","invertInDarkMode":false},
+               "permissions":[{"name":"\(value.permission)","description":"Send email from your account"}],
+               "categories":null,"defaultPolicy":{"permissionDefault":"\(value.defaultPolicy)","unknownPolicy":"ask"}}}
               """)
         }
         if let grant { return try Self.apply(grant, to: &value) }

@@ -42,14 +42,14 @@ final class ChatConnectorInputTests: XCTestCase {
   }
 
   func testCustomReconnectSendsOnlyEditedFieldsAndPreservesVariableSpaces() async throws {
+    let fields = """
+      [{"key":"saved","label":"Saved key","kind":"secret","required":true},
+       {"key":"name","label":"Name","kind":"variable","required":true},
+       {"key":"blank","label":"Optional","kind":"secret","required":false}]
+      """
     let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/custom-connectors/\(FixtureData.customID)" where request.httpMethod == "GET":
-        let fields = """
-          [{"key":"saved","label":"Saved key","kind":"secret","required":true},
-           {"key":"name","label":"Name","kind":"variable","required":true},
-           {"key":"blank","label":"Optional","kind":"secret","required":false}]
-          """
         return ChatHTTPResponse(
           body: FixtureData.custom(mode: "manual", fieldsJSON: fields))
       case "/api/connector-accounts/\(FixtureData.accountID)" where request.httpMethod == "GET":
@@ -65,7 +65,9 @@ final class ChatConnectorInputTests: XCTestCase {
             "account": ["intent": "reconnect", "connectionId": FixtureData.accountID],
             "values": [["key": "name", "kind": "variable", "value": "Desk One"]]
           ])
-        return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
+        return ChatHTTPResponse(
+          body: FixtureData.custom(
+            mode: "manual", fieldsJSON: fields, connectionID: FixtureData.accountID))
       default: return try XCTUnwrap(FixtureData.response(request))
       }
     }
