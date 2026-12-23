@@ -176,30 +176,28 @@ test("message-port-033 Unread and read-cursor updates leave the transcript alone
       unreadAt: unread ? { [flagged.id]: flagged.updatedAt } : {},
     });
   });
-  let secondAvailable = false;
-  const firstCatchUp = context.mocks.deferred<void>();
+  const batches: string[][] = [];
+  const startup = context.mocks.deferred<void>();
   context.mocks.api(chatThreadEventsContract.catchUp, ({ body, respond }) => {
-    const events = Object.fromEntries(
-      body.map(([id, after]) => {
-        if (id === notes.id && !firstCatchUp.settled()) {
-          firstCatchUp.resolve();
-        }
-        return [
-          id,
-          secondAvailable && id === notes.id
-            ? rows.filter((row) => {
-                return row.seqId > after;
-              })
-            : [],
-        ];
-      }),
+    batches.push(
+      body
+        .map(([id]) => {
+          return id;
+        })
+        .sort(),
     );
-    return respond(200, { events, notFoundThreads: [] });
+    if (!startup.settled()) {
+      startup.resolve();
+    }
+    return respond(200, {
+      events: Object.fromEntries(
+        body.map(([id]) => {
+          return [id, []];
+        }),
+      ),
+      notFoundThreads: [],
+    });
   });
-  let elapsed = 5000;
-  mockMonotonicNow(() => {
-    return elapsed;
-  }, context.signal);
   await setupPage({
     ...ws.pageOptions,
     context,
@@ -220,19 +218,16 @@ test("message-port-033 Unread and read-cursor updates leave the transcript alone
   await waitFor(() => {
     return expect(permit).toHaveAccessibleName("Permit review");
   });
-  expect(firstCatchUp.settled()).toBeFalsy();
+  await startup.promise;
   const topic = "chatThreadMessageCreated:" + notes.id;
-  context.mocks.ably.trigger(topic, { threadId: notes.id });
-  await firstCatchUp.promise;
   expect(screen.queryByText("Inspector signed")).toBeNull();
-  elapsed += 2000;
-  secondAvailable = true;
   ws.setChatEventRows(rows);
   context.mocks.ably.trigger(topic, { threadId: notes.id });
   await expect(
     screen.findByText("Inspector signed"),
   ).resolves.toBeInTheDocument();
   expect(screen.getByText("Train arrived")).toBeInTheDocument();
+  expect(batches).toStrictEqual([[notes.id, flagged.id].sort()]);
 });
 
 test("read-cursor bursts share the indicator refresh throttle and clear unread immediately", async () => {

@@ -223,8 +223,25 @@ def _invalidate_network_admission(flow: http.HTTPFlow) -> None:
         invalidate_cached_firewall_headers(retained.cache_key, retained.cache_entry_identity)
 
 
-def handle_response_auth_failure(flow: http.HTTPFlow) -> None:
-    """Apply response rejection policy to the credentials consumed by this flow."""
+def _is_antigravity_request(flow: http.HTTPFlow) -> bool:
+    return (
+        flow_metadata.cli_agent_type(flow.metadata) == "antigravity"
+        and flow_metadata.firewall_name(flow.metadata) == "model-provider:antigravity"
+    )
+
+
+def is_antigravity_inference(flow: http.HTTPFlow) -> bool:
+    meta = flow.metadata
+    return (
+        _is_antigravity_request(flow)
+        and flow_metadata.firewall_base(meta) == "https://daily-cloudcode-pa.googleapis.com"
+        and flow_metadata.firewall_rule_match(meta)
+        in ("POST /v1internal:generateContent", "POST /v1internal:streamGenerateContent")
+    )
+
+
+def handle_response_auth_failure(flow: http.HTTPFlow, *, at_headers: bool) -> bool:
+    """Invalidate rejected credentials and decide if the 401 must stay hidden from AGY."""
     # Invalidate firewall header cache on 401 so next request gets fresh headers.
     # Also request a force-refresh so the next /firewall/auth fetch refreshes
     # the access token regardless of DB tokenExpiresAt — the provider just told
@@ -243,7 +260,16 @@ def handle_response_auth_failure(flow: http.HTTPFlow) -> None:
         if isinstance(cache_key, FirewallAuthCacheKey) and isinstance(
             cache_entry_identity, FirewallAuthCacheEntryIdentity
         ):
-            invalidate_cached_firewall_headers(cache_key, cache_entry_identity)
+            retry = invalidate_cached_firewall_headers(
+                cache_key,
+                cache_entry_identity,
+                allow_client_retry=at_headers and _is_antigravity_request(flow),
+            )
+            if retry:
+                flow.metadata[metadata_keys.FIREWALL_ORIGINAL_STATUS] = flow.response.status_code
+                flow.metadata[metadata_keys.FIREWALL_ERROR] = "antigravity_oauth_retry"
+                return True
+    return False
 
 
 def release_network_admission_from_flow(flow: http.HTTPFlow) -> None:
@@ -1414,6 +1440,11 @@ def _set_firewall_auth_resolution_failure(
         reconnect_diagnostic = _personal_provider_reconnect_diagnostic(
             exc, flow_metadata.firewall_name(flow.metadata)
         )
+        status = exc.status
+        if reconnect_diagnostic is not None and is_antigravity_inference(flow):
+            # AGY retries 502. A confirmed reconnect cannot succeed on another attempt.
+            flow.metadata[metadata_keys.FIREWALL_ORIGINAL_STATUS] = status
+            status = 424
         log_proxy_entry(
             context.proxy_log_path,
             "info" if reconnect_diagnostic is not None else "error",
@@ -1424,7 +1455,7 @@ def _set_firewall_auth_resolution_failure(
         )
         _set_matched_firewall_failure_response(
             flow,
-            status=exc.status,
+            status=status,
             action=(
                 "BLOCK"
                 if _HTTP_STATUS_CLIENT_ERROR_MIN <= exc.status < _HTTP_STATUS_SERVER_ERROR_MIN

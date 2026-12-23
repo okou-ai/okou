@@ -292,6 +292,10 @@ class BuiltInToolsSettings(
         imagePlanRead.refresh()
     }
 
+    internal fun invalidateImagePreference() {
+        imagePreferenceRead.refresh()
+    }
+
     private fun cancelReads() {
         catalogRead.cancel()
         toolPreferencesRead.cancel()

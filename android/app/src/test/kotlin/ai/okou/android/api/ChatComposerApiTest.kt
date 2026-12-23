@@ -136,10 +136,13 @@ class ChatComposerApiTest {
                     )
                     .jsonObject
             val body =
-                JsonObject(
-                    ai.okou.android.chat.plainDraftDocument("hello") +
-                        mapOf("sync" to sync, "sent" to JsonPrimitive(false)),
-                )
+                Json.parseToJsonElement(
+                        """{"draftUserMessage":{"version":1,"parts":[
+                    {"type":"text","text":"hello"},
+                    {"type":"workspace_file","workspaceId":"$CHAT_PROJECT","path":"docs","entryKind":"directory"}
+                ]},"draftAttachments":null,"sync":$sync,"sent":false}""",
+                    )
+                    .jsonObject
             val writes = CopyOnWriteArrayList<JsonObject>()
             fixture.chats.commandResponse = { request ->
                 writes += Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject

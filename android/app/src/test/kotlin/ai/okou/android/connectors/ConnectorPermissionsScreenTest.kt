@@ -83,6 +83,49 @@ class ConnectorPermissionsScreenTest {
             absent("Apply")
         }
 
+    @Test fun discardKeepsTheEditedPolicyAndApplyVisibleDuringPop() = assertDiscardExit(1f)
+
+    @Test fun discardAtZeroMotionReturnsDirectlyToDetails() = assertDiscardExit(0f)
+
+    private fun assertDiscardExit(animationScale: Float) =
+        withEditor(categorized = false, animationScale = animationScale) { fixture, model ->
+            val choice = "Allow for 1 hour"
+            awaitClick(CAL_READ)
+            click(choice)
+            compose.onNode(hasText(CAL_READ) and hasText(choice)).assertIsDisplayed()
+            text("Apply").assertIsEnabled()
+            val page = compose.onNodeWithTag("connector-permissions-screen", useUnmergedTree = true)
+            val initial = page.bounds()
+            click("Cancel")
+            compose.waitText("Discard unsaved changes?")
+
+            compose.runWithManualClock {
+                click("Discard")
+                compose.mainClock.advanceTimeBy(80)
+                assertTrue(model.uiState.value.permissionDraft.edits.isEmpty())
+                absent("Apply")
+                if (animationScale == 0f) {
+                    page.assertDoesNotExist()
+                } else {
+                    val left = page.bounds().left
+                    assertTrue(left > initial.left && left < initial.right)
+                    compose.onNodeWithText(choice, useUnmergedTree = true).assertExists()
+                    compose
+                        .onNode(
+                            hasClickAction() and hasAnyDescendant(hasText("Apply")),
+                            useUnmergedTree = true,
+                        )
+                        .assertIsEnabled()
+                }
+            }
+
+            text("Permissions").performScrollTo().performClick()
+            compose.waitText("Apply")
+            text("Apply").assertIsNotEnabled()
+            compose.onNode(hasText(CAL_READ) and hasText("Ask each time")).assertIsDisplayed()
+            assertTrue(fixture.firewallWrites.isEmpty())
+        }
+
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h450dp-night")
     fun shortDarkWindowAtLargeTypeKeepsSearchAndOverflowReachable() =

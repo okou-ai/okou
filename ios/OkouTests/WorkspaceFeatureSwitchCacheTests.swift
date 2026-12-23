@@ -8,30 +8,6 @@ import XCTest
 
 @MainActor
 final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
-  func testComposerComputersRequiresItsOwnSwitchAndFollowsWorkspaceRefreshes() async throws {
-    let enabled = Mutex(false)
-    let fixture = ChatHTTPFixture.api { request in
-      guard request.httpMethod == "GET", request.url?.path == "/api/feature-switches/enabled" else {
-        return try ModelHTTPFixtures.response(request)
-      }
-      // The API still sends the original Computers marker to older iOS builds.
-      return ChatHTTPResponse(
-        body: enabled.withLock { $0 }
-          ? #"{"enabled":["computers","iosComposerComputers"]}"# : #"{"enabled":["computers"]}"#)
-    }
-    let workspace = fixture.workspace()
-    defer { await workspace.close().value }
-    let selection = workspace.newModelSelection
-    let resources = workspace.settingsResources
-    XCTAssertFalse(selection.presentation.canOpenComputersFromComposer)
-    for allowed in [false, true, false] {
-      enabled.withLock { $0 = allowed }
-      await workspace.modelStore.refresh()
-      _ = try await resources.store.get(resources.featureSwitches).value
-      XCTAssertEqual(selection.presentation.canOpenComputersFromComposer, allowed)
-    }
-  }
-
   func testRelaunchUsesScopedSwitchesWhileRefreshingThenReplacesTheWholeSnapshot() async throws {
     let directory = CacheTestDirectory(owner: self)
     let reads = Mutex(0)

@@ -17,7 +17,6 @@ import android.content.res.Configuration
 import android.graphics.Rect
 import android.text.format.Formatter
 import android.view.KeyEvent
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -211,12 +210,6 @@ class NativeUpdateTest {
             fun exists(label: Int) = assertNotNull(text(app.getString(label)))
             val settingsSelector = app.pkgSelector().scrollable(true)
             val updateTitle = app.pkgText(UiR.string.updates_title)
-            fun canScroll(container: UiObject2, direction: Direction): Boolean {
-                val actionId =
-                    if (direction == Direction.DOWN) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-                    else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-                return container.accessibilityNodeInfo.actionList.any { it.id == actionId }
-            }
             fun readSettingsUpdateRow(label: BySelector? = null): SettingsRowSnapshot? =
                 try {
                     check(automation.clearCache())
@@ -267,6 +260,7 @@ class NativeUpdateTest {
                     "Expected scrollable Settings container before revealing $label"
                 }
                 if (ready.apply(device) != null) return settleMeasurement()
+                val scroll = SettingsScroll(device)
                 var searchDirection = Direction.DOWN
                 var lastBounds: Rect? = null
                 var lastViewport: Rect? = null
@@ -302,8 +296,8 @@ class NativeUpdateTest {
                         val settings = device.findObject(settingsSelector)
                         if (settings != null) {
                             if (current == null) lastViewport = settings.visibleBounds
-                            lastCanScrollForward = canScroll(settings, Direction.DOWN)
-                            lastCanScrollBackward = canScroll(settings, Direction.UP)
+                            lastCanScrollForward = settings.canScroll(Direction.DOWN)
+                            lastCanScrollBackward = settings.canScroll(Direction.UP)
                             val direction =
                                 if (nudge != null) {
                                     nudge.takeIf {
@@ -325,8 +319,12 @@ class NativeUpdateTest {
                                     }
                                 }
                             if (direction != null) {
-                                settings.scroll(direction, if (nudge != null) 0.4f else 0.75f)
-                                scrolled = true
+                                scrolled =
+                                    scroll.swipe(
+                                        settings,
+                                        direction,
+                                        if (nudge != null) 0.4f else 0.75f,
+                                    )
                             }
                         }
                     } catch (_: StaleObjectException) {

@@ -25,12 +25,12 @@ final class WorkspaceStore {
   private let lifecycleTasks: LifecycleTasks
   private lazy var conversations = WorkspaceConversations(
     sync: sync, limit: conversationLimit, lifecycleTasks: lifecycleTasks, markdown: messageMarkdown,
-    sleep: historyWarmingSleep, threads: { [weak self] in self?.list.threads ?? [] },
+    threads: { [weak self] in self?.list.threads ?? [] },
     isProtected: { [weak self] in self?.selectedThreadID == $0 || self?.chatLinkThreadID == $0 },
     canWarm: { [weak self] in
       guard let self else { return false }
       return !closed && !needsUpgrade && !refreshSuspended
-    }, generation: { [weak self] in self?.refreshGeneration },
+    },
     didFail: { [weak self] in self?.handle($0) })
   private lazy var navigation = WorkspaceChatActions(
     workspace: self, client: client, sync: sync, commands: commands, lifecycleTasks: lifecycleTasks,
@@ -52,7 +52,6 @@ final class WorkspaceStore {
   /// The account's answer about sharing with AI services, kept in the session graph. Tests and
   /// previews have none and share freely.
   let aiDataSharingConsent: AIDataSharingConsent?
-  private let historyWarmingSleep: @Sendable (Duration) async throws -> Void
   private let didRefreshReadState: @MainActor () -> Void
   // Change detection for synchronization, not presentation.
   private var notificationReadState: [String: WorkspaceNotificationReadState]?
@@ -173,8 +172,6 @@ final class WorkspaceStore {
     })
   private var realtime: RealtimeService? { synchronization.realtime }
 
-  private var refreshGeneration: UUID { synchronization.refreshGeneration }
-
   private var refreshSuspended: Bool { synchronization.refreshSuspended }
 
   private var creationTask: Task<ChatThread?, Never>?
@@ -195,9 +192,6 @@ final class WorkspaceStore {
     measurementScope: ChatCacheScope? = nil,
     voiceCapture: (@MainActor (ChatDraftTarget) -> any VoiceAudioCapture)? = nil,
     readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
-      try await Task.sleep(for: $0)
-    },
-    historyWarmingSleep: @escaping @Sendable (Duration) async throws -> Void = {
       try await Task.sleep(for: $0)
     },
     modelBootstrap: WorkspaceReadBootstrap? = nil,
@@ -233,7 +227,6 @@ final class WorkspaceStore {
     self.readRetrySleep = readRetrySleep
     let graph = resources.store
     aiDataSharingConsent = aiDataSharing.map { AIDataSharingConsent(storage: $0, graph: graph) }
-    self.historyWarmingSleep = historyWarmingSleep
     self.didRefreshReadState = didRefreshReadState
     self.draftStorage = draftStorage
     self.projectDisclosure = projectDisclosure

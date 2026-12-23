@@ -225,12 +225,6 @@ final class ChatModelSelectionStore {
     let allowsSending: Bool
 
     var configuration: ChatModelConfiguration? { snapshot.configuration }
-    var canMentionComputers: Bool {
-      !isClosed && snapshot.switches?.isEnabled("iosComputerMentions") == true
-    }
-    var canOpenComputersFromComposer: Bool {
-      !isClosed && snapshot.switches?.isEnabled("iosComposerComputers") == true
-    }
     var isBusy: Bool { isMutating || isRefreshing }
     /// The model part of `ChatModelSelectionStore.canSend`; connector settings also gate sending.
     var canSend: Bool { !isRefreshing && allowsSending }
