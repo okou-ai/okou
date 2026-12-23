@@ -49,6 +49,22 @@ conversation links, Markdown table headers, integration/automation names in
 detail sections, the account name being disconnected, and plain preview failure
 titles.
 
+### Inline references
+
+In [composer text](../features/composer.md#at-sign-mention-suggestions) and
+[user messages](../features/conversation.md#structured-feedback-and-inline-references),
+keep the localized type and name on the surrounding baseline in Medium weight.
+Use the surrounding role throughout the sentence, normally `bodyLarge`
+(`16/24sp`), including in comments on quotes. Preserve smaller roles in compact
+previews. Center a decorative outlined symbol at 1.125 times the actual scaled
+local font size (`18dp` at default `16sp`) within the existing line. Separate
+type and name with a subtle vertical rule. Neither decoration increases line
+height or has an accessibility stop.
+
+Move short references to a fresh line together when possible. Keep the type
+with the start of a longer name and let the full name or path wrap. Announce
+type and name once. Keep copy, selection and Find free of decorative marks.
+
 ### Registered typography exceptions
 
 | Surface                                                                                                          | Override and rationale                                                                                                                                   |
@@ -144,7 +160,7 @@ control not listed here uses its Material 3 default role mapping.
 | [Segmented list rows](components.md#list-rows-and-segmented-lists)                                                  | Resting and disabled `SegmentedListItem` rows and loading skeletons use `SurfaceContainerLow` on `Background`; selected rows use `SecondaryContainer` / `OnSecondaryContainer`.                                                                                                     |
 | [Selected single-choice rows in adaptive panels](components.md#switches-and-single-choices)                         | Full-row `SecondaryContainer` and enabled `OnSecondaryContainer` for check/radio rows in Settings, Workspaces, Models, [Sharing](../features/sharing.md), and [Connectors](../features/connectors.md#authorization). Disabled selected rows keep the container with `38%` `OnSurface`. |
 | Other selected and current rows                                                                                     | Current two-pane chat row and selected composer candidates use `SecondaryContainer` / `OnSecondaryContainer` (`8%` `OnSecondaryContainer` hover layer when enabled).                                                                                                                 |
-| [Inline composer mentions](../features/composer.md#at-sign-mention-suggestions)                                     | `SecondaryContainer` highlight with `OnSecondaryContainer` Medium-weight text span.                                                                                                                                                                                                  |
+| [Inline references](#inline-references) | Use `SecondaryContainer` with `OnSecondaryContainer` in editors. Use `Surface` with `OnSurface` in user bubbles, including on a highlighted paragraph. Tint the symbol like the text and use `OutlineVariant` for the separator. |
 | [Options preview template variables](../features/conversation-cards.md#options-preview-and-confirmation)            | `TertiaryContainer` highlight with `OnTertiaryContainer` Medium-weight text span on `SurfaceContainerLow`.                                                                                                                                                                           |
 | [Confirmed Options selection](../features/conversation-cards.md#options-preview-and-confirmation)                   | A decorative `16dp` `Primary` check distinguishes the submitted choice from the preview. Its label stays `bodyMedium` in `OnSurfaceVariant`.                                                                                                                                         |
 | [Selected conversation share messages](../features/sharing.md#conversation-sharing)                                 | Selected message row uses `SecondaryContainer` and `OnSecondaryContainer`.                                                                                                                                                                                                           |

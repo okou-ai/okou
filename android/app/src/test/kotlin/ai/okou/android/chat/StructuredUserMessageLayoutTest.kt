@@ -167,7 +167,10 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
             "Ship checklist",
             compose.activity.getString(R.string.voice_short),
         )
-        assertLiteralTexts("Check $urlTitle with Android", "Follow up on Triage")
+        assertLiteralTexts(
+            "Check Artifact $urlTitle with Project Android",
+            "Follow up on Chat Triage",
+        )
     }
 
     @Test
@@ -203,7 +206,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
             rtl = true,
         )
 
-        assertDisplayedTexts("Quoted 2 parts of your reply", "One", "Two", "See Spec")
+        assertDisplayedTexts("Quoted 2 parts of your reply", "One", "Two", "See Artifact Spec")
     }
 
     @Test
@@ -255,6 +258,33 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun shortReferencePreservesTheBodyLineAndPartialCopyKeepsLiteralText() {
+        setMessage(
+            textPart("Weekly"),
+            feedbackPart("Excerpt", noteParts = artifactPart("Weekly")),
+            textPart("Literal \u2060 "),
+            """{"type":"project","projectId":"$projectId","nameSnapshot":"周报"}""",
+        )
+        val prose = rawText("Weekly").textLayoutResult()
+        val note = rawText("Artifact Weekly").textLayoutResult()
+        val excerpt = rawText("Excerpt").textLayoutResult()
+        assertEquals(14.sp, excerpt.layoutInput.style.fontSize)
+        assertEquals(16.sp, note.layoutInput.style.fontSize)
+        assertEquals(24.sp, note.layoutInput.style.lineHeight)
+        assertEquals(1, note.lineCount)
+        assertEquals(prose.size.height, note.size.height)
+        assertEquals(prose.firstBaseline, note.firstBaseline)
+        val displayed = rawText("Literal \u2060 Project 周报").textLayoutResult().layoutInput.text
+        assertEquals("Literal \u2060 周报", displayed.withoutReferenceDecorations())
+        assertEquals(
+            "周报",
+            displayed
+                .subSequence(displayed.text.indexOf("Project") + 1, displayed.length)
+                .withoutReferenceDecorations(),
+        )
+    }
+
+    @Test
     fun bodyAndFeedbackArtifactTitlesRenderLiterallyWithoutNavigation() {
         val title = "https://example.test/report"
         val noteTitle = "**Report** [final](https://example.test/final)"
@@ -263,7 +293,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
             feedbackPart("Quoted passage", noteParts = artifactPart(noteTitle)),
         )
 
-        assertLiteralTexts(title, "Quoted passage", noteTitle)
+        assertLiteralTexts("Artifact $title", "Quoted passage", "Artifact $noteTitle")
     }
 
     @Test

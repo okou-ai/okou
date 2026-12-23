@@ -93,6 +93,19 @@ internal class ComposerMentionDocumentTest {
     }
 
     @Test
+    fun sameTitleReplacementSendsOnlyTheLatestBindingAndKeepsTypedLookalikesPlain() {
+        val text = "@Topic @Topic"
+        val replacement = chat.copy(threadId = CHAT_EVENT)
+        val updated = listOf(mentions.single().copy(target = replacement))
+        val parts = composerMessageParts(text, updated)
+        assertEquals(listOf(replacement.messagePart(), textDraftPart(" @Topic")), parts)
+        val saved = checkNotNull(plainDraftDocument(text, mentions = updated).editableContent())
+        assertEquals(updated, saved.mentions)
+        assertEquals(text, saved.text)
+        assertEquals(parts, inlineTextAndMentionParts(text, saved.mentions, trimEdges = false))
+    }
+
+    @Test
     fun duplicateInsertionAtTheLeftBoundaryMovesTheMention() {
         val (state, remaining) = transform("@Topic", TextRange(0), 0, 0, "@", 1)
         assertEquals("@@Topic", state.text.toString())

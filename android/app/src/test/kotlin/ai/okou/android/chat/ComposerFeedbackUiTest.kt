@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.ActivityFileFixture
 import ai.okou.android.CHAT_EVENT
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouColorPalette
@@ -16,6 +17,7 @@ import ai.okou.android.focus
 import ai.okou.android.resolvePalette
 import ai.okou.android.setOkouContent
 import ai.okou.android.testInputModeManager
+import ai.okou.android.textLayoutResult
 import ai.okou.android.waitMainIdle
 import android.content.ClipData
 import android.content.ComponentName
@@ -55,12 +57,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -479,6 +484,47 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             compose.waitForIdle()
             tag("composer_feedback_blocks").assertDoesNotExist()
             tag("message_input").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun gapAndNoteUseBodyTextAndCopyTheOriginalToken() {
+        val name = "Weekly 周报"
+        val raw = "@$name"
+        val chat =
+            ComposerInlineMention(0, raw.length, ComposerMentionTarget.Chat(CHAT_PERSONAL, name))
+        val project = chat.copy(target = ComposerMentionTarget.Project(CHAT_PERSONAL, name))
+        val draft =
+            feedbackDraft(ComposerFeedbackBlock("q", "Quote", raw, listOf(project)))
+                .copy(
+                    textGaps =
+                        listOf(
+                            ComposerTextGap("before", raw, listOf(chat)),
+                            ComposerTextGap("after"),
+                        ),
+                )
+        withComposerField(draft) { model, target ->
+            val gap = tag("composer_gap_before")
+            val note = tag("composer_quote_note_q")
+            for ((editor, type) in listOf(gap to "Chat", note to "Project")) {
+                val layout = editor.textLayoutResult()
+                assertEquals(16.sp, layout.layoutInput.style.fontSize)
+                assertEquals(24.sp, layout.layoutInput.style.lineHeight)
+                assertEquals(
+                    raw,
+                    editor.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
+                )
+                editor.assertTextContains(type, substring = true)
+            }
+            resetClipboard()
+            note.performClick().performTextInputSelection(TextRange(0, raw.length))
+            note.performSemanticsAction(SemanticsActions.CopyText)
+            assertEquals(raw, awaitClipboardUpdate())
+            compose.runOnIdle {
+                val saved = checkNotNull(model.uiState.value.draft(target))
+                assertEquals(listOf(project), saved.feedbackBlocks.single().noteMentions)
+                assertEquals(listOf(chat), saved.textGaps.first().mentions)
+            }
         }
     }
 

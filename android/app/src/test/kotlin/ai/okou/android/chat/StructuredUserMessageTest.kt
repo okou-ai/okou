@@ -417,7 +417,7 @@ class StructuredUserMessageTest {
                     txt(" using "),
                     """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Notes"}""",
                     txt(" and "),
-                    """{"type":"template","titleSnapshot":"Brief","template":{"type":"document","selection":{"slug":"brief"}}}""",
+                    """{"type":"template","titleSnapshot":"Brief","template":{"type":"document","selection":{"documentTemplateId":"brief"}}}""",
                     """{"type":"future_note","payload":{"keep":true}}""",
                 )
                 .joinToString(",")
@@ -452,9 +452,10 @@ class StructuredUserMessageTest {
             ),
             fb.note.map { it.kind },
         )
-        assertTrue(
-            fb.note.filter { it.kind == HistoryBlockKind.Reference }.all { it.isInlineReference },
-        )
+        assertEquals(HistoryInlineReference.Artifact(artifactId), fb.note[1].inlineReference)
+        assertEquals(HistoryInlineReference.Project(projectId), fb.note[3].inlineReference)
+        assertEquals(HistoryInlineReference.Chat(CHAT_IN_PROJECT), fb.note[5].inlineReference)
+        assertTrue(fb.note[7].inlineReference is HistoryInlineReference.Template)
         assertEquals(
             "Original line\nUpdate Report for Launch using Notes and Brief",
             projected.blocks.userSummaryText(),

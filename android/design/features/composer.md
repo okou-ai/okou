@@ -341,8 +341,12 @@ per type filling unused slots up to 6 total, Projects before Chats per tier) in
 the shared popup (`20dp` `folder` or `chat_bubble` icon, `labelLarge` title,
 full-screen sheet fallback when tight).
 
-Inserts `@Title` inline with `SecondaryContainer` / `OnSecondaryContainer`
-Medium highlight ([color exceptions](../shared/foundations.md#color-exceptions)).
+Keep the bound `@Title` token in the draft. Show the shared
+[inline reference](../shared/foundations.md#inline-references) in its place,
+including in text between quotes and notes below them. Use the same
+[symbols and types as the sent message](conversation.md#structured-feedback-and-inline-references).
+Typing or pasting the same text leaves it unbound. Copy and cut preserve the
+editable text without the display prefix.
 Arrow keys cross the token in one press, taps snap to boundaries, Backspace at
 end deletes the whole reference, partial IME edits convert safely to plain
 text, and reference-only messages are sendable.
@@ -452,6 +456,9 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
   sends, exit before confirmation, repeated picks, explicit clear and retry.
   Verify keyboard return and reachable Send at 200%.
 
+- Check short and wrapped references with the keyboard open, at narrow widths
+  and with large fonts. Verify scrolling, caret and selection, composition,
+  copy, whole-reference deletion and reachable Send in each editor.
 - Verify regular vs. compact composer bounds, IME inset tracking, voice tap and
   hold-to-record circular reveal (including RTL and 60s cap), and quoted
   passages with multi-quote scrolling.

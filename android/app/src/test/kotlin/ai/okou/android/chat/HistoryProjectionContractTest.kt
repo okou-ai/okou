@@ -14,6 +14,80 @@ import org.junit.Test
 
 class HistoryProjectionContractTest {
     @Test
+    fun sameNameReferencesKeepTheirTargetsAndOrderedProfilesInBodyAndNote() {
+        val id = "12345678-1234-4234-8234-123456789abc"
+        val other = "22345678-1234-4234-8234-123456789abc"
+        val template =
+            """{"type":"presentation","selection":{"templateId":"slides","outputFormat":"pptx"}}"""
+        val profiles =
+            """[{"profileId":"$other","name":"Office"},{"profileId":"$id","name":"个人"}]"""
+        val parts =
+            """
+            {"type":"chat_thread","threadId":"$id","titleSnapshot":"Weekly"},
+            {"type":"project","projectId":"$id","nameSnapshot":"Weekly"},
+            {"type":"remote_device","deviceId":"$id","nameSnapshot":"Weekly","chromeProfiles":$profiles},
+            {"type":"artifact","artifactId":"$id","titleSnapshot":"Weekly"},
+            {"type":"template","titleSnapshot":"Weekly","template":$template},
+            {"type":"workspace_file","workspaceId":"$id","path":"src/Weekly","entryKind":"file"},
+            {"type":"workspace_file","workspaceId":"$id","path":"src/Weekly","entryKind":"directory"},
+            {"type":"workspace_skill","workspaceId":"$id","path":"skills/Weekly","scope":"personal","name":"Weekly"},
+            {"type":"chat_thread","threadId":"$other","titleSnapshot":"Weekly"}
+        """
+                .trimIndent()
+        val document =
+            Json.parseToJsonElement(
+                """{"version":1,"parts":[{"type":"chat_thread","threadId":"$id","titleSnapshot":"Origin","runId":"$other"},$parts,{"type":"feedback","quote":"Quote","note":[$parts]}]}""",
+            )
+        val blocks = projectUserMessageBlocks(document)
+        val note = checkNotNull(blocks.last().feedback).note
+        assertEquals(blocks.dropLast(1), note)
+        assertEquals(
+            listOf(
+                HistoryInlineReference.Chat(id),
+                HistoryInlineReference.Project(id),
+                HistoryInlineReference.Computer(
+                    id,
+                    listOf(
+                        HistoryInlineReference.Profile(other, "Office"),
+                        HistoryInlineReference.Profile(id, "个人"),
+                    ),
+                ),
+                HistoryInlineReference.Artifact(id),
+                HistoryInlineReference.Template(Json.parseToJsonElement(template).jsonObject),
+                HistoryInlineReference.WorkspaceFile(id, "src/Weekly", false),
+                HistoryInlineReference.WorkspaceFile(id, "src/Weekly", true),
+                HistoryInlineReference.Skill(id, "skills/Weekly", "personal"),
+                HistoryInlineReference.Chat(other),
+            ),
+            note.map { it.inlineReference },
+        )
+        assertEquals(
+            "WeeklyWeeklyWeekly · Office · 个人WeeklyWeekly@src/Weekly@src/Weekly/WeeklyWeekly",
+            note.userSummaryText(),
+        )
+    }
+
+    @Test
+    fun invalidTargetsDoNotBorrowTrustFromTheirSnapshots() {
+        val id = "12345678-1234-4234-8234-123456789abc"
+        val document =
+            Json.parseToJsonElement(
+                """
+            {"version":1,"parts":[
+              {"type":"chat_thread","threadId":"invalid","titleSnapshot":"Weekly"},
+              {"type":"project","nameSnapshot":"Weekly"},
+              {"type":"remote_device","deviceId":"$id","nameSnapshot":"Weekly","chromeProfiles":[{"profileId":"bad","name":"Private"}]},
+              {"type":"template","titleSnapshot":"Weekly","template":{"type":"document","selection":{}}}
+            ]}
+        """
+                    .trimIndent(),
+            )
+        val blocks = projectUserMessageBlocks(document)
+        assertEquals(List(4) { HistoryBlockKind.Unsupported }, blocks.map { it.kind })
+        assertEquals("", blocks.userSummaryText())
+    }
+
+    @Test
     fun everyHistoryPrefixConformsToTheActualWebSemantics() {
         val fixture =
             Json.parseToJsonElement(

@@ -194,8 +194,8 @@ class ConversationModelChangesTest {
                 """{"type":"text","text":"Review "}""",
                 artifact,
                 """{"type":"chat_thread","threadId":"$CHAT_PERSONAL","titleSnapshot":"Prior chat"}""",
-                """{"type":"template","titleSnapshot":"Template"}""",
-                """{"type":"project","nameSnapshot":"Project"}""",
+                """{"type":"template","titleSnapshot":"Template","template":{"type":"document","selection":{"documentTemplateId":"memo"}}}""",
+                """{"type":"project","projectId":"$CHAT_PERSONAL","nameSnapshot":"Project"}""",
             )
         val message = transcript(event).messages.single()
         assertEquals(
@@ -278,7 +278,7 @@ class ConversationModelChangesTest {
         val noteArtifact = projected.note.last()
         assertEquals(HistoryBlockKind.Reference, noteArtifact.kind)
         assertEquals("https://example.test/looks-like-a-link", noteArtifact.title)
-        assertTrue(noteArtifact.isInlineReference)
+        assertEquals(HistoryInlineReference.Artifact(ArtifactId), noteArtifact.inlineReference)
         assertEquals(Json.parseToJsonElement(artifact).toString(), noteArtifact.text)
         assertEquals(event.archiveJson(), HistoryEvent.decode(event.archiveJson()).archiveJson())
     }

@@ -401,7 +401,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         node(mentionPopup).assertIsDisplayed()
         node(mentionPersonal).assertDoesNotExist()
         node(mentionResearch).performClick()
-        input.assertTextContains("Read @Research later")
+        input.assertRawDraft("Read @Research later")
         node(mentionPopup).assertDoesNotExist()
         sendButton().performClick()
 
@@ -431,14 +431,15 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             pressKey(Key.DirectionDown)
             pressKey(Key.Enter)
         }
-        input.assertIsFocused().assertTextContains("@$title ")
+        input.assertIsFocused().assertRawDraft("@$title ")
+        val visualEnd = input.textLayoutResult().layoutInput.text.length - 1
         fun pressAndCheckCaret(key: Key, offset: Int) {
             input.performKeyInput { pressKey(key) }
             assertEquals(TextRange(offset), input.selectionRange())
         }
-        pressAndCheckCaret(Key.DirectionLeft, "@$title".length)
+        pressAndCheckCaret(Key.DirectionLeft, visualEnd)
         pressAndCheckCaret(Key.DirectionLeft, 0)
-        pressAndCheckCaret(Key.DirectionRight, "@$title".length)
+        pressAndCheckCaret(Key.DirectionRight, visualEnd)
         input.performKeyInput { pressKey(Key.Backspace) }
         input.assertTextEquals(" ")
         node(mentionPopup).assertDoesNotExist()
@@ -492,7 +493,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         waitExists(option, 8_000)
         node(option).performClick()
         node(mentionSearch).assertDoesNotExist()
-        input.assertTextContains("@Research ")
+        input.assertRawDraft("@Research ")
     }
 
     @Test
@@ -662,17 +663,23 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         }
     }
 
+    private fun SemanticsNodeInteraction.assertRawDraft(expected: String) {
+        assertEquals(expected, fetchSemanticsNode().config[SemanticsProperties.InputText].text)
+    }
+
     private fun verifyVisibleMention(dark: Boolean) {
         val input = openMentionComposer()
         input.performClick().performTextInput("@rese")
         waitExists(mentionResearch, 8_000)
         node(mentionResearch).assertIsDisplayed().assertHeightIsAtLeast(56.dp)
         node(mentionResearch).performClick()
-        input.assertIsDisplayed().assertTextContains("@Research ")
+        input.assertIsDisplayed().assertRawDraft("@Research ")
         val text = input.textLayoutResult().layoutInput.text
-        val span = text.spanStyles.single { it.start == 0 && it.end == "@Research".length }
+        assertTrue(text.text.contains("Project"))
+        assertTrue(text.text.contains("Research"))
+        val span = text.spanStyles.single { it.start == 0 && it.end == text.length - 1 }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
-        assertEquals(colors.secondaryContainer, span.item.background)
+        assertEquals(colors.secondaryContainer.copy(alpha = .75f), span.item.background)
         assertEquals(colors.onSecondaryContainer, span.item.color)
         assertEquals(FontWeight.Medium, span.item.fontWeight)
     }
