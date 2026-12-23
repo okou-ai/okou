@@ -10,7 +10,6 @@ import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.readHistoryNdjson
 import ai.okou.android.chat.toHistoryBatch
-import ai.okou.android.completeOnExit
 import ai.okou.android.historyEventWire
 import ai.okou.android.requireRequest
 import ai.okou.android.testImageContext
@@ -291,8 +290,10 @@ class ApiTransportAndEndpointsTest {
                     transfers.download(server.url("/archive")) { stream ->
                         assertEquals('x'.code, stream.read())
                         entered.complete(Unit)
-                        completeOnExit(exited) {
+                        try {
                             stream.readBytes()
+                        } finally {
+                            exited.complete(Unit)
                         }
                     }
                 }
