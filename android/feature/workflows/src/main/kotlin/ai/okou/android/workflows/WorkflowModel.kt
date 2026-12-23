@@ -205,8 +205,10 @@ private fun WorkflowState.reconcileEditor(): WorkflowState {
     if (writing) return this
     val before = session.draft
     if (!session.receiveConfirmed(detail)) return copy(editing = null)
-    // A command refresh may have confirmed a change while the editor was frozen.
-    val rejected = issue?.rejectedDraft as? WorkflowEdit.Instructions ?: return this
+    // Only an existing rule has an authoritative counterpart on a refresh. A new
+    // rule may submit untouched defaults and still needs to show a rejection.
+    val rejected = issue?.rejectedDraft ?: return this
+    if (rejected is WorkflowEdit.Rule && rejected.id == null) return this
     if (before != rejected || !session.draft.changed) return copy(issue = null)
     return if (session.draft != rejected) copy(issue = issue.copy(rejectedDraft = session.draft))
     else this
@@ -631,6 +633,12 @@ class WorkflowModel(
                 .copy(
                     detail = detail,
                     rules = if (directoryLoaded) ruleStore.directory(unresolved) else null,
+                    issue =
+                        state.issue?.takeUnless { issue ->
+                            detail != null &&
+                                issue.ruleId != null &&
+                                ruleStore.rule(detail.id, issue.ruleId) == null
+                        },
                 )
                 .reconcileEditor()
         // An older directory read can still need a newer detail after its metadata is evicted.
@@ -1224,6 +1232,17 @@ class WorkflowModel(
         }
     }
 
+    internal fun deleteAutomation(workflowId: String, ruleId: String) {
+        if (selected != workflowId || mutable.value.editing != null) return
+        mutate(ruleId = ruleId) {
+            operations.deleteAutomation(ruleId)
+            currentCoroutineContext().ensureActive()
+            if (!authorized()) return@mutate
+            ruleStore.removeRule(workflowId, ruleId)
+            publishRules()
+        }
+    }
+
     private fun saveRule(editor: WorkflowEdit.Rule) {
         val id = editor.id
         if (id == null) {
@@ -1348,9 +1367,7 @@ class WorkflowModel(
                                         else -> WorkflowWriteFailure.Failed
                                     }
                                 val rejectedDraft = submittedDraft.takeIf {
-                                    it is WorkflowEdit.Instructions ||
-                                        failure == WorkflowWriteFailure.Failed ||
-                                        failure == WorkflowWriteFailure.Conflict
+                                    failure != WorkflowWriteFailure.UncertainCreate
                                 }
                                 mutable.value =
                                     current.copy(

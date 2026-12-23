@@ -1211,7 +1211,7 @@ private fun WorkflowDetailPane(
                                             onEdit(
                                                 WorkflowEdit.Rule(
                                                     null,
-                                                    RuleFields(timezone = timezone),
+                                                    RuleFields(ScheduleFields(timezone)),
                                                 ),
                                                 focused,
                                             )
@@ -1249,6 +1249,7 @@ private fun WorkflowDetailPane(
                                     restoreEditorFocus = ruleRevealed && targetRuleId == rule.id,
                                     onEditorFocusRestored = onEditorFocusRestored,
                                     onToggle = onToggle,
+                                    onDelete = { model.deleteAutomation(detail.id, rule.id) },
                                     onViewConnection = onViewConnection,
                                     restoreConnectionFocus = connectionReturn?.ruleId == rule.id,
                                     onConnectionFocusRestored = onConnectionFocusRestored,

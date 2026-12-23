@@ -857,6 +857,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     domain: "workflows",
+    name: "deleteWorkflowAutomation",
+    response: "Unit",
+    route: workflowAutomationsContract.delete,
+  },
+  {
+    domain: "workflows",
     name: "enableWorkflowAutomation",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.enable,

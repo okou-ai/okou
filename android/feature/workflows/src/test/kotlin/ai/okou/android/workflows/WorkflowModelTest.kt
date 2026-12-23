@@ -16,6 +16,8 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1Kind
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1Type
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2Type
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigEvent
@@ -67,6 +69,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val WORKFLOW_TEST_DATE = "2026-04-01T12:00:00.000Z"
+
+internal fun WorkflowEdit.Rule.withSchedule(schedule: ScheduleFields) =
+    copy(value = value.copy(schedule = schedule))
 
 internal abstract class WorkflowModelTestFixture {
     protected class AuthState {
@@ -310,6 +315,10 @@ internal abstract class WorkflowModelTestFixture {
     }
 
     internal class Service : WorkflowOperations {
+        var deleteRule: suspend (String) -> Unit = { error("Unexpected rule deletion") }
+
+        override suspend fun deleteAutomation(id: String) = deleteRule(id)
+
         val summary =
             WorkflowSummary(
                 id = "a1111111-1111-4111-8111-111111111111",
@@ -383,6 +392,37 @@ internal abstract class WorkflowModelTestFixture {
                         "UTC",
                     ),
                 scheduleSummary = "Weekly at 09:00",
+            )
+
+        fun intervalRule(seconds: Long) =
+            weeklyRule()
+                .copy(
+                    schedule =
+                        WorkflowAutomationVariant1ScheduleVariant2(
+                            WorkflowAutomationVariant1ScheduleVariant2Type.LOOP,
+                            seconds,
+                        ),
+                )
+
+        fun gmailRule(match: WorkflowAutomationVariant3EventConfigMatch?) =
+            WorkflowAutomationVariant3(
+                id = "gmail-created",
+                ownerUserId = summary.ownerUserId,
+                enabled = false,
+                chatThreadId = null,
+                nextRunAt = null,
+                lastRunAt = null,
+                official = null,
+                kind = WorkflowAutomationVariant3Kind.EVENT,
+                schedule = JsonNull,
+                scheduleSummary = JsonNull,
+                eventType = WorkflowAutomationVariant3EventType.GMAIL_NEW_MESSAGE,
+                eventConfig =
+                    WorkflowAutomationVariant3EventConfig(
+                        provider = WorkflowAutomationVariant3EventConfigProvider.GMAIL,
+                        event = WorkflowAutomationVariant3EventConfigEvent.NEW_MESSAGE,
+                        match = match,
+                    ),
             )
 
         fun boundRule() =
@@ -711,7 +751,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         val edit = checkNotNull(rules.first().editableRule("UTC"))
         service.updateRule = { _, _ -> throw httpError(404) }
         val _ = service.holdDetail()
-        editAndSave(edit.copy(value = edit.value.copy(time = "09:30")))
+        editAndSave(edit.withSchedule(edit.value.schedule.copy(time = "09:30")))
 
         assertNull(ui.editor)
         assertEquals(listOf(rules.last()), automations)
@@ -723,7 +763,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         openBoundRules()
         service.createRule = { _, _ -> throw httpError(404) }
         service.detailRead = { throw networkError() }
-        editAndSave(WorkflowEdit.Rule(id = null, original = RuleFields(timezone = "UTC")))
+        editAndSave(WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC"))))
 
         assertEquals(1, service.createAttempts)
         assertEquals(WorkflowReadFailure.Unavailable, ui.detailFailure)
@@ -735,6 +775,72 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         model.showChatAutomations("one")
         advance(6_001)
         assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+    }
+
+    @Test
+    fun deletingOneBoundRuleWaitsForConfirmationAndKeepsItsSiblingAndChat() = workflowTest {
+        val rules = openBoundRules()
+        val receipt = CompletableDeferred<Unit>()
+        val requests = mutableListOf<String>()
+        service.deleteRule = {
+            requests.add(it)
+            receipt.await()
+        }
+        val id = rules.first().id
+        model.deleteAutomation("other-workflow", id)
+        model.deleteAutomation(workflowId, id)
+        model.deleteAutomation(workflowId, id)
+        runCurrent()
+        assertTrue(ui.writing)
+        assertEquals(rules, automations)
+        assertEquals(rules, rulesFor())
+        release(receipt)
+        assertEquals(listOf(id), requests)
+        assertFalse(ui.writing)
+        assertNull(ui.issue)
+        assertEquals(workflowId, ui.detail?.id)
+        val remaining = listOf(rules.last())
+        assertEquals(remaining, automations)
+        assertEquals(remaining, rulesFor())
+        showDirectory(false)
+        service.chatRead = { throw networkError() }
+        showChat("one")
+        assertEquals(remaining, model.chatAutomations.value.rules)
+    }
+
+    @Test
+    fun rejectedDeletionKeepsTheSelectedRuleAndItsSiblingsAvailable() = workflowTest {
+        val rules = openBoundRules()
+        service.deleteRule = { throw httpError(409) }
+        model.deleteAutomation(workflowId, rules.last().id)
+        runCurrent()
+        assertEquals(WorkflowWriteFailure.Failed, ui.issue?.failure)
+        assertEquals(rules.last().id, ui.issue?.ruleId)
+        assertEquals(rules, automations)
+        assertEquals(rules, rulesFor())
+        assertFalse(ui.writing)
+        showDirectory(false)
+        service.chatRead = { throw networkError() }
+        showChat("one")
+        assertEquals(rules, model.chatAutomations.value.rules)
+    }
+
+    @Test
+    fun aLostDeleteResponseUsesTheConfirmedListWithoutDeletingAgain() = workflowTest {
+        val rule = openRule()
+        var attempts = 0
+        service.deleteRule = {
+            attempts++
+            service.detail = service.detail.copy(automations = emptyList())
+            throw networkError()
+        }
+        model.deleteAutomation(workflowId, rule.id)
+        runCurrent()
+        assertEquals(1, attempts)
+        assertTrue(checkNotNull(automations).isEmpty())
+        assertNull(rulesFor())
+        assertNull(ui.issue)
+        assertEquals(workflowId, ui.detail?.id)
     }
 
     private fun WorkflowTestScope.openBoundRules(): List<WorkflowAutomationVariant1> {
@@ -946,7 +1052,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         val added = service.weeklyRule().paused().copy(chatThreadId = "one")
         service.createRule = { _, _ -> added }
         openWorkflow(tab = WorkflowTab.Automations)
-        editAndSave(WorkflowEdit.Rule(id = null, original = RuleFields(timezone = "UTC")))
+        editAndSave(WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC"))))
         assertEquals(added.id, ui.savedRuleId)
         showDirectory(false)
 
@@ -2092,7 +2198,7 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
     @Test
     fun uncertainCreationIgnoresAnotherSaveFromTheSameEditor() = workflowTest {
         openWorkflow()
-        val editor = WorkflowEdit.Rule(id = null, original = RuleFields(timezone = "UTC"))
+        val editor = WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC")))
         editAndSave(editor)
 
         assertEquals(WorkflowWriteFailure.UncertainCreate, ui.issue?.failure)
@@ -2108,31 +2214,12 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
     @Test
     fun savingEventRulesRecordsSavedRuleIdOnCreateAndUpdate() = workflowTest {
         fun gmailRule(subject: String) =
-            WorkflowAutomationVariant3(
-                id = "gmail-created",
-                ownerUserId = service.summary.ownerUserId,
-                enabled = false,
-                chatThreadId = null,
-                nextRunAt = null,
-                lastRunAt = null,
-                official = null,
-                kind = WorkflowAutomationVariant3Kind.EVENT,
-                schedule = JsonNull,
-                scheduleSummary = JsonNull,
-                eventType = WorkflowAutomationVariant3EventType.GMAIL_NEW_MESSAGE,
-                eventConfig =
-                    WorkflowAutomationVariant3EventConfig(
-                        provider = WorkflowAutomationVariant3EventConfigProvider.GMAIL,
-                        event = WorkflowAutomationVariant3EventConfigEvent.NEW_MESSAGE,
-                        match =
-                            WorkflowAutomationVariant3EventConfigMatch(
-                                subject =
-                                    WorkflowAutomationVariant3EventConfigMatchSubject(
-                                        contains = subject,
-                                    ),
-                            ),
-                    ),
+            service.gmailRule(
+                WorkflowAutomationVariant3EventConfigMatch(
+                    subject = WorkflowAutomationVariant3EventConfigMatchSubject(contains = subject),
+                ),
             )
+
         val created = gmailRule("Release")
         val updated = gmailRule("Launch")
         service.connectionsRead = { setOf("gmail") }
@@ -2156,7 +2243,7 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
                 original =
                     RuleFields(
                         trigger = EditableTrigger.Gmail,
-                        timezone = "UTC",
+                        schedule = ScheduleFields("UTC"),
                         subject = "Release",
                     ),
             ),
@@ -2289,7 +2376,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         assertEquals(WorkflowTogglePhase.Failed, ui.toggles[active.id]?.phase)
 
         val original = checkNotNull(active.editableRule("UTC"))
-        val changed = original.copy(value = original.value.copy(time = "09:30"))
+        val changed = original.withSchedule(original.value.schedule.copy(time = "09:30"))
         val confirmed = active.copy(schedule = schedule.copy(cronExpression = "30 9 * * 1-5"))
         service.updateRule = { id, request ->
             assertEquals(active.id, id)
@@ -2304,15 +2391,40 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun intervalRefreshKeepsEquivalentInputAndUpdatesTheSaveBaseline() = workflowTest {
+        val initial = openRule(service.intervalRule(3600))
+        model.edit(checkNotNull(initial.editableRule("UTC")))
+        val editing = ui.editing as WorkflowEditSession.Rule
+        editing.interval.edit { replace(0, length, "60") }
+        editing.editSchedule { it.copy(intervalUnit = IntervalUnit.Minutes) }
+        assertFalse(editing.draft.canSave)
+
+        service.setSingleRule(service.intervalRule(7200))
+        reforeground()
+        val draft = ui.editor as WorkflowEdit.Rule
+        assertEquals("60", draft.value.schedule.interval)
+        assertEquals(IntervalUnit.Minutes, draft.value.schedule.intervalUnit)
+        assertEquals(7200L, draft.original.schedule.intervalSeconds)
+        assertTrue(draft.canSave)
+
+        service.setSingleRule(service.intervalRule(3600))
+        reforeground()
+        assertEquals("60", editing.interval.text.toString())
+        assertFalse(editing.draft.canSave)
+    }
+
+    @Test
     fun editingAnExistingRuleFollowsConfirmedFieldsWithoutReplacingAnEdit() = workflowTest {
         val schedule = cronSchedule()
         val rule = openRule(service.weeklyRule().copy(schedule = schedule))
         model.edit(checkNotNull(rule.editableRule("UTC")))
         val editing = ui.editing as WorkflowEditSession.Rule
         val weeklyDays = setOf(1, 3)
-        model.editRuleOptions(editing) {
-            it.copy(value = it.value.copy(weeklyDays = weeklyDays, monthDay = 31))
-        }
+        editing.selectFrequency(RuleFrequency.Weekly)
+        editing.editSchedule { it.copy(weeklyDays = weeklyDays) }
+        editing.selectFrequency(RuleFrequency.Monthly)
+        editing.editSchedule { it.copy(monthDay = 31) }
+        editing.selectFrequency(RuleFrequency.Weekdays)
         assertFalse(editing.draft.canSave)
         fun update(cron: String): WorkflowEdit.Rule {
             service.setSingleRule(rule.copy(schedule = schedule.copy(cronExpression = cron)))
@@ -2320,25 +2432,31 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             return ui.editor as WorkflowEdit.Rule
         }
         val pristine = update("30 9 * * 1-5")
-        assertEquals("09:30", pristine.value.time)
-        assertEquals(weeklyDays, pristine.value.weeklyDays)
-        assertEquals(31, pristine.value.monthDay)
+        assertEquals("09:30", pristine.value.schedule.time)
         assertFalse(pristine.canSave)
-        val local = pristine.value.copy(time = "10:00")
-        model.edit(pristine.copy(value = local))
+        editing.selectFrequency(RuleFrequency.Weekly)
+        assertEquals(weeklyDays, editing.draft.value.schedule.weeklyDays)
+        editing.selectFrequency(RuleFrequency.Monthly)
+        assertEquals(31, editing.draft.value.schedule.monthDay)
+        editing.selectFrequency(RuleFrequency.Weekdays)
+        editing.editSchedule { it.copy(time = "10:00") }
         val draft = update("15 9 * * 1-5")
-        assertEquals(local, draft.value)
-        assertEquals("09:15", draft.original.time)
+        assertEquals(
+            cronSchedule("0 10 * * 1-5").scheduleFields("UTC")?.request,
+            draft.value.schedule.request,
+        )
+        assertEquals("09:15", draft.original.schedule.time)
         assertTrue(draft.canSave)
         val matching = update("0 10 * * 1-5")
-        assertEquals(local, matching.value)
+        assertEquals(matching.original.schedule, matching.value.schedule)
         assertFalse(matching.canSave)
 
         val monthly = update("0 10 29 * *")
-        assertEquals(RuleFrequency.Monthly, monthly.value.frequency)
-        assertEquals(29, monthly.value.monthDay)
-        assertEquals(weeklyDays, monthly.value.weeklyDays)
+        assertEquals(RuleFrequency.Monthly, monthly.value.schedule.frequency)
+        assertEquals(29, monthly.value.schedule.monthDay)
         assertFalse(monthly.canSave)
+        editing.selectFrequency(RuleFrequency.Weekly)
+        assertEquals(weeklyDays, editing.draft.value.schedule.weeklyDays)
     }
 
     @Test
