@@ -122,6 +122,11 @@ export const importPresentationTemplateDeck$ = command(
     set(signals.create.setMode$, null);
     await set(signals.draft.uploadAttachment$, file, signal);
     signal.throwIfAborted();
+    // A creation task opened during upload must not add its instructions to
+    // the import. Clear it without moving focus back to the editor.
+    if (get(signals.create.mode$) !== null) {
+      set(signals.create.setMode$, null, false);
+    }
     set(signals.draft.setDraftInput$, customTemplateImportPrompt());
 
     const action = await get(signals.submission.primaryAction$);
