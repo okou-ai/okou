@@ -1223,7 +1223,6 @@ function mockDevice(connectionId: string, shared = false) {
               supportsTerminal: true,
               displayName: "Build Mac",
               lastSeenAt: null,
-              sshDependencyIds: [],
             },
           ],
         },

@@ -959,7 +959,6 @@ test("the activity panel shows the plan, connectors and computers beside the thi
               kind: "desktop" as const,
               displayName,
               lastSeenAt: null,
-              sshDependencyIds: [],
             },
           ],
         };

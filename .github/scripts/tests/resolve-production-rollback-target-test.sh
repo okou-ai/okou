@@ -554,6 +554,9 @@ case "${1:-}" in
       "dfff1605013103371cd90962ee5b54c80fc93140")
         [ "${MOCK_BUNDLED_CLI_RUNNER_FLOOR_VALID:-1}" = "1" ]
         ;;
+      "dd2aafc0a6287cf153965e2fda3db78d192781a4")
+        [ "${MOCK_REMOTE_DIRECTORY_READER_VALID:-1}" = "1" ]
+        ;;
       "dcb3ce10bce5c4d9e8f7c27586b5ccb876fcf290")
           if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
           [ "${MOCK_DIRECT_DISPATCH_GZIP_READER_VALID:-1}" = "1" ]
@@ -2262,6 +2265,9 @@ queue_rejection "predates the Link wallet grant metadata writer" '' '' '' \
 queue_rejection "predates bundled-only CLI startup" \
   '^ssh |api.github.com/repos/.*/releases/tags/' '' '' \
   MOCK_BUNDLED_CLI_RUNNER_FLOOR_VALID=0
+queue_rejection "predates the remote directory reader" \
+  '^ssh |api.github.com/repos/.*/releases/tags/' '' '' \
+  MOCK_REMOTE_DIRECTORY_READER_VALID=0
 queue_rejection "predates the model-provider placeholder cutover" \
   '^ssh |api.github.com/repos/.*/releases/tags/' '' '' \
   MOCK_MODEL_PROVIDER_PLACEHOLDER_RUNNER_VALID=0
