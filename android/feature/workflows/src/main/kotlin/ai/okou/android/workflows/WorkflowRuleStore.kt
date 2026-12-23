@@ -6,6 +6,35 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomations
 import kotlin.time.TimeSource
 
+// Owner information confirmed while one chat or directory rule request is in flight.
+internal class WorkflowRuleOwners(private val start: Long) {
+    var catalog: Map<String, WorkflowCatalogItem>? = null
+    var commands: ComposerWorkflowSnapshot? = null
+    val newerDetails = mutableSetOf<String>()
+    private val removed = mutableSetOf<String>()
+    private val labels = mutableMapOf<String, WorkflowShadow>()
+
+    fun confirm(item: WorkflowCatalogItem, sequence: Long, winner: WorkflowShadow?) {
+        if (sequence > start) newerDetails.add(item.id)
+        labels[item.id] = item.commandLabel
+        if (winner != null) labels[winner.id] = winner
+    }
+
+    fun remove(id: String) {
+        removed.add(id)
+    }
+
+    fun resolve(owner: ChatWorkflow): ChatWorkflow? {
+        if (owner.id in removed) return null
+        val row = catalog?.get(owner.id)
+        if (catalog != null && row == null) return null
+        return commands?.commandFor(owner.id)?.chatOwner()
+            ?: row?.chatOwner()
+            ?: labels[owner.id]?.applyTo(owner)
+            ?: owner
+    }
+}
+
 /** One member's confirmed rules. Only a list response can replace a workflow's rules. */
 internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
     // All of a member's rules for a workflow share one delivery chat. A list confirms
@@ -38,30 +67,32 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
 
     fun rule(id: String, ruleId: String) = groups[id]?.byId?.get(ruleId)
 
-    fun directory() = buildMap {
-        for ((id, group) in groups) if (!group.system) put(id, group.rows)
+    fun directory(unresolved: Set<String>) = buildMap {
+        for ((id, group) in groups) if (!group.system && id !in unresolved) put(id, group.rows)
     }
 
-    fun chat(threadId: String): ChatRuleGroups = buildMap {
+    fun chat(threadId: String, unresolved: Set<String>): ChatRuleGroups = buildMap {
         for (group in groups.values) {
-            if (group.threadId == threadId) put(group.owner, group.chatRows)
+            if (group.threadId == threadId && group.owner.id !in unresolved)
+                put(group.owner, group.chatRows)
         }
     }
 
-    fun cachedChat(threadId: String) = chats.getFresh(threadId)?.let { chat(threadId) }
+    fun cachedChat(threadId: String, unresolved: Set<String>) =
+        chats.getFresh(threadId)?.let { chat(threadId, unresolved) }
 
     fun replaceChat(
         threadId: String,
         rules: List<WorkflowAutomation>,
-        catalog: Map<String, WorkflowCatalogItem>?,
+        owners: WorkflowRuleOwners,
     ) {
         // For each workflow returned, this is the member's full list. The server binds
         // all their rules for that workflow to one delivery chat.
         for (group in groups.values) group.detach(threadId)
         for ((owner, rows) in rules.groupBy { checkNotNull(it.workflow) }) {
             val group = Group(owner, rows)
-            if (!group.system && catalog != null) {
-                group.owner = catalog[owner.id]?.chatOwner() ?: continue
+            if (!group.system) {
+                group.owner = owners.resolve(owner) ?: continue
             }
             // Reinsert in the chat response's order, retaining other chats' relative order.
             groups.remove(owner.id)
@@ -72,19 +103,18 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
 
     fun replaceDirectory(
         response: WorkspaceWorkflowAutomations,
-        catalog: Map<String, WorkflowCatalogItem>?,
-        newerDetails: Set<String>,
+        owners: WorkflowRuleOwners,
     ) {
+        val newerDetails = owners.newerDetails
         val directory = response.groupBy { it.workflow.id }
         groups.entries.removeAll { (id, group) ->
             !group.system && id !in newerDetails && id !in directory
         }
         for ((id, rows) in directory) {
             if (id in newerDetails) continue
-            val summary =
-                if (catalog == null) rows.first().workflow.toCatalogItem()
-                else catalog[id] ?: continue
-            groups[id] = Group(summary.chatOwner(), rows.map { it.automation })
+            val owner =
+                owners.resolve(rows.first().workflow.toCatalogItem().chatOwner()) ?: continue
+            groups[id] = Group(owner, rows.map { it.automation })
         }
     }
 
@@ -104,10 +134,23 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
             )
     }
 
-    fun updateCatalog(catalog: Map<String, WorkflowCatalogItem>, newerDetails: Set<String>) {
+    fun updateWinner(winner: WorkflowShadow) {
+        val group = groups[winner.id] ?: return
+        group.owner = winner.applyTo(group.owner)
+    }
+
+    fun updateCommands(byId: Map<String, ComposerWorkflow>) {
+        for ((id, group) in groups) {
+            if (group.system) continue
+            val command = byId[id] ?: continue
+            group.owner = command.chatOwner()
+        }
+    }
+
+    fun updateCatalog(catalog: Map<String, WorkflowCatalogItem>) {
         val entries = groups.iterator()
         for ((id, group) in entries) {
-            if (group.system || id in newerDetails) continue
+            if (group.system) continue
             val summary = catalog[id]
             if (summary == null) entries.remove() else group.owner = summary.chatOwner()
         }
@@ -145,4 +188,9 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
     }
 }
 
-private fun WorkflowCatalogItem.chatOwner() = ChatWorkflow(id, name, displayName, description)
+private fun WorkflowShadow.applyTo(owner: ChatWorkflow) =
+    owner.copy(name = name, displayName = displayName)
+
+private fun WorkflowCatalogItem.chatOwner() = command.chatOwner()
+
+internal fun ComposerWorkflow.chatOwner() = ChatWorkflow(id, name, displayName, description)

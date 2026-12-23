@@ -16,6 +16,7 @@ extension ComputerClient {
       }
       // Losing either half of stream zero ends the entire session.
       defer { withExtendedLifetime(controlChannel) {} }
+      guard welcome.streamGrants == true else { throw ComputerFailure.unsupported }
       let grant = try await authorize(host: welcome.nodeId, session: welcome.sessionId)
       let switching = welcome.screenFeatures?.contains("displaySwitch") == true
       let screen = try await ComputerMux.setup(abort: stop) {

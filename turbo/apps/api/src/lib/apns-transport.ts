@@ -1,4 +1,5 @@
 export const APNS_TIMEOUT_MS = 5000;
+const APNS_FETCH_MS_HEADER = "x-okou-apns-fetch-ms";
 
 export interface SignedApnsNotification {
   readonly environment: "production" | "sandbox";
@@ -10,8 +11,18 @@ export interface SignedApnsNotification {
   readonly expiration: string;
 }
 
+/** An older transport can return the same response without this measurement. */
+export function apnsFetchMs(response: Response): number | undefined {
+  const raw = response.headers.get(APNS_FETCH_MS_HEADER);
+  if (raw === null || !/^\d+$/u.test(raw)) {
+    return undefined;
+  }
+  const ms = Number(raw);
+  return ms <= APNS_TIMEOUT_MS ? ms : undefined;
+}
+
 /** One Apple request. Never follow a redirect with a signed notification. */
-export function postApnsNotification(
+export async function postApnsNotification(
   notification: SignedApnsNotification,
   signal: AbortSignal,
 ): Promise<Response> {
@@ -22,7 +33,9 @@ export function postApnsNotification(
     notification.environment === "production"
       ? "https://api.push.apple.com"
       : "https://api.sandbox.push.apple.com";
-  return fetch(`${origin}/3/device/${notification.deviceToken}`, {
+  const url = `${origin}/3/device/${notification.deviceToken}`;
+  const started = performance.now();
+  const response = await fetch(url, {
     method: "POST",
     headers: {
       authorization: `bearer ${notification.jwt}`,
@@ -38,4 +51,10 @@ export function postApnsNotification(
     redirect: "manual",
     signal,
   });
+  // Keep the RPC response streaming. Only the private transport can time the
+  // Apple fetch, and its device URLs must never enter Worker traces.
+  const fetchMs = Math.round(performance.now() - started);
+  const timed = new Response(response.body, response);
+  timed.headers.set(APNS_FETCH_MS_HEADER, String(fetchMs));
+  return timed;
 }

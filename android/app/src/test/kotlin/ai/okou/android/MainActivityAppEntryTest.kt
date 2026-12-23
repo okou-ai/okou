@@ -66,6 +66,125 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
+internal data class WorkspaceThreadSpec(
+    val threadId: String,
+    val title: String,
+    val runId: String,
+    val replyText: String,
+)
+
+internal fun MainActivity.readyWorkspaceId(): String? =
+    sessionModel().uiState.value.ready?.identity?.workspaceId
+
+internal fun withMainController(
+    intent: Intent = Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java),
+    onBeforeDestroy: () -> Unit = {},
+    block: (MainActivity, (Intent) -> Unit) -> Unit,
+) {
+    val controller = Robolectric.buildActivity(MainActivity::class.java, intent)
+    try {
+        controller.setup()
+        block(controller.get()) { controller.newIntent(it) }
+    } finally {
+        try {
+            onBeforeDestroy()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+}
+
+internal fun replyEvent(id: String, seq: Long, thread: String, run: String, replyText: String) =
+    HistoryEvent.decode(
+        historyEventWire(
+            id,
+            seq,
+            thread = thread,
+            run = run,
+            payload = """{"content":"$replyText"}""",
+        ),
+    )
+
+internal fun replyPage(id: String, seq: Long, thread: String, run: String, replyText: String) =
+    HistoryPage(listOf(replyEvent(id, seq, thread, run, replyText)), HistoryCursor(id, seq), false)
+
+internal fun createdChatEvent(
+    seq: Long,
+    thread: String,
+    title: String,
+    id: String = "10000000-0000-4000-8000-00000000000$seq",
+) = chatEventWire(id, seq, thread, kind = "created", title = title)
+
+internal fun decodeChatEvents(rawEvents: List<String>): ChatEvents =
+    Json.decodeFromString("""{"events":[${rawEvents.joinToString(",")}],"hasMore":false}""")
+
+internal fun workspaceChatService(
+    threads: List<WorkspaceThreadSpec>,
+    delayedThread: WorkspaceThreadSpec? = null,
+    indicatorsResponse: Indicators = Indicators(emptyMap(), emptyMap()),
+    beforeHistory: suspend () -> Unit = {},
+    beforeEvents: suspend (Int) -> Unit = {},
+    onChatEvents: (suspend (Long?) -> ChatEvents)? = null,
+    onHistoryRows: (suspend (String, HistoryCursor) -> HistoryPage)? = null,
+): TestChatBackend {
+    var eventReadCount = 0
+    val replies =
+        (threads + listOfNotNull(delayedThread)).associate {
+            it.threadId to (it.runId to it.replyText)
+        }
+    return object : TestChatService() {
+        override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+        override suspend fun markRead(threadId: String, throughEventId: String?) =
+            ReadState("2026-12-17T01:00:00Z")
+
+        override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+            throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+        override suspend fun indicators() = indicatorsResponse
+
+        override suspend fun chatEvents(since: Long?): ChatEvents {
+            if (onChatEvents != null) return onChatEvents(since)
+            beforeEvents(++eventReadCount)
+            val floor = since ?: 0L
+            val rawEvents = buildList {
+                threads.forEachIndexed { index, spec ->
+                    val seq = (index + 1).toLong()
+                    if (seq > floor) add(createdChatEvent(seq, spec.threadId, spec.title))
+                }
+                val added = delayedThread?.takeIf { eventReadCount >= 2 }
+                val delayedSeq = (threads.size + 1).toLong()
+                if (added != null && delayedSeq > floor) {
+                    add(
+                        createdChatEvent(
+                            delayedSeq,
+                            added.threadId,
+                            added.title,
+                            "77777777-7777-4777-8777-777777777777",
+                        ),
+                    )
+                }
+            }
+            return decodeChatEvents(rawEvents)
+        }
+
+        override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
+            if (onHistoryRows != null) return onHistoryRows(threadId, cursor)
+            beforeHistory()
+            val (runId, replyText) =
+                replies[threadId] ?: return HistoryPage(emptyList(), cursor, false)
+            if (cursor.seqId >= 10L) return HistoryPage(emptyList(), cursor, false)
+            return replyPage(
+                "88888888-8888-4888-8888-888888888888",
+                10L,
+                threadId,
+                runId,
+                replyText,
+            )
+        }
+    }
+}
+
 open class AppEntryTestApplication : TestOkouApplication() {
     var chatServicesByWorkspace: Map<String, TestChatBackend> = emptyMap()
 
@@ -120,80 +239,21 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
         }
     }
 
-    private fun readyWorkspaceId(activity: MainActivity): String? =
-        activity.sessionModel().uiState.value.ready?.identity?.workspaceId
-
-    private fun withMainController(
-        intent: Intent = Intent(app, MainActivity::class.java),
-        block: (MainActivity, (Intent) -> Unit) -> Unit,
+    private fun withManualDestroyController(
+        block: (ActivityController<MainActivity>, destroy: () -> Unit) -> Unit,
     ) {
-        val controller = Robolectric.buildActivity(MainActivity::class.java, intent)
-        try {
-            controller.setup()
-            block(controller.get()) { controller.newIntent(it) }
-        } finally {
-            controller.pause().stop().destroy()
+        val controller = Robolectric.buildActivity(MainActivity::class.java)
+        var destroyed = false
+        fun destroyNow() {
+            if (!destroyed) {
+                destroyed = true
+                controller.pause().stop().destroy()
+            }
         }
-    }
-
-    private fun workspaceChatService(
-        threads: List<Triple<String, String, Pair<String, String>>>,
-        indicatorsResponse: Indicators = Indicators(emptyMap(), emptyMap()),
-    ): TestChatBackend {
-        val replies = threads.associate { (threadId, _, runPair) -> threadId to runPair }
-        return object : TestChatService() {
-            override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
-
-            override suspend fun markRead(threadId: String, throughEventId: String?): ReadState =
-                ReadState("2026-12-17T01:00:00Z")
-
-            override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-                throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
-
-            override suspend fun indicators(): Indicators = indicatorsResponse
-
-            override suspend fun chatEvents(since: Long?): ChatEvents {
-                val floor = since ?: 0L
-                val rawEvents = buildList {
-                    threads.forEachIndexed { index, (id, title, _) ->
-                        val seq = (index + 1).toLong()
-                        if (seq > floor) {
-                            add(
-                                chatEventWire(
-                                    id = "10000000-0000-4000-8000-00000000000$seq",
-                                    seq = seq,
-                                    thread = id,
-                                    kind = "created",
-                                    title = title,
-                                ),
-                            )
-                        }
-                    }
-                }
-                return Json.decodeFromString(
-                    """{"events":[${rawEvents.joinToString(",")}],"hasMore":false}""",
-                )
-            }
-
-            override suspend fun historyRows(
-                threadId: String,
-                cursor: HistoryCursor,
-            ): HistoryPage {
-                val (runId, replyText) =
-                    replies[threadId] ?: return HistoryPage(emptyList(), cursor, false)
-                if (cursor.seqId >= 10L) return HistoryPage(emptyList(), cursor, false)
-                val event =
-                    HistoryEvent.decode(
-                        historyEventWire(
-                            id = "88888888-8888-4888-8888-888888888888",
-                            seq = 10L,
-                            thread = threadId,
-                            run = runId,
-                            payload = """{"content":"$replyText"}""",
-                        ),
-                    )
-                return HistoryPage(listOf(event), HistoryCursor(event.id, event.seqId), false)
-            }
+        try {
+            block(controller, ::destroyNow)
+        } finally {
+            destroyNow()
         }
     }
 
@@ -215,23 +275,29 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
         widgets: RecordingWidgetSnapshotStore = RecordingWidgetSnapshotStore(),
     ): Pair<RecordingShortcutStore, RecordingWidgetSnapshotStore> {
         app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(shortcuts) { "New chat" }
-        val _ = installWidgetStore(widgets)
+        installWidgetStore(widgets)
         return shortcuts to widgets
     }
 
     private fun defaultThreadA(title: String = "Thread A", reply: String = "Answer A") =
-        Triple(THREAD_A, title, RUN_A to reply)
+        WorkspaceThreadSpec(THREAD_A, title, RUN_A, reply)
 
     private fun defaultThreadB(title: String = "Thread B", reply: String = "Answer B") =
-        Triple(THREAD_B, title, RUN_B to reply)
+        WorkspaceThreadSpec(THREAD_B, title, RUN_B, reply)
 
     private fun seedSingleWorkspace(
-        threads: List<Triple<String, String, Pair<String, String>>> = listOf(defaultThreadA()),
+        threads: List<WorkspaceThreadSpec> = listOf(defaultThreadA()),
         indicatorsResponse: Indicators = Indicators(emptyMap(), emptyMap()),
+        beforeEvents: suspend (Int) -> Unit = {},
         wrap: (TestChatBackend) -> TestChatBackend = { it },
     ) {
-        app.chatServicesByWorkspace =
-            mapOf("org-a" to wrap(workspaceChatService(threads, indicatorsResponse)))
+        val service =
+            workspaceChatService(
+                threads,
+                indicatorsResponse = indicatorsResponse,
+                beforeEvents = beforeEvents,
+            )
+        app.chatServicesByWorkspace = mapOf("org-a" to wrap(service))
     }
 
     private fun seedTwoWorkspaces(replyA: String = "Answer A", replyB: String = "Answer B") {
@@ -276,7 +342,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
         seedSingleWorkspace()
         ActivityScenario.launch<MainActivity>(entryIntent(AppEntryAction.NewChat)).use { scenario ->
             waitMainTag("message_input")
-            waitMainIdle(5_000) { app.appEntries.pending.value == null }
+            waitMainIdle { app.appEntries.pending.value == null }
             scenario.onActivity { activity ->
                 assertNull(extractAppEntryRequest(activity.intent))
             }
@@ -337,20 +403,20 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
 
         withMainController { activity, sendNewIntent ->
             waitMainNode(hasContentDescription("Settings"))
-            waitMainIdle(5_000) { widgetStore.latest?.workspaceId == "org-a" }
+            waitMainIdle { widgetStore.latest?.workspaceId == "org-a" }
             compose.openChatListSettings()
             text("Display mode").assertIsDisplayed()
 
             sendNewIntent(openChatIntent(THREAD_B, workspaceId = "org-b"))
-            waitMainIdle(5_000) { sdkWorkspace.value == "org-b" }
+            waitMainIdle { sdkWorkspace.value == "org-b" }
             val previous = auth.state.value
             auth.state.value =
                 previous.copy(session = checkNotNull(previous.session).copy(workspaceId = "org-b"))
 
             waitMainText("Answer in B", substring = true)
             text("Display mode").assertDoesNotExist()
-            waitMainIdle(5_000) {
-                readyWorkspaceId(activity) == "org-b" &&
+            waitMainIdle {
+                activity.readyWorkspaceId() == "org-b" &&
                     widgetStore.clearCount >= 1 &&
                     widgetStore.latest?.workspaceId == "org-b" &&
                     widgetStore.threadIds() == listOf(THREAD_B)
@@ -374,10 +440,10 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
     fun mismatchedUserOpenChatIsDroppedWithoutSwitchingWorkspace() {
         seedSingleWorkspace()
         withMainController { activity, sendNewIntent ->
-            waitMainIdle(5_000) { readyWorkspaceId(activity) == "org-a" }
+            waitMainIdle { activity.readyWorkspaceId() == "org-a" }
             sendNewIntent(openChatIntent(THREAD_B, workspaceId = "org-b", userId = "user-other"))
-            waitMainIdle(5_000) { app.appEntries.pending.value == null }
-            assertEquals("org-a", readyWorkspaceId(activity))
+            waitMainIdle { app.appEntries.pending.value == null }
+            assertEquals("org-a", activity.readyWorkspaceId())
         }
     }
 
@@ -397,7 +463,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
                 ),
         )
         withMainController { activity, _ ->
-            waitMainIdle(5_000) {
+            waitMainIdle {
                 store.threadIds() == listOf(THREAD_B, THREAD_A) &&
                     widgetStore.threadIds() == listOf(THREAD_B, THREAD_A)
             }
@@ -406,7 +472,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
 
             val model = activity.sessionModel()
             model.signOut(model.uiState.value.generation)
-            waitMainIdle(5_000) {
+            waitMainIdle {
                 store.clearCount > 0 &&
                     store.latest.isEmpty() &&
                     widgetStore.clearCount > 0 &&
@@ -419,54 +485,31 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
 
     @Test
     fun coldStartWithStaleWidgetSnapshotForAnotherWorkspaceClearsBeforeNewWorkspaceConfirms() {
+        val staleRow =
+            WidgetChatRow(THREAD_B, "Stale org secret", WidgetChatState.Unread, false, 900L)
+        val staleSnapshot =
+            StatusChatsWidgetSnapshot(
+                userId = "user-a",
+                workspaceId = "org-stale",
+                unreadCount = 1,
+                workingCount = 0,
+                updatedAtMillis = 1_000L,
+                chats = listOf(staleRow),
+            )
         val (shortcutStore, widgetStore) =
             installHomeScreenStores(
-                shortcuts =
-                    RecordingShortcutStore().apply {
-                        latest =
-                            listOf(
-                                DynamicChatShortcut(
-                                    "user-a",
-                                    "org-stale",
-                                    THREAD_B,
-                                    "Stale org secret",
-                                ),
-                            )
-                    },
-                widgets =
-                    RecordingWidgetSnapshotStore().apply {
-                        latest =
-                            StatusChatsWidgetSnapshot(
-                                userId = "user-a",
-                                workspaceId = "org-stale",
-                                unreadCount = 1,
-                                workingCount = 0,
-                                updatedAtMillis = 1_000L,
-                                chats =
-                                    listOf(
-                                        WidgetChatRow(
-                                            threadId = THREAD_B,
-                                            title = "Stale org secret",
-                                            state = WidgetChatState.Unread,
-                                            hasDraft = false,
-                                            sortAtMillis = 900L,
-                                        ),
-                                    ),
-                            )
-                    },
+                RecordingShortcutStore(
+                    listOf(
+                        DynamicChatShortcut("user-a", "org-stale", THREAD_B, "Stale org secret"),
+                    ),
+                ),
+                RecordingWidgetSnapshotStore(staleSnapshot),
             )
         val allowChatEvents = CompletableDeferred<Unit>()
-        seedSingleWorkspace { delegate ->
-            object : TestChatBackend by delegate {
-                override suspend fun chatEvents(since: Long?): ChatEvents {
-                    allowChatEvents.await()
-                    return delegate.chatEvents(since)
-                }
-            }
-        }
+        seedSingleWorkspace(beforeEvents = { allowChatEvents.await() })
         withDeferredGate(allowChatEvents) {
             withMainController { _, _ ->
-                waitMainIdle(5_000) {
+                waitMainIdle {
                     shortcutStore.clearCount == 1 &&
                         shortcutStore.latest.isEmpty() &&
                         widgetStore.clearCount == 1 &&
@@ -476,7 +519,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
                 assertNull(widgetStore.latest)
 
                 allowChatEvents.complete(Unit)
-                waitMainIdle(5_000) {
+                waitMainIdle {
                     shortcutStore.threadIds() == listOf(THREAD_A) &&
                         widgetStore.latest?.workspaceId == "org-a" &&
                         widgetStore.threadIds() == listOf(THREAD_A)
@@ -492,17 +535,13 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
         auth.state.value = AuthenticationState(initialized = false)
 
         withMainController { activity, _ ->
-            waitMainIdle(5_000) {
-                activity.sessionModel().uiState.value.stage == SessionStage.Restoring
-            }
+            waitMainIdle { activity.sessionModel().uiState.value.stage == SessionStage.Restoring }
             assertEquals(0, store.clearCount)
             assertEquals(0, widgetStore.clearCount)
 
             auth.state.value = AuthenticationState(initialized = true)
-            waitMainIdle(5_000) {
-                activity.sessionModel().uiState.value.stage == SessionStage.SignIn
-            }
-            waitMainIdle(5_000) { widgetStore.clearCount == 1 }
+            waitMainIdle { activity.sessionModel().uiState.value.stage == SessionStage.SignIn }
+            waitMainIdle { widgetStore.clearCount == 1 }
             assertEquals(1, store.clearCount)
             assertEquals(1, widgetStore.clearCount)
         }
@@ -513,22 +552,23 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
         val (store, widgetStore) = installHomeScreenStores()
         seedSingleWorkspace()
         withMainController { activity, _ ->
-            waitMainIdle(5_000) {
+            waitMainIdle {
                 store.setCount == 1 &&
                     widgetStore.writeCount == 1 &&
                     widgetStore.threadIds() == listOf(THREAD_A)
             }
             val composer = requireNotNull(activity.sessionModel().uiState.value.ready).composer
             val inputMatcher = hasTestTag("message_input") and isEnabled()
+            val input = node(inputMatcher)
             fun draftText(key: String) = composer.uiState.value.journal?.drafts?.get(key)?.text
 
             text("New chat").performClick()
             waitMainNode(inputMatcher)
-            compose.onNode(inputMatcher).performClick().performTextInput("Hello")
-            compose.onNode(inputMatcher).performTextInput(" ")
-            compose.onNode(inputMatcher).performTextInput("world")
+            input.performClick().performTextInput("Hello")
+            input.performTextInput(" ")
+            input.performTextInput("world")
             waitMainText("Hello world")
-            waitMainIdle(5_000) { draftText("new:") == "Hello world" }
+            waitMainIdle { draftText("new:") == "Hello world" }
             assertEquals(1, store.setCount)
             assertEquals(1, widgetStore.writeCount)
 
@@ -541,18 +581,18 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
             val writesBeforeDraft = widgetStore.writeCount
 
             // First character flips hasDraft false -> true (widget updates once, shortcuts skip).
-            compose.onNode(inputMatcher).performClick().performTextInput("Draft")
+            input.performClick().performTextInput("Draft")
             waitMainText("Draft")
-            waitMainIdle(5_000) { draftText("thread:$THREAD_A") == "Draft" }
-            waitMainIdle(5_000) { widgetStore.latest?.chats?.firstOrNull()?.hasDraft == true }
+            waitMainIdle { draftText("thread:$THREAD_A") == "Draft" }
+            waitMainIdle { widgetStore.latest?.chats?.firstOrNull()?.hasDraft == true }
             assertEquals(writesBeforeDraft + 1, widgetStore.writeCount)
             assertEquals(setsBeforeDraft, store.setCount)
 
             // Additional keystrokes inside the same thread trigger zero shortcut or widget writes.
-            compose.onNode(inputMatcher).performTextInput(" one")
-            compose.onNode(inputMatcher).performTextInput(" two")
+            input.performTextInput(" one")
+            input.performTextInput(" two")
             waitMainText("Draft one two")
-            waitMainIdle(5_000) { draftText("thread:$THREAD_A") == "Draft one two" }
+            waitMainIdle { draftText("thread:$THREAD_A") == "Draft one two" }
             assertEquals(setsBeforeDraft, store.setCount)
             assertEquals(writesBeforeDraft + 1, widgetStore.writeCount)
         }
@@ -566,29 +606,26 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
         val (store, widgetStore) =
             installHomeScreenStores(
                 widgets =
-                    RecordingWidgetSnapshotStore().apply {
+                    RecordingWidgetSnapshotStore(
                         onClear = {
                             clearStarted.complete(Unit)
                             allowClearFinish.await()
-                        }
-                        afterClear = { clearCompleted.countDown() }
-                    },
+                        },
+                        afterClear = { clearCompleted.countDown() },
+                    ),
             )
         seedSingleWorkspace()
-        val controller = Robolectric.buildActivity(MainActivity::class.java)
-        var destroyed = false
-        try {
+        withManualDestroyController { controller, destroy ->
             withDeferredGate(allowClearFinish) {
                 controller.setup()
-                waitMainIdle(5_000) { store.setCount == 1 && widgetStore.writeCount == 1 }
+                waitMainIdle { store.setCount == 1 && widgetStore.writeCount == 1 }
 
                 val model = controller.get().sessionModel()
                 model.signOut(model.uiState.value.generation)
-                waitMainIdle(5_000) { clearStarted.isCompleted }
+                waitMainIdle { clearStarted.isCompleted }
 
                 // Destroy Activity and SessionModel while widget clear is still suspended.
-                controller.pause().stop().destroy()
-                destroyed = true
+                destroy()
 
                 allowClearFinish.complete(Unit)
                 assertTrue(clearCompleted.await(5, TimeUnit.SECONDS))
@@ -597,8 +634,6 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
                 assertTrue(store.latest.isEmpty())
                 assertNull(widgetStore.latest)
             }
-        } finally {
-            if (!destroyed) controller.pause().stop().destroy()
         }
     }
 
@@ -610,14 +645,14 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
         val (store, widgetStore) =
             installHomeScreenStores(
                 shortcuts =
-                    RecordingShortcutStore().apply {
+                    RecordingShortcutStore(
                         onClear = {
                             if (blockFirstClear.compareAndSet(true, false)) {
                                 clearEntered.countDown()
                                 allowClearFinish.await(5, TimeUnit.SECONDS)
                             }
-                        }
-                    },
+                        },
+                    ),
             )
         val membershipAccess =
             listOf(
@@ -630,41 +665,31 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
                 cachedBySession = true,
             )
         seedTwoWorkspaces()
-        val controller1 = Robolectric.buildActivity(MainActivity::class.java)
-        var destroyed1 = false
-        var controller2: ActivityController<MainActivity>? = null
-        try {
-            try {
-                releaseLatches(allowClearFinish) {
-                    controller1.setup()
-                    waitMainIdle(5_000) {
-                        store.setCount == 1 &&
-                            widgetStore.writeCount == 1 &&
-                            widgetStore.latest?.workspaceId == "org-a"
-                    }
+        withManualDestroyController { controller1, destroy1 ->
+            releaseLatches(allowClearFinish) {
+                controller1.setup()
+                waitMainIdle {
+                    store.setCount == 1 &&
+                        widgetStore.writeCount == 1 &&
+                        widgetStore.latest?.workspaceId == "org-a"
+                }
 
-                    // Switching workspace starts SessionModel #1's clear on HomeScreenSync.
-                    auth.state.value =
-                        testAuthenticationState(
-                                user = "user-a",
-                                session = "session-a",
-                                workspace = "org-b",
-                            )
-                            .copy(membershipAccess = membershipAccess)
-                    waitMainIdle(5_000) { clearEntered.count == 0L }
+                // Switching workspace starts SessionModel #1's clear on HomeScreenSync.
+                auth.state.value =
+                    testAuthenticationState("user-a", "session-a", "org-b")
+                        .copy(membershipAccess = membershipAccess)
+                waitMainIdle { clearEntered.count == 0L }
 
-                    // Destroy Activity #1 before its clear reaches widgetSnapshot.clear().
-                    controller1.pause().stop().destroy()
-                    destroyed1 = true
+                // Destroy Activity #1 before its clear reaches widgetSnapshot.clear().
+                destroy1()
 
-                    // Recreate Activity #2 in the same process; it must wait for SessionModel #1's
-                    // clear so the retired clear cannot wipe Activity #2's freshly published org-b
-                    // widget state.
-                    val second = Robolectric.buildActivity(MainActivity::class.java)
-                    controller2 = second
-                    second.setup()
-                    waitMainIdle(5_000) {
-                        val ready = second.get().sessionModel().uiState.value.ready
+                // Recreate Activity #2 in the same process; it must wait for SessionModel #1's
+                // clear so the retired clear cannot wipe Activity #2's freshly published org-b
+                // widget state.
+                withMainController(onBeforeDestroy = { allowClearFinish.countDown() }) { second, _
+                    ->
+                    waitMainIdle {
+                        val ready = second.sessionModel().uiState.value.ready
                         ready?.identity?.workspaceId == "org-b" &&
                             ready.chats.uiState.value.confirmedAt != null
                     }
@@ -672,7 +697,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
                     assertEquals("org-a", widgetStore.latest?.workspaceId)
 
                     allowClearFinish.countDown()
-                    waitMainIdle(5_000) {
+                    waitMainIdle {
                         widgetStore.latest?.workspaceId == "org-b" &&
                             store.threadIds() == listOf(THREAD_B)
                     }
@@ -682,11 +707,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
                     assertEquals(1, store.clearCount)
                     assertEquals(listOf(THREAD_B), store.threadIds())
                 }
-            } finally {
-                controller2?.pause()?.stop()?.destroy()
             }
-        } finally {
-            if (!destroyed1) controller1.pause().stop().destroy()
         }
     }
 
@@ -695,7 +716,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
         val (store, widgetStore) = installHomeScreenStores()
         seedSingleWorkspace()
         withMainController { activity, _ ->
-            waitMainIdle(5_000) {
+            waitMainIdle {
                 store.threadIds() == listOf(THREAD_A) && widgetStore.threadIds() == listOf(THREAD_A)
             }
             val model = activity.sessionModel()
@@ -705,7 +726,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
             seedSingleWorkspace(listOf(defaultThreadA(), defaultThreadB()))
             model.retry(model.uiState.value.generation)
 
-            waitMainIdle(5_000) {
+            waitMainIdle {
                 val rebound = model.uiState.value.ready
                 rebound != null &&
                     rebound.chats !== initialReady.chats &&
@@ -748,23 +769,23 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
 
         val switchStarted = CompletableDeferred<Unit>()
         val allowSwitchFinish = CompletableDeferred<Unit>()
-        val _ = configureTwoWorkspaces { _, _ ->
+        configureTwoWorkspaces { _, _ ->
             switchStarted.complete(Unit)
             allowSwitchFinish.await()
         }
         seedTwoWorkspaces()
         withDeferredGate(allowSwitchFinish) {
             withMainController { activity, sendNewIntent ->
-                waitMainIdle(5_000) { readyWorkspaceId(activity) == "org-a" }
+                waitMainIdle { activity.readyWorkspaceId() == "org-a" }
 
                 // Start a cross-workspace OpenChat switch and supersede it with an incoming share.
                 sendNewIntent(openChatIntent(THREAD_B, workspaceId = "org-b"))
-                waitMainIdle(5_000) { switchStarted.isCompleted }
+                waitMainIdle { switchStarted.isCompleted }
 
                 app.incomingShares.submit(IncomingShare(text = "Share cancels switch"))
                 waitMainText("Share cancels switch")
                 assertNull(app.appEntries.pending.value)
-                assertEquals("org-a", readyWorkspaceId(activity))
+                assertEquals("org-a", activity.readyWorkspaceId())
 
                 // Incoming notification tap or app entry clears any pending incoming share.
                 app.incomingShares.submit(IncomingShare(text = "Stale share before app entry"))
@@ -818,7 +839,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
 
                 openChatSent.set(true)
                 sendNewIntent(openChatIntent(THREAD_B))
-                waitMainIdle(5_000) { resolveStarted.isCompleted }
+                waitMainIdle { resolveStarted.isCompleted }
 
                 // Open a non-route dialog (Rename chat) while resolveThread is suspended.
                 text("Thread A").performSemanticsAction(SemanticsActions.OnLongClick)
@@ -838,12 +859,14 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
         }
     }
 
-    private class RecordingWidgetSnapshotStore : WidgetSnapshotStore {
-        @Volatile var latest: StatusChatsWidgetSnapshot? = null
+    private class RecordingWidgetSnapshotStore(
+        initial: StatusChatsWidgetSnapshot? = null,
+        var onClear: (suspend () -> Unit)? = null,
+        var afterClear: (() -> Unit)? = null,
+    ) : WidgetSnapshotStore {
+        @Volatile var latest: StatusChatsWidgetSnapshot? = initial
         @Volatile var writeCount: Int = 0
         @Volatile var clearCount: Int = 0
-        var onClear: (suspend () -> Unit)? = null
-        var afterClear: (() -> Unit)? = null
 
         override val hasCachedValue: Boolean = true
 
@@ -866,11 +889,13 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
         }
     }
 
-    private class RecordingShortcutStore : DynamicShortcutStore {
-        @Volatile var latest: List<DynamicChatShortcut> = emptyList()
+    private class RecordingShortcutStore(
+        initial: List<DynamicChatShortcut> = emptyList(),
+        var onClear: (() -> Unit)? = null,
+    ) : DynamicShortcutStore {
+        @Volatile var latest: List<DynamicChatShortcut> = initial
         @Volatile var setCount: Int = 0
         @Volatile var clearCount: Int = 0
-        var onClear: (() -> Unit)? = null
 
         fun threadIds(): List<String> = latest.map { it.threadId }
 

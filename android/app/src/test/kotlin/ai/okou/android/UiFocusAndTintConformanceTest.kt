@@ -50,13 +50,11 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -155,25 +153,13 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val leadingIconRange = leadingIconRange(row, label)
 
         val unselectedPixels = row.captureToImage().toPixelMap()
-        assertTrue(
-            "Unselected ForYouRow icon should use onSurfaceVariant",
-            unselectedPixels.containsColorIn(TINT_VARIANT_BLUE, xRange = leadingIconRange),
-        )
-        assertFalse(
-            "Unselected ForYouRow icon should not use onSecondaryContainer",
-            unselectedPixels.containsColorIn(TINT_SELECTED_RED, xRange = leadingIconRange),
-        )
+        unselectedPixels.assertColor(TINT_VARIANT_BLUE, true, leadingIconRange)
+        unselectedPixels.assertColor(TINT_SELECTED_RED, false, leadingIconRange)
 
         compose.runOnIdle { selected.value = true }
         val selectedPixels = row.captureToImage().toPixelMap()
-        assertTrue(
-            "Selected ForYouRow icon should use onSecondaryContainer",
-            selectedPixels.containsColorIn(TINT_SELECTED_RED, xRange = leadingIconRange),
-        )
-        assertFalse(
-            "Selected ForYouRow icon must not stay hardcoded onSurfaceVariant",
-            selectedPixels.containsColorIn(TINT_VARIANT_BLUE, xRange = leadingIconRange),
-        )
+        selectedPixels.assertColor(TINT_SELECTED_RED, true, leadingIconRange)
+        selectedPixels.assertColor(TINT_VARIANT_BLUE, false, leadingIconRange)
     }
 
     @Test
@@ -213,30 +199,15 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val restingRowPixels = row.captureToImage().toPixelMap()
         val mutedRegion =
             (restingRowPixels.width - 44).coerceAtLeast(0) until restingRowPixels.width
-        assertTrue(
-            "Resting ChatRow draft icon should use onSurfaceVariant",
-            restingDraftPixels.containsColor(TINT_VARIANT_BLUE, tolerance = 0.04f),
-        )
-        assertTrue(
-            "Resting ChatRow muted icon should use onSurfaceVariant",
-            restingRowPixels.containsColorIn(TINT_VARIANT_BLUE, xRange = mutedRegion),
-        )
+        restingDraftPixels.assertColor(TINT_VARIANT_BLUE)
+        restingRowPixels.assertColor(TINT_VARIANT_BLUE, true, mutedRegion)
 
         compose.runOnIdle { selectedId.value = threadId }
         val selectedDraftPixels = draftIcon.captureToImage().toPixelMap()
         val selectedRowPixels = row.captureToImage().toPixelMap()
-        assertTrue(
-            "Selected ChatRow draft icon should switch to onSecondaryContainer",
-            selectedDraftPixels.containsColor(TINT_SELECTED_RED, tolerance = 0.04f),
-        )
-        assertTrue(
-            "Selected ChatRow muted icon should switch to onSecondaryContainer",
-            selectedRowPixels.containsColorIn(TINT_SELECTED_RED, xRange = mutedRegion),
-        )
-        assertFalse(
-            "Selected ChatRow icons must not retain hardcoded onSurfaceVariant",
-            selectedRowPixels.containsColor(TINT_VARIANT_BLUE, tolerance = 0.04f),
-        )
+        selectedDraftPixels.assertColor(TINT_SELECTED_RED)
+        selectedRowPixels.assertColor(TINT_SELECTED_RED, true, mutedRegion)
+        selectedRowPixels.assertColor(TINT_VARIANT_BLUE, false)
 
         compose.runOnIdle {
             selectedId.value = null
@@ -246,18 +217,9 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val disabledDraftPixels = draftIcon.captureToImage().toPixelMap()
         val disabledRowPixels = row.captureToImage().toPixelMap()
         val expectedDisabled = Color.Black.copy(alpha = 0.38f).compositeOver(Color.White)
-        assertFalse(
-            "Disabled ChatRow icons must not retain full-opacity onSurfaceVariant",
-            disabledRowPixels.containsColor(TINT_VARIANT_BLUE, tolerance = 0.04f),
-        )
-        assertTrue(
-            "Disabled ChatRow draft icon should use 38% onSurface opacity",
-            disabledDraftPixels.containsColor(expectedDisabled, tolerance = 0.04f),
-        )
-        assertTrue(
-            "Disabled ChatRow muted icon should use 38% onSurface opacity",
-            disabledRowPixels.containsColorIn(expectedDisabled, xRange = mutedRegion),
-        )
+        disabledRowPixels.assertColor(TINT_VARIANT_BLUE, false)
+        disabledDraftPixels.assertColor(expectedDisabled)
+        disabledRowPixels.assertColor(expectedDisabled, true, mutedRegion)
     }
 
     @Test
@@ -317,33 +279,15 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
 
         val monogram = tag("custom-connector-icon-monogram").assertIsDisplayed()
         val lightPixels = monogram.captureToImage().toPixelMap()
-        assertTrue(
-            "Light-mode monogram should fill with light categorical swatch",
-            lightPixels.containsColor(lightContainer, tolerance = 0.04f),
-        )
-        assertTrue(
-            "Light-mode monogram glyph should render in white",
-            lightPixels.containsColor(Color.White, tolerance = 0.04f),
-        )
-        assertFalse(
-            "Light-mode monogram should not use dark categorical swatch",
-            lightPixels.containsColor(darkContainer, tolerance = 0.04f),
-        )
+        lightPixels.assertColor(lightContainer)
+        lightPixels.assertColor(Color.White)
+        lightPixels.assertColor(darkContainer, false)
 
         compose.runOnIdle { dark.value = true }
         val darkPixels = monogram.captureToImage().toPixelMap()
-        assertTrue(
-            "Dark-mode monogram should fill with dark categorical swatch",
-            darkPixels.containsColor(darkContainer, tolerance = 0.04f),
-        )
-        assertTrue(
-            "Dark-mode monogram glyph should render in dark theme surface ink",
-            darkPixels.containsColor(darkSurface, tolerance = 0.04f),
-        )
-        assertFalse(
-            "Dark-mode monogram must not render white ink over bright pastel swatch",
-            darkPixels.containsColor(Color.White, tolerance = 0.04f),
-        )
+        darkPixels.assertColor(darkContainer)
+        darkPixels.assertColor(darkSurface)
+        darkPixels.assertColor(Color.White, false)
     }
 
     @Test
@@ -375,16 +319,10 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val cornerArcX = 12..17
         val cornerArcY = 4..9
         val before = host.captureToImage().toPixelMap()
-        assertFalse(
-            "Unfocused summary corner arc should not already contain onSurface pixels",
-            before.containsColorIn(colors.onSurface, xRange = cornerArcX, yRange = cornerArcY),
-        )
+        before.assertColor(colors.onSurface, false, cornerArcX, cornerArcY)
         summary.focus(assertSuccess = false).assertIsFocused()
         val after = host.captureToImage().toPixelMap()
-        assertTrue(
-            "Focused ChatDraftAttachmentSummary should draw its onSurface focus outline along the 16dp rounded corner",
-            after.containsColorIn(colors.onSurface, xRange = cornerArcX, yRange = cornerArcY),
-        )
+        after.assertColor(colors.onSurface, true, cornerArcX, cornerArcY)
     }
 
     @Test
@@ -417,11 +355,10 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             platformScale = animationScale,
         )
         compose.waitUntil(10_000) { expansion.state.value.expandedIds != null }
-        val project = compose.onNodeWithText("Research")
+        val project = text("Research")
         assertEquals(LayoutDirection.Rtl, project.fetchSemanticsNode().layoutInfo.layoutDirection)
-        val header = project.getUnclippedBoundsInRoot()
-        val title =
-            compose.onNodeWithText("Research", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val header = project.bounds()
+        val title = text("Research", useUnmergedTree = true).bounds()
 
         // Sample just the two icon slots, independent of the title and trailing activity.
         fun icons() =
@@ -450,12 +387,12 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val closed = icons()
         compose.runWithManualClock {
             toggle(expand = true)
-            compose.mainClock.advanceTimeBy(80)
+            advance(80)
             val opening = icons()
-            compose.mainClock.advanceTimeBy(250)
+            advance(250)
             val open = icons()
             toggle(expand = false)
-            compose.mainClock.advanceTimeBy(80)
+            advance(80)
             val closing = icons()
             for (i in closed.indices) {
                 assertTrue("Icon $i changes on expansion", closed[i] != open[i])
@@ -465,7 +402,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             }
 
             toggle(expand = true)
-            compose.mainClock.advanceTimeBy(80)
+            advance(80)
             val reversing = icons()
             for (i in closed.indices) {
                 assertTrue("Icon $i continues moving", reversing[i] != closing[i])
@@ -475,11 +412,11 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 )
             }
             compose.runOnIdle { animationScale.floatValue = 0f }
-            compose.mainClock.advanceTimeByFrame()
+            advanceFrame()
             assertEquals(open, icons())
             toggle(expand = false)
             assertEquals(closed, icons())
-            assertEquals(header, project.getUnclippedBoundsInRoot())
+            assertEquals(header, project.bounds())
         }
     }
 
@@ -487,8 +424,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
     fun projectIconsMatchTheFirstFrameOfAnImmediateExpansion() {
         val expanded = mutableStateOf(emptySet<String>())
         renderChatListScreen(state = { projectList() }, expandProjects = { expanded.value })
-        val header = compose.onNodeWithText("Research")
-        val child = compose.onNodeWithText("New chat in this Project")
+        val header = text("Research")
+        val child = text("New chat in this Project")
         fun icons() = header.captureToImage().asAndroidBitmap()
 
         val closed = icons()
@@ -497,7 +434,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             // Stop on the first frame that actually lays out the new lazy item.
             compose.mainClock.advanceTimeUntil(128) { child.isDisplayed() }
             val first = icons()
-            compose.mainClock.advanceTimeBy(250)
+            advance(250)
             val settled = icons()
             assertFalse(closed.sameAs(settled))
             assertTrue("The icons must open with the child row", first.sameAs(settled))
@@ -525,22 +462,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
 
                 val rowPixels = action.captureToImage().toPixelMap()
                 val iconRange = leadingIconRange(action, label)
-                assertTrue(
-                    "Expected primary icon pixels in dark=$isDark",
-                    rowPixels.containsColorIn(
-                        colors.primary,
-                        xRange = iconRange,
-                        tolerance = EXACT_CHANNEL_TOLERANCE,
-                    ),
-                )
-                assertFalse(
-                    "Unexpected supporting-color icon pixels in dark=$isDark",
-                    rowPixels.containsColorIn(
-                        colors.onSurfaceVariant,
-                        xRange = iconRange,
-                        tolerance = EXACT_CHANNEL_TOLERANCE,
-                    ),
-                )
+                rowPixels.assertExactColor(colors.primary, true, iconRange)
+                rowPixels.assertExactColor(colors.onSurfaceVariant, false, iconRange)
 
                 action.focus(assertSuccess = false).assertIsFocused()
                 assertFocusOutline(action, colors.surface, colors.onSurface)
@@ -581,30 +504,9 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
 
             val rowPixels = action.captureToImage().toPixelMap()
             val iconRange = leadingIconRange(action, label)
-            assertTrue(
-                "Expected disabled icon pixels in dark=$isDark",
-                rowPixels.containsColorIn(
-                    disabledOnSurface,
-                    xRange = iconRange,
-                    tolerance = EXACT_CHANNEL_TOLERANCE,
-                ),
-            )
-            assertFalse(
-                "Unexpected primary icon pixels when disabled in dark=$isDark",
-                rowPixels.containsColorIn(
-                    colors.primary,
-                    xRange = iconRange,
-                    tolerance = EXACT_CHANNEL_TOLERANCE,
-                ),
-            )
-            assertFalse(
-                "Unexpected full-opacity onSurface icon pixels when disabled in dark=$isDark",
-                rowPixels.containsColorIn(
-                    colors.onSurface,
-                    xRange = iconRange,
-                    tolerance = EXACT_CHANNEL_TOLERANCE,
-                ),
-            )
+            rowPixels.assertExactColor(disabledOnSurface, true, iconRange)
+            rowPixels.assertExactColor(colors.primary, false, iconRange)
+            rowPixels.assertExactColor(colors.onSurface, false, iconRange)
         }
     }
 
@@ -657,12 +559,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             // out completely and brought replacingChat to full opacity.
             repeat(25) {
                 advanceFrame()
-                if (
-                    compose
-                        .onAllNodesWithText("New chat in this Project")
-                        .fetchSemanticsNodes()
-                        .isEmpty()
-                ) {
+                if (!hasAny(hasText("New chat in this Project"))) {
                     lastPreviewPixels = list.captureToImage().toPixelMap()
                 }
             }
@@ -677,52 +574,12 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             ((slotBounds.top - listBounds.top).value.roundToInt() + 4) until
                 ((slotBounds.bottom - listBounds.top).value.roundToInt() - 4)
         if (newChatEnabled) {
-            assertTrue(
-                "Expected primary pixels in enabled swipe-handoff preview",
-                previewPixels.containsColorIn(
-                    colors.primary,
-                    xRange = slotX,
-                    yRange = slotY,
-                    tolerance = EXACT_CHANNEL_TOLERANCE,
-                ),
-            )
-            assertFalse(
-                "Unexpected neutral onSurfaceVariant pixels in enabled swipe-handoff preview",
-                previewPixels.containsColorIn(
-                    colors.onSurfaceVariant,
-                    xRange = slotX,
-                    yRange = slotY,
-                    tolerance = EXACT_CHANNEL_TOLERANCE,
-                ),
-            )
+            previewPixels.assertExactColor(colors.primary, true, slotX, slotY)
+            previewPixels.assertExactColor(colors.onSurfaceVariant, false, slotX, slotY)
         } else {
-            assertTrue(
-                "Expected disabled content pixels in disabled swipe-handoff preview",
-                previewPixels.containsColorIn(
-                    disabledOnSurface,
-                    xRange = slotX,
-                    yRange = slotY,
-                    tolerance = EXACT_CHANNEL_TOLERANCE,
-                ),
-            )
-            assertFalse(
-                "Unexpected primary pixels in disabled swipe-handoff preview",
-                previewPixels.containsColorIn(
-                    colors.primary,
-                    xRange = slotX,
-                    yRange = slotY,
-                    tolerance = EXACT_CHANNEL_TOLERANCE,
-                ),
-            )
-            assertFalse(
-                "Unexpected full-opacity onSurface pixels in disabled swipe-handoff preview",
-                previewPixels.containsColorIn(
-                    colors.onSurface,
-                    xRange = slotX,
-                    yRange = slotY,
-                    tolerance = EXACT_CHANNEL_TOLERANCE,
-                ),
-            )
+            previewPixels.assertExactColor(disabledOnSurface, true, slotX, slotY)
+            previewPixels.assertExactColor(colors.primary, false, slotX, slotY)
+            previewPixels.assertExactColor(colors.onSurface, false, slotX, slotY)
         }
 
         val settled = text("New chat in this Project").assertIsDisplayed()
@@ -817,6 +674,25 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val labelBounds = label.bounds()
         return 0 until (labelBounds.left - rowBounds.left).value.roundToInt()
     }
+
+    private fun PixelMap.assertColor(
+        expected: Color,
+        present: Boolean = true,
+        xRange: IntRange = 0 until width,
+        yRange: IntRange = 0 until height,
+        tolerance: Float = 0.04f,
+    ) {
+        val found = containsColorIn(expected, xRange, yRange, tolerance)
+        val message = "Expected color $expected present=$present in x=$xRange y=$yRange"
+        if (present) assertTrue(message, found) else assertFalse(message, found)
+    }
+
+    private fun PixelMap.assertExactColor(
+        expected: Color,
+        present: Boolean = true,
+        xRange: IntRange = 0 until width,
+        yRange: IntRange = 0 until height,
+    ) = assertColor(expected, present, xRange, yRange, EXACT_CHANNEL_TOLERANCE)
 
     private fun PixelMap.containsColorIn(
         expected: Color,

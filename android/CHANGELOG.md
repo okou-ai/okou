@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.201.0](https://github.com/okou-ai/okou/compare/android-v0.200.0...android-v0.201.0) (2026-12-23)
+
+
+### Features
+
+* **android:** manage schedules, gmail filters and automation deletion ([#58832](https://github.com/okou-ai/okou/issues/58832)) ([c7629df](https://github.com/okou-ai/okou/commit/c7629df30d2f7b0b1ddaedf90489bfba3ff74741))
+
+
+### Refactoring
+
+* **android:** move conversation cards and policy into the connectors feature ([#58679](https://github.com/okou-ai/okou/issues/58679)) ([20f8581](https://github.com/okou-ai/okou/commit/20f85817f02e6e343539e18730ddad3c9d6d7672))
+
+## [0.200.0](https://github.com/okou-ai/okou/compare/android-v0.199.1...android-v0.200.0) (2026-12-23)
+
+
+### Features
+
+* **android:** wire embedded node host jni bridge, kotlin bindings and session runtime ([#58702](https://github.com/okou-ai/okou/issues/58702)) ([7ceb446](https://github.com/okou-ai/okou/commit/7ceb446b52ab541a2d1aea3e0422f057803b6ca8))
+
+
+### Bug Fixes
+
+* **android:** share workflow commands across search, detail and chat ([#58724](https://github.com/okou-ai/okou/issues/58724)) ([94884af](https://github.com/okou-ai/okou/commit/94884afa229e93e6e71552651bce0d756db1d034))
+
+
+### Performance Improvements
+
+* **android:** stabilize ci versioncode and cache r8 outputs in r2 ([#58801](https://github.com/okou-ai/okou/issues/58801)) ([483f7eb](https://github.com/okou-ai/okou/commit/483f7ebe459bf541093fbce7e06ce5dbebeedd82))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.199.1](https://github.com/okou-ai/okou/compare/android-v0.199.0...android-v0.199.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **android:** disable language splits for the google play bundle ([#58792](https://github.com/okou-ai/okou/issues/58792)) ([be24951](https://github.com/okou-ai/okou/commit/be249518117c67c8d97c6ba53184a0dc5118b2e1))
+
 ## [0.199.0](https://github.com/okou-ai/okou/compare/android-v0.198.1...android-v0.199.0) (2026-12-23)
 
 

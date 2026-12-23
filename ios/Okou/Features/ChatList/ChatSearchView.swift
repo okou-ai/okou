@@ -23,6 +23,27 @@ struct ChatSearchView: View {
   }
 }
 
+extension ChatSearchResult {
+  /// Color emoji ignore bold weight. Tint only matched graphemes, leaving adjacent text and
+  /// unmatched emoji in the same excerpt alone.
+  @MainActor var displaySnippet: AttributedString {
+    var result = snippet
+    for run in snippet.runs where run.inlinePresentationIntent == .stronglyEmphasized {
+      let characters = snippet[run.range].characters
+      for index in characters.indices {
+        let scalars = characters[index].unicodeScalars
+        guard
+          scalars.contains(where: {
+            $0.properties.isEmojiPresentation || $0 == "\u{FE0F}" || $0 == "\u{20E3}"
+          })
+        else { continue }
+        result[index..<characters.index(after: index)].backgroundColor = OkouColor.brandSubtle
+      }
+    }
+    return result
+  }
+}
+
 /// List status observes the workspace's original list read, not a search copy.
 private struct ChatSearchListReadStatus: View {
   let list: ThreadListStore
@@ -198,7 +219,7 @@ private struct ChatSearchContent: View {
                   .displayTitle ?? String(localized: "New Chat")
               )
               .lineLimit(1)
-              Text(group.result.snippet).font(.okou(.subheadline)).foregroundStyle(
+              Text(group.result.displaySnippet).font(.okou(.subheadline)).foregroundStyle(
                 OkouColor.mutedForeground
               ).lineLimit(2)
               HStack(spacing: OkouSpace.xs) {

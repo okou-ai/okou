@@ -4,24 +4,28 @@ import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.connectors.PermissionDuration
 import java.util.UUID
 
-internal fun connectorConversationId(
-    block: ConversationActionBlock.Connector,
+fun ConnectorConversationRequest.cardId(
+    originalUrl: String,
     messageKey: String,
 ): String =
-    (block.request.action as? MemberApproval)?.requestId
+    (action as? MemberApproval)?.requestId
         ?: UUID.nameUUIDFromBytes(
-                "connector-conversation\u0000${block.request.threadId}\u0000$messageKey\u0000${block.originalUrl}"
+                "connector-conversation\u0000$threadId\u0000$messageKey\u0000$originalUrl"
                     .toByteArray(),
             )
             .toString()
 
-internal data class ConnectorConversationRequest(
+sealed interface ConnectorConversationLink {
+    data object Unavailable : ConnectorConversationLink
+}
+
+data class ConnectorConversationRequest(
     val threadId: String,
     val prompt: String?,
     val action: ConnectorConversationAction,
-)
+) : ConnectorConversationLink
 
-internal sealed interface ConnectorConversationAction {
+sealed interface ConnectorConversationAction {
     sealed interface Authorization : ConnectorConversationAction
 
     sealed interface CustomAuthorization : Authorization
@@ -53,4 +57,4 @@ internal sealed interface ConnectorConversationAction {
     ) : Policy
 }
 
-internal data class Permission(val slug: String, val name: String)
+data class Permission(val slug: String, val name: String)

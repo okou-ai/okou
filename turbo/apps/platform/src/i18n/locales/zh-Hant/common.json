@@ -1983,6 +1983,10 @@
       "followup": "已建立 Gmail 觸發條件，請確認已啟用並繼續。",
       "wrongMailbox": "請使用卡片上的 Gmail 信箱授權後重試。"
     },
+    "holidayTemplates": {
+      "empty": "節日範本即將推出。你也可以先在下方描述想製作的網站。",
+      "title": "節日範本"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "已簽到",
@@ -2092,6 +2096,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "授權並繼續",
+      "attachmentsFailed": "無法載入附件。請再試一次或在 Gmail 中開啟郵件。",
       "batch": {
         "bouncedCount_other": "已退信 {{count}} 封",
         "collapseAll": "全部收合",
@@ -2135,6 +2141,9 @@
       "bounceShowLess": "收起",
       "cc": "抄送",
       "closeDetails": "關閉郵件詳情",
+      "connectedAccountNotice": "授權後，{{email}} 會與 Okou 保持連線。",
+      "connectForAttachment": "我還看不到「{{filename}}」的內容。可以授權我從 Gmail 讀取它嗎？",
+      "connectForAttachments": "我還看不到這封郵件有哪些附件。可以授權我到 Gmail 看看嗎？",
       "deleted": "這封草稿已刪除。",
       "deletedEmail": "已刪除的郵件：{{subject}}",
       "details": "郵件詳情",
@@ -2147,6 +2156,7 @@
       "gmailTrashDescription": "每封 Gmail 草稿移至垃圾桶前，Google 都會要求確認。其他選取的草稿將被刪除。",
       "gmailTrashed": "已移至垃圾桶",
       "gmailTrashUnknown": "請前往 Gmail 確認這封草稿是否已移至垃圾桶。請勿重試。",
+      "loadAttachments": "載入附件",
       "loadFailed": "無法載入草稿",
       "loadingDetails": "正在載入郵件詳情",
       "manager": {
@@ -2185,6 +2195,7 @@
         "title": "郵件"
       },
       "needReconnect": "需要重新連線",
+      "noAttachments": "沒有附件",
       "noMessage": "（無正文）",
       "noRecipient": "無收件人",
       "noSubject": "（無主題）",
@@ -4474,12 +4485,12 @@
         "industry": "選擇你的領域",
         "ready": "你的第一個任務",
         "skills": "匯入你的技能",
-        "sources": "連線你的工作"
+        "sources": "連接常用工具"
       },
       "experience": {
-        "copy": "直接使用 Okou 開始，或連接你已有的 Codex、Claude Code 訂閱。",
-        "no": "使用 Okou 開始",
-        "noCopy": "讓 Okou 幫你開始第一個任務。",
+        "copy": "你可以直接使用 Okou，也可以連接現有的 Codex 或 Claude Code 訂閱。",
+        "no": "直接使用 Okou",
+        "noCopy": "讓 Okou 幫你完成第一個任務。",
         "title": "你想怎樣開始使用 Okou？",
         "trust": "連接訂閱後，任務會使用該訂閱的額度，而非 Okou 點數。可以稍後連接，原訂閱的用量限制仍然適用。"
       },
@@ -4541,7 +4552,7 @@
         }
       },
       "industry": {
-        "copy": "告訴我們你從事什麼工作，Okou 會推薦一件適合你先嘗試的任務。",
+        "copy": "告訴我們你平常做哪些工作，Okou 會依你的工作內容推薦第一個任務。",
         "title": "你主要做哪類工作？"
       },
       "mobile": {
@@ -4554,14 +4565,14 @@
         "industryCopy": "我們會推薦適合你的第一個任務。",
         "industryTitle": "選擇你的工作領域",
         "instructions": "操作說明",
-        "newCopy": "協助你開始第一個任務。",
-        "newTitle": "從 Okou 開始",
+        "newCopy": "讓 Okou 幫你完成第一個任務。",
+        "newTitle": "直接使用 Okou",
         "pasteIntoProvider": "貼到 {{provider}} 並傳送。",
         "permissionsLabel": "權限與隱私",
         "planCopy": "用現有訂閱執行任務。",
         "promptTitle": "你想完成什麼？",
         "readyTitle": "開始你的第一個任務",
-        "skillsCopy": "在 {{provider}} 中有儲存的技能？可以從電腦匯入，也可以稍後再做。",
+        "skillsCopy": "你可以從電腦匯入儲存在 {{provider}} 裡的技能，也可以稍後再匯入。",
         "skillsTitle": "匯入你的技能",
         "sourcesCopy": "先連接一個工具，也可以略過，稍後再連接。",
         "startTask": "開始任務"
@@ -4725,10 +4736,21 @@
         "title": "選擇結果格式（選填）",
         "tooLong": "請縮短任務內容，以選擇其他產出形式。"
       },
+      "passkey": {
+        "added": "已新增通行密鑰",
+        "addedCopy": "下次需要驗證身分時，就可以使用通行密鑰了。",
+        "copy": "管理員要求你在授予存取權等敏感操作前驗證身分。你可以設定通行密鑰，日後用 Face ID、指紋或裝置 PIN 碼驗證。",
+        "error": "無法設定通行密鑰。請再試一次或選擇「稍後再說」。",
+        "later": "稍後再說",
+        "mobileCopy": "管理員要求你在敏感操作前驗證身分。設定通行密鑰後，你可以用 Face ID、指紋或 PIN 碼驗證。",
+        "privacy": "你的生物辨識資料只會保留在裝置上。",
+        "setup": "設定通行密鑰",
+        "title": "使用通行密鑰驗證身分"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} 個字元（含輸出指示）",
         "connectorsDescription": "連接應用程式，讓 Okou 更了解你的工作。",
-        "connectorsTitle": "連接你的工作工具",
+        "connectorsTitle": "連接常用工具",
         "fileTooLarge": "{{filename}} 超過 10 MB 上限。貼上的文字仍保留在提示詞中。",
         "intro": "連接應用程式，讓成果更符合需求，並選擇輸出格式。",
         "tooLong": "請縮短提示詞或取消選取輸出格式後繼續。輸出指示也會計入字元數上限。",
@@ -4737,20 +4759,20 @@
       },
       "skills": {
         "copied": "已複製",
-        "copy": "如果你在 {{provider}} 中儲存過技能，可以匯入，讓 Okou 沿用你的工作方式。也可以略過，稍後再匯入。",
+        "copy": "將儲存在 {{provider}} 裡的技能匯入 Okou，就能沿用你熟悉的工作方式。你也可以先略過這個步驟，之後再匯入。",
         "copyError": "無法複製提示詞。",
         "copyPrompt": "複製提示詞",
         "guide": {
           "claudeCode": {
             "openApp": "開啟 Claude 應用程式，切換到 {{control}} 分頁",
             "openAppNote": "Code 在你的電腦上執行，所以能讀取你的技能資料夾。",
-            "stayLocal": "讓工作階段保持在 {{control}}",
-            "stayLocalNote": "Chat 和雲端工作階段看不到你電腦上的檔案。"
+            "stayLocal": "確認工作階段已設為 {{control}}",
+            "stayLocalNote": "使用 Chat 或雲端工作階段時，Claude 無法讀取你電腦上的檔案。"
           },
           "codex": {
-            "keepOpen": "保持開啟，直到技能出現在下方",
+            "keepOpen": "下方顯示匯入的技能前，請勿關閉 Codex",
             "openApp": "開啟 Codex 應用程式，點選 {{control}}",
-            "openAppNote": "請使用你電腦上的應用程式，這樣它才能讀取你的技能資料夾。"
+            "openAppNote": "請使用 Codex 桌面版，才能讀取電腦上的技能資料夾。"
           },
           "controls": {
             "codeTab": "Code",
@@ -4770,20 +4792,20 @@
           }
         },
         "hideFullPrompt": "收合完整提示詞",
-        "importedCopy": "已匯入為 Okou 工作流。",
-        "importedCount_other": "已匯入 {{count}} 個 · 繼續等待",
+        "importedCopy": "已儲存為 Okou 工作流。",
+        "importedCount_other": "已匯入 {{count}} 個技能 · 等待後續匯入",
         "importedLabel": "已匯入的技能",
-        "importedTitle": "工作流已匯入 Okou",
+        "importedTitle": "技能已匯入 Okou",
         "loadingResults": "正在載入已匯入的技能…",
-        "preparing": "正在開啟匯入會話…",
-        "promptCopy": "它會讀取你本機上的技能，並寫入 Okou。",
+        "preparing": "正在準備匯入…",
+        "promptCopy": "執行後，應用程式會讀取電腦上的技能並匯入 Okou。",
         "promptLabel": "技能匯入提示詞",
-        "promptTitle": "在{{provider}}中執行",
+        "promptTitle": "在 {{provider}} 中執行這段提示詞",
         "resultsError": "無法載入已匯入的技能。",
         "showFullPrompt": "查看完整提示詞",
-        "startError": "無法開啟匯入會話。",
-        "title": "把你已有的技能匯入 Okou",
-        "waiting": "匯入的技能會在到達後顯示在這裡。"
+        "startError": "無法開始匯入。",
+        "title": "將現有技能匯入 Okou",
+        "waiting": "匯入的技能會逐一顯示在這裡。"
       },
       "slack": {
         "add": "新增到 Slack",
@@ -4798,16 +4820,16 @@
         "otherTelegram": "Telegram"
       },
       "sources": {
-        "copy": "連接一個日常工具，讓第一個任務貼近你的實際工作；也可以略過，稍後再連接。",
+        "copy": "連接一項常用工具，Okou 就能依你的工作內容推薦第一個任務。你也可以先略過這個步驟，之後再連接。",
         "permissions": "Okou 會用少量資訊推薦你的第一個任務。開啟建議後，同一份資訊還可用來產生一張「為你推薦」卡片。你決定 Okou 能存取什麼、授權多久。",
         "securityLink": "瞭解 Okou 如何保護你的資料",
         "skipDialog": {
-          "connect": "繼續連接",
-          "description": "你現在就可以開始一個任務。需要 Okou 使用郵件、文件或資料時，再連接相應工具。",
-          "skip": "仍然略過",
-          "title": "先不連接工具，繼續開始？"
+          "connect": "返回選擇工具",
+          "description": "即使還沒連接工具，也能開始任務。等需要 Okou 處理電子郵件、文件或其他資料時，再連接相關工具。",
+          "skip": "暫時略過",
+          "title": "要先略過工具連接，直接開始嗎？"
         },
-        "title": "連接一個工作工具"
+        "title": "連接常用工具"
       },
       "startingPrompt": {
         "exact": {
@@ -5684,6 +5706,12 @@
         "codexGroup": "你的 ChatGPT 方案",
         "codexPlans": "Plus、Pro 或 Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "帳號",
+          "plan": "方案",
+          "remaining": "剩餘額度",
+          "resets": "重設次數"
+        },
         "connect": "連接",
         "connectAccount": "連接帳號",
         "creditsBalance": "{{value}} {{provider}} 積分",
@@ -6918,7 +6946,7 @@
     },
     "skillImport": {
       "action": "匯入技能",
-      "description": "在你的技能所在的地方執行這段提示詞。每個技能都會成為一個私人工作流程。",
+      "description": "在儲存技能的應用程式中執行這段提示詞。每個技能都會在 Okou 中儲存為一個私有工作流。",
       "emptyAction": "從 Claude Code 或 Codex 匯入",
       "providerLabel": "匯入來源",
       "source": {
@@ -6926,7 +6954,7 @@
         "codex": "匯入自 Codex"
       },
       "title": "匯入你的技能",
-      "viewWorkflows": "查看工作流程"
+      "viewWorkflows": "查看工作流"
     },
     "workspace": {
       "copyDescription": "在此工作區建立你自己的私有工作流程。只會複製你自己的自動化。",

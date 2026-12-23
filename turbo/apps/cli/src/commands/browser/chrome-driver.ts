@@ -1,8 +1,10 @@
 import { WebSocket } from "ws";
 import {
   array,
+  base64,
   boolean,
   type infer as Infer,
+  literal,
   number,
   object,
   record,
@@ -11,6 +13,14 @@ import {
   unknown as unknownValue,
   uuid,
 } from "zod";
+
+// Protocol 2 predates virtual form commits and the upstream CLI probes.
+// Do not expose an older binding to a client that could silently save stale data.
+export const chromePageBinding = object({
+  origin: string(),
+  background: boolean(),
+  pageDriver: literal(1),
+});
 
 const command = object({
   id: number().int(),
@@ -36,6 +46,7 @@ const snapshotChunk = strictObject({
   done: boolean(),
 });
 const snapshot = strictObject({ nodes: array(unknownValue()) });
+const screenshot = strictObject({ data: base64() });
 type Exchange = (request: unknown) => Promise<unknown>;
 
 // Protocol 2 extensions that predate chunking ignore the opt-in. The first
@@ -45,13 +56,14 @@ async function exchangeCommand(
   method: string,
   params: Record<string, unknown>,
 ): Promise<Infer<typeof response>> {
-  if (method !== "Accessibility.getFullAXTree")
+  const image = method === "Page.captureScreenshot";
+  if (!image && method !== "Accessibility.getFullAXTree")
     return response.parse(await exchange({ method, params }));
 
   const invalid = { error: "SNAPSHOT_INVALID" };
   let raw = await exchange({
     method,
-    params: { okouSnapshotChunks: true },
+    params: { ...(image ? params : {}), okouSnapshotChunks: true },
   });
   let transfer: { id: string; bytes: Buffer } | undefined;
   let offset = 0;
@@ -80,7 +92,9 @@ async function exchangeCommand(
         const text = new TextDecoder("utf-8", { fatal: true }).decode(
           transfer.bytes,
         );
-        return { result: snapshot.parse(JSON.parse(text)) };
+        return {
+          result: (image ? screenshot : snapshot).parse(JSON.parse(text)),
+        };
       } catch {
         return invalid;
       }
@@ -95,6 +109,8 @@ async function exchangeCommand(
 // Never expose arbitrary debugger errors, which can contain private page data.
 function driverError(reason?: string) {
   switch (reason) {
+    case "CLICK_UNCONFIRMED":
+      return "Click delivery unconfirmed. Inspect the page and do not replay the click.";
     case "NUMBER_REQUIRES_FILL":
       return "Cannot append to a number field. Use fill with the complete number if replacing the value is intended.";
     case "INVALID_NUMBER":
@@ -102,7 +118,7 @@ function driverError(reason?: string) {
     case "NUMBER_CHANGED":
       return "Number changed during input. Check the page before continuing.";
     case "SNAPSHOT_TOO_LARGE":
-      return "SNAPSHOT_TOO_LARGE. The page snapshot exceeds 16 MiB.";
+      return "SNAPSHOT_TOO_LARGE. The snapshot or screenshot exceeds 16 MiB.";
     case "SNAPSHOT_EXPIRED":
       return "SNAPSHOT_EXPIRED. Check the page and take a fresh snapshot.";
     case "SNAPSHOT_INVALID":

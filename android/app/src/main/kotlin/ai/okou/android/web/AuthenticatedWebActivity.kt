@@ -163,6 +163,16 @@ class AuthenticatedWebActivity : AppCompatActivity() {
         if (BuildConfig.DEBUG) SavedStatePolicy.verify(outState)
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as? OkouApplication)?.hostVisibility?.windowStarted()
+    }
+
+    override fun onStop() {
+        (application as? OkouApplication)?.hostVisibility?.windowStopped(isChangingConfigurations)
+        super.onStop()
+    }
+
     internal companion object {
         private const val EXTRA_URL = "ai.okou.android.web.extra.URL"
         private const val EXTRA_TITLE = "ai.okou.android.web.extra.TITLE"

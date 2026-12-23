@@ -1,13 +1,15 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { jwtVerify } from "jose";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
+import { mockEnv } from "../lib/env";
 import { now } from "../lib/time";
 import { server } from "../mocks/server";
 import { captureAblyPublications } from "../signals/routes/__tests__/helpers/ably-publications";
 import { createBddApi } from "../signals/routes/__tests__/helpers/api-bdd";
 import { createChatFilesBddApi } from "../signals/routes/__tests__/helpers/api-bdd-chat-files";
+import { createChatEventsFixture } from "../signals/routes/__tests__/helpers/chat-events-fixture";
 import {
   createApnsProvider,
   registerIosPush,
@@ -16,6 +18,7 @@ import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test
 import { createRunCompletionFixture } from "../signals/routes/__tests__/helpers/run-completion-fixture";
 import { createDeferredPromise } from "../signals/utils";
 import worker from "../worker";
+import { flushApiTasksForTest } from "./api-task-host";
 import { localHyperdrive, workerHost } from "./worker-host";
 import { testContext } from "./test-context";
 
@@ -73,6 +76,55 @@ test("worker-lifecycle-001 serves DB-backed foreground writes through response E
       return result.status === "rejected";
     }),
   ).toStrictEqual([]);
+});
+
+test("worker-lifecycle-011 keeps database checkout failures private on reads and receiver bootstrap", async () => {
+  createRouteMocks(context).clerk.session(
+    `user_${randomUUID()}`,
+    `org_${randomUUID()}`,
+  );
+  const secret = randomBytes(32).toString("hex");
+  mockEnv("WECHAT_GATEWAY_SECRET", secret);
+  // Use the local PostgreSQL server with a missing database. The Worker still
+  // runs the real pg pool and HTTP handler with an untraced local binding.
+  const missing = new URL(localHyperdrive().connectionString);
+  missing.pathname = `/missing_${randomUUID()}`;
+  mockEnv("DATABASE_URL", missing.toString());
+  const host = workerHost();
+  const headers = {
+    authorization: "Bearer clerk-session",
+    "content-type": "application/json",
+  };
+  const body = JSON.stringify({ connectionId: randomUUID() });
+  const timestamp = String(Math.floor(now() / 1000));
+  const signature = createHmac("sha256", secret)
+    .update(`${timestamp}.${body}`)
+    .digest("hex");
+  const responses = await Promise.all([
+    host.request("/api/auth/me", { headers }),
+    host.request(`/api/chat-threads/${randomUUID()}/activity-summary`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ runId: randomUUID() }),
+    }),
+    host.request("/api/internal/wechat/receiver", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-wechat-timestamp": timestamp,
+        "x-wechat-signature": signature,
+      },
+      body,
+    }),
+  ]);
+
+  for (const response of responses) {
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toStrictEqual({
+      error: "Internal server error",
+    });
+  }
+  expect(host.workflowKeys).toStrictEqual([]);
 });
 
 test("the API Worker signs badge pushes through its private APNs binding and retains the device after unverified failures", async () => {
@@ -155,15 +207,99 @@ test("the API Worker signs badge pushes through its private APNs binding and ret
   expect(directRequests).toStrictEqual([]);
 });
 
-test("worker-lifecycle-009 persists the terminal chat event when the Guest disconnects during completion", async () => {
+// Chat delivery invalidates indicators. Settlement refreshes authorization cards.
+function captureTerminalSignals() {
+  const signals: string[] = [];
+  captureAblyPublications(context, {
+    onPublish({ name }) {
+      if (
+        name === "chatIndicatorsChanged" ||
+        name === "desktopShellAuthorizationChanged"
+      ) {
+        signals.push(name);
+      }
+    },
+  });
+  return signals;
+}
+
+test("a Web send reaches the Runner once across retries when Workflow wakes fail", async () => {
+  const fixture = createChatEventsFixture(context);
+  const { actor } = await fixture.entitledNativeChatActor();
+  const thread = await fixture.chat.createThread(actor, {
+    title: "Direct Web launch",
+    model: "claude-fable-5-1",
+  });
+  const clientEventId = randomUUID();
+  const prompt = "Launch before a Workflow can claim the send";
+  const body = JSON.stringify({
+    threadId: thread.id,
+    clientEventId,
+    prompt,
+    hasTextContent: true,
+    userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
+  });
+  async function send() {
+    const host = workerHost({ taskBinding: "reject" });
+    const response = await host.request("/api/chat/events", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer clerk-session",
+        "content-type": "application/json",
+      },
+      body,
+    });
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({
+      threadId: thread.id,
+    });
+    return host;
+  }
+
+  const first = await send();
+  const { events } = await fixture.chat.listThreadEvents(actor, thread.id);
+  const claimed = events.filter((event) => {
+    return (
+      event.eventType === "input.prompt" &&
+      event.revokesEventId === clientEventId
+    );
+  });
+  expect(claimed).toHaveLength(1);
+  const runId = claimed[0]?.runId;
+  if (!runId) {
+    throw new Error("Expected the committed Web input to launch");
+  }
+  const { execution, sandboxHeaders } = await fixture.runExecution(runId);
+  expect(execution.prompt).toContain(prompt);
+  const retry = await send();
+  expect(retry.workflowKeys).toHaveLength(0);
+  const repeated = await fixture.chat.listThreadEvents(actor, thread.id);
+  expect(
+    repeated.events.filter((event) => {
+      return event.revokesEventId === clientEventId;
+    }),
+  ).toStrictEqual(claimed);
+  // The launch follow-up remains durable even after the HTTP response ends.
+  const [key] = first.workflowKeys;
+  expect(first.workflowKeys).toHaveLength(1);
+  const recovery = workerHost();
+  await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe(
+    "completed",
+  );
+  await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe("idle");
+  await fixture.completeChatRunOk(runId, sandboxHeaders);
+});
+
+test("worker-lifecycle-009 leaves delivery and settlement for fresh Workers when the Guest disconnects and wakes fail", async () => {
   const { setupNativeRunMember } = createRunCompletionFixture(context);
   const member = await setupNativeRunMember();
   const run = await member.launchChatRun({ prompt: "Finish this turn" });
+  const signals = captureTerminalSignals();
   const client = new AbortController();
   const started = createDeferredPromise<void>(context.signal);
   const host = workerHost({
     onFirstTask: started.resolve,
-    withholdWakes: true,
+    taskBinding: "reject",
   });
   const response = host.request("/api/webhooks/run/complete", {
     method: "POST",
@@ -175,24 +311,38 @@ test("worker-lifecycle-009 persists the terminal chat event when the Guest disco
     body: JSON.stringify({ runId: run.runId, exitCode: 0, completion: {} }),
   });
 
-  // Disconnect as the private Workflow is woken. Drop the wake and let a fresh host consume the receipt.
+  // An unsuccessful handoff must leave both effects unclaimed.
   await started.promise;
   client.abort();
+  await response;
+  run.trackedEntry.done = true;
   expect(host.workflows).toHaveLength(0);
-  expect(host.workflowKeys.length).toBeGreaterThan(0);
+  expect(signals).toStrictEqual([]);
+  expect(host.workflowKeys).toHaveLength(1);
+  const delivery = workerHost({ taskBinding: "reject" });
+  const [id] = host.workflowKeys;
+  await expect(delivery.tasks.consumeContinuation(id)).resolves.toBe(
+    "completed",
+  );
+  await expect(delivery.tasks.consumeContinuation(id)).resolves.toBe("idle");
+  expect(signals).toStrictEqual(["chatIndicatorsChanged"]);
+
+  // Delivery also wakes the released-slot pick and push. Recover each key once.
   const recovery = workerHost();
-  for (const id of host.workflowKeys) {
-    await expect(recovery.tasks.consumeContinuation(id)).resolves.toBe(
+  for (const key of delivery.workflowKeys) {
+    await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe(
       "completed",
     );
-    await expect(recovery.tasks.consumeContinuation(id)).resolves.toBe("idle");
+    await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe("idle");
   }
+  expect(signals).toStrictEqual([
+    "chatIndicatorsChanged",
+    "desktopShellAuthorizationChanged",
+  ]);
   const rows = await createChatFilesBddApi(context).listThreadEventRows(
     member.actor,
     run.threadId,
   );
-  await response;
-  run.trackedEntry.done = true;
   expect(
     rows.filter((row) => {
       return row.runId === run.runId && row.eventType === "run.completed";
@@ -200,11 +350,17 @@ test("worker-lifecycle-009 persists the terminal chat event when the Guest disco
   ).toHaveLength(1);
 });
 
-test("worker-lifecycle-010 concurrent completion retries return the same committed terminal event", async () => {
+test.each(["bound", "unbound"] as const)(
+  "worker-lifecycle-010 concurrent completion retries return the same committed terminal event (%s)",
+  checkConcurrentCompletion,
+);
+
+async function checkConcurrentCompletion(taskBinding: "bound" | "unbound") {
   const { setupNativeRunMember } = createRunCompletionFixture(context);
   const member = await setupNativeRunMember();
   const run = await member.launchChatRun({ prompt: "Finish exactly once" });
-  const hosts = [workerHost(), workerHost()];
+  const signals = captureTerminalSignals();
+  const hosts = [workerHost({ taskBinding }), workerHost({ taskBinding })];
   const responses = await Promise.all(
     hosts.map(async (host) => {
       const response = await host.request("/api/webhooks/run/complete", {
@@ -219,12 +375,14 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
       return await response.json();
     }),
   );
-  await Promise.all(
-    hosts.flatMap((host) => {
-      return host.workflows;
-    }),
-  );
+  if (taskBinding === "bound") {
+    await flushApiTasksForTest();
+  }
   run.trackedEntry.done = true;
+  expect(signals).toStrictEqual([
+    "chatIndicatorsChanged",
+    "desktopShellAuthorizationChanged",
+  ]);
   const rows = await createChatFilesBddApi(context).listThreadEventRows(
     member.actor,
     run.threadId,
@@ -238,7 +396,7 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
       return row.runId === run.runId && row.eventType === "run.completed";
     }),
   ).toHaveLength(1);
-});
+}
 
 test("worker-lifecycle-008 dispatches only due jobs and reports a failure without retrying its sibling", async () => {
   const host = workerHost();

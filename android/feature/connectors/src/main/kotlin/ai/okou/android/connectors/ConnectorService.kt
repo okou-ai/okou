@@ -1692,7 +1692,7 @@ class ConnectorService(
             .connectionId
 }
 
-private fun memberPolicy(
+internal fun memberPolicy(
     allowed: Boolean,
     enabled: Boolean,
     expiresAt: String?,

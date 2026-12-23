@@ -20,7 +20,11 @@ import type {
 import { orgContract } from "../contracts/org-routes";
 import { orgMembersContract } from "../contracts/org-member-routes";
 import { runsQueueContract } from "../contracts/run-routes";
-import { computerUseHostsContract } from "../contracts/computer-use";
+import {
+  computerUseHostsContract,
+  computerUseSessionHostsContract,
+  deviceNodeContract,
+} from "../contracts/computer-use";
 import { userPreferencesContract } from "../contracts/user-preferences";
 import { emailSubscriptionContract } from "../contracts/email-subscription";
 import { apiErrorSchema } from "../contracts/api-error";
@@ -853,6 +857,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     domain: "workflows",
+    name: "deleteWorkflowAutomation",
+    response: "Unit",
+    route: workflowAutomationsContract.delete,
+  },
+  {
+    domain: "workflows",
     name: "enableWorkflowAutomation",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.enable,
@@ -1257,6 +1267,48 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     domain: "remote-devices",
     response: "ComputerUseHostStatus",
     route: computerUseHostsContract.get,
+  },
+  {
+    name: "nodeTunnelKeys",
+    domain: "remote-devices",
+    authenticated: false,
+    response: "NodeTunnelKeys",
+    route: nodeTunnelContract.keys,
+  },
+  {
+    name: "registerNodeHost",
+    domain: "remote-devices",
+    request: "RegisterNodeHostRequest",
+    response: "NodeHostRegistration",
+    route: deviceNodeContract.register,
+  },
+  {
+    name: "syncNodeHostState",
+    domain: "remote-devices",
+    request: "SyncNodeHostStateRequest",
+    response: "NodeHostState",
+    route: deviceNodeContract.state,
+  },
+  {
+    name: "nodeHostRealtimeToken",
+    domain: "remote-devices",
+    request: "NodeHostGenerationRequest",
+    response: "NodeHostRealtimeToken",
+    route: deviceNodeContract.realtimeToken,
+  },
+  {
+    name: "nodeHostV3Access",
+    domain: "remote-devices",
+    request: "NodeHostV3AccessRequest",
+    response: "NodeHostV3Access",
+    route: computerUseSessionHostsContract.v3Access,
+  },
+  {
+    name: "unregisterNodeHost",
+    domain: "remote-devices",
+    request: "NodeHostGenerationRequest",
+    response: "NodeHostStopResponse",
+    route: deviceNodeContract.unregister,
   },
   {
     name: "orgMembers",
@@ -3095,6 +3147,66 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
       status: true,
       lastSeenAt: true,
     }),
+    direction: "output",
+  },
+  {
+    name: "NodeTunnelKeys",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.keys.responses[200],
+    direction: "output",
+  },
+  {
+    name: "RegisterNodeHostRequest",
+    domain: "remote-devices",
+    schema: deviceNodeContract.register.body,
+    direction: "input",
+  },
+  {
+    name: "NodeHostRegistration",
+    domain: "remote-devices",
+    schema: deviceNodeContract.register.responses[200],
+    direction: "output",
+  },
+  {
+    name: "SyncNodeHostStateRequest",
+    domain: "remote-devices",
+    schema: deviceNodeContract.state.body,
+    direction: "input",
+  },
+  {
+    name: "NodeHostState",
+    domain: "remote-devices",
+    schema: deviceNodeContract.state.responses[200],
+    direction: "output",
+  },
+  {
+    name: "NodeHostGenerationRequest",
+    domain: "remote-devices",
+    schema: deviceNodeContract.realtimeToken.body,
+    direction: "input",
+  },
+  {
+    name: "NodeHostRealtimeToken",
+    domain: "remote-devices",
+    schema: deviceNodeContract.realtimeToken.responses[200],
+    direction: "output",
+  },
+  {
+    name: "NodeHostV3AccessRequest",
+    domain: "remote-devices",
+    schema: computerUseSessionHostsContract.v3Access.body,
+    direction: "input",
+  },
+  {
+    name: "NodeHostV3Access",
+    domain: "remote-devices",
+    schema: computerUseSessionHostsContract.v3Access.responses[200],
+    direction: "output",
+  },
+  {
+    name: "NodeHostStopResponse",
+    domain: "remote-devices",
+    schema: deviceNodeContract.unregister.responses[200],
     direction: "output",
   },
   {

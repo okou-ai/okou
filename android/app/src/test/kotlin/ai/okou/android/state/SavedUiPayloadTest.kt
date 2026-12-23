@@ -52,6 +52,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import okio.ByteString
 import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
@@ -85,19 +86,47 @@ class SavedUiPayloadTest {
 
     private fun <T : Any> withParcel(
         rememberState: @Composable () -> T,
+        throughParcel: Boolean = true,
         transform: (Any?) -> Any? = { it },
         block: ParcelHarness<T>.() -> Unit,
     ) {
         val restoration = StateRestorationTester(compose)
         lateinit var holder: T
         restoration.setContent {
-            ThroughParcel(transform) {
+            val capture: @Composable () -> Unit = {
                 val current = rememberState()
                 SideEffect { holder = current }
             }
+            if (throughParcel) ThroughParcel(transform, capture) else capture()
         }
         ParcelHarness(restoration) { holder }.block()
     }
+
+    private fun findVisit(
+        target: ConversationFindTarget? = null,
+        restoreFocus: Boolean = false,
+        selection: TextRange = TextRange(5),
+        index: Int = 0,
+        offset: Int = 0,
+        focused: String? = null,
+        openingRow: DirectoryOpeningRow? = null,
+        focusOnEntry: Boolean = false,
+    ) =
+        ConversationFindVisit(
+            null,
+            emptyList(),
+            false,
+            restoreFocus,
+            threadId = "thread",
+            initialQuery = "query",
+            initialSelection = selection,
+            initialFirstVisibleItemIndex = index,
+            initialFirstVisibleItemScrollOffset = offset,
+            initialFocusedResult = focused,
+            initialOpeningRow = openingRow,
+            initialTarget = target,
+            initialFocusOnEntry = focusOnEntry,
+        )
 
     private fun boundDraft(): Pair<FollowUpDraft, DraftInput> {
         val followUp = FollowUpDraft("new:project")
@@ -208,48 +237,47 @@ class SavedUiPayloadTest {
                             ),
                     ),
             )
-        val validReturn =
+        fun originReturn(
+            thread: String,
+            key: String,
+            artifact: String,
+            rev: ByteString,
+            focus: String,
+            anchor: ConversationAnchor? = null,
+            link: String? = null,
+        ) =
             ConversationLinkReturn(
-                navigation =
-                    WorkspaceNavigation(
-                        WorkspaceTarget.Chat("chat-a"),
-                        chatArtifactLink = "art-inline",
-                    ),
-                threadId = "chat-a",
-                source = ConversationLinkSource("key-1", ConversationAnchor("event-1", 12f)),
+                WorkspaceNavigation(WorkspaceTarget.Chat(thread), chatArtifactLink = link),
+                thread,
+                ConversationLinkSource(key, anchor),
                 fromPreview = true,
-                documentOrigin =
-                    ArtifactDocumentChatOrigin(
-                        artifactId = "art-inline",
-                        revision = "rev-1".encodeUtf8(),
-                        openingFocus = "link:inline-chat",
-                    ),
+                documentOrigin = ArtifactDocumentChatOrigin(artifact, rev, focus),
+            )
+        val validReturn =
+            originReturn(
+                thread = "chat-a",
+                key = "key-1",
+                artifact = "art-inline",
+                rev = "rev-1".encodeUtf8(),
+                focus = "link:inline-chat",
+                anchor = ConversationAnchor("event-1", 12f),
+                link = "art-inline",
             )
         val filteredInMemoryReturn =
-            ConversationLinkReturn(
-                navigation = WorkspaceNavigation(WorkspaceTarget.Chat("chat-b")),
-                threadId = "chat-b",
-                source = ConversationLinkSource("key-2", null),
-                fromPreview = true,
-                documentOrigin =
-                    ArtifactDocumentChatOrigin(
-                        artifactId = "${ExternalImagePreviewPrefix}temp-1",
-                        revision = revision,
-                        openingFocus = "link:ignored",
-                    ),
+            originReturn(
+                thread = "chat-b",
+                key = "key-2",
+                artifact = "${ExternalImagePreviewPrefix}temp-1",
+                rev = revision,
+                focus = "link:ignored",
             )
         val filteredOversizedFieldsReturn =
-            ConversationLinkReturn(
-                navigation = WorkspaceNavigation(WorkspaceTarget.Chat("chat-c")),
-                threadId = "chat-c",
-                source = ConversationLinkSource("key-3", null),
-                fromPreview = true,
-                documentOrigin =
-                    ArtifactDocumentChatOrigin(
-                        artifactId = "art-keep",
-                        revision = "x".repeat(80).encodeUtf8(),
-                        openingFocus = "f".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS + 1),
-                    ),
+            originReturn(
+                thread = "chat-c",
+                key = "key-3",
+                artifact = "art-keep",
+                rev = "x".repeat(80).encodeUtf8(),
+                focus = "f".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS + 1),
             )
         withParcel({
             (rememberWorkspaceNavigation() to rememberConversationLinkReturns()) to
@@ -329,21 +357,22 @@ class SavedUiPayloadTest {
         ) {
             mutate { (host, codeState) ->
                 host.visit =
-                    ConversationFindVisit(
-                            transcript = null,
-                            rows = emptyList(),
-                            artifactCards = false,
-                            restoreActionsFocus = true,
-                            threadId = "thread",
-                            initialQuery = "query",
-                            initialSelection = TextRange(1, 4),
-                            initialFirstVisibleItemIndex = 2,
-                            initialFirstVisibleItemScrollOffset = 29,
-                            initialFocusedResult = "focused",
-                            initialOpeningRow = DirectoryOpeningRow(3, 11),
-                            initialTarget =
-                                ConversationFindTarget("run", "block", true, 6, "image", true),
-                            initialFocusOnEntry = true,
+                    findVisit(
+                            ConversationFindTarget(
+                                id = "run",
+                                markdownBlockPath = "block",
+                                isRun = true,
+                                bodyIndex = 6,
+                                markdownImage = "image",
+                                initiallyPositioned = true,
+                            ),
+                            restoreFocus = true,
+                            selection = TextRange(1, 4),
+                            index = 2,
+                            offset = 29,
+                            focused = "focused",
+                            openingRow = DirectoryOpeningRow(3, 11),
+                            focusOnEntry = true,
                         )
                         .also {
                             it.returnFocus.returningFrom(
@@ -381,21 +410,13 @@ class SavedUiPayloadTest {
                 assertEquals("image", t.markdownImage)
                 assertTrue(t.positioned)
                 host.visit =
-                    ConversationFindVisit(
-                            transcript = null,
-                            rows = emptyList(),
-                            artifactCards = false,
-                            restoreActionsFocus = false,
-                            threadId = "thread",
-                            initialQuery = "query",
-                            initialTarget =
-                                ConversationFindTarget(
-                                    id = "run",
-                                    markdownBlockPath = "block",
-                                    markdownImage = "x".repeat(600),
-                                    initiallyPositioned = true,
-                                ),
-                            initialFocusOnEntry = false,
+                    findVisit(
+                            ConversationFindTarget(
+                                "run",
+                                "block",
+                                markdownImage = "x".repeat(600),
+                                initiallyPositioned = true,
+                            ),
                         )
                         .also {
                             it.returnFocus.returningFrom(
@@ -450,16 +471,7 @@ class SavedUiPayloadTest {
                                     searchResultId = unsafeId,
                                 ),
                         )
-                    host.visit =
-                        ConversationFindVisit(
-                            transcript = null,
-                            rows = emptyList(),
-                            artifactCards = false,
-                            restoreActionsFocus = false,
-                            threadId = "thread",
-                            initialQuery = "query",
-                            initialFocusOnEntry = false,
-                        )
+                    host.visit = findVisit()
                 }
                 restore { (nav, _) ->
                     assertEquals("source", nav.value.artifacts?.sourceId)
@@ -555,43 +567,38 @@ class SavedUiPayloadTest {
 
     @Test
     fun fullConversationAndWorkflowReturnHistoriesFitTheActivityBudget() {
-        lateinit var links: MutableState<List<ConversationLinkReturn>>
-        lateinit var workflows: MutableState<List<WorkflowChatReturn>>
-        compose.setContent {
-            val l = rememberConversationLinkReturns()
-            val w = rememberWorkflowChatReturns()
-            SideEffect {
-                links = l
-                workflows = w
-            }
-        }
-        compose.runOnIdle {
-            val visits =
-                List(16) { i ->
-                    val id = "10000000-0000-4000-8000-" + i.toString().padStart(12, '0')
-                    val nav =
-                        WorkspaceNavigation(
-                            target = WorkspaceTarget.Chat(id),
-                            chatResourcesId = id,
-                            chatArtifactLink = "https://api.okou.ai/artifacts/$id",
-                            chatArtifactFocusKey = "artifact:$id",
-                            searchMessageAnchor = SearchMessageAnchor(23, 1..8),
+        withParcel(
+            { rememberConversationLinkReturns() to rememberWorkflowChatReturns() },
+            throughParcel = false,
+        ) {
+            mutate { (links, workflows) ->
+                val visits =
+                    List(16) { i ->
+                        val id = "10000000-0000-4000-8000-" + i.toString().padStart(12, '0')
+                        val nav =
+                            WorkspaceNavigation(
+                                target = WorkspaceTarget.Chat(id),
+                                chatResourcesId = id,
+                                chatArtifactLink = "https://api.okou.ai/artifacts/$id",
+                                chatArtifactFocusKey = "artifact:$id",
+                                searchMessageAnchor = SearchMessageAnchor(23, 1..8),
+                            )
+                        ConversationLinkReturn(
+                            nav,
+                            id,
+                            ConversationLinkSource("message:$id", ConversationAnchor(id, 15f)),
+                            fromPreview = true,
                         )
-                    ConversationLinkReturn(
-                        nav,
-                        id,
-                        ConversationLinkSource("message:$id", ConversationAnchor(id, 15f)),
-                        fromPreview = true,
+                    }
+                links.value = visits
+                workflows.value = visits.map {
+                    WorkflowChatReturn(
+                        it.navigation,
+                        WorkflowsRoute(WorkflowsMode.Chat, it.threadId, triggerSource = it.source),
                     )
                 }
-            links.value = visits
-            workflows.value = visits.map {
-                WorkflowChatReturn(
-                    it.navigation,
-                    WorkflowsRoute(WorkflowsMode.Chat, it.threadId, triggerSource = it.source),
-                )
+                verifySavedState(compose.activity)
             }
-            verifySavedState(compose.activity)
         }
     }
 
@@ -674,72 +681,63 @@ class SavedUiPayloadTest {
 
     @Test
     fun workflowDraftDetourRestoresPromotesAndDropsInMemoryOnlyLinks() {
-        val restoration = StateRestorationTester(compose)
-        lateinit var navigation: HubArtifactNavigation
-        restoration.setContent {
-            val state = rememberHubArtifactNavigation { null }
-            SideEffect { navigation = state }
-        }
-        compose.runOnIdle {
-            val original = navigation.active
-            original.page.filter = ArtifactFilter.Images
-            original.page.selectedId = "image"
-            navigation.suspendForWorkflowDraft("image")
-            assertNotSame(original.previews, navigation.active.previews)
-            navigation.active.page.filter = ArtifactFilter.Files
-            navigation.active.page.selectedId = "file"
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            assertTrue(navigation.finishWorkflowDraft(currentId = "file", restore = true))
-            assertEquals("image", navigation.active.page.selectedId)
-            navigation.suspendForWorkflowDraft("image")
-            val current = navigation.active
-            current.page.filter = ArtifactFilter.Files
-            current.page.selectedId = "file"
-            assertTrue(navigation.finishWorkflowDraft(currentId = "file", restore = false))
-            assertSame(current, navigation.active)
-            assertEquals(ArtifactFilter.Files, current.page.filter)
-            navigation.suspendForWorkflowDraft("file")
-            assertEquals(null, navigation.active.page.selectedId)
-            assertTrue(navigation.finishWorkflowDraft(currentId = null, restore = true))
-            assertSame(current, navigation.active)
+        withParcel({ rememberHubArtifactNavigation { null } }, throughParcel = false) {
+            mutate { navigation ->
+                val original = navigation.active
+                original.page.filter = ArtifactFilter.Images
+                original.page.selectedId = "image"
+                navigation.suspendForWorkflowDraft("image")
+                assertNotSame(original.previews, navigation.active.previews)
+                navigation.active.page.filter = ArtifactFilter.Files
+                navigation.active.page.selectedId = "file"
+            }
+            restore { navigation ->
+                assertTrue(navigation.finishWorkflowDraft(currentId = "file", restore = true))
+                assertEquals("image", navigation.active.page.selectedId)
+                navigation.suspendForWorkflowDraft("image")
+                val current = navigation.active
+                current.page.filter = ArtifactFilter.Files
+                current.page.selectedId = "file"
+                assertTrue(navigation.finishWorkflowDraft(currentId = "file", restore = false))
+                assertSame(current, navigation.active)
+                assertEquals(ArtifactFilter.Files, current.page.filter)
+                navigation.suspendForWorkflowDraft("file")
+                assertEquals(null, navigation.active.page.selectedId)
+                assertTrue(navigation.finishWorkflowDraft(currentId = null, restore = true))
+                assertSame(current, navigation.active)
 
-            navigation.active.page.selectedId = "https://pv-capability-slug.okou.app/"
-            navigation.suspendForWorkflowDraft("https://pv-capability-slug.okou.app/")
-            verifySavedState(compose.activity)
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            assertFalse(navigation.finishWorkflowDraft(currentId = null, restore = true))
-            assertNull(navigation.active.page.selectedId)
+                navigation.active.page.selectedId = "https://pv-capability-slug.okou.app/"
+                navigation.suspendForWorkflowDraft("https://pv-capability-slug.okou.app/")
+                verifySavedState(compose.activity)
+            }
+            restore { navigation ->
+                assertFalse(navigation.finishWorkflowDraft(currentId = null, restore = true))
+                assertNull(navigation.active.page.selectedId)
+            }
         }
     }
 
     @Test
     fun retainsPreviewTracksActiveAndSuspendedDetourVisits() {
-        lateinit var navigation: HubArtifactNavigation
-        compose.setContent {
-            val state = rememberHubArtifactNavigation { null }
-            SideEffect { navigation = state }
-        }
-        compose.runOnIdle {
-            val original = navigation.active
-            original.page.selectedId = "catalog-art"
-            assertTrue(navigation.retainsPreview(original, "catalog-art", null))
-            assertFalse(navigation.retainsPreview(original, "catalog-art", "search-art"))
-            assertTrue(navigation.retainsPreview(original, "search-art", "search-art"))
+        withParcel({ rememberHubArtifactNavigation { null } }, throughParcel = false) {
+            mutate { navigation ->
+                val original = navigation.active
+                original.page.selectedId = "catalog-art"
+                assertTrue(navigation.retainsPreview(original, "catalog-art", null))
+                assertFalse(navigation.retainsPreview(original, "catalog-art", "search-art"))
+                assertTrue(navigation.retainsPreview(original, "search-art", "search-art"))
 
-            navigation.suspendForWorkflowDraft("catalog-art")
-            val workflowVisit = navigation.active
-            workflowVisit.page.selectedId = "detour-art"
-            assertTrue(navigation.retainsPreview(original, "catalog-art", null))
-            assertFalse(navigation.retainsPreview(original, "search-art", null))
-            assertTrue(navigation.retainsPreview(workflowVisit, "detour-art", null))
+                navigation.suspendForWorkflowDraft("catalog-art")
+                val workflowVisit = navigation.active
+                workflowVisit.page.selectedId = "detour-art"
+                assertTrue(navigation.retainsPreview(original, "catalog-art", null))
+                assertFalse(navigation.retainsPreview(original, "search-art", null))
+                assertTrue(navigation.retainsPreview(workflowVisit, "detour-art", null))
 
-            val _ = navigation.finishWorkflowDraft(currentId = "detour-art", restore = true)
-            assertTrue(navigation.retainsPreview(original, "catalog-art", null))
-            assertFalse(navigation.retainsPreview(workflowVisit, "detour-art", null))
+                navigation.finishWorkflowDraft(currentId = "detour-art", restore = true)
+                assertTrue(navigation.retainsPreview(original, "catalog-art", null))
+                assertFalse(navigation.retainsPreview(workflowVisit, "detour-art", null))
+            }
         }
     }
 
@@ -849,24 +847,19 @@ class SavedUiPayloadTest {
 
     @Test
     fun handOffComposerTracksTargetThreadInRecentPagesForEviction() {
-        val restoration = StateRestorationTester(compose)
-        lateinit var uiState: ConversationUiState
-        restoration.setContent {
-            val state = rememberConversationUiState()
-            SideEffect { uiState = state }
-        }
-        compose.runOnIdle {
-            uiState.handOffComposer(source = "new:", threadId = "thread-0")
-            assertEquals("composer:new:", uiState.composerKey("thread-0"))
-            assertEquals("composer:after-send:thread-0", uiState.composerKey("new:"))
-            for (index in 1..SavedStatePolicy.CONVERSATION_STATES) {
-                uiState.open("other-$index")
+        withParcel({ rememberConversationUiState() }, throughParcel = false) {
+            mutate { uiState ->
+                uiState.handOffComposer(source = "new:", threadId = "thread-0")
+                assertEquals("composer:new:", uiState.composerKey("thread-0"))
+                assertEquals("composer:after-send:thread-0", uiState.composerKey("new:"))
+                for (index in 1..SavedStatePolicy.CONVERSATION_STATES) {
+                    uiState.open("other-$index")
+                }
             }
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            assertEquals("composer:thread-0", uiState.composerKey("thread-0"))
-            assertEquals("composer:new:", uiState.composerKey("new:"))
+            restore { uiState ->
+                assertEquals("composer:thread-0", uiState.composerKey("thread-0"))
+                assertEquals("composer:new:", uiState.composerKey("new:"))
+            }
         }
     }
 

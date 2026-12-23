@@ -71,6 +71,8 @@ interface MockedUser {
   imageUrl?: string;
   createdAt?: Date | null;
   primaryEmailAddress: { emailAddress: string } | null;
+  passkeys: { id: string }[];
+  createPasskey: () => Promise<{ id: string }>;
   createOrganizationEnabled: boolean;
   createOrganizationsLimit: number | null;
   organizationMemberships: MockedMembership[];
@@ -129,6 +131,8 @@ export function mockUser(
     firstName?: string;
     imageUrl?: string;
     createdAt?: Date | null;
+    passkeys?: MockedUser["passkeys"];
+    createPasskey?: MockedUser["createPasskey"];
     createOrganizationEnabled?: boolean;
     createOrganizationsLimit?: number | null;
     clientSessions?: MockedClientSession[];
@@ -146,6 +150,9 @@ export function mockUser(
           : user.createdAt,
       imageUrl: user.imageUrl,
       primaryEmailAddress: user.email ? { emailAddress: user.email } : null,
+      passkeys: user.passkeys ?? [],
+      createPasskey:
+        user.createPasskey ?? (() => Promise.resolve({ id: "test-passkey" })),
       createOrganizationEnabled: user.createOrganizationEnabled ?? false,
       createOrganizationsLimit: user.createOrganizationsLimit ?? null,
       get organizationMemberships() {

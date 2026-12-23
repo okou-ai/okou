@@ -4,24 +4,27 @@ import { command } from "ccstate";
 import { v5 as uuidv5 } from "uuid";
 import {
   APNS_TIMEOUT_MS,
+  apnsFetchMs,
   postApnsNotification,
 } from "../../lib/apns-transport";
 import { env } from "../../lib/env";
 import { currentRequestRuntime } from "../../lib/request-runtime";
-import { now } from "../../lib/time";
+import { monotonicNow, now } from "../../lib/time";
 import {
   awaitWithSignal,
   readBoundedResponseText,
   safeJsonParse,
+  safeSync,
   settleIncludingAbort,
 } from "../utils";
 
 import {
   deliveryToken,
   type DeliveryTokens,
+  publishApnsToken$,
   readProviderToken$,
-  storeProviderToken$,
 } from "./provider-response-cache";
+import { recordApiOperationTimings } from "./sandbox-op-log";
 
 type ApnsEnvironment = "production" | "sandbox";
 function configuration(environment: ApnsEnvironment) {
@@ -80,8 +83,8 @@ const providerToken$ = command(
       .setIssuedAt(Math.floor(now() / 1000))
       .sign(key);
     signal.throwIfAborted();
-    await set(
-      storeProviderToken$,
+    return await set(
+      publishApnsToken$,
       {
         key: cacheKey,
         token: jwt,
@@ -89,7 +92,6 @@ const providerToken$ = command(
       },
       signal,
     );
-    return jwt;
   },
 );
 
@@ -141,6 +143,35 @@ const providerReasons = Object.freeze([
   "Forbidden",
 ]);
 
+interface ApnsTiming {
+  token_ms: number;
+  send_ms?: number;
+  provider_headers_ms?: number;
+  response_ms?: number;
+}
+
+function recordAttempt(
+  started: number,
+  timing: ApnsTiming,
+  outcome: ApnsRequestError | number,
+) {
+  safeSync(() => {
+    recordApiOperationTimings([
+      {
+        actionType: "apns_delivery",
+        durationMs: monotonicNow() - started,
+        success: outcome === 200,
+        dimensions: {
+          ...timing,
+          ...(typeof outcome === "number"
+            ? { status: outcome }
+            : { phase: outcome.phase, error_type: outcome.errorType }),
+        },
+      },
+    ]);
+  });
+}
+
 /** One attempt per registration. A transport failure must never retire a token. */
 export const sendApnsNotification$ = command(
   async (
@@ -155,19 +186,30 @@ export const sendApnsNotification$ = command(
     signal: AbortSignal,
   ): Promise<{ readonly status: number; readonly reason?: string }> => {
     const { tokens, ...device } = args;
+    const started = monotonicNow();
     const signed = await settleIncludingAbort(
       deliveryToken(tokens, `apns:${args.environment}`, () => {
         return set(providerToken$, args.environment, signal);
       }),
     );
     signal.throwIfAborted();
+    const timing: ApnsTiming = { token_ms: monotonicNow() - started };
+    function failure(
+      phase: ApnsRequestError["phase"],
+      type: ApnsRequestError["errorType"],
+    ) {
+      const error = new ApnsRequestError(phase, type);
+      recordAttempt(started, timing, error);
+      return error;
+    }
+
     if (!signed.ok) {
-      throw new ApnsRequestError("sign", classifyApnsError(signed.error));
+      throw failure("sign", classifyApnsError(signed.error));
     }
     const runtime = currentRequestRuntime();
     const transport = runtime?.apns;
     if (!transport && (runtime || env("ENV") === "production")) {
-      throw new ApnsRequestError("send", "MissingBinding");
+      throw failure("send", "MissingBinding");
     }
     const id = uuidv5(args.notificationId, uuidv5.URL);
     const deadline = AbortSignal.any([
@@ -180,6 +222,7 @@ export const sendApnsNotification$ = command(
       id,
       expiration: String(Math.floor(now() / 1000) + 3600),
     };
+    const sending = monotonicNow();
     const sent = await settleIncludingAbort(() => {
       const response = transport
         ? transport.send(notification)
@@ -190,27 +233,32 @@ export const sendApnsNotification$ = command(
       );
     });
     signal.throwIfAborted();
+    const headersAt = monotonicNow();
+    timing.send_ms = headersAt - sending;
     if (!sent.ok) {
-      throw new ApnsRequestError("send", classifyApnsError(sent.error));
+      throw failure("send", classifyApnsError(sent.error));
     }
     const response = sent.value;
+    timing.provider_headers_ms = apnsFetchMs(response);
     const body = await settleIncludingAbort(
       readBoundedResponseText(response, 4096, deadline),
     );
     signal.throwIfAborted();
+    timing.response_ms = monotonicNow() - headersAt;
     if (!body.ok) {
-      throw new ApnsRequestError("response", classifyApnsError(body.error));
+      throw failure("response", classifyApnsError(body.error));
     }
     if (
       body.value.kind !== "text" ||
       response.headers.get("apns-id")?.toLowerCase() !== id
     ) {
-      throw new ApnsRequestError("response", "InvalidResponse");
+      throw failure("response", "InvalidResponse");
     }
+    if (response.status === 200 && body.value.text !== "") {
+      throw failure("response", "InvalidResponse");
+    }
+    recordAttempt(started, timing, response.status);
     if (response.status === 200) {
-      if (body.value.text !== "") {
-        throw new ApnsRequestError("response", "InvalidResponse");
-      }
       return { status: 200 };
     }
     const parsed = safeJsonParse(body.value.text);

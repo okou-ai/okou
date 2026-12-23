@@ -206,7 +206,7 @@ async fn handle(
 }
 
 // Match the WASM network sample. Never expose a peer IP or a relay credential.
-fn network(endpoint: &iroh::Endpoint, conn: &Connection) -> serde_json::Value {
+pub(super) fn network(endpoint: &iroh::Endpoint, conn: &Connection) -> serde_json::Value {
     let paths = conn.paths();
     let path = paths.iter().find(|p| p.is_selected());
     let homes = endpoint.home_relay_status().get();

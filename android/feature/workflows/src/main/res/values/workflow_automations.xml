@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_actions">Actions for %1$s</string>
+    <string name="workflow_cron">Custom cron</string>
+    <string name="workflow_date">Date</string>
+    <string name="workflow_once">Once</string>
+    <string name="workflow_future_time">Choose a valid future date and time.</string>
+    <string name="workflow_time_gap">This time doesn’t exist in this time zone. Choose another time or zone.</string>
+    <string name="workflow_time_overlap">This time occurs twice. Choose a UTC offset.</string>
+    <string name="workflow_interval">Interval</string>
+    <string name="workflow_interval_summary">Interval · %1$d s</string>
+    <string name="workflow_interval_help">The first run can start immediately. The interval starts after each run finishes.</string>
+    <string name="workflow_duration_error">Enter a whole number from 1 to 2,147,483,647 seconds.</string>
+    <string name="workflow_unit">Unit</string>
+    <string name="workflow_seconds">Seconds</string>
+    <string name="workflow_minutes">Minutes</string>
+    <string name="workflow_hours">Hours</string>
+    <string name="workflow_add_condition">Add condition</string>
+    <string name="workflow_add_term">Add term</string>
+    <string name="workflow_remove">Remove</string>
+    <string name="workflow_all_mail">Match all incoming mail</string>
+    <string name="workflow_choose_condition">Choose a filter</string>
+    <string name="workflow_mail_help">Mail must match every condition. Leave the subject blank to skip it.</string>
+    <string name="workflow_change_failed">Couldn’t complete this action. Check the result before retrying.</string>
+    <string name="workflow_delete_automation">Delete automation</string>
+    <string name="workflow_delete_rule_note">Delete “%1$s” and cancel pending triggers? Chats and runs already started will be kept.</string>
+</resources>

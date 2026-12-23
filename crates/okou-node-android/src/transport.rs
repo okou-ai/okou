@@ -18,6 +18,8 @@ use okou_node::node::{
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
+use crate::host::{HostHandle, HostIdentity};
+
 pub type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
 /// Only transport hints from the authenticated control offer cross JNI.
@@ -104,6 +106,8 @@ impl Stream {
 pub enum Resource {
     Viewer(Arc<Viewer>),
     Stream(Arc<Stream>),
+    HostIdentity(Box<HostIdentity>),
+    Host(Arc<HostHandle>),
     Probe(Box<Host>),
 }
 
@@ -111,7 +115,8 @@ impl Resource {
     pub async fn close(self) {
         match self {
             Self::Viewer(viewer) => viewer.close().await,
-            Self::Stream(_) => {}
+            Self::Stream(_) | Self::HostIdentity(_) => {}
+            Self::Host(host) => host.shutdown().await,
             Self::Probe(host) => host.shutdown().await,
         }
     }

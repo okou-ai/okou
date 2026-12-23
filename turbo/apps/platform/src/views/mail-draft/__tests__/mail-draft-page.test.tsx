@@ -1,3 +1,7 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
+import { HttpResponse } from "msw";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import {
@@ -5,6 +9,7 @@ import {
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
 import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 
 import {
@@ -14,7 +19,10 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { browserAuthMethod } from "../../okou-page/__tests__/chat-capability-connector-test-helpers.ts";
-import { publicStatusItem } from "../../okou-page/__tests__/connector-page-test-helpers.ts";
+import {
+  publicStatusItem,
+  mockOAuthCompletions,
+} from "../../okou-page/__tests__/connector-page-test-helpers.ts";
 
 const context = testContext();
 const DRAFT_ID = "a0000000-0000-4000-a000-000000000f01";
@@ -96,7 +104,24 @@ async function findEnabledButton(name: string): Promise<HTMLElement> {
   return await waitFor(() => {
     const found = button(name);
     expect(found).toBeEnabled();
+    expect(found).not.toHaveAttribute("aria-disabled", "true");
+    expect(found).not.toHaveAttribute("aria-busy", "true");
     return found as HTMLElement;
+  });
+}
+
+async function pdfButton(filename: string) {
+  return await waitFor(() => {
+    const button = queryAllByRoleFast("button").find((candidate) => {
+      return (
+        candidate.getAttribute("aria-label") ===
+        `Open pdf preview for ${filename}`
+      );
+    });
+    if (!button) {
+      throw new Error(`Expected a PDF preview for ${filename}`);
+    }
+    return button;
   });
 }
 
@@ -443,6 +468,212 @@ function googlePrompt(message: string) {
     },
   };
 }
+
+function openReviewedPage() {
+  return setupPage({
+    context,
+    path: DRAFT_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+}
+
+test("Gmail draft attachments load only on request and the chosen part opens locally", async () => {
+  mockDraft(gmailDraft({ gmailReview: "ready" }));
+  const requests: unknown[] = [];
+  context.mocks.api(
+    mailContract.listReviewedGmailAttachments,
+    ({ respond, body }) => {
+      requests.push(body);
+      return respond(200, {
+        attachments: ["invoice.pdf", "plan.pdf"].map((filename, index) => {
+          return {
+            filename,
+            contentType: "application/pdf",
+            partId: String(index + 1),
+            size: 3,
+          };
+        }),
+      });
+    },
+  );
+  context.mocks.http.post(
+    /\/gmail-attachments\/content$/u,
+    async ({ request }) => {
+      requests.push(await request.json());
+      return new HttpResponse(new Blob(["PDF"]), {
+        headers: { "Content-Type": "application/pdf" },
+      });
+    },
+  );
+  await openReviewedPage();
+  const load = await findEnabledButton("Load attachments");
+  expect(requests).toStrictEqual([]);
+  click(load);
+  const plan = await findEnabledButton("plan.pdf");
+  expect(requests).toStrictEqual([{ messageId: "message-budget" }]);
+  click(plan);
+  click(await pdfButton("plan.pdf"));
+  await expect(
+    screen.findByRole("dialog", { name: "plan.pdf preview" }),
+  ).resolves.toBeInTheDocument();
+  expect(requests).toStrictEqual([
+    { messageId: "message-budget" },
+    {
+      messageId: "message-budget",
+      file: { partId: "2", filename: "plan.pdf" },
+    },
+  ]);
+});
+
+test("a temporary attachment list failure allows retry without asking for OAuth", async () => {
+  mockDraft(
+    gmailDraft({
+      gmailReview: "ready",
+      gmailAttachmentMetadata: [{ id: "opaque" }],
+    }),
+  );
+  let calls = 0;
+  context.mocks.api(
+    mailContract.listReviewedGmailAttachments,
+    ({ respond }) => {
+      calls++;
+      if (calls === 1) {
+        return respond(503, {
+          error: { code: "PROVIDER_UNAVAILABLE", message: "Try again" },
+        });
+      }
+      return respond(200, { attachments: [] });
+    },
+  );
+  await openReviewedPage();
+  click(await findEnabledButton("Load attachments"));
+  await screen.findByText(/Couldn’t load the attachments/u);
+  expect(button("Allow and continue")).toBeUndefined();
+  click(await findEnabledButton("Load attachments"));
+  await screen.findByText("No attachments");
+});
+
+test.each(["add", "reconnect", "cancel"] as const)(
+  "Gmail preview asks before OAuth and resumes only the selected sent attachment (%s)",
+  async (scenario) => {
+    const file = { filename: "invoice.pdf", partId: "3" };
+    mockDraft(
+      gmailDraft({
+        gmailReview: "ready",
+        status: "sent",
+        sentGmailMessageId: "sent-version",
+        connectorSlug: "google-gmail-mcp",
+        gmailAttachmentMetadata: [file, { filename: "notes.txt", partId: "4" }],
+      }),
+    );
+    const connectionId = crypto.randomUUID();
+    const account =
+      scenario === "reconnect"
+        ? { intent: "reconnect", connectionId }
+        : { intent: "add" };
+    const popup = Object.assign(context.mocks.browser.authWindow(), {
+      location: { href: "about:blank" },
+    });
+    const opened = context.mocks.browser.open(popup);
+    const attempt = crypto.randomUUID();
+    const completions = mockOAuthCompletions(context);
+    const authorizationUrl = "https://provider.example.org/oauth/gmail";
+    context.mocks.api(connectorCatalogContract.get, ({ params, respond }) => {
+      return respond(200, {
+        connector: publicStatusItem({
+          connectorSlug: params.connectorSlug,
+          label: "Gmail",
+          authMethods: [browserAuthMethod()],
+          singleAuthCodeAuthMethodId: "oauth",
+        }),
+      });
+    });
+    context.mocks.api(
+      builtinConnectorOauthStartContract.start,
+      ({ params, body, respond }) => {
+        expect(params.connectorSlug).toBe("gmail");
+        expect(body.account).toStrictEqual(account);
+        return respond(200, { authorizationUrl, oauthAttemptId: attempt });
+      },
+    );
+    context.mocks.api(
+      connectorAccountsContract.connection,
+      ({ params, respond }) => {
+        expect(params.connectionId).toBe(connectionId);
+        return respond(
+          200,
+          connectorAccountFixture(
+            { kind: "builtin", connectorSlug: "gmail" },
+            { id: connectionId },
+          ),
+        );
+      },
+    );
+    const requests: unknown[] = [];
+    context.mocks.http.post(
+      /\/gmail-attachments\/content$/u,
+      async ({ request }) => {
+        requests.push(await request.json());
+        if (requests.length === 1) {
+          return HttpResponse.json(
+            {
+              error: { code: "CONFLICT", message: "Connect Gmail" },
+              connection: { account, email: "planner@example.com" },
+            },
+            { status: 409 },
+          );
+        }
+        return new HttpResponse(new Blob(["PDF"]), {
+          headers: { "Content-Type": "application/pdf" },
+        });
+      },
+    );
+    await openReviewedPage();
+    const item = await findEnabledButton("invoice.pdf");
+    expect(requests).toStrictEqual([]);
+    click(item);
+    const connect = await findEnabledButton("Allow and continue");
+    const question =
+      "I can’t open “invoice.pdf” yet. Can I access Gmail to load it for you?";
+    const notice =
+      "planner@example.com will stay connected to Okou after you allow access.";
+    expect(screen.getByText(question)).toBeInTheDocument();
+    expect(screen.getByText(notice)).toBeInTheDocument();
+    expect(opened.calls).toHaveLength(0);
+    const user = userEvent.setup();
+    connect.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      return expect(popup.location.href).toBe(authorizationUrl);
+    });
+    expect(button("Allow and continue")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByText(question)).toBeInTheDocument();
+    expect(screen.getByText(notice)).toBeInTheDocument();
+    expect(connect).toHaveFocus();
+    await user.keyboard("{Enter}");
+    click(connect);
+    const original = { messageId: "sent-version", file };
+    expect(requests).toStrictEqual([original]);
+    if (scenario === "cancel") {
+      popup.close();
+      await findEnabledButton("Allow and continue");
+    } else {
+      completions.set(attempt, connectionId);
+      context.mocks.ably.trigger("connector:changed", {
+        connectorSlug: "gmail",
+      });
+      await pdfButton("invoice.pdf");
+    }
+    expect(!!button("Allow and continue")).toBe(scenario === "cancel");
+    const expected =
+      scenario === "cancel"
+        ? [original]
+        : [original, { ...original, authorizedConnectionId: connectionId }];
+    expect(requests).toStrictEqual(expected);
+    expect(opened.calls).toHaveLength(1);
+  },
+);
 
 test("resumes a Gmail preview without a second GET or a MIME part preload", async () => {
   mockDraft(

@@ -22,6 +22,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
@@ -37,6 +38,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -182,6 +184,19 @@ internal abstract class WorkflowRootTestFixture : MainActivityComposeFixture {
         text("Edit instructions").performClick()
     }
 
+    protected fun refreshCommand(id: String, name: String, title: String) {
+        val repository = checkNotNull(readySession().workflows).repository
+        app.fixture.chats.interceptCommandPath("/api/workflows/recent") {
+            jsonResponse("""{"workflowIds":[]}""")
+        }
+        app.fixture.chats.interceptCommandPath("/api/workflows/for-composer") {
+            jsonResponse(
+                """[{"id":"$id","name":"$name","displayName":"$title","description":null}]""",
+            )
+        }
+        compose.runOnIdle { repository.refresh() }
+    }
+
     protected fun fillerGithubRules(count: Int): List<String> =
         List(count) { index ->
             """{"id":"filler-$index","ownerUserId":"user-a","enabled":false,"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/repo-$index","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
@@ -243,6 +258,15 @@ internal abstract class WorkflowRootTestFixture : MainActivityComposeFixture {
 
     protected fun SemanticsNodeInteraction.assertLabelLarge() =
         assertTypography(14.sp, 20.sp, FontWeight.Medium)
+
+    protected fun confirmWorkflowTime(hour: Int, minute: Int) {
+        compose.runOnIdle {
+            val dialog = ShadowDialog.getLatestDialog() as TimePickerDialog
+            assertTrue(dialog.isShowing)
+            dialog.updateTime(hour, minute)
+            dialog.getButton(TimePickerDialog.BUTTON_POSITIVE).performClick()
+        }
+    }
 
     protected fun back() = compose.runOnIdle {
         compose.activity.onBackPressedDispatcher.onBackPressed()
@@ -708,6 +732,20 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
     application = WorkflowRootApplication::class,
 )
 internal class WorkflowRootTest : WorkflowRootTestFixture() {
+    @Test
+    fun openSharedDetailTracksTheCurrentCommandWhileManagementDataStaysCached() {
+        openWorkflowDetail(WORKFLOW_SHARED)
+        val use = tag("workflow_use").assertIsEnabled()
+        refreshCommand(WORKFLOW_RELEASE, "release-follow-up", "Private follow-up")
+        awaitText("Command unavailable")
+        use.assertIsNotEnabled()
+        tag("workflow_detail_title").assertTextContains(app.fixture.sharedTitle)
+        refreshCommand(WORKFLOW_SHARED, "release-follow-up", "Updated follow-up")
+        awaitNode(hasTestTag("workflow_detail_title") and hasText("Updated follow-up"))
+        use.assertIsEnabled().performClick()
+        awaitTag("message_input").assertTextContains("/release-follow-up Keep my existing draft")
+    }
+
     @Test
     fun blankWorkflowNameUsesTheCommandWithoutRenamingOnPurposeSave() {
         val blankTitle = "   "
@@ -1286,6 +1324,177 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     qualifiers = "en-rUS-w412dp-h840dp",
     application = WorkflowRootApplication::class,
 )
+internal class WorkflowAutomationEditorRootTest : WorkflowRootTestFixture() {
+    private fun chooseZone(key: String, label: String) {
+        tag("workflow_timezone").performScrollTo().performClick()
+        node(hasScrollToIndexAction() and hasAnyAncestor(isDialog())).performScrollToKey(key)
+        node(hasText(label) and isSelectable()).performClick()
+    }
+
+    @Test
+    fun rejectedCronKeepsItsErrorAcrossAZoneRefreshUntilTheUserEditsIt() {
+        val fixture = app.fixture
+        fun rules(zone: String) =
+            listOf(fixture.schedule("rejected-cron", cron = "*/9 * * * *", timezone = zone))
+        fixture.additionalRules = rules("UTC")
+        openAutomations()
+        ruleNode("rejected-cron", "Edit").performClick()
+        val cron = desc("Custom cron")
+        cron.performScrollTo().performTextReplacement("61 9 * * *")
+
+        // The detail read after the failed PATCH picks up another device's timezone.
+        fixture.additionalRules = rules("Asia/Tokyo")
+        val save = tag("workflow_save")
+        save.assertIsEnabled().performClick()
+        awaitAny(hasText("Tokyo (UTC+9)"))
+        assertEquals(1, requestCount("/api/workflow-automations/rejected-cron", "PATCH"))
+        val error = text("Couldn’t save. Your changes are kept.")
+        error.assertIsDisplayed()
+        cron.assertTextContains("61 9 * * *")
+        save.assertIsEnabled()
+        cron.performTextReplacement("*/7 * * * *")
+        error.assertDoesNotExist()
+    }
+
+    @Test
+    fun returningToUtcReleasesTheZoneForLaterRefreshes() {
+        val fixture = app.fixture
+        fixture.additionalRules =
+            listOf(fixture.schedule("weekly", cron = "0 9 * * 1", timezone = "UTC"))
+        openAutomations()
+        ruleNode("weekly", "Edit").performClick()
+        val save = tag("workflow_save")
+        save.assertIsNotEnabled()
+
+        // Abidjan also uses UTC+0, but it is a distinct choice.
+        chooseZone("Africa/Abidjan", "Abidjan (UTC+0)")
+        save.assertIsEnabled()
+        chooseZone("Etc/UTC", "Coordinated Universal Time (UTC+0)")
+        save.assertIsNotEnabled()
+
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        fixture.additionalRules =
+            listOf(fixture.schedule("weekly", cron = "0 9 * * 1", timezone = "Asia/Shanghai"))
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitAny(hasText("Shanghai (UTC+8)"))
+        save.assertIsNotEnabled()
+        text("Cancel").performClick()
+        waitForTag("workflow_rule_weekly")
+    }
+
+    @Test
+    fun weeklyEditorAcceptsANewDayOnResumeAndRetainsOnlyTheEditedTime() {
+        val fixture = app.fixture
+        fixture.additionalRules = listOf(fixture.schedule("weekly", cron = "0 9 * * 1"))
+        openAutomations()
+        ruleNode("weekly", "Edit").performClick()
+        desc("Monday").assertIsSelected()
+        desc("Time").performScrollTo().performClick()
+        confirmWorkflowTime(10, 0)
+        tag("workflow_save").assertIsEnabled()
+
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        fixture.additionalRules = listOf(fixture.schedule("weekly", cron = "0 9 * * 2"))
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitAny(hasContentDescription("Tuesday") and isSelected())
+        desc("Monday").assertIsNotSelected()
+        desc("Time").assertTextContains("10:00").performScrollTo().performClick()
+        confirmWorkflowTime(9, 0)
+        tag("workflow_save").assertIsNotEnabled()
+        text("Cancel").performClick()
+        waitForTag("workflow_rule_weekly")
+        ruleNode("weekly", "Edit").assertIsDisplayed()
+    }
+
+    @Test
+    fun repeatedHourRulesWithLowercaseZoneKeepOffsetsInListConfirmationAndEditor() {
+        app.fixture.useRepeatedHourRules()
+        openAutomations()
+        val first = "London (UTC+1)"
+        val second = "London (UTC+0)"
+        ruleNode("first", "Time zone · $first").assertIsDisplayed()
+        ruleNode("second", "Time zone · $second").performScrollTo().assertIsDisplayed()
+        node(hasContentDescription(first, substring = true) and ruleAncestor("first"))
+            .performScrollTo()
+            .performClick()
+        inMenu("Delete automation").performClick()
+        node(hasText(first, substring = true) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        text("Cancel").performClick()
+        assertEquals(0, requestCount("/api/workflow-automations/first", "DELETE"))
+
+        ruleNode("first", "Edit").performClick()
+        val zone = tag("workflow_timezone")
+        zone.performScrollTo().assertTextContains(first).performClick()
+        node(hasText(first) and isSelectable()).assertIsSelected().performClick()
+        text("UTC+1").assertIsSelected()
+        desc("Date").performScrollTo().performClick()
+        text(compose.activity.getString(android.R.string.ok)).performClick()
+        text("UTC+1").assertIsSelected()
+        desc("Time").performScrollTo().performClick()
+        confirmWorkflowTime(1, 15)
+        text("UTC+1").assertIsSelected()
+        tag("workflow_save").assertIsNotEnabled()
+        chooseZone("Asia/Tokyo", "Tokyo (UTC+9)")
+        tag("workflow_save").assertIsEnabled()
+        chooseZone("Europe/London", first)
+        text("UTC+1").assertIsNotSelected()
+        text("UTC+0").assertIsNotSelected()
+        tag("workflow_save").assertIsNotEnabled()
+        text("UTC+1").performScrollTo().performClick()
+        tag("workflow_save").assertIsNotEnabled()
+        text("UTC+0").performScrollTo().performClick()
+        zone.assertTextContains(second)
+        tag("workflow_save").assertIsEnabled()
+    }
+
+    @Test
+    fun senderOnlyGmailFilterCanBeRemovedWithoutEnablingUnfilteredMail() {
+        app.connectorFixture.authorizeGmail()
+        app.fixture.gmailConnected.set(true)
+        openAddAutomation()
+        selectGmailTrigger()
+        text("Choose a filter").performScrollTo().performClick()
+        inMenu("Sender contains …").performClick()
+        desc("Sender contains …").performTextInput("@example.org")
+        tag("workflow_save").assertIsEnabled()
+        text("Remove").performScrollTo().performClick()
+        tag("workflow_save").assertIsNotEnabled()
+        text("Match all incoming mail").performScrollTo().performClick()
+        tag("workflow_save").assertIsEnabled()
+    }
+
+    @Test
+    fun deleteConfirmsOneRuleAndLeavesTheOtherEditableAfterARejection() {
+        app.fixture.useRepeatedHourRules()
+        openAutomations()
+        fun delete(id: String, offset: String) {
+            node(hasContentDescription(offset, substring = true) and ruleAncestor(id))
+                .performScrollTo()
+                .performClick()
+            inMenu("Delete automation").performClick()
+            text("Delete").performClick()
+        }
+
+        delete("first", "London (UTC+1)")
+        await { compose.onAllNodesWithTag("workflow_rule_first").fetchSemanticsNodes().isEmpty() }
+        tag("workflow_rule_first").assertDoesNotExist()
+        assertEquals(1, requestCount("/api/workflow-automations/first", "DELETE"))
+        delete("second", "London (UTC+0)")
+        awaitAny(hasText("Couldn’t complete this action. Check the result before retrying."))
+        text("Cancel").performClick()
+        ruleNode("second", "Edit").assertIsEnabled()
+        assertEquals(1, requestCount("/api/workflow-automations/second", "DELETE"))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w412dp-h840dp",
+    application = WorkflowRootApplication::class,
+)
 internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     @Test
     fun closingInstructionsEditorReturnsKeyboardFocusToItsAction() = withHardwareKeyboard {
@@ -1614,7 +1823,8 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         assertEquals(useBounds.right, saveBounds.right)
         val time = desc("Time")
         assertTrue(time.bounds().height >= 56.dp)
-        pickWorkflowTime(time, 9, 30)
+        time.pressEnter()
+        confirmWorkflowTime(9, 30)
         val timezone = tag("workflow_timezone")
         timezone.pressEnter()
         node(hasText("Coordinated Universal Time (UTC+0)") and isSelectable())
@@ -1638,7 +1848,8 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         assertScheduleRequest("POST", createPath, "30 9 * * 1-5", kathmandu, enabled = false)
         val edit = ruleNode("shared-weekday", "Edit")
         edit.assertIsFocused().pressEnter()
-        pickWorkflowTime(time, 10, 0)
+        time.pressEnter()
+        confirmWorkflowTime(10, 0)
         save.assertIsEnabled().pressEnter()
         waitFor("Weekdays at 10:00")
         edit.assertIsFocused()
@@ -1649,16 +1860,6 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         waitFor("Paused")
         toggle.assertIsFocused()
         text("Weekdays at 10:00").assertIsDisplayed()
-    }
-
-    private fun pickWorkflowTime(field: SemanticsNodeInteraction, hour: Int, minute: Int) {
-        field.pressEnter()
-        compose.runOnIdle {
-            val dialog = ShadowDialog.getLatestDialog() as TimePickerDialog
-            assertTrue(dialog.isShowing)
-            dialog.updateTime(hour, minute)
-            dialog.getButton(TimePickerDialog.BUTTON_POSITIVE).performClick()
-        }
     }
 
     @Test

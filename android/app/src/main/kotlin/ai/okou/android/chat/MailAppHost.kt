@@ -56,10 +56,10 @@ internal class ConversationMailReconnectHost(
         overlayAuthorization.tryAcquire(ConversationAuthorizationOwner.MailDraft, slug)
 
     override fun showOverlay(): Boolean =
-        overlayAuthorization.overlays.show(ConversationAuthorizationOwner.MailDraft)
+        overlayAuthorization.overlays.showAuthorization(ConversationAuthorizationOwner.MailDraft)
 
     override fun hideOverlay() {
-        overlayAuthorization.overlays.close(ConversationAuthorizationOwner.MailDraft)
+        overlayAuthorization.overlays.closeAuthorization(ConversationAuthorizationOwner.MailDraft)
     }
 
     override fun release() {

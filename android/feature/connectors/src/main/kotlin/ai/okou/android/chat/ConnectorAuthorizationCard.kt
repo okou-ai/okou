@@ -36,19 +36,16 @@ internal fun ConnectorAuthorizationCard(
     id: String,
     request: ConnectorConversationRequest,
     action: Authorization,
-    model: ConnectorAuthorizationCardStore?,
+    model: ConnectorAuthorizationCardStore,
     modifier: Modifier,
+    rememberFocus: @Composable (busy: Boolean, enabled: Boolean) -> ConnectorCardFocus,
 ) {
-    if (model == null) {
-        ConversationActionWithoutModel(modifier)
-        return
-    }
     LifecycleResumeEffect(id, model, request) {
         model.activate(id, request)
         onPauseOrDispose { model.deactivate(id) }
     }
     val card by
-        remember(model, id) { model.observe(id) }
+        remember(model, id, request) { model.observe(id, request) }
             .collectAsStateWithLifecycle(remember(model, id) { model.currentCard(id) })
     val entry = card.entry
     if (entry?.phase == Phase.Unavailable || entry != null && entry.request != request) {
@@ -57,7 +54,7 @@ internal fun ConnectorAuthorizationCard(
     }
     val account = entry?.account
     val builtin = entry?.review as? ConnectorAuthorizationCardStore.Review.Builtin
-    val reuseAccount = entry?.reuseAccount == true
+    val reuseAccount = card.reuseAccount
     val title =
         when (action) {
             is Authorize ->
@@ -75,23 +72,17 @@ internal fun ConnectorAuthorizationCard(
         }
     val phase = entry?.phase ?: Phase.Initial
     val followup = entry?.followup ?: FollowupState.Idle
-    val cards = LocalConversationActionCards.current
-    val authFocus = cards?.let {
-        rememberCardOverlayFocus(
-            it,
-            id,
-            busy =
-                phase == Phase.Reading ||
-                    phase == Phase.Applying ||
-                    followup == FollowupState.Sending ||
-                    !card.canOpenAuthorization,
-            enabled =
-                card.canOpenAuthorization &&
-                    phase == Phase.Ready &&
-                    followup == FollowupState.Idle &&
-                    !reuseAccount,
+    val authFocus =
+        rememberFocus(
+            phase == Phase.Reading ||
+                phase == Phase.Applying ||
+                followup == FollowupState.Sending ||
+                !card.canOpenAuthorization,
+            card.canOpenAuthorization &&
+                phase == Phase.Ready &&
+                followup == FollowupState.Idle &&
+                !reuseAccount,
         )
-    }
     ConversationActionCard(title, modifier, testTag = "connector-conversation-card") {
         when (action) {
             is Authorize -> {
@@ -174,34 +165,21 @@ internal fun ConnectorAuthorizationCard(
             applied = ConnectorsR.string.connector_connected,
             button = button,
             enabled = reuseAccount || card.canOpenAuthorization,
-            focusRequester = authFocus?.requester,
+            focusRequester = authFocus.requester,
         ) {
-            if (phase == Phase.Applied && followup == FollowupState.Failed) {
+            if (entry?.canRetryFollowup == true) {
                 model.retryFollowup(id)
+            } else if (reuseAccount) {
+                model.continueWithAccount(id, entry)
             } else {
-                val open = {
-                    when (action) {
-                        is Authorize -> model.openAuthorization(id, account)
-                        is CustomAuthorization ->
-                            model.openCustomAuthorization(
-                                id,
-                                entry?.customConnector,
-                                entry?.customAccount,
-                            )
-                    }
-                }
-                if (!reuseAccount && authFocus != null) {
-                    authFocus.track(ConversationAuthorizationOwner.ConnectorCard, open)
-                } else {
-                    open().let {}
-                }
+                authFocus.trackAuthorization { model.openAuthorization(id, entry) }
             }
         }
     }
 }
 
 @Composable
-internal fun ConnectorConversationAuthorizationHost(model: ConnectorAuthorizationCardStore) {
+fun ConnectorConversationAuthorizationHost(model: ConnectorAuthorizationCardStore) {
     val current by model.authorizing.collectAsStateWithLifecycle()
     val panel = current ?: return
     if (panel.builtinSlug != null) {
@@ -222,7 +200,7 @@ internal fun ConnectorConversationAuthorizationHost(model: ConnectorAuthorizatio
 }
 
 @Composable
-internal fun ConnectorAccountAuthorizationHost(
+fun ConnectorAccountAuthorizationHost(
     authorization: ConnectorModel,
     slug: String,
     connectionId: String?,

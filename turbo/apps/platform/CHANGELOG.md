@@ -14,6 +14,36 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1346.4](https://github.com/okou-ai/okou/compare/app-v0.1346.3...app-v0.1346.4) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.101.0
+    * @okouai/core bumped to 8.1025.3
+    * @okouai/ui bumped to 1.33.24
+
+## [0.1346.3](https://github.com/okou-ai/okou/compare/app-v0.1346.2...app-v0.1346.3) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.100.0
+    * @okouai/core bumped to 8.1025.2
+    * @okouai/ui bumped to 1.33.23
+
+## [0.1346.2](https://github.com/okou-ai/okou/compare/app-v0.1346.1...app-v0.1346.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **app:** align model account quotas and simplify usage details ([#58803](https://github.com/okou-ai/okou/issues/58803)) ([bf7a73b](https://github.com/okou-ai/okou/commit/bf7a73bf620a3d16d3f4fcf61288186183522650))
+* **i18n:** clarify work tool setup and skill imports across app locales ([#58805](https://github.com/okou-ai/okou/issues/58805)) ([7dad5bf](https://github.com/okou-ai/okou/commit/7dad5bf3fd1be819f58b17d3b15d022e33bce938))
+
 ## [0.1346.1](https://github.com/okou-ai/okou/compare/app-v0.1346.0...app-v0.1346.1) (2026-12-23)
 
 

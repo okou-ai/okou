@@ -39,6 +39,7 @@ import ai.okou.android.push.PushForegroundTracker
 import ai.okou.android.push.PushMessagingHost
 import ai.okou.android.push.PushNotificationRenderer
 import ai.okou.android.push.SystemNotificationTrayStore
+import ai.okou.android.remotedevices.AppHostVisibilityTracker
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.share.IncomingShareInbox
@@ -212,6 +213,7 @@ open class OkouApplication :
         applicationScope.launch { dirs.forEach { it.deleteRecursively() } }
     }
 
+    internal val hostVisibility = AppHostVisibilityTracker()
     open val updates by lazy { createAppUpdates() }
     val chatCache by lazy { ChatCacheStore(this) }
     internal val projectExpansionStore by lazy {
@@ -366,6 +368,7 @@ open class OkouApplication :
             // language.
             locale = initialLocale(checkNotNull(LocaleManagerCompat.getSystemLocales(this)[0])),
             onUpdateRequired = updates::requireUpdate,
+            hostVisibility = hostVisibility,
         )
 
     protected open fun isIsolatedProcess(): Boolean = Process.isIsolated()

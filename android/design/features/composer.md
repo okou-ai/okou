@@ -219,9 +219,14 @@ Trigger on a single caret inside an ASCII `/` token at start of text or after
 whitespace (ignoring full-width `／`, URLs/paths, or selections). Rank exact →
 prefix → contiguous → fuzzy (`>= 3` chars) matches case-insensitively with
 recent use tie-breaking (bare `/` shows up to 3 recent uses, then remaining
-workflows; private supersedes same-name shared). Retain the active query's
-displayed list while unchanged (adopting background cache updates on query edit
-or reopen; retiring immediately on access loss).
+workflows, with private commands taking precedence over shared ones). Keep
+labels and order stable until the query changes or reopens. Retire a suggestion
+as soon as its command is renamed, removed or assigned to another ID. During
+IME composition keep other matches for the last committed query visible and
+defer unrelated additions until the query changes or reopens. Clear the list
+on access loss. Recheck the name and ID on tap or Enter before
+inserting text. After an accepted send, record only complete, valid command
+tokens. A path such as `/tmp/build.log` must never trigger a lookup.
 
 - **Popup presentation:** Floating `Surface` panel (`1dp` `OutlineVariant`,
   `12dp` corners, max `240dp` high, `8dp` above composer / below app bar,

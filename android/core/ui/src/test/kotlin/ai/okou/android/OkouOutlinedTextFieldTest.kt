@@ -88,72 +88,47 @@ class OkouOutlinedTextFieldTest {
         val fontScale = mutableFloatStateOf(1f)
         val platformScale = mutableFloatStateOf(0f)
         var expectedLabeledMin = 0.dp
-        val textState = TextFieldState()
-        val secretState = TextFieldState()
-        val bareState = TextFieldState()
-        compose.setContent {
-            val baseDensity = LocalDensity.current
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(
-                    LocalDensity provides Density(baseDensity.density, fontScale.floatValue),
-                    LocalPlatformAnimationScale provides platformScale,
-                ) {
-                    val fieldWidth = with(LocalDensity.current) { 220.dp.roundToPx() }
-                    val labelHeight = okouFormLabelHeight("Workspace name", fieldWidth)
-                    val supportHeight = okouFormSupportingHeight(null, fieldWidth)
-                    expectedLabeledMin =
-                        OutlinedTextFieldDefaults.MinHeight +
-                            labelHeight +
-                            OkouFormLayout.SupportingTextGap +
-                            supportHeight
-                    Column(Modifier.width(220.dp)) {
-                        OkouOutlinedTextField(
-                            state = textState,
-                            label = "Workspace name",
-                            modifier = Modifier.testTag("labeled_text"),
-                        )
-                        OkouOutlinedSecureTextField(
-                            state = secretState,
-                            label = "Workspace name",
-                            modifier = Modifier.testTag("labeled_secret"),
-                        )
-                        OkouOutlinedTextField(
-                            state = bareState,
-                            label = "Verification code",
-                            modifier = Modifier.testTag("bare_text"),
-                            showLabel = false,
-                            reserveSupportingSpace = false,
-                        )
-                    }
-                }
-            }
+        renderThemedField(width = 220.dp, platformScale = platformScale, fontScale = fontScale) {
+            val fieldWidth = with(LocalDensity.current) { 220.dp.roundToPx() }
+            val labelHeight = okouFormLabelHeight("Workspace name", fieldWidth)
+            val supportHeight = okouFormSupportingHeight(null, fieldWidth)
+            expectedLabeledMin =
+                OutlinedTextFieldDefaults.MinHeight +
+                    labelHeight +
+                    OkouFormLayout.SupportingTextGap +
+                    supportHeight
+            OkouOutlinedTextField(
+                state = remember { TextFieldState() },
+                label = "Workspace name",
+                modifier = Modifier.testTag("labeled_text"),
+            )
+            OkouOutlinedSecureTextField(
+                state = remember { TextFieldState() },
+                label = "Workspace name",
+                modifier = Modifier.testTag("labeled_secret"),
+            )
+            OkouOutlinedTextField(
+                state = remember { TextFieldState() },
+                label = "Verification code",
+                modifier = Modifier.testTag("bare_text"),
+                showLabel = false,
+                reserveSupportingSpace = false,
+            )
         }
 
-        val labeledAt1x = compose.onNodeWithTag("labeled_text").getUnclippedBoundsInRoot().height
-        val secretAt1x = compose.onNodeWithTag("labeled_secret").getUnclippedBoundsInRoot().height
-        val bareAt1x = compose.onNodeWithTag("bare_text").getUnclippedBoundsInRoot().height
-        assertTrue(
-            "Expected labeled field height $labeledAt1x >= $expectedLabeledMin",
-            labeledAt1x >= expectedLabeledMin - 1.dp,
-        )
-        assertTrue(
-            "Expected secure field height $secretAt1x >= $expectedLabeledMin",
-            secretAt1x >= expectedLabeledMin - 1.dp,
-        )
+        val labeledAt1x = heightOf("labeled_text")
+        val secretAt1x = heightOf("labeled_secret")
+        val bareAt1x = heightOf("bare_text")
+        assertAtLeast("labeled field", labeledAt1x, expectedLabeledMin)
+        assertAtLeast("secure field", secretAt1x, expectedLabeledMin)
         assertTrue(bareAt1x >= OutlinedTextFieldDefaults.MinHeight)
         assertTrue(bareAt1x < labeledAt1x)
 
         trigger { fontScale.floatValue = 2f }
-        val labeledAt2x = compose.onNodeWithTag("labeled_text").getUnclippedBoundsInRoot().height
-        val secretAt2x = compose.onNodeWithTag("labeled_secret").getUnclippedBoundsInRoot().height
-        assertTrue(
-            "Expected 2x font-scale height $labeledAt2x >= $expectedLabeledMin",
-            labeledAt2x >= expectedLabeledMin - 1.dp,
-        )
-        assertTrue(
-            "Expected 2x font-scale secure height $secretAt2x >= $expectedLabeledMin",
-            secretAt2x >= expectedLabeledMin - 1.dp,
-        )
+        val labeledAt2x = heightOf("labeled_text")
+        val secretAt2x = heightOf("labeled_secret")
+        assertAtLeast("2x font-scale", labeledAt2x, expectedLabeledMin)
+        assertAtLeast("2x font-scale secure", secretAt2x, expectedLabeledMin)
         assertTrue(labeledAt2x > labeledAt1x)
         assertTrue(secretAt2x > secretAt1x)
     }
@@ -162,16 +137,17 @@ class OkouOutlinedTextFieldTest {
     fun okouOutlinedTextFieldMultilineGrowsInsteadOfShrinkingOutlineWhenSupportingWraps() {
         val platformScale = mutableFloatStateOf(0f)
         val supporting = mutableStateOf<String?>(null)
-        val state = TextFieldState()
         var measuredSupport = 0.dp
         var measuredLabel = 0.dp
         val multilineMin = 112.dp
+        fun expectedMin(support: Dp) =
+            multilineMin + measuredLabel + OkouFormLayout.SupportingTextGap + support
         renderThemedField(width = 180.dp, platformScale = platformScale) {
             val fieldWidth = with(LocalDensity.current) { 180.dp.roundToPx() }
             measuredLabel = okouFormLabelHeight("Instructions", fieldWidth)
             measuredSupport = okouFormSupportingHeight(supporting.value, fieldWidth)
             OkouOutlinedTextField(
-                state = state,
+                state = remember { TextFieldState() },
                 label = "Instructions",
                 modifier = Modifier.testTag("multiline_field"),
                 supportingText = supporting.value,
@@ -182,16 +158,12 @@ class OkouOutlinedTextFieldTest {
         }
 
         val field = compose.onNodeWithTag("multiline_field")
-        val initialHeight = field.getUnclippedBoundsInRoot().height
+        val initialHeight = field.height()
         val initialSupport = measuredSupport
-        assertTrue(
-            initialHeight >=
-                multilineMin + measuredLabel + OkouFormLayout.SupportingTextGap + initialSupport -
-                    1.dp,
-        )
+        assertAtLeast("initial multiline", initialHeight, expectedMin(initialSupport))
 
         trigger { supporting.value = wrappedError }
-        val expandedHeight = field.getUnclippedBoundsInRoot().height
+        val expandedHeight = field.height()
         val expandedSupport = measuredSupport
         assertTrue(expandedSupport > initialSupport)
         assertTrue(
@@ -200,46 +172,35 @@ class OkouOutlinedTextFieldTest {
                 "$initialSupport -> $expandedSupport)",
             expandedHeight - initialHeight >= expandedSupport - initialSupport - 1.dp,
         )
-        assertTrue(
-            expandedHeight >=
-                multilineMin + measuredLabel + OkouFormLayout.SupportingTextGap + expandedSupport -
-                    1.dp,
-        )
+        assertAtLeast("expanded multiline", expandedHeight, expectedMin(expandedSupport))
     }
 
     @Test
     fun okouOutlinedTextFieldsExposeLabelAndErrorSemantics() {
         val supporting = mutableStateOf<String?>("Helpful guidance")
         val isError = mutableStateOf(false)
-        val textState = TextFieldState()
-        val hiddenLabelState = TextFieldState()
-        val secretState = TextFieldState()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Column(Modifier.width(240.dp)) {
-                    OkouOutlinedTextField(
-                        state = textState,
-                        label = "Email",
-                        modifier = Modifier.testTag("text_field"),
-                        supportingText = supporting.value,
-                        isError = isError.value,
-                    )
-                    OkouOutlinedTextField(
-                        state = hiddenLabelState,
-                        label = "One-time code",
-                        modifier = Modifier.testTag("hidden_label_field"),
-                        showLabel = false,
-                        reserveSupportingSpace = false,
-                    )
-                    OkouOutlinedSecureTextField(
-                        state = secretState,
-                        label = "Password",
-                        modifier = Modifier.testTag("secret_field"),
-                        supportingText = supporting.value,
-                        isError = isError.value,
-                    )
-                }
-            }
+        renderThemedField(width = 240.dp) {
+            OkouOutlinedTextField(
+                state = remember { TextFieldState() },
+                label = "Email",
+                modifier = Modifier.testTag("text_field"),
+                supportingText = supporting.value,
+                isError = isError.value,
+            )
+            OkouOutlinedTextField(
+                state = remember { TextFieldState() },
+                label = "One-time code",
+                modifier = Modifier.testTag("hidden_label_field"),
+                showLabel = false,
+                reserveSupportingSpace = false,
+            )
+            OkouOutlinedSecureTextField(
+                state = remember { TextFieldState() },
+                label = "Password",
+                modifier = Modifier.testTag("secret_field"),
+                supportingText = supporting.value,
+                isError = isError.value,
+            )
         }
 
         val textField = compose.onNodeWithTag("text_field")
@@ -249,22 +210,22 @@ class OkouOutlinedTextFieldTest {
         textField.assertContentDescriptionEquals("Email")
         hiddenLabelField.assertContentDescriptionEquals("One-time code")
         secretField.assertContentDescriptionEquals("Password")
-        assertFalse(SemanticsProperties.Error in textField.fetchSemanticsNode().config)
-        assertFalse(SemanticsProperties.Error in secretField.fetchSemanticsNode().config)
+        textField.assertError(null)
+        secretField.assertError(null)
 
         trigger {
             supporting.value = "Invalid value"
             isError.value = true
         }
-        textField.assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, "Invalid value"))
-        secretField.assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, "Invalid value"))
+        textField.assertError("Invalid value")
+        secretField.assertError("Invalid value")
 
         trigger {
             supporting.value = null
             isError.value = false
         }
-        assertFalse(SemanticsProperties.Error in textField.fetchSemanticsNode().config)
-        assertFalse(SemanticsProperties.Error in secretField.fetchSemanticsNode().config)
+        textField.assertError(null)
+        secretField.assertError(null)
     }
 
     @Test
@@ -272,10 +233,9 @@ class OkouOutlinedTextFieldTest {
         val platformScale = mutableFloatStateOf(0f)
         val referenceError = "Maximum code length is 2048."
         val errorMessage = mutableStateOf<String?>(null)
-        val state = TextFieldState()
         renderThemedField(width = 360.dp, platformScale = platformScale) {
             OkouOutlinedTextField(
-                state = state,
+                state = remember { TextFieldState() },
                 label = "Authorization code",
                 modifier = Modifier.testTag("stable_field"),
                 supportingText = errorMessage.value,
@@ -285,19 +245,18 @@ class OkouOutlinedTextFieldTest {
         }
 
         val field = compose.onNodeWithTag("stable_field")
-        val idleHeight = field.getUnclippedBoundsInRoot().height
+        val idleHeight = field.height()
         trigger { errorMessage.value = referenceError }
-        assertEquals(idleHeight, field.getUnclippedBoundsInRoot().height)
+        assertEquals(idleHeight, field.height())
     }
 
     @Test
     fun okouOutlinedTextFieldSupportingHeightAnimatesAndSnapsUnderReducedMotion() {
         val platformScale = mutableFloatStateOf(1f)
         val errorMessage = mutableStateOf<String?>(null)
-        val state = TextFieldState()
         renderThemedField(width = 180.dp, platformScale = platformScale) {
             OkouOutlinedTextField(
-                state = state,
+                state = remember { TextFieldState() },
                 label = "Name",
                 modifier = Modifier.testTag("animated_field"),
                 supportingText = errorMessage.value,
@@ -306,33 +265,12 @@ class OkouOutlinedTextFieldTest {
             )
         }
 
-        val field = compose.onNodeWithTag("animated_field")
-        val initialHeight = field.getUnclippedBoundsInRoot().height
-
-        compose.withManualClock {
-            trigger { errorMessage.value = wrappedError }
-            val heights = collectHeights(field)
-
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
-            compose.waitForIdle()
-            val settledHeight = field.getUnclippedBoundsInRoot().height
-            assertTrue(
-                "Expected wrapped error height ($initialHeight -> $settledHeight)",
-                settledHeight > initialHeight,
-            )
-            assertTrue(
-                "Expected animated height between $initialHeight and $settledHeight, saw $heights",
-                heights.any { it > initialHeight && it < settledHeight },
-            )
-
-            // Keep Compose's MotionDurationScale at 1f so only rememberReducedMotion() snaps.
-            trigger {
-                platformScale.floatValue = 0f
-                errorMessage.value = null
-            }
-            compose.drawFrame()
-            assertEquals(initialHeight, field.getUnclippedBoundsInRoot().height)
-        }
+        assertAnimatesThenSnaps(
+            node = compose.onNodeWithTag("animated_field"),
+            platformScale = platformScale,
+            expand = { errorMessage.value = wrappedError },
+            collapse = { errorMessage.value = null },
+        )
     }
 
     @Test
@@ -350,28 +288,15 @@ class OkouOutlinedTextFieldTest {
             }
         }
         val box = compose.onNodeWithTag("size_box")
-        assertEquals(40.dp, box.getUnclippedBoundsInRoot().height)
+        assertEquals(40.dp, box.height())
 
-        compose.withManualClock {
-            trigger { expanded.value = true }
-            val heights = collectHeights(box)
-
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
-            compose.waitForIdle()
-            assertEquals(120.dp, box.getUnclippedBoundsInRoot().height)
-            assertTrue(
-                "Expected intermediate animated height between 40.dp and 120.dp, saw $heights",
-                heights.any { it > 40.dp && it < 120.dp },
-            )
-
-            // Keep Compose's MotionDurationScale at 1f so only rememberReducedMotion() snaps.
-            trigger {
-                platformScale.floatValue = 0f
-                expanded.value = false
-            }
-            compose.drawFrame()
-            assertEquals(40.dp, box.getUnclippedBoundsInRoot().height)
-
+        assertAnimatesThenSnaps(
+            node = box,
+            platformScale = platformScale,
+            expand = { expanded.value = true },
+            collapse = { expanded.value = false },
+            expectedExpanded = 120.dp,
+        ) {
             // Disabling okouAnimateContentSize snaps immediately even at normal platform motion.
             trigger {
                 platformScale.floatValue = 1f
@@ -379,7 +304,7 @@ class OkouOutlinedTextFieldTest {
                 expanded.value = true
             }
             compose.drawFrame()
-            assertEquals(120.dp, box.getUnclippedBoundsInRoot().height)
+            assertEquals(120.dp, box.height())
         }
     }
 
@@ -502,23 +427,81 @@ class OkouOutlinedTextFieldTest {
 
     private fun renderThemedField(
         width: Dp,
-        platformScale: MutableFloatState,
+        platformScale: MutableFloatState? = null,
+        fontScale: MutableFloatState? = null,
         content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                    Box(Modifier.width(width)) { content() }
-                }
+    ) = compose.setContent {
+        val baseDensity = LocalDensity.current
+        OkouTheme(dark = false) {
+            CompositionLocalProvider(
+                LocalDensity provides
+                    if (fontScale != null) Density(baseDensity.density, fontScale.floatValue)
+                    else baseDensity,
+                LocalPlatformAnimationScale provides
+                    (platformScale ?: LocalPlatformAnimationScale.current),
+            ) {
+                Column(Modifier.width(width)) { content() }
             }
         }
     }
 
-    private fun collectHeights(node: SemanticsNodeInteraction, frames: Int = 6): List<Dp> =
-        List(frames) {
-            compose.drawFrame()
-            node.getUnclippedBoundsInRoot().height
+    private fun SemanticsNodeInteraction.height(): Dp = getUnclippedBoundsInRoot().height
+
+    private fun heightOf(tag: String): Dp = compose.onNodeWithTag(tag).height()
+
+    private fun assertAtLeast(label: String, actual: Dp, min: Dp) {
+        assertTrue("Expected $label height $actual >= $min", actual >= min - 1.dp)
+    }
+
+    private fun SemanticsNodeInteraction.assertError(expected: String?) {
+        if (expected == null) {
+            assertFalse(SemanticsProperties.Error in fetchSemanticsNode().config)
+        } else {
+            assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, expected))
         }
+    }
+
+    private fun assertAnimatesThenSnaps(
+        node: SemanticsNodeInteraction,
+        platformScale: MutableFloatState,
+        expand: () -> Unit,
+        collapse: () -> Unit,
+        expectedExpanded: Dp? = null,
+        afterSnap: () -> Unit = {},
+    ) {
+        val initialHeight = node.height()
+        compose.withManualClock {
+            trigger(expand)
+            val heights =
+                List(6) {
+                    compose.drawFrame()
+                    node.height()
+                }
+
+            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
+            compose.waitForIdle()
+            val settledHeight = node.height()
+            if (expectedExpanded != null) assertEquals(expectedExpanded, settledHeight)
+            else
+                assertTrue(
+                    "Expected $settledHeight > $initialHeight",
+                    settledHeight > initialHeight,
+                )
+            assertTrue(
+                "Expected animated height between $initialHeight and $settledHeight, saw $heights",
+                heights.any { it > initialHeight && it < settledHeight },
+            )
+
+            // Keep Compose's MotionDurationScale at 1f so only rememberReducedMotion() snaps.
+            trigger {
+                platformScale.floatValue = 0f
+                collapse()
+            }
+            compose.drawFrame()
+            assertEquals(initialHeight, node.height())
+            afterSnap()
+        }
+    }
 
     private fun trigger(update: () -> Unit) {
         compose.runOnIdle {

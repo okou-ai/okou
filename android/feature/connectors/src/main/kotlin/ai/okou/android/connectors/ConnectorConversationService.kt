@@ -22,6 +22,7 @@ import ai.okou.android.api.generated.connectors.ConnectorAccountTargetVariant2
 import ai.okou.android.api.generated.connectors.ConnectorsApi
 import ai.okou.android.api.generated.connectors.connectorAccount
 import ai.okou.android.api.generated.connectors.connectorAccountPolicies
+import kotlin.time.Instant
 
 data class ConnectorMemberApprovalTarget(
     val connector: String,
@@ -34,6 +35,7 @@ data class MemberApprovalReview(
     val identity: String?,
     val reconnectRequired: Boolean,
     val enabled: Boolean,
+    val expiresAt: Instant? = null,
 )
 
 class ConnectorPermissionReview(
@@ -120,6 +122,7 @@ internal constructor(
             reconnectRequired =
                 account.connectionStatus == ConnectorAccountConnectionStatus.RECONNECT_REQUIRED,
             enabled = policy.enabled,
+            expiresAt = memberPolicy(policy.allowed, policy.enabled, policy.expiresAt).expiresAt,
         )
     }
 
@@ -133,7 +136,8 @@ internal constructor(
     suspend fun approve(
         action: ConnectorMemberApprovalTarget,
         duration: PermissionDuration = PermissionDuration.Hour,
-    ) {
+        beforeWrite: () -> Unit = {},
+    ): ConnectorMemberPolicy {
         val target =
             if (action.custom)
                 ApproveConnectorAccountRequestTargetVariant2(
@@ -148,6 +152,7 @@ internal constructor(
         reverify()
         val result =
             transport.write(service) {
+                beforeWrite()
                 approveConnectorAccount(
                     it,
                     action.connectionId,
@@ -168,6 +173,7 @@ internal constructor(
         if (result.connectionId != action.connectionId || !result.enabled) {
             throw ApiFailure.IncompatibleResponse()
         }
+        return memberPolicy(result.allowed, result.enabled, result.expiresAt)
     }
 
     suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> = firewall.grants(slug)
@@ -186,6 +192,7 @@ internal constructor(
         permissions: List<String>,
         allow: Boolean,
         duration: PermissionDuration,
+        beforeWrite: () -> Unit = {},
     ): Map<String, ConnectorPermissionGrant> {
         val choice =
             if (allow) ConnectorFirewallChoice.entries.single { it.duration == duration }
@@ -196,6 +203,7 @@ internal constructor(
                 replace = false,
                 grants = permissions.associateWith { choice },
             ),
+            beforeWrite,
         )
     }
 }

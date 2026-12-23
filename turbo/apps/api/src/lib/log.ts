@@ -9,6 +9,7 @@ import {
   formatMessage,
   extractFields,
   serializeError,
+  serializeLogValue,
 } from "@okouai/core/log-utils";
 
 import { createAxiomFetch } from "./axiom-fetch";
@@ -479,7 +480,7 @@ function createLogger(name: string): Logger {
 
     if (shouldLog) {
       const write = level === Level.Error ? writeError : writeLog;
-      write(...formatArgs(level, name, args));
+      write(...formatArgs(level, name, args.map(serializeLogValue)));
     }
     logToAxiom(level, name, args);
   }

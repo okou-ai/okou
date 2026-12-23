@@ -386,6 +386,7 @@ function recordRequestLifecycle(
       {
         ...axiomRequestLogEvent(context, timing.startedAt),
         type: "request_lifecycle",
+        ...currentRequestRuntime()?.dbDiagnostics.failure,
         ...(!timing.handlerFailed &&
           context.res.ok &&
           context.get("artifactUpload")),

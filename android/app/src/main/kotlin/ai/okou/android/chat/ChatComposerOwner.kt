@@ -32,6 +32,7 @@ import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.settings.SubscriptionResetOutcome
+import ai.okou.android.workflows.WorkflowRepository
 import android.net.Uri
 import android.util.LruCache
 import androidx.annotation.StringRes
@@ -73,7 +74,7 @@ internal class ChatComposerOwner(
         val recovery: AssistantRecoveryModel? = null,
         val history: ConversationHistoryModel? = null,
         val chatList: ChatListModel? = null,
-        val workflowCatalog: ComposerWorkflowCatalog? = null,
+        val workflowCatalog: WorkflowRepository? = null,
         val onMessageAccepted: () -> Unit = {},
     ) {
         var retired = false

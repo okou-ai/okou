@@ -19,6 +19,9 @@
               VStack(alignment: .leading, spacing: OkouSpace.lg) {
                 Text(verbatim: "Local preview · Isolated fixture")
                   .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
+                StoreProvider(preview.workspace.graph) {
+                  ChatCardSearchPreview(workspace: preview.workspace)
+                }
                 MessageBodyView(
                   text: preview.cardsMessage, baseURL: preview.origin, markdown: preview.markdown,
                   actionContext: MessageActionContext(threadID: preview.thread.id),
@@ -62,7 +65,35 @@
     }
   }
 
+  private struct ChatCardSearchPreview: View {
+    let workspace: WorkspaceStore
+    @ResolvedValue private var presented: Bool?
+
+    init(workspace: WorkspaceStore) {
+      self.workspace = workspace
+      _presented = ResolvedValue(workspace.search.presented)
+    }
+
+    var body: some View {
+      Button {
+        workspace.search.present()
+      } label: {
+        Text(verbatim: "Search cards · 简报, Brief, SampleJSON")
+      }
+      .accessibilityIdentifier("chat-cards-search")
+      .sheet(
+        isPresented: Binding(
+          get: { presented ?? workspace.search.isPresented },
+          set: { if !$0 { workspace.search.dismiss() } }
+        )
+      ) {
+        ChatSearchView(workspace: workspace, didOpen: {}, openWorkflow: { _ in })
+      }
+    }
+  }
+
   @MainActor private final class ChatCardsPreview {
+    let workspace: WorkspaceStore
     let origin: URL
     let thread: ChatThread
     let graph: CCState.Store
@@ -99,6 +130,8 @@
         id: ChatCardsPreviewTransport.threadID,
         title: "Chat cards preview",
         createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
+      workspace = WorkspaceStore(client: client, webURL: origin)
+      workspace.list.insertCreated(thread)
       let graph = CCState.Store()
       self.graph = graph
       if ProcessInfo.processInfo.arguments.contains("--composer-preview") {
@@ -191,6 +224,7 @@
     }
 
     func close() {
+      _ = workspace.close()
       composer?.close()
       approvals.close()
       permissions.close()

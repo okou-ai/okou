@@ -36,6 +36,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -81,17 +82,11 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
     }
 
     @Test
-    fun synchronousResumedStateOnInitialMount() {
+    fun pushAndPopCapExitingEntryLifecycleToCreatedWhileForegroundIsResumed() {
         render()
         pageNode(0).assertIsDisplayed()
         assertEquals(true, firstCompositionResumed[0])
         assertEquals(Lifecycle.State.RESUMED, firstCompositionLifecycle[0])
-    }
-
-    @Test
-    fun pushAndPopCapExitingEntryLifecycleToCreatedWhileForegroundIsResumed() {
-        render()
-        pageNode(0).assertIsDisplayed()
         assertPageState(0, Lifecycle.State.RESUMED, interactive = true)
 
         withManualClock {
@@ -205,8 +200,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         assertEquals(original, pageBounds("nav-page-1"))
         pageNode(0, unmerged = true).assertDoesNotExist()
 
-        compose.runOnIdle { backInput.backCompleted() }
-        compose.waitForIdle()
+        completeBack()
         assertEquals(1, outerBacks)
         assertEquals(listOf(0, 1), backStack)
         pageNode(1).assertIsDisplayed()
@@ -279,9 +273,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
 
     @Test
     fun predictiveBackAtZeroProgressSkipsUnderlayDrawUntilDragged() {
-        backStack = listOf(0, 1)
-        render()
-        pageNode(1).assertIsDisplayed()
+        renderStack(0, 1)
         drawsByPage.clear()
 
         compose.runOnIdle {
@@ -331,10 +323,10 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         }
         compose.onNodeWithTag("local-ref-page-2").assertIsDisplayed()
 
-        compose.runOnIdle { backInput.backCompleted() }
+        completeBack()
         compose.onNodeWithTag("local-ref-page-1").assertIsDisplayed()
 
-        compose.runOnIdle { backInput.backCompleted() }
+        completeBack()
         compose.onNodeWithTag("local-ref-page-0").assertIsDisplayed()
         assertEquals(listOf(2, 1), poppedFrom)
     }
@@ -374,8 +366,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         assertEquals(Lifecycle.State.RESUMED, duplicateLifecycles[1])
         compose.onNodeWithTag("dup-page-0", useUnmergedTree = true).assertDoesNotExist()
 
-        compose.runOnIdle { backInput.backCompleted() }
-        compose.waitForIdle()
+        completeBack()
         assertEquals(0, navBacks)
         assertEquals(1, outerDuplicateBacks)
         assertEquals(listOf(0, 1), duplicateStack)
@@ -417,15 +408,10 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
             applyOnIdle { backInput.backCompleted() }
             advanceUntilExists("non-prefix-page-1")
             val frame = capturePixels("non-prefix")
-            val edge = frame.sample(0.02f)
+            assertDimmedRed(frame.sample(0.02f), 0.75f..1.0f, maxBlue = 0.1f)
             val rightSide = frame.sample(0.85f)
             assertTrue(
-                "Expected dimmed red underlay at left edge, saw $edge",
-                edge.red > 0.75f && edge.blue < 0.1f,
-            )
-            assertTrue(
-                "Expected opaque exiting blue page above red underlay on right side, " +
-                    "saw $rightSide",
+                "Expected opaque exiting blue page above red underlay, saw $rightSide",
                 rightSide.blue > 0.95f && rightSide.red < 0.05f,
             )
             compose.mainClock.advanceTimeBy(300)
@@ -476,41 +462,16 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
             compose.mainClock.advanceTimeBy(176)
             pageNode(2, unmerged = true).assertExists()
             val containerLeft = unclippedPageBounds("nav-container").left
-            val returnedPage1Left = pageUnclipped(1).left
-            val returnedPage1BoundsLeft =
-                with(compose.density) { pageBounds("nav-page-1").left.toDp() }
-            assertEquals(
-                "Expected active page 1 unclipped left to return to $containerLeft after rewind " +
-                    "interruption",
-                containerLeft.value,
-                returnedPage1Left.value,
-                0.5f,
-            )
-            assertEquals(
-                "Expected active page 1 unclipped left to match boundsInRoot left",
-                returnedPage1BoundsLeft.value,
-                returnedPage1Left.value,
-                0.5f,
-            )
-            applyStack(0)
-            advanceUntilExists("nav-page-0")
+            assertLeftMatchesBounds(1, expectedLeft = containerLeft)
+            navigateAndAwait(0)
             // Page 0 stayed mounted since the interrupted rewind so advanceTimeUntil returns on
             // frame 0; 48ms advances past the SeekableTransitionState start frame to 32ms of
             // animation play time, where OkouMotion.Standard accelerates past 25% width (~26.8%)
             // while linear seek would be at 12.8%.
             compose.mainClock.advanceTimeBy(48)
             pageNode(0).assertIsDisplayed()
-            val page1Node = pageNode(1, unmerged = true)
-            page1Node.assertExists()
-            val page1Left = page1Node.getUnclippedBoundsInRoot().left
-            val page1BoundsLeft =
-                with(compose.density) { page1Node.fetchSemanticsNode().boundsInRoot.left.toDp() }
-            assertEquals(
-                "Expected exiting page 1 unclipped left to match boundsInRoot left",
-                page1BoundsLeft.value,
-                page1Left.value,
-                0.5f,
-            )
+            pageNode(1, unmerged = true).assertExists()
+            val page1Left = assertLeftMatchesBounds(1, unmerged = true)
             assertTrue(
                 "Expected standard slide-over pop to accelerate past 25% width, " +
                     "saw ${page1Left - containerLeft}",
@@ -528,16 +489,8 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                 "Expected opaque exiting blue page 1 at center, saw $bottomCenter",
                 bottomCenter.blue > 0.95f && bottomCenter.red < 0.05f && bottomCenter.green < 0.05f,
             )
-            val leftEdge = frame.sample(0.02f)
-            assertTrue(
-                "Expected dimmed red underlay revealed at left edge, saw $leftEdge",
-                leftEdge.red in 0.75f..0.99f && leftEdge.blue < 0.05f,
-            )
-            val revealedQuarter = frame.sample(0.2f)
-            assertTrue(
-                "Expected dimmed red underlay revealed past 20% width, saw $revealedQuarter",
-                revealedQuarter.red in 0.75f..0.99f && revealedQuarter.blue < 0.05f,
-            )
+            assertDimmedRed(frame.sample(0.02f))
+            assertDimmedRed(frame.sample(0.2f))
         }
         compose.waitForIdle()
         pageNode(0).assertIsDisplayed()
@@ -688,7 +641,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         drag(progress = 0.8f)
         assertEquals(original, pageBounds("nav-page-1"))
         pageNode(0, unmerged = true).assertDoesNotExist()
-        compose.runOnIdle { backInput.backCompleted() }
+        completeBack()
         pageNode(0).assertIsDisplayed()
         assertEquals(listOf(0), backStack)
     }
@@ -733,11 +686,41 @@ internal abstract class OkouNavDisplayFixture {
     protected fun pageUnclipped(page: Int, unmerged: Boolean = false) =
         pageNode(page, unmerged).getUnclippedBoundsInRoot()
 
+    protected fun pageLeft(page: Int, unmerged: Boolean = false) =
+        pageUnclipped(page, unmerged).left.value
+
     protected fun capturePixels(tag: String = CONTAINER_TAG) =
         compose.onNodeWithTag(tag).captureToImage().toPixelMap()
 
     protected fun PixelMap.sample(xFraction: Float = 0.5f, yFraction: Float = 0.5f): Color =
         this[(width * xFraction).toInt(), (height * yFraction).toInt()]
+
+    protected fun assertDimmedRed(
+        color: Color,
+        redRange: ClosedFloatingPointRange<Float> = 0.75f..0.99f,
+        maxBlue: Float = 0.05f,
+        maxGreen: Float? = null,
+    ) =
+        assertTrue(
+            "Expected dimmed red underlay, saw $color",
+            color.red in redRange &&
+                color.blue < maxBlue &&
+                (maxGreen == null || color.green < maxGreen),
+        )
+
+    protected fun assertLeftMatchesBounds(
+        page: Int,
+        unmerged: Boolean = false,
+        expectedLeft: Dp? = null,
+    ): Dp {
+        val node = pageNode(page, unmerged)
+        val unclippedLeft = node.getUnclippedBoundsInRoot().left
+        val boundsLeft =
+            with(compose.density) { node.fetchSemanticsNode().boundsInRoot.left.toDp() }
+        if (expectedLeft != null) assertEquals(expectedLeft.value, unclippedLeft.value, 0.5f)
+        assertEquals(boundsLeft.value, unclippedLeft.value, 0.5f)
+        return unclippedLeft
+    }
 
     protected fun <T> withManualClock(block: () -> T): T = compose.withManualClock(block)
 
@@ -747,6 +730,11 @@ internal abstract class OkouNavDisplayFixture {
     }
 
     protected fun applyStack(vararg pages: Int) = applyOnIdle { backStack = pages.toList() }
+
+    protected fun navigateAndAwait(vararg pages: Int) {
+        applyStack(*pages)
+        advanceUntilExists(pageTag(pages.last()))
+    }
 
     protected fun advanceUntilExists(tag: String) {
         compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
@@ -780,6 +768,12 @@ internal abstract class OkouNavDisplayFixture {
         render()
         backStack = listOf(0, 1)
         pageNode(1).assertIsDisplayed()
+    }
+
+    protected fun renderStack(vararg pages: Int) {
+        backStack = pages.toList()
+        render()
+        pageNode(pages.last()).assertIsDisplayed()
     }
 
     protected fun render() {
@@ -833,6 +827,11 @@ internal abstract class OkouNavDisplayFixture {
 
     protected fun cancelBack() {
         compose.runOnIdle { backInput.backCancelled() }
+        compose.waitForIdle()
+    }
+
+    protected fun completeBack() {
+        compose.runOnIdle { backInput.backCompleted() }
         compose.waitForIdle()
     }
 

@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { formatCompactChatTimestamp } from "../../../../i18n/format.ts";
 import {
   subscriptionUsageDisplayWindows,
+  subscriptionUsageWindowRemainingPercent,
   type SubscriptionUsageDisplayWindow,
 } from "../../../../lib/subscription-usage-windows.ts";
 import {
@@ -190,9 +191,11 @@ export function SubscriptionUsageRings({
   usage,
   details,
   showUnknown = false,
+  inlinePercent = false,
 }: {
   readonly className?: string;
   readonly showUnknown?: boolean;
+  readonly inlinePercent?: boolean;
   readonly identity: string;
   readonly usage: SubscriptionUsage | null | undefined;
   readonly details: ReactNode;
@@ -218,6 +221,7 @@ export function SubscriptionUsageRings({
             key={item.kind === "model" ? `model:${item.key}` : item.kind}
             identity={identity}
             item={item}
+            inlinePercent={inlinePercent}
             details={details}
           />
         );
@@ -234,10 +238,12 @@ function modelRingShortLabel(label: string): string {
 function SubscriptionUsageRing({
   identity,
   item,
+  inlinePercent,
   details,
 }: {
   readonly identity: string;
   readonly item: SubscriptionUsageDisplayWindow;
+  readonly inlinePercent: boolean;
   readonly details: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -267,9 +273,7 @@ function SubscriptionUsageRing({
         : t(($) => {
             return $.settings.models.personal.status.fiveHourShort;
           });
-  const remaining =
-    window.remainingPercent ??
-    (window.usedPercent === null ? null : 100 - window.usedPercent);
+  const remaining = subscriptionUsageWindowRemainingPercent(window);
   const tone = usageTone(remaining);
   const ariaLabel = t(
     ($) => {
@@ -288,7 +292,11 @@ function SubscriptionUsageRing({
             variant="quiet"
             size="icon-xs"
             aria-label={ariaLabel}
-            className="shrink-0 rounded-full p-0 pointer-coarse:size-9 [&_svg]:size-7"
+            className={cn(
+              "shrink-0 rounded-full p-0 pointer-coarse:size-9 [&_svg]:size-7",
+              inlinePercent &&
+                "h-8 w-auto gap-1 rounded-lg pr-1 text-xs font-medium text-foreground tabular-nums pointer-coarse:w-auto",
+            )}
           />
         }
       >
@@ -306,6 +314,7 @@ function SubscriptionUsageRing({
             tone={tone}
           />
         </span>
+        {inlinePercent && <span>{formatUsagePercent(remaining) ?? "—"}</span>}
       </PopoverTrigger>
       <PopoverContent
         aria-label={ariaLabel}
@@ -315,6 +324,7 @@ function SubscriptionUsageRing({
       >
         <SubscriptionUsageWindowDetails
           label={label}
+          inlinePercent={inlinePercent}
           remaining={remaining}
           window={window}
           tone={tone}
@@ -373,11 +383,13 @@ function SubscriptionUsageRingGraphic({
 
 function SubscriptionUsageWindowDetails({
   label,
+  inlinePercent,
   remaining,
   window,
   tone,
 }: {
   readonly label: string;
+  readonly inlinePercent: boolean;
   readonly remaining: number | null;
   readonly window: SubscriptionUsageWindow;
   readonly tone: ReturnType<typeof usageTone>;
@@ -395,16 +407,18 @@ function SubscriptionUsageWindowDetails({
     <div>
       <div className="flex items-center justify-between gap-4">
         <span className="font-medium text-foreground">{label}</span>
-        <span className={`font-medium ${tone.textClassName}`}>
-          {displayPercent
-            ? t(
-                ($) => {
-                  return $.settings.models.personal.status.left;
-                },
-                { percent: displayPercent },
-              )
-            : "--"}
-        </span>
+        {!inlinePercent && (
+          <span className={`font-medium ${tone.textClassName}`}>
+            {displayPercent
+              ? t(
+                  ($) => {
+                    return $.settings.models.personal.status.left;
+                  },
+                  { percent: displayPercent },
+                )
+              : "--"}
+          </span>
+        )}
       </div>
       <SubscriptionUsageResetTooltip reset={reset} />
     </div>

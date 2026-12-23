@@ -9,75 +9,54 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ArtifactStructuredTextTest {
+    private val csv = ArtifactDocumentFormat.Csv
+    private val tsv = ArtifactDocumentFormat.Tsv
+    private val json = ArtifactDocumentFormat.Json
+    private val markdown = ArtifactDocumentFormat.Markdown
+    private val plain = ArtifactDocumentFormat.PlainText
+    private val asc = TableSortDirection.Ascending
+    private val desc = TableSortDirection.Descending
+
+    private fun code(lang: String) = ArtifactDocumentFormat.Code(lang)
+
     @Test
     fun documentFormatDetectsExplicitMimeGenericFallbackAndConflicts() {
-        assertEquals(ArtifactDocumentFormat.Csv, artifactDocumentFormat("text/csv", "data"))
-        assertEquals(
-            ArtifactDocumentFormat.Csv,
-            artifactDocumentFormat("text/csv; charset=utf-8", "data.txt"),
-        )
-        assertEquals(
-            ArtifactDocumentFormat.Csv,
-            artifactDocumentFormat("text/comma-separated-values", "export"),
-        )
-        assertEquals(
-            ArtifactDocumentFormat.Tsv,
-            artifactDocumentFormat("text/tab-separated-values", "export"),
-        )
-        assertEquals(
-            ArtifactDocumentFormat.Json,
-            artifactDocumentFormat("application/json", "payload"),
-        )
-        assertEquals(
-            ArtifactDocumentFormat.Json,
-            artifactDocumentFormat("text/json; charset=utf-8", "payload"),
-        )
-        assertEquals(
-            ArtifactDocumentFormat.Markdown,
-            artifactDocumentFormat("text/markdown", "notes.txt"),
-        )
-
-        // Generic MIME falls back to file extension (case-insensitive).
-        for (generic in
-            listOf("text/plain", "text/plain; charset=utf-8", "application/octet-stream", "")) {
-            assertEquals(ArtifactDocumentFormat.Csv, artifactDocumentFormat(generic, "metrics.CSV"))
-            assertEquals(ArtifactDocumentFormat.Tsv, artifactDocumentFormat(generic, "metrics.Tsv"))
-            assertEquals(
-                ArtifactDocumentFormat.Json,
-                artifactDocumentFormat(generic, "config.JSON"),
+        val explicitCases =
+            listOf(
+                Triple("text/csv", "data", csv),
+                Triple("text/csv; charset=utf-8", "data.txt", csv),
+                Triple("text/comma-separated-values", "export", csv),
+                Triple("text/tab-separated-values", "export", tsv),
+                Triple("application/json", "payload", json),
+                Triple("text/json; charset=utf-8", "payload", json),
+                Triple("text/markdown", "notes.txt", markdown),
+                // Explicit specific MIME overrides a conflicting filename extension.
+                Triple("application/json", "a.csv", json),
+                Triple("text/csv", "a.json", csv),
+                Triple("text/tab-separated-values", "a.csv", tsv),
+                Triple("application/xml", "a.json", code("xml")),
+                Triple("application/x-custom", "a.json", plain),
+                Triple("text/x-markdown", "README.txt", markdown),
             )
-            assertEquals(
-                ArtifactDocumentFormat.Markdown,
-                artifactDocumentFormat(generic, "README.MD"),
-            )
-            assertEquals(
-                ArtifactDocumentFormat.PlainText,
-                artifactDocumentFormat(generic, "notes.txt"),
-            )
+        for ((mime, name, expected) in explicitCases) {
+            assertEquals(expected, artifactDocumentFormat(mime, name))
         }
 
-        // Explicit specific MIME overrides a conflicting filename extension.
-        assertEquals(
-            ArtifactDocumentFormat.Json,
-            artifactDocumentFormat("application/json", "a.csv"),
-        )
-        assertEquals(ArtifactDocumentFormat.Csv, artifactDocumentFormat("text/csv", "a.json"))
-        assertEquals(
-            ArtifactDocumentFormat.Tsv,
-            artifactDocumentFormat("text/tab-separated-values", "a.csv"),
-        )
-        assertEquals(
-            ArtifactDocumentFormat.Code("xml"),
-            artifactDocumentFormat("application/xml", "a.json"),
-        )
-        assertEquals(
-            ArtifactDocumentFormat.PlainText,
-            artifactDocumentFormat("application/x-custom", "a.json"),
-        )
-        assertEquals(
-            ArtifactDocumentFormat.Markdown,
-            artifactDocumentFormat("text/x-markdown", "README.txt"),
-        )
+        // Generic MIME falls back to file extension (case-insensitive).
+        val genericExtCases =
+            listOf(
+                "metrics.CSV" to csv,
+                "metrics.Tsv" to tsv,
+                "config.JSON" to json,
+                "README.MD" to markdown,
+                "notes.txt" to plain,
+            )
+        for (generic in
+            listOf("text/plain", "text/plain; charset=utf-8", "application/octet-stream", "")) {
+            for ((name, expected) in genericExtCases) {
+                assertEquals(expected, artifactDocumentFormat(generic, name))
+            }
+        }
 
         // text/json and code/config MIME types are recognized as previewable documents.
         assertTrue(isPreviewableDocument("text/json", "payload"))
@@ -118,10 +97,7 @@ class ArtifactStructuredTextTest {
             )
         for ((mime, expectedLang) in mimeCases) {
             assertTrue("Expected previewable: $mime", isPreviewableDocument(mime, "artifact"))
-            assertEquals(
-                ArtifactDocumentFormat.Code(expectedLang),
-                artifactDocumentFormat(mime, "artifact.json"),
-            )
+            assertEquals(code(expectedLang), artifactDocumentFormat(mime, "artifact.json"))
         }
 
         // Generic MIME falls back to code/config extensions and extensionless basenames.
@@ -170,10 +146,7 @@ class ArtifactStructuredTextTest {
         // Extensionless plain-text docs are previewable as PlainText.
         for (doc in listOf("README", "LICENSE", "CHANGELOG", "AUTHORS")) {
             assertTrue(isPreviewableDocument("application/octet-stream", doc))
-            assertEquals(
-                ArtifactDocumentFormat.PlainText,
-                artifactDocumentFormat("application/octet-stream", doc),
-            )
+            assertEquals(plain, artifactDocumentFormat("application/octet-stream", doc))
         }
 
         // .ts resolves to text/plain instead of falling through to video/mp2ts, while explicit
@@ -187,32 +160,25 @@ class ArtifactStructuredTextTest {
         assertFalse(isPreviewableDocument("text/html", "index.html"))
         assertFalse(isPreviewableDocument("application/octet-stream", "index.html"))
         assertFalse(isPreviewableDocument("application/octet-stream", "page.htm"))
-        assertEquals(
-            ArtifactDocumentFormat.Code("html"),
-            artifactDocumentFormat("text/html", "index.html"),
-        )
-        assertEquals(
-            ArtifactDocumentFormat.Code("html"),
-            artifactDocumentFormat("text/plain", "snippet.htm"),
-        )
+        assertEquals(code("html"), artifactDocumentFormat("text/html", "index.html"))
+        assertEquals(code("html"), artifactDocumentFormat("text/plain", "snippet.htm"))
     }
 
     @Test
     fun developerDocumentsResolveAcrossDownloadsAttachmentsAndArchives() {
-        val json = ArtifactDocumentFormat.Json
         val cases =
             mapOf(
                 "trace.HAR" to json,
                 "routes.geojson" to json,
-                "settings.jsonc" to ArtifactDocumentFormat.Code("jsonc"),
-                "data.proto" to ArtifactDocumentFormat.Code("proto"),
-                "api.graphql" to ArtifactDocumentFormat.Code("graphql"),
-                "query.gql" to ArtifactDocumentFormat.Code("graphql"),
-                "main.tf" to ArtifactDocumentFormat.Code("tf"),
-                "config.hcl" to ArtifactDocumentFormat.Code("hcl"),
-                "sample.dart" to ArtifactDocumentFormat.Code("dart"),
-                "index.php" to ArtifactDocumentFormat.Code("php"),
-                "build.PS1" to ArtifactDocumentFormat.Code("ps1"),
+                "settings.jsonc" to code("jsonc"),
+                "data.proto" to code("proto"),
+                "api.graphql" to code("graphql"),
+                "query.gql" to code("graphql"),
+                "main.tf" to code("tf"),
+                "config.hcl" to code("hcl"),
+                "sample.dart" to code("dart"),
+                "index.php" to code("php"),
+                "build.PS1" to code("ps1"),
             )
         for ((filename, format) in cases) {
             assertEquals(filename, ZipEntryKind.Document, ZipArchiveReader.classifyEntry(filename))
@@ -227,14 +193,8 @@ class ArtifactStructuredTextTest {
             }
         }
         assertEquals(json, artifactDocumentFormat("application/geo+json", "map"))
-        assertEquals(
-            ArtifactDocumentFormat.Code("graphql"),
-            artifactDocumentFormat("application/graphql", "query"),
-        )
-        assertEquals(
-            ArtifactDocumentFormat.Code("jsonc"),
-            artifactDocumentFormat("application/json", "settings.jsonc"),
-        )
+        assertEquals(code("graphql"), artifactDocumentFormat("application/graphql", "query"))
+        assertEquals(code("jsonc"), artifactDocumentFormat("application/json", "settings.jsonc"))
         assertFalse(isPreviewableDocument("application/x-protobuf", "data.proto"))
         assertFalse(isPreviewableDocument("video/mp2t", "clip.ts"))
     }
@@ -244,8 +204,7 @@ class ArtifactStructuredTextTest {
         val raw = "fun main() {\r\n\tprintln(\"hi\")\r\n}\r\n"
         val prepared =
             checkNotNull(
-                parseArtifactStructuredText(ArtifactDocumentFormat.Code("kt"), raw)
-                    as? ArtifactStructuredText.Code,
+                parseArtifactStructuredText(code("kt"), raw) as? ArtifactStructuredText.Code,
             )
         assertEquals("kt", prepared.language)
         assertEquals("Kotlin", prepared.label)
@@ -282,14 +241,13 @@ class ArtifactStructuredTextTest {
 
     @Test
     fun parseDelimitedTableHandlesCsvTsvQuotesNewlinesEmptyCellsAndClipboardTsv() {
-        val csv =
+        val csvInput =
             "name,note,score\r\n" +
                 "\"Ada, Lovelace\",\"She said \"\"hi\"\"\r\nline 2\",100\r\n" +
                 "Bob,,\r\n\r\n"
         val table =
             checkNotNull(
-                parseArtifactStructuredText(ArtifactDocumentFormat.Csv, csv)
-                    as? ArtifactStructuredText.Table,
+                parseArtifactStructuredText(csv, csvInput) as? ArtifactStructuredText.Table,
             )
         assertEquals("CSV", table.formatLabel)
         assertEquals(
@@ -305,11 +263,10 @@ class ArtifactStructuredTextTest {
             table.toClipboardTsv(),
         )
 
-        val tsv = "col1\tcol2\n\"a\tb\"\t\"line1\rline2\""
+        val tsvInput = "col1\tcol2\n\"a\tb\"\t\"line1\rline2\""
         val tsvTable =
             checkNotNull(
-                parseArtifactStructuredText(ArtifactDocumentFormat.Tsv, tsv)
-                    as? ArtifactStructuredText.Table,
+                parseArtifactStructuredText(tsv, tsvInput) as? ArtifactStructuredText.Table,
             )
         assertEquals("TSV", tsvTable.formatLabel)
         assertEquals(
@@ -403,8 +360,7 @@ class ArtifactStructuredTextTest {
                 .trimIndent()
         val parsed =
             checkNotNull(
-                parseArtifactStructuredText(ArtifactDocumentFormat.Json, input)
-                    as? ArtifactStructuredText.FormattedJson,
+                parseArtifactStructuredText(json, input) as? ArtifactStructuredText.FormattedJson,
             )
         assertEquals(expected, parsed.formatted)
 
@@ -418,8 +374,8 @@ class ArtifactStructuredTextTest {
         assertEquals("[]", formatJsonForPreview(" [ \t ] "))
 
         // PlainText and Markdown formats do not produce structured output.
-        assertNull(parseArtifactStructuredText(ArtifactDocumentFormat.PlainText, "{\"a\":1}"))
-        assertNull(parseArtifactStructuredText(ArtifactDocumentFormat.Markdown, "a,b\n1,2"))
+        assertNull(parseArtifactStructuredText(plain, "{\"a\":1}"))
+        assertNull(parseArtifactStructuredText(markdown, "a,b\n1,2"))
     }
 
     @Test
@@ -511,6 +467,8 @@ class ArtifactStructuredTextTest {
 
     @Test
     fun formatJsonForPreviewPrefixModeIndentsValidPrefixWithoutFakeClosingBrackets() {
+        fun prefix(raw: String) = formatJsonForPreview(raw, truncatedPrefix = true)
+
         val minified = """{"id":1,"name":"Alice","items":[10,20,3"""
         val expected =
             """
@@ -522,113 +480,59 @@ class ArtifactStructuredTextTest {
                 20
             """
                 .trimIndent()
-        assertEquals(expected, formatJsonForPreview(minified, truncatedPrefix = true))
+        assertEquals(expected, prefix(minified))
 
-        assertEquals(
-            "{\n  \"a\": 1",
-            formatJsonForPreview("""{"a":1,"b":"unterminated""", truncatedPrefix = true),
-        )
-        assertEquals(
-            "{\n  \"a\": 1",
-            formatJsonForPreview("""{"a":1,"key""", truncatedPrefix = true),
-        )
-        assertEquals(
-            "{\n  \"a\": 1",
-            formatJsonForPreview("""{"a":1,"flag":tru""", truncatedPrefix = true),
-        )
-        assertEquals(
-            "{\n  \"nested\": {\n    \"x\": 1\n  }",
-            formatJsonForPreview("""{"nested":{"x":1},"next":{""", truncatedPrefix = true),
-        )
+        for ((raw, formatted) in
+            listOf(
+                """{"a":1,"b":"unterminated""" to "{\n  \"a\": 1",
+                """{"a":1,"key""" to "{\n  \"a\": 1",
+                """{"a":1,"flag":tru""" to "{\n  \"a\": 1",
+                """{"nested":{"x":1},"next":{""" to "{\n  \"nested\": {\n    \"x\": 1\n  }",
+            )) {
+            assertEquals(formatted, prefix(raw))
+        }
 
-        assertNull(formatJsonForPreview("""{"a":1,bad:2""", truncatedPrefix = true))
-        assertNull(formatJsonForPreview("""{"a":1,"flag":trx""", truncatedPrefix = true))
-        assertNull(
-            formatJsonForPreview("""{"blob":"very_long_unterminated""", truncatedPrefix = true),
-        )
+        assertNull(prefix("""{"a":1,bad:2"""))
+        assertNull(prefix("""{"a":1,"flag":trx"""))
+        assertNull(prefix("""{"blob":"very_long_unterminated"""))
     }
 
     @Test
     fun prepareArtifactDocumentTextCoordinatesTruncationMetadataAndLineTrimming() {
-        val logPrepared =
-            prepareArtifactDocumentText(
-                format = ArtifactDocumentFormat.PlainText,
-                rawText = "line1\nline2\npartial",
-                byteTruncated = true,
-                previewBytes = 19L,
-                totalBytes = 10_000L,
-            )
+        fun prepare(
+            format: ArtifactDocumentFormat,
+            rawText: String,
+            previewBytes: Long,
+            totalBytes: Long,
+            byteTruncated: Boolean = true,
+        ) = prepareArtifactDocumentText(format, rawText, byteTruncated, previewBytes, totalBytes)
+
+        val logPrepared = prepare(plain, "line1\nline2\npartial", 19L, 10_000L)
         assertEquals("line1\nline2", logPrepared.text)
         assertNull(logPrepared.structured)
-        assertEquals(
-            ArtifactTextTruncation(previewBytes = 19L, totalBytes = 10_000L),
-            logPrepared.truncation,
-        )
+        assertEquals(ArtifactTextTruncation(19L, 10_000L), logPrepared.truncation)
 
-        val singleLinePrepared =
-            prepareArtifactDocumentText(
-                format = ArtifactDocumentFormat.PlainText,
-                rawText = "single-line-without-breaks",
-                byteTruncated = true,
-                previewBytes = 26L,
-                totalBytes = 10_000L,
-            )
+        val singleLinePrepared = prepare(plain, "single-line-without-breaks", 26L, 10_000L)
         assertEquals("single-line-without-breaks", singleLinePrepared.text)
 
         val rows505 = (1..505).joinToString("\n") { "k$it,v$it" }
-        val rowOnlyCsv =
-            prepareArtifactDocumentText(
-                format = ArtifactDocumentFormat.Csv,
-                rawText = rows505,
-                byteTruncated = false,
-                previewBytes = rows505.length.toLong(),
-                totalBytes = rows505.length.toLong(),
-            )
+        val rows505Len = rows505.length.toLong()
+        val rowOnlyCsv = prepare(csv, rows505, rows505Len, rows505Len, byteTruncated = false)
         val table = checkNotNull(rowOnlyCsv.structured as? ArtifactStructuredText.Table)
         assertEquals(MAX_STRUCTURED_TABLE_ROWS, table.rows.size)
         assertEquals(
-            ArtifactTextTruncation(displayedRows = MAX_STRUCTURED_TABLE_ROWS),
+            ArtifactTextTruncation(null, null, MAX_STRUCTURED_TABLE_ROWS),
             rowOnlyCsv.truncation,
         )
 
-        val cutCsv =
-            prepareArtifactDocumentText(
-                format = ArtifactDocumentFormat.Csv,
-                rawText = "a,b\n1,2\n3,4\n5,partial",
-                byteTruncated = true,
-                previewBytes = 21L,
-                totalBytes = 500_000L,
-            )
-        assertEquals(
-            ArtifactTextTruncation(previewBytes = 21L, totalBytes = 500_000L, displayedRows = 3),
-            cutCsv.truncation,
-        )
+        val cutCsv = prepare(csv, "a,b\n1,2\n3,4\n5,partial", 21L, 500_000L)
+        assertEquals(ArtifactTextTruncation(21L, 500_000L, 3), cutCsv.truncation)
 
         // Stale metadata reporting totalBytes <= previewBytes is dropped on byte-truncated files.
-        val staleTotalCsv =
-            prepareArtifactDocumentText(
-                format = ArtifactDocumentFormat.Csv,
-                rawText = "a,b\n1,2\n3,4\n5,partial",
-                byteTruncated = true,
-                previewBytes = 21L,
-                totalBytes = 21L,
-            )
-        assertEquals(
-            ArtifactTextTruncation(previewBytes = 21L, totalBytes = null, displayedRows = 3),
-            staleTotalCsv.truncation,
-        )
-        val staleTotalText =
-            prepareArtifactDocumentText(
-                format = ArtifactDocumentFormat.PlainText,
-                rawText = "line1\nline2",
-                byteTruncated = true,
-                previewBytes = 21L,
-                totalBytes = 10L,
-            )
-        assertEquals(
-            ArtifactTextTruncation(previewBytes = 21L, totalBytes = null),
-            staleTotalText.truncation,
-        )
+        val staleTotalCsv = prepare(csv, "a,b\n1,2\n3,4\n5,partial", 21L, 21L)
+        assertEquals(ArtifactTextTruncation(21L, null, 3), staleTotalCsv.truncation)
+        val staleTotalText = prepare(plain, "line1\nline2", 21L, 10L)
+        assertEquals(ArtifactTextTruncation(21L, null), staleTotalText.truncation)
     }
 
     @Test
@@ -676,20 +580,17 @@ class ArtifactStructuredTextTest {
     @Test
     fun toggleColumnCyclesAscDescUnsortedAndResetsOnColumnChange() {
         val initial: TableSortState? = null
-        val asc = initial.toggleColumn(1)
-        assertEquals(TableSortState(1, TableSortDirection.Ascending), asc)
-        assertEquals(TableSortDirection.Ascending, asc.directionFor(1))
-        assertNull(asc.directionFor(0))
+        val first = initial.toggleColumn(1)
+        assertEquals(TableSortState(1, asc), first)
+        assertEquals(asc, first.directionFor(1))
+        assertNull(first.directionFor(0))
 
-        val desc = asc.toggleColumn(1)
-        assertEquals(TableSortState(1, TableSortDirection.Descending), desc)
-        assertEquals(TableSortDirection.Descending, desc.directionFor(1))
+        val second = first.toggleColumn(1)
+        assertEquals(TableSortState(1, desc), second)
+        assertEquals(desc, second.directionFor(1))
 
-        val cleared = desc.toggleColumn(1)
-        assertNull(cleared)
-
-        val switched = desc.toggleColumn(2)
-        assertEquals(TableSortState(2, TableSortDirection.Ascending), switched)
+        assertNull(second.toggleColumn(1))
+        assertEquals(TableSortState(2, asc), second.toggleColumn(2))
     }
 
     @Test
@@ -749,6 +650,19 @@ class ArtifactStructuredTextTest {
 
     @Test
     fun sortCsvTableRowsSortsNumericTextKeepsBlanksLastAndPreservesTieOrder() {
+        fun checkSort(
+            rows: List<List<String>>,
+            col: Int,
+            dir: TableSortDirection,
+            keyCol: Int,
+            vararg expected: String,
+        ) {
+            assertEquals(
+                expected.toList(),
+                sortCsvTableRows(rows, TableSortState(col, dir)).map { it[keyCol] },
+            )
+        }
+
         val dataRows =
             listOf(
                 listOf("beta", "10", "first"),
@@ -757,49 +671,15 @@ class ArtifactStructuredTextTest {
                 listOf("alpha", "2", "third"),
                 listOf("Cara", "2.0", "fourth"),
             )
-
-        val numericAsc = sortCsvTableRows(dataRows, TableSortState(1, TableSortDirection.Ascending))
-        assertEquals(
-            listOf("second", "third", "fourth", "first", "blank"),
-            numericAsc.map { it[2] },
-        )
-
-        val numericDesc =
-            sortCsvTableRows(dataRows, TableSortState(1, TableSortDirection.Descending))
-        assertEquals(
-            listOf("first", "third", "fourth", "second", "blank"),
-            numericDesc.map { it[2] },
-        )
-
-        val textAsc = sortCsvTableRows(dataRows, TableSortState(0, TableSortDirection.Ascending))
-        assertEquals(
-            listOf("second", "third", "first", "fourth", "blank"),
-            textAsc.map { it[2] },
-        )
-
-        val textDesc = sortCsvTableRows(dataRows, TableSortState(0, TableSortDirection.Descending))
-        assertEquals(
-            listOf("fourth", "first", "second", "third", "blank"),
-            textDesc.map { it[2] },
-        )
+        checkSort(dataRows, 1, asc, 2, "second", "third", "fourth", "first", "blank")
+        checkSort(dataRows, 1, desc, 2, "first", "third", "fourth", "second", "blank")
+        checkSort(dataRows, 0, asc, 2, "second", "third", "first", "fourth", "blank")
+        checkSort(dataRows, 0, desc, 2, "fourth", "first", "second", "third", "blank")
 
         // Mixed column: numbers rank before text in ascending, and blanks stay last in both.
-        val mixed =
-            listOf(
-                listOf("zeta"),
-                listOf(""),
-                listOf("100"),
-                listOf("20"),
-                listOf("alpha"),
-            )
-        assertEquals(
-            listOf("20", "100", "alpha", "zeta", ""),
-            sortCsvTableRows(mixed, TableSortState(0, TableSortDirection.Ascending)).map { it[0] },
-        )
-        assertEquals(
-            listOf("zeta", "alpha", "100", "20", ""),
-            sortCsvTableRows(mixed, TableSortState(0, TableSortDirection.Descending)).map { it[0] },
-        )
+        val mixed = listOf("zeta", "", "100", "20", "alpha").map(::listOf)
+        checkSort(mixed, 0, asc, 0, "20", "100", "alpha", "zeta", "")
+        checkSort(mixed, 0, desc, 0, "zeta", "alpha", "100", "20", "")
     }
 
     @Test
@@ -812,22 +692,11 @@ class ArtifactStructuredTextTest {
                 listOf("Cara", "12", "Mobile"),
                 listOf("Dan", "", "Core"),
             )
+        fun filterSort(dir: TableSortDirection) =
+            filterAndSortCsvTableRows(rows, "core", TableSortState(1, dir)).map { it[0] }
 
-        val asc =
-            filterAndSortCsvTableRows(
-                rows = rows,
-                query = "core",
-                sort = TableSortState(1, TableSortDirection.Ascending),
-            )
-        assertEquals(listOf("Bob", "Ada", "Dan"), asc.map { it[0] })
-
-        val desc =
-            filterAndSortCsvTableRows(
-                rows = rows,
-                query = "core",
-                sort = TableSortState(1, TableSortDirection.Descending),
-            )
-        assertEquals(listOf("Ada", "Bob", "Dan"), desc.map { it[0] })
+        assertEquals(listOf("Bob", "Ada", "Dan"), filterSort(asc))
+        assertEquals(listOf("Ada", "Bob", "Dan"), filterSort(desc))
     }
 
     @Test
@@ -862,58 +731,29 @@ class ArtifactStructuredTextTest {
                 listOf("9007199254740992", "", "[BLOB, 4 B]"),
                 listOf("note", "Alpha", "[BLOB, 8 B]"),
             )
+        fun assertOrder(query: String, sort: TableSortState?, vararg expected: Int) {
+            assertEquals(
+                expected.toList(),
+                filterAndSortSqliteRows(rawRows, formattedRows, query, sort).map {
+                    it.originalIndex
+                },
+            )
+        }
 
         // Column 0: exact 64-bit integer ordering, Number < Text, Null always last.
-        val col0Asc =
-            filterAndSortSqliteRows(
-                rawRows,
-                formattedRows,
-                "",
-                TableSortState(0, TableSortDirection.Ascending),
-            )
-        assertEquals(listOf(2, 0, 3, 1), col0Asc.map { it.originalIndex })
-
-        val col0Desc =
-            filterAndSortSqliteRows(
-                rawRows,
-                formattedRows,
-                "",
-                TableSortState(0, TableSortDirection.Descending),
-            )
-        assertEquals(listOf(3, 0, 2, 1), col0Desc.map { it.originalIndex })
+        assertOrder("", TableSortState(0, asc), 2, 0, 3, 1)
+        assertOrder("", TableSortState(0, desc), 3, 0, 2, 1)
 
         // Column 1: empty string "" sorts as Text (before "Alpha"), while NULL stays last.
-        val col1Asc =
-            filterAndSortSqliteRows(
-                rawRows,
-                formattedRows,
-                "",
-                TableSortState(1, TableSortDirection.Ascending),
-            )
-        assertEquals(listOf(2, 3, 0, 1), col1Asc.map { it.originalIndex })
+        assertOrder("", TableSortState(1, asc), 2, 3, 0, 1)
 
         // Column 2: BLOB sorts by byteLength, NULL stays last in both directions.
-        val col2Desc =
-            filterAndSortSqliteRows(
-                rawRows,
-                formattedRows,
-                "",
-                TableSortState(2, TableSortDirection.Descending),
-            )
-        assertEquals(listOf(0, 3, 2, 1), col2Desc.map { it.originalIndex })
+        assertOrder("", TableSortState(2, desc), 0, 3, 2, 1)
 
         // Filter on formatted "[BLOB," combined with ascending byteLength sort.
-        val filteredBlobs =
-            filterAndSortSqliteRows(
-                rawRows,
-                formattedRows,
-                "blob",
-                TableSortState(2, TableSortDirection.Ascending),
-            )
-        assertEquals(listOf(2, 3, 0), filteredBlobs.map { it.originalIndex })
+        assertOrder("blob", TableSortState(2, asc), 2, 3, 0)
 
         // Filter matching formatted "NULL".
-        val filteredNull = filterAndSortSqliteRows(rawRows, formattedRows, "null", null)
-        assertEquals(listOf(1), filteredNull.map { it.originalIndex })
+        assertOrder("null", null, 1)
     }
 }

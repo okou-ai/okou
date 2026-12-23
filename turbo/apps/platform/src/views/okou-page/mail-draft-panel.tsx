@@ -20,6 +20,7 @@ import type {
   MailBounce,
   MailDraft,
   MailInlineImage,
+  ReviewedAttachmentFile,
 } from "@okouai/api-contracts/contracts/mail";
 import { Button, buttonVariants, cn } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
@@ -1200,6 +1201,248 @@ function MailDraftMessage({
   );
 }
 
+type GmailDraft = Extract<MailDraft, { provider: "gmail" }>;
+
+function namedGmailAttachments(draft: GmailDraft) {
+  const metadata = draft.gmailAttachmentMetadata ?? [];
+  const names = new Set<string>();
+  const files = metadata.flatMap(({ filename, partId }) => {
+    if (!filename || names.has(filename)) {
+      return [];
+    }
+    names.add(filename);
+    return [{ filename, partId }];
+  });
+  return files.length > 0 && files.length === metadata.length ? files : null;
+}
+
+function ReviewedGmailAttachments({
+  draft,
+  signals,
+}: {
+  readonly draft: GmailDraft;
+  readonly signals: MailDraftSignals;
+}) {
+  const { t } = useTranslation();
+  const google = useGoogleRemediation();
+  const messageId =
+    draft.status === "sent"
+      ? draft.sentGmailMessageId
+      : draft.status === "draft"
+        ? draft.gmailMessageId
+        : undefined;
+  if (google && messageId) {
+    return (
+      <GmailPreviewAttachments
+        key={signals.mailDraftId + "/" + messageId}
+        draft={draft}
+        messageId={messageId}
+        signals={signals.gmailAttachments}
+      />
+    );
+  }
+  return (
+    <div className="space-y-1 break-words border-t border-border/60 pt-3 text-sm text-muted-foreground">
+      {draft.gmailAttachmentMetadata?.map((part) => {
+        return (
+          <p key={part.id ?? part.partId ?? part.filename}>
+            {part.filename ??
+              part.mimeType ??
+              t(($) => {
+                return $.chat.attachments.title;
+              })}
+          </p>
+        );
+      })}
+      <p>
+        {t(($) => {
+          return $.chat.mail.gmailAttachments;
+        })}
+      </p>
+    </div>
+  );
+}
+
+function sameAttachment(
+  file: ReviewedAttachmentFile,
+  other?: ReviewedAttachmentFile,
+) {
+  return file.filename === other?.filename && file.partId === other.partId;
+}
+
+function GmailAttachmentPermission({
+  filename,
+  email,
+  busy,
+  onContinue,
+}: {
+  readonly filename: string | undefined;
+  readonly email: string;
+  readonly busy: boolean;
+  readonly onContinue: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/30 p-3">
+      <div
+        role="status"
+        className="min-w-0 flex-1 basis-64 space-y-1 break-words"
+      >
+        <p>
+          {filename
+            ? t(
+                ($) => {
+                  return $.chat.mail.connectForAttachment;
+                },
+                { filename },
+              )
+            : t(($) => {
+                return $.chat.mail.connectForAttachments;
+              })}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            ($) => {
+              return $.chat.mail.connectedAccountNotice;
+            },
+            { email },
+          )}
+        </p>
+      </div>
+      <Button type="button" size="sm" pending={busy} onClick={onContinue}>
+        {t(($) => {
+          return $.chat.mail.attachmentAccessAction;
+        })}
+      </Button>
+    </div>
+  );
+}
+
+function useGmailAttachmentOperation(
+  signals: MailDraftSignals["gmailAttachments"],
+) {
+  const attempt = useGet(signals.attempt$);
+  const operation = useLoadable(signals.operation$);
+  if (operation.state === "loading" && attempt) {
+    const { action } = attempt;
+    return "request" in action
+      ? { busy: true, prompt: action }
+      : { busy: true, selected: action };
+  }
+  const result = operation.state === "hasData" ? operation.data : undefined;
+  return {
+    busy: false,
+    prompt: result?.kind === "connect" ? result.prompt : null,
+    failed: operation.state === "hasError" || result?.kind === "failed",
+  };
+}
+
+function GmailPreviewAttachments({
+  draft,
+  messageId,
+  signals,
+}: {
+  readonly draft: GmailDraft;
+  readonly messageId: string;
+  readonly signals: MailDraftSignals["gmailAttachments"];
+}) {
+  const { t } = useTranslation();
+  const page = useGet(pageSignal$);
+  const mount = useSet(signals.mount$);
+  const listed = useGet(signals.files$);
+  const previews = useGet(signals.previews$);
+  const load = useSet(signals.load$);
+  const { busy, prompt, selected, failed } =
+    useGmailAttachmentOperation(signals);
+  const listing = selected !== undefined && !selected.file;
+  const files = listed ?? namedGmailAttachments(draft);
+  return (
+    <div
+      ref={mount}
+      className="grid gap-2 border-t border-border/60 pt-3 text-sm"
+    >
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+        {files?.map((file) => {
+          const { filename, partId } = file;
+          const key =
+            partId === undefined ? "name:" + filename : "part:" + partId;
+          const preview = previews.find(({ attachment }) => {
+            return sameAttachment(file, attachment);
+          });
+          if (preview) {
+            return <MailAttachmentPreview key={key} {...preview} />;
+          }
+          return (
+            <Button
+              key={key}
+              type="button"
+              size="sm"
+              variant="outline"
+              className={cn(
+                "min-w-0 max-w-full",
+                sameAttachment(file, prompt?.request.file) &&
+                  "border-primary bg-primary/5",
+              )}
+              disabled={busy}
+              pending={sameAttachment(file, selected?.file)}
+              onClick={() => {
+                detach(
+                  load({ messageId, file: { filename, partId } }, page),
+                  Reason.DomCallback,
+                );
+              }}
+            >
+              <Paperclip size={14} className="shrink-0" />
+              <bdi className="truncate">{filename}</bdi>
+            </Button>
+          );
+        })}
+        {listed?.length === 0 && (
+          <span className="text-muted-foreground" role="status">
+            {t(($) => {
+              return $.chat.mail.noAttachments;
+            })}
+          </span>
+        )}
+        {!listed && (!files || failed || listing) && !prompt && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            pending={listing}
+            onClick={() => {
+              detach(load({ messageId }, page), Reason.DomCallback);
+            }}
+          >
+            <Paperclip size={14} />
+            {t(($) => {
+              return $.chat.mail.loadAttachments;
+            })}
+          </Button>
+        )}
+      </div>
+      {prompt && (
+        <GmailAttachmentPermission
+          filename={prompt.request.file?.filename}
+          email={prompt.email}
+          busy={busy}
+          onContinue={() => {
+            detach(load(prompt, page), Reason.DomCallback);
+          }}
+        />
+      )}
+      {failed && (
+        <p role="alert" className="text-destructive">
+          {t(($) => {
+            return $.chat.mail.attachmentsFailed;
+          })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function MailDraftDetails({
   close,
   compactHeader,
@@ -1252,24 +1495,7 @@ export function MailDraftDetails({
           />
         </div>
         {draft.provider === "gmail" && draft.gmailReview === "ready" && (
-          <div className="space-y-1 break-words border-t border-border/60 pt-3 text-sm text-muted-foreground">
-            {draft.gmailAttachmentMetadata?.map((part) => {
-              return (
-                <p key={part.id ?? part.partId ?? part.filename}>
-                  {part.filename ??
-                    part.mimeType ??
-                    t(($) => {
-                      return $.chat.attachments.title;
-                    })}
-                </p>
-              );
-            })}
-            <p>
-              {t(($) => {
-                return $.chat.mail.gmailAttachments;
-              })}
-            </p>
-          </div>
+          <ReviewedGmailAttachments draft={draft} signals={signals} />
         )}
         {attachments.length > 0 ? (
           <div className="grid gap-2.5 border-t border-border/60 pt-4">

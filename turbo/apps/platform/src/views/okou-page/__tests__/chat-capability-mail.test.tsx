@@ -736,6 +736,81 @@ test("A delivery failure updates the single email chat card and its details", as
   ).toBeInTheDocument();
 });
 
+test("closing the mail sidebar cancels a pending Gmail attachment connection", async () => {
+  const id = crypto.randomUUID();
+  const draft = gmailDraft({ gmailReview: "ready", subject: "Budget" });
+  mockMailDrafts(new Map([[id, draft]]));
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  const popup = Object.assign(context.mocks.browser.authWindow(), {
+    location: { href: "about:blank" },
+  });
+  context.mocks.browser.open(popup);
+  context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
+    return respond(200, {
+      connector: catalogConnector({
+        slug: "gmail",
+        label: "Gmail",
+        method: browserAuthMethod(),
+      }),
+    });
+  });
+  const authorizationUrl = "https://provider.example.org/oauth/gmail";
+  const oauthAttemptId = crypto.randomUUID();
+  const completions = mockOAuthCompletions(context);
+  context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
+    return respond(200, { authorizationUrl, oauthAttemptId });
+  });
+  const requests: unknown[] = [];
+  context.mocks.api(
+    mailContract.listReviewedGmailAttachments,
+    ({ respond, body }) => {
+      requests.push(body);
+      return respond(409, {
+        error: { code: "CONFLICT", message: "Connect Gmail" },
+        connection: { account: { intent: "add" }, email: "sender@example.com" },
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const details = await openMail("Open draft email: Budget");
+  click(await findButton("Load attachments"));
+  const authorize = await findButton("Allow and continue");
+  expect(
+    within(details).getByText(
+      "I can’t see which files are attached to this email yet. Can I check Gmail for you?",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(details).getByText(
+      "sender@example.com will stay connected to Okou after you allow access.",
+    ),
+  ).toBeInTheDocument();
+  click(authorize);
+  await waitFor(() => {
+    expect(popup.location.href).toBe(authorizationUrl);
+  });
+  expect(action("Allow and continue", details)).toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  expect(
+    within(details).getByText(/sender@example\.com will stay connected/u),
+  ).toBeInTheDocument();
+  await closeMail(details);
+  expect(popup.closed).toBeTruthy();
+  completions.set(oauthAttemptId, crypto.randomUUID());
+  context.mocks.ably.trigger("connector:changed", { connectorSlug: "gmail" });
+  const panel = await openMail("Open draft email: Budget");
+  await within(panel).findByText("Load attachments");
+  expect(requests).toStrictEqual([{ messageId: "message-1" }]);
+});
+
 test("Open a trusted email card with safe, complete details", async () => {
   const id = "a0000000-0000-4000-a000-000000000721";
   mockMailDrafts(

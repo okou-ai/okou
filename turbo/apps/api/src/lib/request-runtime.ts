@@ -5,6 +5,7 @@ import type { R2Bucket } from "@cloudflare/workers-types";
 
 import type { SignedApnsNotification } from "./apns-transport";
 import type { ApiDb } from "./db-types";
+import type { PgDiagnostics } from "./pg-diagnostics";
 import { singleton } from "./singleton";
 
 /** Shared attributes supported by both native Workers and Node query spans. */
@@ -39,6 +40,7 @@ export interface RequestRuntime {
     readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   };
   readonly database: () => ApiDb;
+  readonly dbDiagnostics: PgDiagnostics;
   readonly wakeApiTask?: WakeApiTask;
   readonly traceQuery: (
     name: string,
