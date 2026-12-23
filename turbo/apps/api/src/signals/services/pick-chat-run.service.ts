@@ -26,7 +26,6 @@ import {
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { db$, writeDb$ } from "../external/db";
 import { requestIO } from "../context/request-io";
-import { publishDesktopShellAuthorizationChangedSafely$ } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
@@ -507,17 +506,29 @@ function createPickObjects() {
       preparation: Awaited<
         ReturnType<(typeof prepareDirectRunDispatch$)["write"]>
       >,
+      sendOwned: boolean,
       signal: AbortSignal,
     ) => {
       let dispatched: DirectRunDispatchResult;
       if (preparation.kind === "failed") {
         dispatched = preparation.result;
       } else {
-        // Signed URLs are already in the payload. Persisting reusable URLs can
-        // proceed independently of ownership and delivery.
-        requestIO().hint(
-          set(publishDirectRunCache$, preparation.cachePublication, signal),
-        );
+        const io = requestIO();
+        const [archive] = preparation.cachePublication.cacheWrites;
+        if (sendOwned && io.wake && archive) {
+          const { run } = preparation.delivery.input;
+          io.enqueue({
+            kind: "warm-memory-archive",
+            orgId: run.orgId,
+            userId: run.userId,
+            runId: run.id,
+            versionId: archive.storageVersionId,
+          });
+        } else if (archive) {
+          io.hint(
+            set(publishDirectRunCache$, preparation.cachePublication, signal),
+          );
+        }
         dispatched = await set(
           dispatchPreparedRun$,
           preparation.delivery,
@@ -609,11 +620,7 @@ function createPickObjects() {
         await set(releaseUncommittedClaim$, claim, admitted !== null, signal);
         return { result: { kind: "none" }, cursor };
       }
-      const activation = (async () => {
-        await set(publishDesktopShellAuthorizationChangedSafely$, pending.head);
-        signal.throwIfAborted();
-        await set(claimed.publishPendingRun$, pending, signal);
-      })();
+      const activation = set(claimed.publishPendingRun$, pending, signal);
       // Activation is outside the admission-failure boundary. Slot scheduling
       // precedes terminal callbacks so they cannot delay the next queued input.
       const [, dispatchPreparation] = await joinAllInOrder(
@@ -632,6 +639,7 @@ function createPickObjects() {
       const dispatched = await set(
         deliverPickedRun$,
         dispatchPreparation,
+        claim.requestInput?.id === pending.head.id,
         signal,
       );
       await set(claimed.finishPendingRun$, pending, dispatched, signal);

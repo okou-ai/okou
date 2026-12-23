@@ -4,19 +4,35 @@ import { singleton } from "../../lib/singleton";
 import { monotonicNow } from "../../lib/time";
 import { isAbortError, settleIncludingAbort } from "../utils";
 
+type AdmitContinuations = (
+  jobs: readonly ApiContinuation[],
+  wake?: WakeApiTask,
+) => Promise<void>;
+
 /**
  * Per-invocation concurrency for speculative reads and disposable I/O only.
  * Start work alongside the critical path, observe rejection immediately and
  * join every branch before returning. Business delivery needs a durable owner.
  */
 class RequestIO {
-  constructor(readonly wake?: WakeApiTask) {}
+  constructor(
+    readonly wake: WakeApiTask | undefined,
+    private readonly admit: AdmitContinuations,
+  ) {}
 
   readonly jobs: ApiContinuation[] = [];
 
   // A job is a data-only intent. The owner persists the batch before returning.
   enqueue(input: ApiContinuation) {
     this.jobs.push(input);
+  }
+
+  // A pending Run must be visible even while Runner dispatch is blocked.
+  // Overlap the handoff with dispatch and join only the handoff at response.
+  startActivation(
+    input: Extract<ApiContinuation, { kind: "web-run-activation" }>,
+  ) {
+    this.hint(this.admit([input], this.wake));
   }
   private readonly reads = new Set<Promise<unknown>>();
   private readonly pending: Promise<unknown>[] = [];
@@ -82,14 +98,11 @@ export interface InvocationMetrics {
 
 export function runInvocation<T>(
   work: () => Promise<T>,
-  admit: (
-    jobs: readonly ApiContinuation[],
-    wake?: WakeApiTask,
-  ) => Promise<void>,
+  admit: AdmitContinuations,
   wake?: WakeApiTask,
   onComplete?: (metrics: InvocationMetrics) => Promise<void> | undefined,
 ): Promise<T> {
-  const io = new RequestIO(wake);
+  const io = new RequestIO(wake, admit);
   return invocation().run(io, async () => {
     const result = await settleIncludingAbort(work);
     const joinStarted = monotonicNow();

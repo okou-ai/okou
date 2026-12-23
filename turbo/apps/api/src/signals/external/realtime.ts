@@ -832,6 +832,21 @@ export const publishDesktopShellAuthorizationChangedSafely$ = command(
   },
 );
 
+export const publishRunActivation$ = command(
+  async (
+    { set },
+    target: RealtimeMember & { readonly threadHidden: boolean },
+    signal: AbortSignal,
+  ) => {
+    await set(publishDesktopShellAuthorizationChangedSafely$, target);
+    signal.throwIfAborted();
+    if (!target.threadHidden) {
+      await set(publishChatIndicatorsChangedSafely$, target);
+      signal.throwIfAborted();
+    }
+  },
+);
+
 /**
  * Notify an open chat thread that server-owned detail fields changed without a
  * request from that client. The client re-fetches the authoritative detail.

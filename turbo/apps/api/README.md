@@ -97,6 +97,17 @@ Node and isolated previews without that binding have no scheduled recovery.
 They attempt delivery and settlement separately inline so a delivery error
 cannot skip settlement.
 
+Ordinary Web sends commit the message and await the queue pick and Runner
+dispatch in the request. A busy thread still wakes its running Runner.
+With the private binding, the pending Run starts a `web-run-activation`
+handoff alongside dispatch so clients can refresh before Runner acceptance.
+`web-send-publication` updates sidebar order before publishing message, list
+and browser card changes. Neither task can pick the thread. Title generation
+and estimation stay in `launch-observations`. Eligible template analytics and
+cold Memory archive cache fills use `template-usage` and `warm-memory-archive`.
+The latter rechecks the current revision and signs the URL in the consumer.
+The request joins task persistence and wake attempts before returning.
+
 The completion statement admits delivery and settlement with the terminal
 marker and slot release. With the private binding, the webhook wakes delivery
 without claiming either task. After recording success or failure, the delivery

@@ -3,7 +3,10 @@ import { feishuChatIngress } from "@okouai/db/schema/feishu-chat-ingress";
 import { slackChatIngress } from "@okouai/db/schema/slack-chat-ingress";
 import { eq } from "drizzle-orm";
 import { writeDb$ } from "../external/db";
-import { publishCancelToRunnerGroup$ } from "../external/realtime";
+import {
+  publishCancelToRunnerGroup$,
+  publishRunActivation$,
+} from "../external/realtime";
 import { scheduleAgentPhoneChannelChat$ } from "./agentphone.service";
 import { scheduleTeamsChannelChat$ } from "./teams-dispatch.service";
 import { scheduleTelegramChannelChat$ } from "./telegram-post.service";
@@ -14,7 +17,12 @@ import { command } from "ccstate";
 import type { ApiContinuation } from "../../lib/api-continuation";
 import { logger } from "../../lib/log";
 import { joinAllInOrder, settle, tapError } from "../utils";
-import { publishEnqueuedNormalSend$ } from "./chat-events.command";
+import {
+  publishEnqueuedNormalSend$,
+  publishNormalSendChanges$,
+} from "./chat-events.command";
+import { publishTemplateUsage$ } from "./template-usage-telemetry";
+import { warmMemoryArchive$ } from "./execution-storage.service";
 import { publishEnqueuedWorkflowInput$ } from "./workflow-automation-run.service";
 import { pickOrgQueuedChatThreads$ } from "./pick-chat-run.service";
 import {
@@ -170,6 +178,18 @@ export const dispatchContinuation$ = command(
       }
       case "normal-send": {
         return await set(publishEnqueuedNormalSend$, job, signal);
+      }
+      case "web-send-publication": {
+        return await set(publishNormalSendChanges$, job, signal);
+      }
+      case "web-run-activation": {
+        return await set(publishRunActivation$, job, signal);
+      }
+      case "template-usage": {
+        return await set(publishTemplateUsage$, job, "queued-claim", signal);
+      }
+      case "warm-memory-archive": {
+        return await set(warmMemoryArchive$, job, signal);
       }
       case "model-recovery": {
         return await set(continueIntegrationRecovery$, job, signal);

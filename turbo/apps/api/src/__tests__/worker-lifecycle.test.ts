@@ -17,6 +17,7 @@ import {
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
 import { createRunCompletionFixture } from "../signals/routes/__tests__/helpers/run-completion-fixture";
 import { createDeferredPromise } from "../signals/utils";
+import { createUniqueStaffOrgIdFixture } from "../test-fixtures/staff-org";
 import worker from "../worker";
 import { flushApiTasksForTest } from "./api-task-host";
 import { localHyperdrive, workerHost } from "./worker-host";
@@ -223,6 +224,16 @@ function captureTerminalSignals() {
   return signals;
 }
 
+async function recoverWebTasks(keys: readonly string[]) {
+  const recovery = workerHost();
+  for (const key of keys) {
+    await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe(
+      "completed",
+    );
+    await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe("idle");
+  }
+}
+
 test("a Web send reaches the Runner once across retries when Workflow wakes fail", async () => {
   const fixture = createChatEventsFixture(context);
   const { actor } = await fixture.entitledNativeChatActor();
@@ -256,7 +267,10 @@ test("a Web send reaches the Runner once across retries when Workflow wakes fail
     return host;
   }
 
+  await flushApiTasksForTest();
+  const publications = captureAblyPublications(context);
   const first = await send();
+  expect(publications).toStrictEqual([]);
   const { events } = await fixture.chat.listThreadEvents(actor, thread.id);
   const claimed = events.filter((event) => {
     return (
@@ -279,14 +293,119 @@ test("a Web send reaches the Runner once across retries when Workflow wakes fail
       return event.revokesEventId === clientEventId;
     }),
   ).toStrictEqual(claimed);
-  // The launch follow-up remains durable even after the HTTP response ends.
-  const [key] = first.workflowKeys;
-  expect(first.workflowKeys).toHaveLength(1);
-  const recovery = workerHost();
-  await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe(
-    "completed",
+  // A fresh Worker can deliver every follow-up without repeating the pick.
+  expect(first.workflowKeys).toHaveLength(3);
+  expect(new Set(first.workflowKeys).size).toBe(3);
+  await recoverWebTasks(first.workflowKeys);
+  expect(publications).toStrictEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: "chatIndicatorsChanged" }),
+      expect.objectContaining({ name: "desktopShellAuthorizationChanged" }),
+      expect.objectContaining({ name: "threadListChanged" }),
+      expect.objectContaining({
+        name: `chatThreadMessageCreated:${thread.id}`,
+        data: { syncThroughSeqId: expect.any(Number) },
+      }),
+    ]),
   );
-  await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe("idle");
+  await fixture.completeChatRunOk(runId, sandboxHeaders);
+});
+
+test("a Web send returns 201 while pending indicators, list updates and template analytics are blocked", async () => {
+  const fixture = createChatEventsFixture(context);
+  const { actor } = await fixture.entitledNativeChatActor({
+    orgId: createUniqueStaffOrgIdFixture(),
+  });
+  const thread = await fixture.chat.createThread(actor, {
+    title: "Template usage",
+    model: "claude-fable-5-1",
+  });
+  await flushApiTasksForTest();
+  const captures: unknown[] = [];
+  const release = createDeferredPromise<void>(context.signal);
+  const pending = createDeferredPromise<void>(context.signal);
+  const list = createDeferredPromise<void>(context.signal);
+  const analytics = createDeferredPromise<void>(context.signal);
+  context.mocks.ably.publish.mockImplementation((topic) => {
+    if (topic === "chatIndicatorsChanged" && !pending.settled()) {
+      pending.resolve();
+    }
+    if (topic === "threadListChanged" && !list.settled()) {
+      list.resolve();
+    }
+    return release.promise;
+  });
+  mockEnv("ENV", "production");
+  mockEnv("POSTHOG_HOST", "https://analytics.example.com");
+  mockEnv("POSTHOG_KEY", "test-analytics-key");
+  server.use(
+    http.post("https://analytics.example.com/batch/", async ({ request }) => {
+      captures.push(await request.json());
+      analytics.resolve();
+      await release.promise;
+      return HttpResponse.json({ status: 1 });
+    }),
+  );
+  const host = workerHost();
+  const clientEventId = randomUUID();
+  const prompt = "Make a deck";
+  const templateId = "template:html-ppt-schoolhouse";
+  const response = await host.request("/api/chat/events", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer clerk-session",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      threadId: thread.id,
+      clientEventId,
+      prompt,
+      hasTextContent: true,
+      userMessage: {
+        version: 1,
+        parts: [
+          { type: "text", text: prompt },
+          {
+            type: "template",
+            titleSnapshot: "Private title",
+            template: { type: "presentation", selection: { templateId } },
+          },
+        ],
+      },
+    }),
+  });
+  expect(response.status).toBe(201);
+  await response.arrayBuffer();
+  await Promise.all([pending.promise, list.promise, analytics.promise]);
+  release.resolve();
+  await flushApiTasksForTest();
+  expect(captures).toMatchObject([
+    {
+      batch: [
+        {
+          event: "template_used",
+          distinct_id: actor.userId,
+          properties: {
+            thread_id: thread.id,
+            source_event_id: clientEventId,
+            template_category: "presentation",
+            template_id: templateId,
+            dispatch_path: "queued-claim",
+          },
+        },
+      ],
+    },
+  ]);
+  expect(JSON.stringify(captures)).not.toContain("Private title");
+  expect(JSON.stringify(captures)).not.toContain(prompt);
+  const { events } = await fixture.chat.listThreadEvents(actor, thread.id);
+  const runId = events.find((event) => {
+    return event.revokesEventId === clientEventId;
+  })?.runId;
+  if (!runId) {
+    throw new Error("Expected the selected template to launch");
+  }
+  const { sandboxHeaders } = await fixture.runExecution(runId);
   await fixture.completeChatRunOk(runId, sandboxHeaders);
 });
 

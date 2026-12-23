@@ -91,7 +91,7 @@ import { safeSqlStateCode } from "../../lib/pg-errors";
 
 import { now, nowDate, nowDateSql } from "../../lib/time";
 import {
-  publishChatIndicatorsChangedSafely$,
+  publishRunActivation$,
   publishThreadListChanged$,
 } from "../external/realtime";
 
@@ -2357,6 +2357,7 @@ export function createThreadClaimRunObjects(
                 runId: result.admittedLaunch.run.id,
                 sourceEventId: context.head.id,
                 dispatchPath: "queued-claim",
+                defer: requestInput?.id === context.head.id,
                 featureSwitchContext: record.featureSwitchContext,
                 templates: record.templates,
               },
@@ -2376,14 +2377,23 @@ export function createThreadClaimRunObjects(
   const publishPendingRun$ = command(
     async ({ set }, pending: PendingClaimRun, signal: AbortSignal) => {
       signal.throwIfAborted();
-      if (!pending.threadHidden) {
-        // The committed pending Run is the active indicator's only start edge.
-        await set(publishChatIndicatorsChangedSafely$, {
-          userId: pending.head.userId,
-          orgId: pending.head.orgId,
+      // The committed pending Run is the active indicator's only start edge.
+      const target = {
+        userId: pending.head.userId,
+        orgId: pending.head.orgId,
+        threadHidden: pending.threadHidden,
+      };
+      const io = requestIO();
+      if (requestInput?.id === pending.head.id && io.wake) {
+        io.startActivation({
+          kind: "web-run-activation",
+          ...target,
+          chatThreadId: pending.head.chatThreadId,
+          runId: pending.admittedLaunch.run.id,
         });
-        signal.throwIfAborted();
+        return;
       }
+      await set(publishRunActivation$, target, signal);
     },
   );
 

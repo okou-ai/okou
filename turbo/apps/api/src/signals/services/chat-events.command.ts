@@ -2064,6 +2064,7 @@ const appendNormalSendInput$ = command(
 
 type CommittedSend = Extract<ApiContinuation, { kind: "normal-send" }>;
 type PublishedSend = Omit<CommittedSend, "kind" | "sources" | "lease">;
+type SendPublication = Omit<PublishedSend, "enqueueCommit">;
 interface WebSend extends PublishedSend {
   readonly context: AgentRunContextSignals;
   readonly requestInput: EnqueuedChatInputFacts;
@@ -2071,7 +2072,11 @@ interface WebSend extends PublishedSend {
 }
 
 const normalSendThreadTouch$ = command(
-  async ({ set }, args: PublishedSend, signal: AbortSignal): Promise<void> => {
+  async (
+    { set },
+    args: SendPublication,
+    signal: AbortSignal,
+  ): Promise<void> => {
     if (!args.touch) {
       return;
     }
@@ -2121,7 +2126,6 @@ export const publishEnqueuedNormalSend$ = command(
     input: CommittedSend | WebSend,
     signal: AbortSignal,
   ): Promise<void> => {
-    const { syncThroughSeqId } = input;
     const picked = await settle(
       set(pickEnqueuedChatThread$, normalSendPick(input), signal),
     );
@@ -2138,6 +2142,39 @@ export const publishEnqueuedNormalSend$ = command(
         signal,
       );
     }
+    const io = requestIO();
+    if ("requestInput" in input && io.wake) {
+      // Only send the committed publication fields. A retry must never pick
+      // the thread again or carry request credentials into a task.
+      io.enqueue({
+        kind: "web-send-publication",
+        orgId: input.orgId,
+        userId: input.userId,
+        chatThreadId: input.chatThreadId,
+        eventId: input.eventId,
+        touch: input.touch,
+        touchedAt: input.touchedAt,
+        sortEventId:
+          input.sortEventId ?? (input.touch ? randomUUID() : undefined),
+        clientEventId: input.clientEventId,
+        syncThroughSeqId: input.syncThroughSeqId,
+      });
+    } else {
+      await set(publishNormalSendChanges$, input, signal);
+    }
+    if (!picked.ok) {
+      throw picked.error;
+    }
+  },
+);
+
+export const publishNormalSendChanges$ = command(
+  async (
+    { set },
+    input: SendPublication,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const { syncThroughSeqId } = input;
     await set(normalSendThreadTouch$, input, signal);
     signal.throwIfAborted();
     await set(
@@ -2169,9 +2206,6 @@ export const publishEnqueuedNormalSend$ = command(
         ),
         signal,
       );
-    }
-    if (!picked.ok) {
-      throw picked.error;
     }
   },
 );

@@ -249,6 +249,34 @@ test(
   },
 );
 
+test("the next Web send reuses a warmed download for the same Memory version", async () => {
+  const owner = await account();
+  await owner.run(async () => {
+    const first = await owner.startExecution("Save release notes");
+    const versionId = await owner.publish(first, [
+      { path: "notes.md", content: "Ship on Friday" },
+    ]);
+    await flushApiTasksForTest();
+    // The external signer embeds its issue time. A later cold read would
+    // return a different URL even for the same object.
+    const issued = now();
+    const cold = await withMockNowForTest(issued, () => {
+      return owner.startExecution("Read the notes");
+    });
+    expect(cold.memory.versionId).toBe(versionId);
+    expect(cold.memory.archiveUrl).toContain(`signedAt=${issued}`);
+    await owner.completePublication(cold, versionId);
+    await flushApiTasksForTest();
+    const warm = await withMockNowForTest(issued + 1000, () => {
+      return owner.startExecution("Read them again");
+    });
+    expect(warm.memory).toMatchObject({
+      versionId,
+      archiveUrl: cold.memory.archiveUrl,
+    });
+  });
+});
+
 test(
   "skips peer warming for unchanged Memory, unpublished outputs and failed Runs",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

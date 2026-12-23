@@ -16,6 +16,15 @@ import { executionPackageSourcesSchema } from "./execution-package-sources";
 
 const id = string().min(1);
 const thread = Object.freeze({ orgId: id, userId: id, chatThreadId: id });
+const sendPublication = Object.freeze({
+  ...thread,
+  eventId: id,
+  touch: boolean(),
+  touchedAt: coerce.date(),
+  sortEventId: id.optional(),
+  clientEventId: id.optional(),
+  syncThroughSeqId: number().optional(),
+});
 // Preserve source identities selected at admission. Credential values and
 // authorization checks remain with the provider and the execution boundary.
 const acceptedSources = object({
@@ -97,19 +106,45 @@ export const continuationSchema = discriminatedUnion("kind", [
   object({
     kind: literal("normal-send"),
     sources: acceptedSources.optional(),
-    ...thread,
-    eventId: id,
-    touch: boolean(),
-    touchedAt: coerce.date(),
-    sortEventId: id.optional(),
-    clientEventId: id.optional(),
-    syncThroughSeqId: number().optional(),
+    ...sendPublication,
     enqueueCommit: enqueue.optional(),
     lease: object({
       claimId: id,
       queuedAt: coerce.date(),
       claimExpiresAt: coerce.date(),
     }).optional(),
+  }),
+  object({ kind: literal("web-send-publication"), ...sendPublication }),
+  object({
+    kind: literal("web-run-activation"),
+    ...thread,
+    runId: id,
+    threadHidden: boolean(),
+  }),
+  object({
+    kind: literal("warm-memory-archive"),
+    orgId: id,
+    userId: id,
+    runId: id,
+    versionId: id,
+  }),
+  object({
+    kind: literal("template-usage"),
+    ...thread,
+    runId: id,
+    sourceEventId: id,
+    timestamp: id,
+    templates: array(
+      object({
+        template_category: id,
+        template_source: id,
+        template_id: id,
+        template_slug: string(),
+        workflow_category: string().optional(),
+        color_system_id: string().optional(),
+        output_format: string().optional(),
+      }),
+    ).readonly(),
   }),
   object({
     kind: literal("workflow-input"),

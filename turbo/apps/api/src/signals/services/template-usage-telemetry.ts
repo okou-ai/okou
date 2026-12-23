@@ -9,6 +9,7 @@ import { findWorkflowTemplateItem } from "@okouai/core/workflow-template-items";
 import { command } from "ccstate";
 import { v5 as uuidv5 } from "uuid";
 
+import type { ApiContinuation } from "../../lib/api-continuation";
 import { env } from "../../lib/env";
 import {
   resolveGenerationTemplatesGuidance,
@@ -16,6 +17,7 @@ import {
 } from "../../lib/generation-template-prompt";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
+import { requestIO } from "../context/request-io";
 import {
   safeSync,
   settleIncludingAbort,
@@ -36,6 +38,7 @@ type TemplateUsage = {
 } & (
   | {
       readonly dispatchPath: "queued-claim";
+      readonly defer: boolean;
       readonly featureSwitchContext: FeatureSwitchContext;
     }
   | { readonly dispatchPath: "active-input" }
@@ -130,8 +133,45 @@ export const captureTemplateUsage$ = command(
     if (!isFeatureEnabled(FeatureSwitchKey.TemplateUsage, features)) {
       return;
     }
+    const usage = {
+      kind: "template-usage" as const,
+      userId: input.userId,
+      orgId: input.orgId,
+      chatThreadId: input.threadId,
+      runId: input.runId,
+      sourceEventId: input.sourceEventId,
+      timestamp: nowDate().toISOString(),
+      templates: input.templates.map((template) => {
+        return {
+          template_category: template.type,
+          ...templateProperties(template),
+        };
+      }),
+    };
+    if (
+      input.dispatchPath === "queued-claim" &&
+      input.defer &&
+      requestIO().wake
+    ) {
+      requestIO().enqueue(usage);
+      return;
+    }
+    await set(publishTemplateUsage$, usage, input.dispatchPath, signal);
+  },
+);
+
+export const publishTemplateUsage$ = command(
+  async (
+    _,
+    input: Extract<ApiContinuation, { kind: "template-usage" }>,
+    dispatchPath: TemplateUsage["dispatchPath"],
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const key = env("POSTHOG_KEY");
+    if (env("ENV") !== "production" || !key) {
+      return;
+    }
     const result = await settleIncludingAbort(() => {
-      const timestamp = nowDate().toISOString();
       const batch = input.templates.map((template, index) => {
         return {
           event: "template_used",
@@ -140,19 +180,18 @@ export const captureTemplateUsage$ = command(
             uuidv5.URL,
           ),
           distinct_id: input.userId,
-          timestamp,
+          timestamp: input.timestamp,
           properties: {
             source: "api",
             org_id: input.orgId,
-            thread_id: input.threadId,
+            thread_id: input.chatThreadId,
             run_id: input.runId,
             source_event_id: input.sourceEventId,
-            dispatch_path: input.dispatchPath,
-            template_category: template.type,
+            dispatch_path: dispatchPath,
             template_role: index === 0 ? "primary" : "inline",
             template_index: index,
             template_count: input.templates.length,
-            ...templateProperties(template),
+            ...template,
             $geoip_disable: true,
           },
         };

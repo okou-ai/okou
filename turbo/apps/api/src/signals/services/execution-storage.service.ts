@@ -8,9 +8,13 @@ import { command } from "ccstate";
 import { env } from "../../lib/env";
 import { publicPresignedGetUrlSigner$ } from "../external/s3";
 import type { MemberMemoryOwner } from "./member-memory";
-import type { MemberMemoryHead } from "./member-memory-head.service";
+import {
+  createMemberMemoryHead,
+  type MemberMemoryHead,
+} from "./member-memory-head.service";
 import { isMemberMemoryIdentity } from "./member-memory-records";
 import {
+  persistStoragePresignedUrls$,
   readOnlyStorageSigningRequest,
   signStoragePresignedUrls,
   type StoragePresignedUrlCacheWrite,
@@ -110,5 +114,28 @@ export const prepareExecutionMemoryArchive$ = command(
       },
       cacheWrites: signed.freshValues,
     };
+  },
+);
+
+// A cache miss never requires passing a bearer URL to a task. Recheck the
+// owner's HEAD and sign only if the same revision still needs a cache entry.
+export const warmMemoryArchive$ = command(
+  async (
+    { get, set },
+    input: MemberMemoryOwner & { readonly versionId: string },
+    signal: AbortSignal,
+  ) => {
+    const head = await get(createMemberMemoryHead(input));
+    signal.throwIfAborted();
+    if (head?.versionId !== input.versionId) {
+      return;
+    }
+    const archive = await set(
+      prepareExecutionMemoryArchive$,
+      input,
+      head,
+      signal,
+    );
+    await set(persistStoragePresignedUrls$, archive.cacheWrites, signal);
   },
 );
