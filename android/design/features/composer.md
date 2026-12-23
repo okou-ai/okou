@@ -272,9 +272,10 @@ return directly to the composer. When the row would crowd the editor above the
 keyboard, keep the summary in Chat options and announce it on `+`.
 
 A preference alone cannot enable Send. Only submission attaches the current
-choices to a message. Retry sends that same message and leaves the next
-draft alone. If chat creation fails, restore the original choices unless the
-user picked or cleared a preference in the meantime.
+choices to a message. Free the editor immediately and keep the saved choice
+until acceptance. Reopen it if the app exits before confirmation. Retry sends
+the same message. If the user picks or clears a preference in the meantime,
+keep that change even if the next selection matches the submitted one.
 
 ### Per-chat settings
 
@@ -446,8 +447,8 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body
   saves, including during a late read or write. Check accepted and rejected
-  sends, newer picks, explicit clear and retry. Verify keyboard return and
-  reachable Send at 200%.
+  sends, exit before confirmation, repeated picks, explicit clear and retry.
+  Verify keyboard return and reachable Send at 200%.
 
 - Verify regular vs. compact composer bounds, IME inset tracking, voice tap and
   hold-to-record circular reveal (including RTL and 60s cap), and quoted

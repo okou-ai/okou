@@ -68,7 +68,10 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
                 model.uiState.value.visualization(ComposerTarget(projectId = CHAT_PROJECT)),
             )
             assertEquals(
-                mapOf(existing.key to charts, home.key to report),
+                mapOf(
+                    existing.key to DraftVisualization(charts),
+                    home.key to DraftVisualization(report),
+                ),
                 store.journal().visualizations,
             )
             assertTrue(service.drafts.isEmpty())
@@ -79,7 +82,10 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             assertEquals(charts, reopened.uiState.value.visualization(existing))
             reopened.editVisualization(existing) { VisualizationSelection() }
             advanceUntilIdle()
-            assertEquals(mapOf(home.key to report), store.journal().visualizations)
+            assertEquals(
+                mapOf(home.key to DraftVisualization(report)),
+                store.journal().visualizations,
+            )
             assertTrue(service.drafts.isEmpty())
         }
 
@@ -223,6 +229,49 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun interruptedReplyReopensTheSavedChoiceWithoutReplayingTheRequest() =
+        check { service, _, create ->
+            service.drafts[remote] = plainDraftDocument("Saved")
+            val model = openIdle(create)
+            model.editVisualization(existing) { report }
+            val response = service.gate()
+            service.write = {
+                response.await()
+                AcceptedInput(CHAT_PERSONAL)
+            }
+            model.send(existing)
+            runCurrent()
+            assertNull(model.uiState.value.visualization(existing))
+            assertEquals(report, model.messages().single().visualization)
+            val reopened = openIdle(create, replace = true)
+            assertEquals("Saved", reopened.entry().text)
+            assertEquals(report, reopened.uiState.value.visualization(existing))
+            assertEquals(1, service.requests.size)
+        }
+
+    @Test
+    fun acceptanceClearsOnlyTheSubmittedChoiceEvenWhenTheSameChoiceIsPickedAgain() {
+        for (pickAgain in listOf(false, true)) {
+            checkOpened { service, store, model ->
+                val response = service.gate()
+                service.write = {
+                    response.await()
+                    AcceptedInput(CHAT_PERSONAL)
+                }
+                model.editVisualization(existing) { report }
+                editAndSend(model, existing, "Trend")
+                assertNull(model.uiState.value.visualization(existing))
+                if (pickAgain) model.editVisualization(existing) { report }
+                response.complete(Unit)
+                advanceUntilIdle()
+                val expected = report.takeIf { pickAgain }
+                assertEquals(expected, model.uiState.value.visualization(existing))
+                assertEquals(expected, store.journal().visualizations[existing.key]?.selection)
+            }
+        }
+    }
+
+    @Test
     fun retryUsesTheFrozenMessageAndLeavesTheNextSelectionAlone() =
         checkOpened { service, _, model ->
             val response = service.gate()
@@ -292,7 +341,10 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             val created = ComposerTarget(service.firstInputs.single().clientThreadId)
             assertNull(model.uiState.value.visualization(created))
             assertEquals(charts, model.uiState.value.visualization(project))
-            assertEquals(mapOf(home.key to charts), store.journal().visualizations)
+            assertEquals(
+                mapOf(home.key to DraftVisualization(charts)),
+                store.journal().visualizations,
+            )
         }
 
     @Test
@@ -323,7 +375,10 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             )
             val created = ComposerTarget(request.clientThreadId)
             assertEquals(charts, model.uiState.value.visualization(created))
-            assertEquals(mapOf(created.key to charts), store.journal().visualizations)
+            assertEquals(
+                mapOf(created.key to DraftVisualization(charts)),
+                store.journal().visualizations,
+            )
             assertEquals(mapOf(workspace to original), service.drafts)
             assertEquals(original, store.journal().drafts.getValue(home.key).draftDocument())
         }

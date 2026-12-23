@@ -161,6 +161,13 @@ data class ComposerEntry(
 data class DraftSendDestination(val projectId: String? = null, val projectName: String? = null)
 
 @Serializable
+data class DraftVisualization(
+    val selection: VisualizationSelection,
+    // A newer choice, even the same value, belongs to the next message.
+    val submittedEventId: String? = null,
+)
+
+@Serializable
 data class ComposerJournal(
     @Required val format: Int = 1,
     val entries: Map<String, ComposerEntry> = emptyMap(),
@@ -169,7 +176,7 @@ data class ComposerJournal(
     val newChatModel: DraftModelSelection? = null,
     val awaitingProjectChildren: Map<String, NewProjectChild> = emptyMap(),
     // Keyed like drafts, but never part of a shared document or its save revision.
-    val visualizations: Map<String, VisualizationSelection> = emptyMap(),
+    val visualizations: Map<String, DraftVisualization> = emptyMap(),
 )
 
 @Serializable data class NewProjectChild(val threadId: String, val name: String)
@@ -195,12 +202,11 @@ internal fun ComposerJournal.unconfirmedProjectChildren(): Map<String, NewProjec
         }
         .toMap()
 
-internal fun ComposerJournal.withVisualization(key: String, selection: VisualizationSelection?) =
-    when (selection) {
-        visualizations[key] -> this
-        null -> copy(visualizations = visualizations - key)
-        else -> copy(visualizations = visualizations + (key to selection))
-    }
+internal fun ComposerJournal.withVisualization(key: String, choice: DraftVisualization?) =
+    copy(
+        visualizations =
+            if (choice == null) visualizations - key else visualizations + (key to choice),
+    )
 
 private fun <T> Map<String, T>.withoutForks() =
     if (keys.any { it.startsWith(ForkDraftPrefix) }) filterKeys { !it.startsWith(ForkDraftPrefix) }
@@ -462,11 +468,18 @@ internal constructor(
 
     internal fun hasFeedback(target: ComposerTarget): Boolean = draft(target)?.hasFeedback == true
 
-    // A forwarded draft owns its hidden context. Keep any local choice for the plain editor.
-    internal fun visualization(target: ComposerTarget) =
-        journal?.visualizations?.get(draftKey(target))?.takeIf {
-            draft(target)?.structuredParts == null
-        }
+    internal fun visualization(target: ComposerTarget): VisualizationSelection? {
+        val journal = journal ?: return null
+        val key = target.draftKey(journal)
+        val choice = journal.visualizations[key] ?: return null
+        // A forwarded draft owns its hidden context.
+        if (journal.drafts[key]?.structuredParts != null) return null
+        // Free the editor immediately, but retain the saved choice until acceptance. On a
+        // cold reopen there is no live request to own that choice.
+        val event = choice.submittedEventId ?: return choice.selection
+        val pending = if (key == "new:") journal.workspaceSend else journal.entries[key]?.pending
+        return choice.selection.takeUnless { event == pending?.eventId }
+    }
 
     internal fun canEditVisualization(target: ComposerTarget): Boolean =
         journal != null &&
