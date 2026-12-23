@@ -48,6 +48,23 @@ async function workflows() {
   await press("Advanced workflows");
   await screen.findByText(options[0]!);
 }
+test("Opening the project picker with a presentation tag keeps the draft and slide controls available", async () => {
+  const { editor } = await home();
+  await press("Presentation");
+  await fill(editor, draft);
+  await press("Project");
+  await screen.findByRole("dialog", { name: "Select project" });
+  await userEvent.setup({ delay: null }).keyboard("{Escape}");
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog", { name: "Select project" })).toBeNull();
+  });
+  await findFastControl("button", "Remove Presentation");
+  expect(
+    screen.getByRole("combobox", { name: "Slide count" }),
+  ).toHaveTextContent("8 slides");
+  expect(editor).toHaveTextContent(draft);
+  await expect(findFastControl("button", "Send")).resolves.toBeEnabled();
+});
 test("composer-task-chips-001 removing Presentation preserves the user's original draft", async () => {
   const { editor } = await home();
   await press("Presentation");

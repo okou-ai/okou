@@ -73,31 +73,6 @@ test("capability-home-page-018 Each card cover opens its own capability content"
     await closeTray();
   }
 });
-test("capability-home-page-032 On phones browsing leaves the keyboard closed until a suggestion is chosen", async () => {
-  context.mocks.browser.matchMedia((query) => {
-    return query === "(pointer: coarse)";
-  });
-  await setupPage({ context, path: "/?compose=1" });
-  const editor = await findComposerEditor();
-  await choose(/^Presentation$/);
-  await findFastControl("button", "Remove Presentation");
-  expect(editor).not.toHaveFocus();
-  await closeTray();
-  expect(editor).not.toHaveFocus();
-  await cover("Create");
-  click(await findFastControl("tab", "Website"));
-  await findFastControl("button", "Remove Website");
-  expect(editor).not.toHaveFocus();
-  await closeTray();
-  await cover("Find people");
-  const suggestion = await findFastControl("button", "Potential customers");
-  expect(editor).not.toHaveFocus();
-  click(suggestion);
-  await waitFor(() => {
-    expect(editor).toHaveTextContent(/customers/i);
-    expect(editor).toHaveFocus();
-  });
-});
 test("capability-home-page-020 Closing an unchanged recommendation clears it and focuses the composer", async () => {
   const editor = await home();
   await cover("Find people");

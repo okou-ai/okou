@@ -202,11 +202,13 @@ export function CapabilityTray({
   const titled = !offered || kinds.tabs === null;
   const trayClassName = cn(
     CAPABILITY_TRAY,
-    // Subtract the title (48 + 4px) or tabs (40 + 16px), plus the 40px
-    // footer less the 4px top inset already inside the scrolling window.
+    // A titled panel holds its 48px name line inside, where a tabbed one
+    // stands under a 40px row of tabs, but what follows the name sits 4px
+    // under its line instead of 16px under the tabs' foot, so its window
+    // ends up 4px taller.
     titled
-      ? "[--capability-tray-body:calc(var(--capability-tray-height,24rem)_-_5.5rem)]"
-      : "[--capability-tray-body:calc(var(--capability-tray-height,24rem)_-_5.75rem)]",
+      ? "[--capability-tray-body:18.5rem]"
+      : "[--capability-tray-body:18.25rem]",
     className,
   );
   const choices =
@@ -436,7 +438,7 @@ function HomeActionCard({
         // The tray's tint already sets the card apart, so it keeps the
         // surface's white and shadow and lets go of the line.
         className: cn(
-          "h-auto min-h-16 min-w-0 justify-start gap-3 border-transparent p-4 text-left whitespace-normal text-foreground hover:bg-card active:bg-card motion-reduce:transition-none @max-xl:min-h-14 @max-xl:py-3 @xl:min-h-28 @xl:flex-col @xl:items-start @xl:justify-between @xl:gap-5",
+          "h-auto min-h-16 min-w-0 justify-start gap-3 border-transparent p-4 text-left whitespace-normal text-foreground hover:bg-card active:bg-card motion-reduce:transition-none @xl:min-h-28 @xl:flex-col @xl:items-start @xl:justify-between @xl:gap-5",
           RAIL_ITEM_ENTER,
         ),
       })}
@@ -478,7 +480,7 @@ function HomeExploreSuggestions({
       className="flex min-w-0 flex-col gap-4"
     >
       <CapabilityTrayBody key={kind} fit under="title">
-        <div className="grid gap-2 @xl:grid-cols-2 @xl:gap-3 @2xl:grid-cols-3">
+        <div className="grid gap-3 @xl:grid-cols-2 @2xl:grid-cols-3">
           {suggestions.map(({ id, title, Icon }, index) => {
             return (
               <HomeActionCard

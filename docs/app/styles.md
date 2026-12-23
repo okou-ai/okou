@@ -469,17 +469,11 @@ box that cannot hold it, and controls that belong to the same row stop
 expanding at different widths. Controls size against one rule,
 `composer-wide` — `@container composer (width >= 600px)`.
 
-The variant is mobile-first and has no `max-` counterpart: compact is the base
-style and a wider composer adds to it. Where a control simply runs out of room,
-the footer wraps rather than taking a second breakpoint to squeeze it.
-
-`composer-task-inline` — `@container composer (width >= 358px)` — places
-rather than sizes. Below `composer-wide` it lets the footer keep a task and one
-parameter on the action row instead of a row above it, and changes no
-control's size. Its threshold is the action row's fixed width plus the task's
-narrowest useful line, so revisit it when either changes. Anything that
-competes for that row, such as a Project chip, sends the task line above
-regardless of width.
+The variant is mobile-first. Below it the task chip shares the action row
+with Send. The task controls use the space left by the other actions as a
+nested query container (`@container/task`). Shorten parameter labels there
+when needed, keeping full labels accessible and in the menus. A selected
+project or local folder can occupy a separate row.
 
 `@container/composer` sits on the group around the card, not on the card, so
 the surfaces rendered beside it at the same width — the model-scope notice, the

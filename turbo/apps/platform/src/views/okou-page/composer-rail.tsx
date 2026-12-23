@@ -41,13 +41,11 @@ const RAIL_ITEM_FRAME = cn(
  * the tray while its window scrolls downward. A column may shrink to 88% of
  * the shelf's item width before the row drops one: four covers then hold down
  * to a ~1200px window with the sidebar open, where one fewer column would make
- * each row so tall that the next one sinks under the composer's edge. Narrow
- * trays keep two columns like the full template page.
+ * each row so tall that the next one sinks under the composer's edge.
  */
 const RAIL_TRACK = cn(
   "flex w-max items-start gap-3",
   "in-data-[slot=capability-tray]:grid in-data-[slot=capability-tray]:w-full in-data-[slot=capability-tray]:grid-cols-[repeat(auto-fill,minmax(calc(var(--rail-item-width)*0.88),1fr))] in-data-[slot=capability-tray]:gap-y-4",
-  "in-data-[slot=capability-tray]:@max-sm:grid-cols-2",
 );
 /**
  * Items resolve left to right as the row arrives. The step is capped so a

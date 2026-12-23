@@ -50,7 +50,7 @@ import {
  * outlined surface on the page.
  */
 const CAPABILITY_CARD =
-  "group/card relative isolate flex min-w-0 flex-col items-start overflow-hidden rounded-surface bg-muted p-4 text-left md:px-6 md:py-5";
+  "group/card relative isolate flex min-w-0 flex-col items-start overflow-hidden rounded-surface bg-muted px-6 py-5 text-left";
 
 function CapabilityCopy({
   title,
@@ -115,7 +115,7 @@ function CapabilityCardCover({ onClick }: { readonly onClick: () => void }) {
  * them open the card too.
  */
 const CHOICE_ROW =
-  "pointer-events-none relative z-[4] mt-auto flex pt-3 *:pointer-events-auto md:pt-4";
+  "pointer-events-none relative z-[4] mt-auto flex pt-4 *:pointer-events-auto";
 
 /**
  * The home's cards and its tray replace each other through one swap, so the
@@ -163,7 +163,7 @@ function ExploreCapabilityCard({
   };
   return (
     <section
-      className={cn(CAPABILITY_CARD, "min-h-36 md:min-h-42 @2xl:col-span-9")}
+      className={cn(CAPABILITY_CARD, "min-h-42 @2xl:col-span-9")}
       aria-label={title}
     >
       <CapabilityCardCover onClick={explore} />
@@ -226,7 +226,7 @@ function WorkflowCapabilityCard({
   const swap = useHomeSwap(signals);
   return (
     <section
-      className={cn(CAPABILITY_CARD, "min-h-44 md:min-h-48 @2xl:col-span-8")}
+      className={cn(CAPABILITY_CARD, "min-h-48 @2xl:col-span-8")}
       aria-label={title}
     >
       <CapabilityCardCover
@@ -305,7 +305,7 @@ function CapabilityCards({
       <ExploreCapabilityCard signals={signals} kind="search" />
       <ExploreCapabilityCard signals={signals} kind="research" />
       <section
-        className={cn(CAPABILITY_CARD, "min-h-44 md:min-h-48 @2xl:col-span-10")}
+        className={cn(CAPABILITY_CARD, "min-h-48 @2xl:col-span-10")}
         aria-label={createTitle}
       >
         <CapabilityCardCover
@@ -367,23 +367,6 @@ function CapabilityCards({
   );
 }
 
-function homeColumnLayout(heading: ReactNode, page: boolean, open: boolean) {
-  if (page) {
-    return "flex flex-col";
-  }
-  if (!open) {
-    return heading === undefined
-      ? "flex flex-col"
-      : "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)]";
-  }
-  // Measure the space left by the composer, including a wrapped toolbar.
-  return cn(
-    "flex flex-col max-md:[container-type:size]",
-    heading !== undefined &&
-      "md:grid md:grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)_auto]",
-  );
-}
-
 /**
  * Shared discovery and template surface; the host owns its composer, header
  * and greeting.
@@ -423,10 +406,8 @@ export function CapabilityHomeContent({
         page
           ? "scroll-pt-32 pt-0"
           : heading === undefined
-            ? open
-              ? "pt-4 md:pt-14"
-              : "pt-24 md:pt-14"
-            : "pt-4 md:pt-6",
+            ? "pt-24 md:pt-14"
+            : "pt-6",
         // The scroller runs 36px under the composer's footer, which paints
         // above it: through the footer's transparent 12px top padding and
         // past the composer's 24px corner radius. Content that overflows
@@ -435,14 +416,18 @@ export function CapabilityHomeContent({
         // padding inside the scroller, so at rest the cards still end 12px
         // above the composer, and an open tray still tucks 12px under its
         // top edge.
-        "-mb-9 max-md:scroll-pb-9",
+        "-mb-9",
         open ? "pb-3" : "pb-9",
       )}
     >
       <div
         className={cn(
           "@container mx-auto w-full max-w-[900px] flex-1",
-          homeColumnLayout(heading, page, open),
+          heading === undefined || page
+            ? "flex flex-col"
+            : open
+              ? "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)_auto]"
+              : "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)]",
         )}
       >
         {holidayPage ? (
@@ -479,7 +464,6 @@ export function CapabilityHomeContent({
                 className={cn(
                   GREETING_ROW,
                   "row-start-2 min-w-0 shrink-0 items-center",
-                  "max-md:mb-4 max-md:[@container(height<28rem)]:hidden",
                 )}
               >
                 {heading}
@@ -489,11 +473,8 @@ export function CapabilityHomeContent({
               signals={signals}
               selected={selected}
               closeButton={closeButton}
-              className={cn(
-                heading === undefined ? "mt-auto" : "row-start-4 md:mt-6",
-                // Keep the title in view and scroll just the choices on phones.
-                "max-md:min-h-48 max-md:flex-1 max-md:justify-end max-md:[container-type:size] max-md:[--capability-tray-height:100cqh]",
-              )}
+              // Without a greeting the tray alone stands on the composer.
+              className={heading === undefined ? "mt-auto" : "row-start-4 mt-6"}
             />
           </>
         )}
