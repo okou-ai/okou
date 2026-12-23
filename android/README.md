@@ -1081,6 +1081,13 @@ Play and Release share the application ID, version and R8 optimization.
 The bundle includes `arm64-v8a`, `armeabi-v7a` and `x86_64`. Google Play
 delivers the native libraries for the device's ABI. The Play mapping is
 `app/build/outputs/mapping/play/mapping.txt`.
+
+Play installs include all 12 supported app locales so a workspace can switch
+languages offline even when the device uses a different language. This adds
+translations to the initial download. ABI and screen density splits stay
+enabled. Running `:app:bundlePlay` also runs `:app:checkPlayBundleSplits`
+against the finished bundle's `BundleConfig.pb`.
+
 Android CI runs `play-bundle` in parallel with `release-smoke` after the native
 libraries are ready on build configuration changes, update-related changes
 and manual runs.
