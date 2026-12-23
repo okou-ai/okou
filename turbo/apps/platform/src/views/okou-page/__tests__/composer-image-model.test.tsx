@@ -129,9 +129,7 @@ test("Image model guidance recommends Nano Banana without changing the user's se
   const recommended = await list.findByRole("option", {
     name: /Nano Banana 3 Recommended/u,
   });
-  expect(recommended).toHaveTextContent(
-    "Everyday images, references and local edits",
-  );
+  expect(recommended).toHaveTextContent("Reference photos and targeted edits");
   click(list.getByText("Chinese text, posters and graphics"));
   await waitFor(() => {
     expect(picker).toHaveTextContent("Qwen Image 3");

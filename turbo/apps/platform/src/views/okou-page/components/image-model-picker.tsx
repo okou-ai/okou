@@ -140,8 +140,15 @@ function ImageModelOption({
     <span className="flex min-w-0 flex-1 items-center gap-2">
       <ImageModelLogo vendor={vendor} />
       <span className="min-w-0">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate">{label}</span>
+        <span
+          className={cn(
+            "flex min-w-0 items-center gap-2",
+            description && "flex-wrap gap-y-0.5",
+          )}
+        >
+          <span className={description ? "whitespace-normal" : "truncate"}>
+            {label}
+          </span>
           {restricted && <ProBadge />}
           {recommendation && (
             <Badge className="shrink-0 text-xs text-muted-foreground">
