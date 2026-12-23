@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+scenario_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+bash android/scripts/run-capture-scenario.sh "$scenario_dir" normal-choices.png normal-edit.png normal-sent.png normal-note.png normal-zh.png large-choices.png large-edit.png large-sent.png large-note.png large-zh.png largest-choices.png largest-edit.png largest-sent.png largest-note.png largest-zh.png
