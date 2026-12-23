@@ -111,6 +111,7 @@ internal class AppUpdateHost(private val activity: MainActivity) {
                             openUpdates,
                             updateDetails.value,
                             snackbar = it,
+                            install = updateInstall::install,
                             installProgress = installProgress,
                         )
                     },

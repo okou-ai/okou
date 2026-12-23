@@ -128,6 +128,7 @@
     <string name="updates_unavailable" tools:ignore="UnusedResources">A suitable update is not available yet.</string>
     <string name="updates_retry_download" tools:ignore="UnusedResources">Retry download</string>
     <string name="updates_retry_check" tools:ignore="UnusedResources">Retry check</string>
+    <string name="updates_transfer_size" translatable="false">%1$s / %2$s</string>
     <string name="updates_downloaded" tools:ignore="UnusedResources">Downloaded</string>
     <string name="updates_title" tools:ignore="UnusedResources">App updates</string>
     <string name="updates_installed" tools:ignore="UnusedResources">Current version: %1$s</string>

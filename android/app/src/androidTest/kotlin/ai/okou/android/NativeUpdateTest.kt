@@ -94,18 +94,7 @@ class NativeUpdateTest {
             device.awaitChatList(app)
             device.openChatListSettings(app)
             val title = app.pkgText(UiR.string.updates_title)
-            val settings = app.pkgSelector().scrollable(true)
-            val scroll = SettingsScroll(device)
-            find(settings)
-            assertTrue(
-                device.waitCondition {
-                    if (hasObject(title)) true
-                    else {
-                        findObject(settings)?.let { scroll.swipe(it, Direction.DOWN, 0.6f) }
-                        false
-                    }
-                },
-            )
+            revealSettingsUpdate(app.getString(UiR.string.updates_title))
             device.enabledUpdateControl(title).click()
             device.enabledUpdateControl(app.pkgText(UpdatesR.string.updates_download)).click()
             find(app.pkgText(UiR.string.updates_preparing))
@@ -133,6 +122,7 @@ class NativeUpdateTest {
             captureUpdate(device, "details-waiting-to-install")
             assertTrue(device.pressDPadCenter())
             assertTrue(device.waitGone(app.pkgText(UiR.string.updates_close)))
+            revealSettingsUpdate(app.getString(UiR.string.updates_title))
             device.enabledUpdateControl(title)
             captureUpdate(device, "settings-waiting-to-install")
             owner.requireUpdate(RequiredUpdate(release.version))
@@ -216,138 +206,7 @@ class NativeUpdateTest {
             fun button(label: BySelector): UiObject2 = device.enabledUpdateControl(label)
             fun click(label: Int) = button(app.pkgText(label)).click()
             fun exists(label: Int) = assertNotNull(text(app.getString(label)))
-            val settingsSelector = app.pkgSelector().scrollable(true)
             val updateTitle = app.pkgText(UiR.string.updates_title)
-            fun readSettingsUpdateRow(label: BySelector? = null): SettingsRowSnapshot? =
-                try {
-                    check(automation.clearCache())
-                    val settings = device.findObject(settingsSelector) ?: return null
-                    val viewport = settings.visibleBounds
-                    if (viewport.isEmpty) return null
-                    val row =
-                        generateSequence(settings.findObject(updateTitle)) { it.parent }
-                            .firstOrNull { it.isClickable } ?: return null
-                    val bounds = row.visibleBounds
-                    if (bounds.isEmpty) return null
-                    val labelVisible =
-                        label == null ||
-                            row.findObject(label)?.visibleBounds?.let {
-                                viewport.strictlyContains(it)
-                            } == true
-                    SettingsRowSnapshot(bounds, viewport, row.isEnabled, labelVisible)
-                } catch (_: StaleObjectException) {
-                    null
-                }
-            fun revealSettingsUpdate(label: String): SettingsRowMeasurement {
-                val target = app.pkgText(label)
-                var lastSnapshot: SettingsRowSnapshot? = null
-                val ready =
-                    Condition<UiDevice, SettingsRowMeasurement?> {
-                        val snapshot = readSettingsUpdateRow(target)
-                        lastSnapshot = snapshot
-                        snapshot
-                            ?.takeIf {
-                                it.enabled &&
-                                    it.labelVisible &&
-                                    it.viewport.strictlyContains(it.bounds)
-                            }
-                            ?.let { SettingsRowMeasurement(it.bounds, it.viewport) }
-                    }
-                fun settleMeasurement(): SettingsRowMeasurement {
-                    device.waitForIdle()
-                    return checkNotNull(device.wait(ready, 10_000)) {
-                        "Expected settled unclipped Settings update control $label " +
-                            "(lastSnapshot=$lastSnapshot)"
-                    }
-                }
-                assertTrue(
-                    "Expected chat list to close before revealing $label",
-                    device.waitGone(chatListRegion(app)),
-                )
-                checkNotNull(find(settingsSelector)) {
-                    "Expected scrollable Settings container before revealing $label"
-                }
-                if (ready.apply(device) != null) return settleMeasurement()
-                val scroll = SettingsScroll(device)
-                var searchDirection = Direction.DOWN
-                var lastBounds: Rect? = null
-                var lastViewport: Rect? = null
-                var lastCanScrollForward = false
-                var lastCanScrollBackward = false
-                repeat(12) {
-                    val current = readSettingsUpdateRow()
-                    val nudge =
-                        if (current != null) {
-                            lastBounds = current.bounds
-                            lastViewport = current.viewport
-                            if (current.viewport.strictlyContains(current.bounds)) {
-                                // Row is already unclipped; wait for status/enabled state without
-                                // scrolling away.
-                                return settleMeasurement()
-                            }
-                            when {
-                                current.bounds.top <= current.viewport.top -> Direction.UP
-                                current.bounds.bottom >= current.viewport.bottom -> Direction.DOWN
-                                else -> {
-                                    // Horizontally clipped while Settings finishes its entrance
-                                    // motion.
-                                    if (device.wait(ready, 600) != null) return settleMeasurement()
-                                    return@repeat
-                                }
-                            }
-                        } else {
-                            null
-                        }
-                    var scrolled = false
-                    try {
-                        check(automation.clearCache())
-                        val settings = device.findObject(settingsSelector)
-                        if (settings != null) {
-                            if (current == null) lastViewport = settings.visibleBounds
-                            lastCanScrollForward = settings.canScroll(Direction.DOWN)
-                            lastCanScrollBackward = settings.canScroll(Direction.UP)
-                            val direction =
-                                if (nudge != null) {
-                                    nudge.takeIf {
-                                        if (it == Direction.DOWN) lastCanScrollForward
-                                        else lastCanScrollBackward
-                                    }
-                                } else {
-                                    when {
-                                        searchDirection == Direction.DOWN && lastCanScrollForward ->
-                                            Direction.DOWN
-                                        searchDirection == Direction.DOWN &&
-                                            lastCanScrollBackward -> {
-                                            searchDirection = Direction.UP
-                                            Direction.UP
-                                        }
-                                        searchDirection == Direction.UP && lastCanScrollBackward ->
-                                            Direction.UP
-                                        else -> null
-                                    }
-                                }
-                            if (direction != null) {
-                                scrolled =
-                                    scroll.swipe(
-                                        settings,
-                                        direction,
-                                        if (nudge != null) 0.4f else 0.75f,
-                                    )
-                            }
-                        }
-                    } catch (_: StaleObjectException) {
-                        // Retry with a fresh Settings container snapshot.
-                    }
-                    val found = if (scrolled) ready.apply(device) else device.wait(ready, 600)
-                    if (found != null) return settleMeasurement()
-                }
-                error(
-                    "Expected fully visible Settings update control $label " +
-                        "(lastBounds=$lastBounds, lastViewport=$lastViewport, " +
-                        "canScrollForward=$lastCanScrollForward, " +
-                        "canScrollBackward=$lastCanScrollBackward)",
-                )
-            }
             fun captureState(name: String) = captureUpdate(device, name)
             val focusedAppWindow = By.Window.pkg(app.packageName).focused(true)
             val back = app.pkgDesc(UiR.string.okou_back)
@@ -685,9 +544,9 @@ class NativeUpdateTest {
                 pressAndFocus(target) { device.pressKeyCode(keyCode) }
             fun pressMenuAndFocus(label: String, press: () -> Boolean) =
                 pressAndFocus(app.pkgText(label), press)
-            instrumentation.setInTouchMode(false)
             button(filterAction).click()
-            device.awaitKeyboardFocus(app.pkgText(inbox))
+            assertNotNull(text(inbox))
+            instrumentation.setInTouchMode(false)
             captureState("toolbar-project-filter")
             pressKeyAndFocus(KeyEvent.KEYCODE_MOVE_END, app.pkgText(newProject))
             pressMenuAndFocus(inbox, device::pressDPadDown)
@@ -978,6 +837,138 @@ class NativeUpdateTest {
             assertNotNull(text(progressLabel))
             captureState("required-progress-dark")
         }
+}
+
+private fun NativeCaseScope.readSettingsUpdateRow(label: BySelector? = null): SettingsRowSnapshot? =
+    try {
+        val settingsSelector = app.pkgSelector().scrollable(true)
+        val updateTitle = app.pkgText(UiR.string.updates_title)
+        check(instrumentation.uiAutomation.clearCache())
+        val settings = device.findObject(settingsSelector) ?: return null
+        val viewport = settings.visibleBounds
+        if (viewport.isEmpty) return null
+        val row =
+            generateSequence(settings.findObject(updateTitle)) { it.parent }
+                .firstOrNull { it.isClickable } ?: return null
+        val bounds = row.visibleBounds
+        if (bounds.isEmpty) return null
+        val labelVisible =
+            label == null ||
+                row.findObject(label)?.visibleBounds?.let {
+                    viewport.strictlyContains(it)
+                } == true
+        SettingsRowSnapshot(bounds, viewport, row.isEnabled, labelVisible)
+    } catch (_: StaleObjectException) {
+        null
+    }
+
+private fun NativeCaseScope.revealSettingsUpdate(label: String): SettingsRowMeasurement {
+    val settingsSelector = app.pkgSelector().scrollable(true)
+    val automation = instrumentation.uiAutomation
+    val target = app.pkgText(label)
+    var lastSnapshot: SettingsRowSnapshot? = null
+    val ready =
+        Condition<UiDevice, SettingsRowMeasurement?> {
+            val snapshot = readSettingsUpdateRow(target)
+            lastSnapshot = snapshot
+            snapshot
+                ?.takeIf {
+                    it.enabled && it.labelVisible && it.viewport.strictlyContains(it.bounds)
+                }
+                ?.let { SettingsRowMeasurement(it.bounds, it.viewport) }
+        }
+    fun settleMeasurement(): SettingsRowMeasurement {
+        device.waitForIdle()
+        return checkNotNull(device.wait(ready, 10_000)) {
+            "Expected settled unclipped Settings update control $label " +
+                "(lastSnapshot=$lastSnapshot)"
+        }
+    }
+    assertTrue(
+        "Expected chat list to close before revealing $label",
+        device.waitGone(chatListRegion(app)),
+    )
+    checkNotNull(device.waitObject(settingsSelector)) {
+        "Expected scrollable Settings container before revealing $label"
+    }
+    if (ready.apply(device) != null) return settleMeasurement()
+    val scroll = SettingsScroll(device)
+    var searchDirection = Direction.DOWN
+    var lastBounds: Rect? = null
+    var lastViewport: Rect? = null
+    var lastCanScrollForward = false
+    var lastCanScrollBackward = false
+    repeat(12) {
+        val current = readSettingsUpdateRow()
+        val nudge =
+            if (current != null) {
+                lastBounds = current.bounds
+                lastViewport = current.viewport
+                if (current.viewport.strictlyContains(current.bounds)) {
+                    // Row is already unclipped; wait for status/enabled state without
+                    // scrolling away.
+                    return settleMeasurement()
+                }
+                when {
+                    current.bounds.top <= current.viewport.top -> Direction.UP
+                    current.bounds.bottom >= current.viewport.bottom -> Direction.DOWN
+                    else -> {
+                        // Horizontally clipped while Settings finishes its entrance
+                        // motion.
+                        if (device.wait(ready, 600) != null) return settleMeasurement()
+                        return@repeat
+                    }
+                }
+            } else {
+                null
+            }
+        var scrolled = false
+        try {
+            check(automation.clearCache())
+            val settings = device.findObject(settingsSelector)
+            if (settings != null) {
+                if (current == null) lastViewport = settings.visibleBounds
+                lastCanScrollForward = settings.canScroll(Direction.DOWN)
+                lastCanScrollBackward = settings.canScroll(Direction.UP)
+                val direction =
+                    if (nudge != null) {
+                        nudge.takeIf {
+                            if (it == Direction.DOWN) lastCanScrollForward
+                            else lastCanScrollBackward
+                        }
+                    } else {
+                        when {
+                            searchDirection == Direction.DOWN && lastCanScrollForward ->
+                                Direction.DOWN
+                            searchDirection == Direction.DOWN && lastCanScrollBackward -> {
+                                searchDirection = Direction.UP
+                                Direction.UP
+                            }
+                            searchDirection == Direction.UP && lastCanScrollBackward -> Direction.UP
+                            else -> null
+                        }
+                    }
+                if (direction != null) {
+                    scrolled =
+                        scroll.swipe(
+                            settings,
+                            direction,
+                            if (nudge != null) 0.4f else 0.75f,
+                        )
+                }
+            }
+        } catch (_: StaleObjectException) {
+            // Retry with a fresh Settings container snapshot.
+        }
+        val found = if (scrolled) ready.apply(device) else device.wait(ready, 600)
+        if (found != null) return settleMeasurement()
+    }
+    error(
+        "Expected fully visible Settings update control $label " +
+            "(lastBounds=$lastBounds, lastViewport=$lastViewport, " +
+            "canScrollForward=$lastCanScrollForward, " +
+            "canScrollBackward=$lastCanScrollBackward)",
+    )
 }
 
 private data class SettingsRowMeasurement(val bounds: Rect, val viewport: Rect)

@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R as UiR
+import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +37,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -51,6 +53,25 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
+
+data class UpdateProgress(val downloaded: Long, val total: Long) {
+    val percent: Int?
+        get() =
+            if (total > 0 && downloaded >= 0)
+                (downloaded.coerceAtMost(total) * 100.0 / total).toInt()
+            else null
+}
+
+@Composable
+fun UpdateProgress.sizeLabel(): String? {
+    if (percent == null) return null
+    val context = LocalContext.current
+    return stringResource(
+        UiR.string.updates_transfer_size,
+        Formatter.formatShortFileSize(context, downloaded.coerceAtMost(total)),
+        Formatter.formatShortFileSize(context, total),
+    )
+}
 
 @Composable
 fun updatePercent(percent: Int): String {
@@ -112,12 +133,12 @@ fun UpdateFeedback(
     detailsOpen: Boolean,
     transferring: Boolean,
     message: String?,
-    open: () -> Unit,
+    label: String,
+    onAction: () -> Unit,
 ) {
     var pending by remember { mutableStateOf(false) }
-    val latestOpen by rememberUpdatedState(open)
-    val label = stringResource(UiR.string.okou_action_open)
-    LaunchedEffect(detailsOpen, transferring, message, snackbar) {
+    val latestAction by rememberUpdatedState(onAction)
+    LaunchedEffect(detailsOpen, transferring, message, label, snackbar) {
         val notify = pending && !detailsOpen
         pending = transferring
         if (
@@ -125,7 +146,7 @@ fun UpdateFeedback(
                 message != null &&
                 snackbar.showFeedbackAction(message, label) == SnackbarResult.ActionPerformed
         ) {
-            latestOpen()
+            latestAction()
         }
     }
 }

@@ -12,6 +12,7 @@ import ai.okou.android.feature.playupdates.R
 import ai.okou.android.openAppLink
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.requiredUpdateActionHeight
+import ai.okou.android.sizeLabel
 import ai.okou.android.state.rememberSettingsFlag
 import ai.okou.android.updateDownloadLabel
 import ai.okou.android.updatePercent
@@ -84,11 +85,11 @@ fun PlayUpdateHost(
         onDispose { flow.stopObserving() }
     }
     // Cancel pending consent launches if this window leaves the foreground.
-    val request: (Boolean) -> Unit =
+    val request: (PlayRequest) -> Unit =
         if (rememberDestinationResumed()) {
             val scope = rememberCoroutineScope()
             LaunchedEffect(flow, required) { flow.refresh(required, launcher) }
-            val send: (Boolean) -> Unit = { requested ->
+            val send: (PlayRequest) -> Unit = { requested ->
                 scope.launch { flow.refresh(required, launcher, requested) }
             }
             send
@@ -99,8 +100,7 @@ fun PlayUpdateHost(
         packageName,
         installedVersion,
         required,
-        flow.phase,
-        flow.percent,
+        flow.status,
         request,
         content,
     )
@@ -111,9 +111,8 @@ internal fun PlayUpdateContent(
     packageName: String,
     installedVersion: String,
     required: Boolean,
-    phase: PlayPhase,
-    percent: Int?,
-    request: (Boolean) -> Unit,
+    status: PlayUpdateStatus,
+    request: (PlayRequest) -> Unit,
     content:
         @Composable
         (
@@ -122,6 +121,8 @@ internal fun PlayUpdateContent(
             dismiss: () -> Unit,
         ) -> Unit,
 ) {
+    val phase = status.phase
+    val percent = status.progress?.percent
     var details by rememberSettingsFlag()
     if (!required) {
         val open = {
@@ -133,7 +134,7 @@ internal fun PlayUpdateContent(
                     phase == PlayPhase.Store ||
                     phase == PlayPhase.Storage
             )
-                request(false)
+                request(PlayRequest.Check)
         }
         Box(
             Modifier.fillMaxSize()
@@ -156,7 +157,19 @@ internal fun PlayUpdateContent(
                             PlayPhase.Downloaded -> stringResource(UiR.string.updates_downloaded)
                             else -> null
                         }
-                    UpdateFeedback(it, details, phase.transferring, feedback, open)
+                    val ready = phase == PlayPhase.Downloaded
+                    UpdateFeedback(
+                        it,
+                        details,
+                        phase.transferring,
+                        feedback,
+                        stringResource(
+                            if (ready) R.string.play_update_restart
+                            else UiR.string.okou_action_open,
+                        ),
+                    ) {
+                        if (ready) request(PlayRequest.Install) else open()
+                    }
                 },
                 phase.hasUpdate,
                 { details = false },
@@ -181,7 +194,14 @@ internal fun PlayUpdateContent(
                 PlayPhase.Storage ->
                     R.string.play_update_storage_unavailable.takeUnless { openStorage(context) }
                 else -> {
-                    request(phase != PlayPhase.Current && phase != PlayPhase.CheckFailed)
+                    request(
+                        when (phase) {
+                            PlayPhase.Available,
+                            PlayPhase.DownloadFailed -> PlayRequest.Download
+                            PlayPhase.Downloaded -> PlayRequest.Install
+                            else -> PlayRequest.Check
+                        },
+                    )
                     null
                 }
             }
@@ -200,6 +220,7 @@ internal fun PlayUpdateContent(
     }
     val message = openError ?: phase.message(required)
     val feedback: @Composable () -> Unit = {
+        status.progress?.sizeLabel()?.let { UpdateCopy(it, muted = true) }
         if (message != null) {
             Text(
                 stringResource(message),
@@ -259,8 +280,8 @@ private fun PlayPhase.status(percent: Int?): String? =
         PlayPhase.Confirming,
         PlayPhase.Waiting -> stringResource(UiR.string.updates_preparing)
         PlayPhase.DownloadFailed -> stringResource(UiR.string.updates_download_failed)
-        PlayPhase.Downloaded,
-        PlayPhase.InstallFailed -> stringResource(UiR.string.updates_downloaded)
+        PlayPhase.Downloaded -> stringResource(UiR.string.updates_downloaded)
+        PlayPhase.InstallFailed -> stringResource(R.string.play_update_install_failed)
         PlayPhase.Installing -> stringResource(UiR.string.updates_installing)
         PlayPhase.Available,
         PlayPhase.Storage -> stringResource(UiR.string.updates_needed)
@@ -285,8 +306,8 @@ private fun PlayPhase.action(): Int =
     when (this) {
         PlayPhase.Current -> UiR.string.updates_check
         PlayPhase.Available -> UiR.string.updates_toolbar
-        PlayPhase.Downloaded,
-        PlayPhase.InstallFailed -> R.string.play_update_restart
+        PlayPhase.Downloaded -> R.string.play_update_restart
+        PlayPhase.InstallFailed,
         PlayPhase.CheckFailed -> UiR.string.updates_retry_check
         PlayPhase.DownloadFailed -> UiR.string.updates_retry_download
         PlayPhase.Store -> R.string.play_update_store

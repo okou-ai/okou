@@ -6,10 +6,12 @@ import ai.okou.android.UpdateCopy
 import ai.okou.android.UpdateFeedback
 import ai.okou.android.UpdateLabels
 import ai.okou.android.UpdatePanel
+import ai.okou.android.UpdateProgress
 import ai.okou.android.UpdateSettingsRow
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.updates.R
 import ai.okou.android.requiredUpdateActionHeight
+import ai.okou.android.sizeLabel
 import ai.okou.android.state.rememberUpdateWorkspaceState
 import ai.okou.android.updateDownloadLabel
 import ai.okou.android.updatePercent
@@ -49,9 +51,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-private fun UpdateTransfer.Downloading.percent(): Int? = downloadedBytes?.let {
-    (it.coerceIn(0L, release.size) * 100 / release.size).toInt()
-}
+private val UpdateTransfer.progress: UpdateProgress?
+    get() =
+        (this as? UpdateTransfer.Downloading)?.let { transfer ->
+            transfer.downloadedBytes?.let { UpdateProgress(it, transfer.release.size) }
+        }
 
 private val UpdateUiState.interrupted
     get() = transfer is UpdateTransfer.Failed || transfer is UpdateTransfer.Interrupted
@@ -113,6 +117,7 @@ fun AppUpdateSettings(
     open: () -> Unit,
     detailsOpen: Boolean = false,
     snackbar: SnackbarHostState? = null,
+    install: (UpdateRelease) -> Unit = { open() },
     @StringRes installProgress: Int? = null,
 ) {
 
@@ -120,7 +125,7 @@ fun AppUpdateSettings(
     val status =
         when {
             transfer is UpdateTransfer.Downloading ->
-                transfer.percent()?.let { updatePercent(it) }
+                transfer.progress?.percent?.let { updatePercent(it) }
                     ?: stringResource(UiR.string.updates_preparing)
             state.canInstall -> stringResource(installProgress ?: UiR.string.updates_downloaded)
             state.interrupted || transfer is UpdateTransfer.Waiting ->
@@ -152,8 +157,13 @@ fun AppUpdateSettings(
             detailsOpen,
             transfer is UpdateTransfer.Downloading || transfer is UpdateTransfer.Waiting,
             message,
-            open,
-        )
+            stringResource(
+                if (state.canInstall) R.string.updates_ready else UiR.string.okou_action_open,
+            ),
+        ) {
+            if (state.canInstall && transfer is UpdateTransfer.Ready) install(transfer.release)
+            else open()
+        }
     }
 }
 
@@ -179,7 +189,7 @@ fun UpdateSheet(
                 horizontalArrangement = Arrangement.spacedBy(if (compactHeight) 12.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                UpdateMetadata(release, compact = compactHeight)
+                UpdateMetadata(release, state.transfer.progress, compact = compactHeight)
             }
         } else if (state.check == UpdateCheck.Checked) {
             UpdateStatusText(UiR.string.updates_current)
@@ -240,7 +250,7 @@ private fun RequiredUpdateScreen(
                     stringResource(UiR.string.updates_installed, state.installedVersion),
                     muted = true,
                 )
-                state.offeredRelease?.let { UpdateMetadata(it) }
+                state.offeredRelease?.let { UpdateMetadata(it, state.transfer.progress) }
             }
             // New feedback follows the existing content so it cannot shift what is being read.
             state.updateProblemMessage(requiresNewerAndroid)?.let {
@@ -261,9 +271,14 @@ private fun RequiredUpdateScreen(
 }
 
 @Composable
-private fun UpdateMetadata(release: UpdateRelease, compact: Boolean = false) {
+private fun UpdateMetadata(
+    release: UpdateRelease,
+    progress: UpdateProgress?,
+    compact: Boolean = false,
+) {
     UpdateCopy(stringResource(R.string.updates_version, release.version), muted = true)
-    val size = Formatter.formatShortFileSize(LocalContext.current, release.size)
+    val size =
+        progress?.sizeLabel() ?: Formatter.formatShortFileSize(LocalContext.current, release.size)
     val packageSize = stringResource(R.string.updates_package_size, size)
     UpdateCopy(
         if (compact) size else packageSize,
@@ -342,7 +357,7 @@ private fun UpdateAction(
             transfer !is UpdateTransfer.Waiting &&
             !state.canInstall &&
             !state.canDownload
-    val downloadPercent = (transfer as? UpdateTransfer.Downloading)?.percent()
+    val downloadPercent = transfer.progress?.percent
     val progress =
         when {
             transfer is UpdateTransfer.Downloading -> updateDownloadLabel(downloadPercent)
@@ -353,19 +368,6 @@ private fun UpdateAction(
             else -> null
         }
 
-    if (progress != null) {
-        UpdateControl(
-            modifier,
-            progress,
-            onClick = null,
-            required = state.required,
-            percent = downloadPercent,
-            muted = checking || (state.required && state.canInstall && installProgress != null),
-            waitingToInstall =
-                state.canInstall && installProgress == R.string.updates_waiting_to_install,
-        )
-        return
-    }
     val (label, action) =
         when {
             transfer is UpdateTransfer.Ready && state.canInstall ->
@@ -386,7 +388,17 @@ private fun UpdateAction(
             else -> UiR.string.updates_check to check
         }
 
-    UpdateControl(modifier, stringResource(label), action, required = state.required)
+    // Keep a single composition slot so the focus requester survives progress changes.
+    UpdateControl(
+        modifier,
+        progress ?: stringResource(label),
+        onClick = action.takeIf { progress == null },
+        required = state.required,
+        percent = downloadPercent,
+        muted = checking || (state.required && state.canInstall && installProgress != null),
+        waitingToInstall =
+            state.canInstall && installProgress == R.string.updates_waiting_to_install,
+    )
 }
 
 @Composable

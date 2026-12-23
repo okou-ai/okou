@@ -1,5 +1,6 @@
 package ai.okou.android.updates.play
 
+import ai.okou.android.UpdateProgress
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import androidx.activity.result.ActivityResultLauncher
@@ -16,8 +17,16 @@ import com.google.android.play.core.install.model.InstallErrorCode
 import com.google.android.play.core.install.model.InstallStatus
 import com.google.android.play.core.install.model.UpdateAvailability
 import com.google.android.play.core.install.model.UpdatePrecondition
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
+
+internal enum class PlayRequest {
+    Reconcile,
+    Check,
+    Download,
+    Install,
+}
 
 internal enum class PlayPhase {
     Checking,
@@ -48,21 +57,22 @@ internal enum class PlayPhase {
             }
 }
 
+internal data class PlayUpdateStatus(val phase: PlayPhase, val progress: UpdateProgress? = null)
+
 // The activity owns consent and observation. Play owns the transfer across recreation.
 internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
-    var phase by mutableStateOf(PlayPhase.Checking)
+    var status by mutableStateOf(PlayUpdateStatus(PlayPhase.Checking))
         private set
 
-    var percent by mutableStateOf<Int?>(null)
-        private set
+    val phase
+        get() = status.phase
 
     private var revision = 0
     private var declined = false
 
-    private fun show(next: PlayPhase, progress: Int? = null) {
+    private fun show(next: PlayPhase, progress: UpdateProgress? = null) {
         revision++
-        phase = next
-        percent = progress
+        status = PlayUpdateStatus(next, progress)
     }
 
     private val listener = InstallStateUpdatedListener { state ->
@@ -80,6 +90,8 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
                     if (phase == PlayPhase.Installing) PlayPhase.InstallFailed
                     else PlayPhase.DownloadFailed,
                 )
+            // An unrecognized event is not evidence of installation or a completed check.
+            else -> show(PlayPhase.CheckFailed)
         }
     }
 
@@ -99,8 +111,7 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
     }
 
     private fun downloading(bytes: Long, total: Long) {
-        val percent = if (total > 0) (bytes.coerceIn(0, total) * 100.0 / total).toInt() else null
-        show(PlayPhase.Downloading, percent)
+        show(PlayPhase.Downloading, UpdateProgress(bytes, total))
     }
 
     private fun failure(code: Int?, fallback: PlayPhase) {
@@ -120,27 +131,28 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
     suspend fun refresh(
         required: Boolean,
         launcher: ActivityResultLauncher<IntentSenderRequest>,
-        requested: Boolean = false,
+        request: PlayRequest = PlayRequest.Reconcile,
     ) {
         val previous = phase
-        val installing = previous == PlayPhase.Downloaded || previous == PlayPhase.InstallFailed
+        when (request) {
+            PlayRequest.Download ->
+                if (previous != PlayPhase.Available && previous != PlayPhase.DownloadFailed) return
+            PlayRequest.Install -> if (previous != PlayPhase.Downloaded) return
+            PlayRequest.Check -> if (previous == PlayPhase.Checking) return
+            PlayRequest.Reconcile -> Unit
+        }
         if (
-            requested &&
-                (previous.transferring ||
-                    previous == PlayPhase.Confirming ||
-                    previous == PlayPhase.Installing ||
-                    previous == PlayPhase.Checking)
+            request != PlayRequest.Reconcile ||
+                previous == PlayPhase.Current ||
+                previous == PlayPhase.CheckFailed
         )
-            return
-        if (requested || previous == PlayPhase.Current || previous == PlayPhase.CheckFailed)
             show(PlayPhase.Checking)
         val ticket = ++revision
         val info =
             try {
                 manager.appUpdateInfo.await()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
             } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
                 if (ticket == revision)
                     failure((error as? InstallException)?.errorCode, PlayPhase.CheckFailed)
                 return
@@ -152,18 +164,15 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         if (!resume || info.installStatus() == InstallStatus.DOWNLOADED) {
             when (info.installStatus()) {
                 InstallStatus.DOWNLOADED -> {
-                    if (requested && installing) complete()
-                    else
-                        show(
-                            if (previous == PlayPhase.InstallFailed) previous
-                            else PlayPhase.Downloaded,
-                        )
+                    if (request == PlayRequest.Install) complete() else show(PlayPhase.Downloaded)
                     return
                 }
                 InstallStatus.INSTALLING -> return show(PlayPhase.Installing)
                 InstallStatus.DOWNLOADING ->
                     return downloading(info.bytesDownloaded(), info.totalBytesToDownload())
                 InstallStatus.PENDING -> return show(PlayPhase.Waiting)
+                // With no ongoing transfer, availability determines the next action.
+                else -> Unit
             }
             when (availability) {
                 UpdateAvailability.UPDATE_NOT_AVAILABLE -> return show(PlayPhase.Current)
@@ -177,11 +186,16 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         if (!info.isUpdateTypeAllowed(options)) {
             val conditions = info.getFailedUpdatePreconditions(options)
             return show(
-                if (UpdatePrecondition.INSUFFICIENT_STORAGE in conditions) PlayPhase.Storage
-                else PlayPhase.Store,
+                when {
+                    UpdatePrecondition.INSUFFICIENT_STORAGE in conditions -> PlayPhase.Storage
+                    UpdatePrecondition.NEED_STORE_TO_PROCEED in conditions ||
+                        conditions.isEmpty() -> PlayPhase.Store
+                    else -> PlayPhase.CheckFailed
+                },
             )
         }
-        if (!requested && !resume) {
+        // A retry can only do what the user selected. A missing download requires a new tap.
+        if (request != PlayRequest.Download && !resume) {
             return show(
                 when {
                     previous == PlayPhase.DownloadFailed ||
@@ -190,8 +204,6 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
                 },
             )
         }
-        // If the download disappeared, show the new offer before starting another one.
-        if (installing && !resume) return show(PlayPhase.Available)
         declined = false
         show(PlayPhase.Confirming)
         val started =
@@ -210,9 +222,8 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         val ticket = revision
         try {
             manager.completeUpdate().await()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
             if (ticket == revision)
                 failure((error as? InstallException)?.errorCode, PlayPhase.InstallFailed)
         }

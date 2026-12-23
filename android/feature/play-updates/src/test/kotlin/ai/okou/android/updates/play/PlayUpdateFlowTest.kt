@@ -54,7 +54,7 @@ class PlayUpdateFlowTest {
     }
 
     private suspend fun startDownload() {
-        flow.refresh(false, launcher, requested = true)
+        flow.refresh(false, launcher, PlayRequest.Download)
         assertTrue(play.isConfirmationDialogVisible)
         play.userAcceptsUpdate()
         flow.confirmationResult(Activity.RESULT_OK)
@@ -67,11 +67,14 @@ class PlayUpdateFlowTest {
     fun consentProgressRecoveryAndExplicitRestart() = runTest {
         checkOffer()
         startDownload()
-        assertNull(flow.percent)
+        assertNull(flow.status.progress?.percent)
         play.setTotalBytesToDownload(200)
         play.setBytesDownloaded(106)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(53, flow.percent)
+        assertEquals(53, flow.status.progress?.percent)
+        flow.refresh(false, launcher, PlayRequest.Download)
+        assertFalse(play.isConfirmationDialogVisible)
+        assertEquals(53, flow.status.progress?.percent)
         flow.stopObserving()
         play.downloadCompletes()
         assertEquals(PlayPhase.Downloading, flow.phase)
@@ -81,7 +84,7 @@ class PlayUpdateFlowTest {
         flow.refresh(false, launcher)
         assertEquals(PlayPhase.Downloaded, flow.phase)
         assertFalse(play.isInstallSplashScreenVisible)
-        flow.refresh(false, launcher, requested = true)
+        flow.refresh(false, launcher, PlayRequest.Install)
         assertTrue(play.isInstallSplashScreenVisible)
         assertEquals(PlayPhase.Installing, flow.phase)
     }
@@ -89,7 +92,7 @@ class PlayUpdateFlowTest {
     @Test
     fun cancellationIsQuietAndADownloadFailureCanBeRetried() = runTest {
         checkOffer()
-        flow.refresh(false, launcher, requested = true)
+        flow.refresh(false, launcher, PlayRequest.Download)
         play.userRejectsUpdate()
         flow.confirmationResult(Activity.RESULT_CANCELED)
         assertEquals(PlayPhase.Available, flow.phase)
@@ -104,9 +107,21 @@ class PlayUpdateFlowTest {
     }
 
     @Test
+    fun anOldDownloadActionCannotInstallACompletedUpdate() = runTest {
+        checkOffer()
+        startDownload()
+        play.downloadCompletes()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(PlayPhase.Downloaded, flow.phase)
+        flow.refresh(false, launcher, PlayRequest.Download)
+        assertFalse(play.isInstallSplashScreenVisible)
+        assertEquals(PlayPhase.Downloaded, flow.phase)
+    }
+
+    @Test
     fun requiredConsentUsesImmediateAndDoesNotLoopAfterRejection() = runTest {
         checkOffer(required = true)
-        flow.refresh(true, launcher, requested = true)
+        flow.refresh(true, launcher, PlayRequest.Download)
         assertTrue(play.isImmediateFlowVisible)
         assertEquals(AppUpdateType.IMMEDIATE, play.typeForUpdateInProgress)
         play.userRejectsUpdate()

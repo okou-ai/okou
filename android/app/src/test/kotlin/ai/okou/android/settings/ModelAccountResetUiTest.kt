@@ -843,7 +843,17 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     private fun assertStandardRowsPlacement(stacked: Boolean) {
         assertPlacement("Language", "English", stacked = stacked)
         assertPlacement("Purchased credits", "1,234,567.89", stacked = stacked)
-        assertPlacement("App updates", "Up to date", stacked = stacked)
+        val version = text("Current version: 1.0.0", useUnmergedTree = true).bounds()
+        val title = text("App updates", useUnmergedTree = true).bounds()
+        val status = text("Up to date", useUnmergedTree = true).bounds()
+        assertTrue(version.top >= title.bottom)
+        if (stacked) {
+            assertTrue(status.top >= version.bottom)
+            assertEquals(title.left, status.left)
+        } else {
+            assertTrue(status.left >= title.right)
+            assertTrue(status.top >= title.top && status.bottom <= version.bottom)
+        }
         // The plan sits under the name, inset by the badge that holds it.
         assertPlacement("test@example.com", "Plus", stacked = true, valueInset = OkouSpace.six)
     }

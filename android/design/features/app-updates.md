@@ -25,7 +25,9 @@
 Use the primary treatment for download and install, and the outline
 treatment for checks. Replace the action in place while it works. Use tabular progress
 and the [registered progress treatment](../shared/foundations.md#color-exceptions).
-Expose a fraction only with a known positive total. Keep an indeterminate state while waiting. Never start another download from a progress indicator.
+Show transferred size, total and a fraction only with a known positive total.
+Keep an indeterminate
+state while waiting. Never start another download from a progress indicator.
 
 ## Check and download states
 
@@ -35,7 +37,8 @@ Expose a fraction only with a known positive total. Keep an indeterminate state 
   keeps the transfer running. On failure replace progress with a recovery
   action. For a definitive result after dismissal, use the originating
   pane's [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo).
-  Keep the result accessible in Settings after the message disappears.
+  Offer installation directly for a verified download. Keep the result
+  accessible in Settings after the message disappears.
 - For ordinary updates, let the user decide when to install a downloaded
   update. Canceling platform confirmation is a normal return. Do not
   reopen it automatically or report cancellation as a failure.
