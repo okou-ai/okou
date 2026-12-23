@@ -315,6 +315,28 @@ class MemberPreferencesDebugRunTest {
     }
 
     @Test
+    fun returningDuringADebugWriteReadsTheLatestCutoffAfterTheReply() = check {
+        openForegroundSettings()
+        val first = Instant.parse("2030-01-02T12:05:00Z")
+        val latest = first + 5.minutes
+        val reply = api.stored.copy(debugRunUntil = first)
+        val gate = api.holdWrite { reply }
+        runStep { model.enableDebugRun(DebugRunDuration.FiveMinutes) }
+        model.foreground(false)
+        api.updateStored { copy(debugRunUntil = latest) }
+        model.foreground(true)
+        runStep { model.refreshDebugRun() }
+        assertEquals(0, api.reads)
+        assertTrue(state.busy)
+
+        complete(gate)
+        assertEquals(latest, state.confirmed.debugRunUntil)
+        assertEquals(1, api.reads)
+        assertEquals(DebugRunDuration.FiveMinutes, api.requests.single().debugRunDuration)
+        assertFalse(state.busy)
+    }
+
+    @Test
     fun lostDebugResponseReadsBackWithoutReplayingOrLosingLaterEdits() = check {
         openForegroundSettings()
         val until = Instant.parse("2030-01-02T12:05:00Z")
@@ -324,6 +346,7 @@ class MemberPreferencesDebugRunTest {
                 throw IOException("lost response")
             }
         runStep { model.enableDebugRun(DebugRunDuration.OneHour) }
+        runStep { model.refreshDebugRun() }
         runStep { model.selectTheme(MemberTheme.DARK) }
         complete(gate)
         assertEquals(1, api.reads)

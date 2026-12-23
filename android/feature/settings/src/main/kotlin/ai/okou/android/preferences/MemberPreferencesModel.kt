@@ -294,7 +294,7 @@ class MemberPreferencesModel(
     }
 
     fun refreshDebugRun() {
-        if (!current() || mutable.value.savingDebugRun != null) return
+        if (!current()) return
         debugRunReadRequested = true
         synchronize()
     }
@@ -323,7 +323,8 @@ class MemberPreferencesModel(
                         saveNotices.value += PreferenceSaveNotice(setOf(PreferenceField.DebugRun))
                     }
                     if (duration != null) {
-                        // The readback belongs to this tap, even if its notice was dismissed.
+                        // One read serves both this tap and any refresh requested during the write.
+                        debugRunReadRequested = false
                         mutable.value =
                             mutable.value.copy(
                                 status = PreferenceStatus.Refreshing,
