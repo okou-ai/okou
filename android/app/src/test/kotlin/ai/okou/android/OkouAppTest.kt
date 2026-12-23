@@ -198,7 +198,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         namePresentation: WorkspaceNamePresentation? = null,
         onWorkspaceApplied: (() -> Unit)? = null,
         sessionStage: SessionStage = SessionStage.Ready,
-    ): MemberPreferencesModel {
+    ): RenderModels {
         // Before setContent there is no Compose root for runOnIdle to wait for.
         val models = compose.runOnUiThread {
             val app = compose.activity.application as TestOkouApplication
@@ -386,7 +386,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
                 }
             }
         }
-        return models.preferences
+        return models
     }
 
     @After fun clearOwners(): Unit = compose.runOnUiThread { owners.clear() }
@@ -403,12 +403,9 @@ internal class OkouAppTest : ActivityComposeFixture() {
                     return ThreadDetail(null)
                 }
             }
-        render(chatService = service)
+        val history = render(chatService = service).history
         waitExists(hasText("Personal chat"), 5_000)
         text("Personal chat").performClick()
-        val history = compose.runOnIdle {
-            ViewModelProvider(owners, viewModelFactory {})[ConversationHistoryModel::class.java]
-        }
         waitIdle("the conversation to share the opening detail read", 5_000) {
             history.readSessionFor(CHAT_PERSONAL) != null
         }
@@ -476,15 +473,11 @@ internal class OkouAppTest : ActivityComposeFixture() {
                     else Indicators(emptyMap(), emptyMap())
             }
         var workspaceCompositions = 0
-        render(chatService = service, onWorkspaceApplied = { workspaceCompositions++ })
+        val models = render(chatService = service, onWorkspaceApplied = { workspaceCompositions++ })
         waitExists(hasText("Personal chat"), 5_000)
         text("Personal chat").performClick()
-        val (chats, output) =
-            compose.runOnIdle {
-                val provider = ViewModelProvider(owners, viewModelFactory {})
-                provider[ChatListModel::class.java] to
-                    provider[ConversationHistoryModel::class.java].output
-            }
+        val chats = models.chats
+        val output = models.history.output
         waitExists(hasText("Stream the reply"), 5_000)
         waitIdle("the visible conversation to subscribe to the run", 5_000) {
             output.target.value?.runId == HISTORY_RUN
@@ -751,7 +744,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
 
     @Test
     fun separatePreferenceRejectionsAreShownInOrder() {
-        val preferences = render(failPreferenceSave = { true })
+        val preferences = render(failPreferenceSave = { true }).preferences
         compose.openChatListSettings()
         selectAppearance("Dark")
         val appearanceFailure = text(str(SettingsR.string.settings_appearance_sync_failed))

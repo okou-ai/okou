@@ -1077,7 +1077,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         val cancelled = gate()
         var accepted: HistoryEvent? = null
         val composer =
-            object : TestChatComposerService() {
+            object : ChatComposerService by TestChatComposerService() {
                 override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
                     Unit
 

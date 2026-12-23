@@ -15,13 +15,11 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.promptEventWire
 import ai.okou.android.replyEventWire
 import ai.okou.android.rowEventTail
-import ai.okou.android.runStep
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
