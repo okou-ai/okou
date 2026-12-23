@@ -1,7 +1,3 @@
-import {
-  chatThreadUsageContract,
-  type ReasoningEffort,
-} from "@okouai/api-contracts/contracts/chat-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -24,24 +20,19 @@ async function openReplies(
   enabled: boolean,
   replies: {
     model?: string;
-    effort?: ReasoningEffort;
     fast?: boolean;
     step?: string;
     duration?: number;
   }[],
 ) {
   const threadId = crypto.randomUUID();
-  const efforts = new Map<string, ReasoningEffort>();
   accountModels(context, [claude, gpt], gpt);
   mockChatLifecycle(context, {
     threadId,
     selectedModel: gpt,
     chatEvents: replies.flatMap(
-      ({ model, effort, fast, step, duration = 2 }, index) => {
+      ({ model, fast, step, duration = 2 }, index) => {
         const runId = crypto.randomUUID();
-        if (effort) {
-          efforts.set(runId, effort);
-        }
         const seqId = 4 * index + 1;
         return [
           promptEvent({
@@ -80,15 +71,6 @@ async function openReplies(
       },
     ),
   });
-  context.mocks.api(chatThreadUsageContract.read, ({ body, respond }) => {
-    const id = body.chatEventIds?.[0];
-    const effort =
-      id && body.includeReasoningEffort ? efforts.get(id) : undefined;
-    return respond(200, {
-      runs: [],
-      ...(id && effort ? { reasoningEfforts: { [id]: effort } } : {}),
-    });
-  });
   await setupPage({
     context,
     path: `/chats/${threadId}`,
@@ -103,10 +85,7 @@ async function replyAvatar(text: string) {
 }
 
 test("Each reply shows its own model logo and still opens My Okou", async () => {
-  await openReplies(true, [
-    { model: claude, effort: "medium" },
-    { model: gpt, effort: "high", duration: 57 },
-  ]);
+  await openReplies(true, [{ model: claude }, { model: gpt, duration: 57 }]);
   const first = await replyAvatar("Answer 0");
   const second = await replyAvatar("Answer 1");
   const claudeLogo = await within(first).findByRole("img", {
@@ -118,10 +97,10 @@ test("Each reply shows its own model logo and still opens My Okou", async () => 
   expect(claudeLogo.querySelector("img")?.src).toContain("/anthropic-");
   expect(gptLogo.querySelector("img")?.src).toContain("/openai-");
   await expect(
-    screen.findByText("Sonnet 5 · Medium worked for 2 sec"),
+    screen.findByText("Sonnet 5 worked for 2 sec"),
   ).resolves.toBeVisible();
   await expect(
-    screen.findByText("5.6 Luna · High worked for 57 sec"),
+    screen.findByText("5.6 Luna worked for 57 sec"),
   ).resolves.toBeVisible();
   click(first);
   await expect(
@@ -130,7 +109,7 @@ test("Each reply shows its own model logo and still opens My Okou", async () => 
 });
 
 test("Replies retain the Okou portrait when model logos are disabled", async () => {
-  await openReplies(false, [{ model: claude, effort: "high" }]);
+  await openReplies(false, [{ model: claude }]);
   const avatar = await replyAvatar("Answer 0");
   expect(avatar.querySelector("img")?.src).toContain("/okou-avatar/");
   expect(screen.getByText("Worked for 2 sec")).toBeVisible();
@@ -154,18 +133,17 @@ test("Auto uses the built-in mark even when the composer now selects GPT", async
   expect(avatar.querySelector("img")?.src).toContain("/okou-logo-mark-");
 });
 
-test("The completed work label uses the run's Fast setting alongside its effort", async () => {
+test("The short model name and duration stay together when expanding work history", async () => {
   await openReplies(true, [
     {
       model: gpt,
-      effort: "xhigh",
       fast: true,
       step: "Checked the totals",
       duration: 57,
     },
   ]);
   await expect(
-    screen.findByText("5.6 Luna · xHigh · Fast worked for 57 sec"),
+    screen.findByText("5.6 Luna worked for 57 sec"),
   ).resolves.toBeVisible();
   const toggle = await findFastControl("button", "Expand work history");
   expect(toggle).toHaveTextContent("1 step");

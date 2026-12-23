@@ -1,8 +1,5 @@
 import { readDiagnostics$ } from "../services/run-diagnostics.service";
 import { chatThreadUsageContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import { command } from "ccstate";
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -12,7 +9,6 @@ import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { readChatThreadUsage$ } from "../services/chat-run-usage.service";
 
-const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
 const body$ = bodyResultOf(chatThreadUsageContract.read);
 const readUsage$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
@@ -27,13 +23,6 @@ const readUsage$ = command(async ({ get, set }, signal: AbortSignal) => {
   // `chatEventIds` while already-open Web pages and installed native clients
   // can send it. Remove after client-version floors exclude `runIds` callers.
   const chatEventIds = body.data.chatEventIds ?? body.data.runIds ?? [];
-  const includeReasoningEffort =
-    body.data.includeReasoningEffort === true &&
-    isFeatureEnabled(
-      FeatureSwitchKey.ChatReplyModelAvatar,
-      await get(features$),
-    );
-  signal.throwIfAborted();
   const result = await set(
     readChatThreadUsage$,
     {
@@ -41,7 +30,6 @@ const readUsage$ = command(async ({ get, set }, signal: AbortSignal) => {
       orgId: auth.orgId,
       userId: auth.userId,
       chatEventIds,
-      includeReasoningEffort,
     },
     signal,
   );

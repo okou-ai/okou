@@ -1,4 +1,3 @@
-import { formatChatEffort } from "./components/chat-effort-controls.tsx";
 import { useAttachmentLink } from "./attachment-link.ts";
 import { RunActivity } from "./run-activity.tsx";
 import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
@@ -25,7 +24,6 @@ import type { SharedThreadVisibilitySignals } from "../../signals/shared-thread-
 import {
   emptyChatRunEstimate$,
   emptyChatRunUsage$,
-  type ChatRunUsageSignals,
 } from "../../signals/chat-page/chat-run-usage.ts";
 import { ExternalSourceMessageAnnotation } from "./external-source-message-annotation.tsx";
 import { RemoteDeviceApprovalLinkDialog } from "./remote-device-approval-card.tsx";
@@ -2780,58 +2778,34 @@ function modelChangeLabel(
 }
 
 function ModelWorkedFor({
-  selection,
-  runUsage,
+  model,
   duration,
 }: {
-  selection: ChatRunModelSelection;
-  runUsage: ChatRunUsageSignals | undefined;
+  model: string;
   duration: string;
 }) {
   const { t } = useTranslation();
   const models = useLastResolved(userModels$);
-  const details = useLastResolved(runUsage?.usage$ ?? emptyChatRunUsage$);
-  const effort =
-    details?.runId === runUsage?.runId ? details?.reasoningEffort : undefined;
-  const tier =
-    selection.serviceTier === "priority"
-      ? t(($) => {
-          return $.settings.models.picker.fast;
-        })
-      : selection.serviceTier === "ultrafast"
-        ? t(($) => {
-            return $.settings.models.picker.ultrafast;
-          })
-        : undefined;
-  const model = [
-    userModelShortName(models, selection.selectedModel),
-    effort && formatChatEffort(effort),
-    tier,
-  ]
-    .filter(Boolean)
-    .join(" · ");
   return t(
     ($) => {
       return $.chat.run.modelWorkedFor;
     },
-    { model, duration },
+    { model: userModelShortName(models, model), duration },
   );
 }
 
 function RunWorkSectionRow({
-  selection,
-  runUsage,
+  model,
   startTime,
   endTime,
   stepCount,
   expanded,
   onToggle,
 }: RunWorkSectionControl & {
-  selection: ChatRunModelSelection | undefined;
-  runUsage: ChatRunUsageSignals | undefined;
+  model: string | undefined;
 }) {
   const collapsible = stepCount > 0;
-  const showModel = selection !== undefined && endTime !== undefined;
+  const showModel = model !== undefined && endTime !== undefined;
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const content = (
@@ -2865,14 +2839,8 @@ function RunWorkSectionRow({
                 { duration },
               );
             }
-            if (selection) {
-              return (
-                <ModelWorkedFor
-                  selection={selection}
-                  runUsage={runUsage}
-                  duration={duration}
-                />
-              );
+            if (showModel) {
+              return <ModelWorkedFor model={model} duration={duration} />;
             }
             return t(
               ($) => {
@@ -6823,7 +6791,7 @@ function RunWorkSectionContent({
         data-chat-run-work-history
         className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
       >
-        <RunWorkSectionRow {...section} selection={model} runUsage={runUsage} />
+        <RunWorkSectionRow {...section} model={model} />
         {showHistory ? (
           <div
             data-chat-run-work-history-list
@@ -6985,7 +6953,7 @@ function PagedAssistantGroup({
           <AssistantNameLine />
         ) : (
           <MyOkouAvatarButton
-            model={model?.selectedModel}
+            model={model}
             size={36}
             animated={animateAvatar}
             className="size-7 @[900px]:size-9"
@@ -7176,7 +7144,7 @@ function RunUsageChip({
   const runUsage = useGet(thread.visibleRunUsageSignals$).find((run) => {
     return run.runId === runId;
   });
-  const usage = useLastResolved(runUsage?.usage$ ?? emptyChatRunUsage$)?.usage;
+  const usage = useLastResolved(runUsage?.usage$ ?? emptyChatRunUsage$);
   if (usage === undefined) {
     return null;
   }
