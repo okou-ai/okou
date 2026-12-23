@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.106.2](https://github.com/okou-ai/okou/compare/api-v3.106.1...api-v3.106.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **core:** preserve bundle file modes on cloudflare workers ([#58767](https://github.com/okou-ai/okou/issues/58767)) ([4043a8e](https://github.com/okou-ai/okou/commit/4043a8e3ead0bf80bc22fd59054f799c97a6e7e5))
+* **mail:** align gmail mcp previews with existing draft card states ([#58787](https://github.com/okou-ai/okou/issues/58787)) ([4dab6be](https://github.com/okou-ai/okou/commit/4dab6befe76c659598dd96ad6986918d7780f7d7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1025.1
+    * @okouai/db bumped to 3.52.1
+    * @okouai/pi-agent-runtime bumped to 1.59.36
+
 ## [3.106.1](https://github.com/okou-ai/okou/compare/api-v3.106.0...api-v3.106.1) (2026-12-23)
 
 

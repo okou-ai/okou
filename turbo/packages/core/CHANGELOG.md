@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1025.1](https://github.com/okou-ai/okou/compare/core-v8.1025.0...core-v8.1025.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **core:** preserve bundle file modes on cloudflare workers ([#58767](https://github.com/okou-ai/okou/issues/58767)) ([4043a8e](https://github.com/okou-ai/okou/commit/4043a8e3ead0bf80bc22fd59054f799c97a6e7e5))
+
 ## [8.1025.0](https://github.com/okou-ai/okou/compare/core-v8.1024.0...core-v8.1025.0) (2026-12-22)
 
 
