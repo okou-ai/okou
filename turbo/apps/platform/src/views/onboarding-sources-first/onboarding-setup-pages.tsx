@@ -327,11 +327,19 @@ export function OnboardingExperiencePage() {
         currentStep={flow.currentStep}
         totalSteps={flow.totalSteps}
         showProgress={!flow.developer}
-        title={t(($) => {
-          return flow.developer
-            ? $.onboarding.sourcesFirst.experience.developerTitle
-            : $.onboarding.sourcesFirst.experience.title;
-        })}
+        title={
+          flow.developer ? (
+            <span className="block text-balance">
+              {t(($) => {
+                return $.onboarding.sourcesFirst.experience.developerTitle;
+              })}
+            </span>
+          ) : (
+            t(($) => {
+              return $.onboarding.sourcesFirst.experience.title;
+            })
+          )
+        }
         description={t(($) => {
           return flow.developer
             ? $.onboarding.sourcesFirst.experience.developerCopy
