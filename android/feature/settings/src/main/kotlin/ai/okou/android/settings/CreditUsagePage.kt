@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.EqualWidthTabs
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
@@ -22,7 +23,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -57,16 +56,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -78,12 +70,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
@@ -91,7 +80,6 @@ import kotlin.time.Instant
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
-private val CreditUsageTabLabelInset = 16.dp
 private val CreditUsageTailThreshold = 240.dp
 
 private data class CreditUsageDetailSelection(
@@ -261,22 +249,7 @@ private fun CreditUsageTabBar(
             },
         )
     }
-    val style = MaterialTheme.typography.labelLarge
-    val measurer = rememberTextMeasurer(cacheSize = tabs.size)
-    val widestLabel = labels.maxOf { label ->
-        measurer.measure(label, style, constraints = Constraints()).size.width
-    }
-    val tabFocus = remember { tabs.map { FocusRequester() } }
-    val stepRight = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
-
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val viewportWidth = constraints.maxWidth
-        val tabWidth =
-            with(LocalDensity.current) {
-                val labelWidth = widestLabel + 2 * CreditUsageTabLabelInset.roundToPx()
-                maxOf(viewportWidth / tabs.size, labelWidth).coerceAtMost(viewportWidth).toDp()
-            }
-        val tabScroll = remember(viewportWidth, tabWidth) { ScrollState(0) }
+    EqualWidthTabs(labels, onSelect = { onSelect(tabs[it]) }) { tabWidth, tabScroll, tabModifier ->
         PrimaryScrollableTabRow(
             selectedTabIndex = current.ordinal,
             scrollState = tabScroll,
@@ -295,26 +268,7 @@ private fun CreditUsageTabBar(
                 Tab(
                     selected = tab == current,
                     onClick = { onSelect(tab) },
-                    modifier =
-                        Modifier.widthIn(max = tabWidth)
-                            .focusRequester(tabFocus[index])
-                            .onPreviewKeyEvent { event ->
-                                val next =
-                                    when (event.key) {
-                                        Key.DirectionLeft ->
-                                            (index - stepRight + tabs.size) % tabs.size
-                                        Key.DirectionRight ->
-                                            (index + stepRight + tabs.size) % tabs.size
-                                        Key.MoveHome -> 0
-                                        Key.MoveEnd -> tabs.lastIndex
-                                        else -> return@onPreviewKeyEvent false
-                                    }
-                                if (event.type == KeyEventType.KeyDown) {
-                                    tabFocus[next].requestFocus()
-                                    onSelect(tabs[next])
-                                }
-                                true
-                            },
+                    modifier = tabModifier(index),
                     text = { Text(labels[index]) },
                     unselectedContentColor = colors.onSurfaceVariant,
                 )
