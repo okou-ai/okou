@@ -207,7 +207,7 @@ internal sealed interface WorkflowEdit {
         val original: String? = null,
         val readOnly: Boolean = false,
     ) : WorkflowEdit {
-        val byteCount = text.takeUnless { '\u0000' in it }?.utf8Size()
+        val byteCount = text.takeIf { it.isWorkflowText() }?.utf8Size()
 
         override val changed
             get() =

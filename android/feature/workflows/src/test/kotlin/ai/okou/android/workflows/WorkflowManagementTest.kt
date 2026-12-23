@@ -721,6 +721,37 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun incompleteUnicodeCannotChangeThePathOrTextOnSave() = workflowTest {
+        val sibling = WorkflowDetailFileContentsItem("?.txt", "keep")
+        service.detail =
+            service.detail.copy(
+                files = listOf(WorkflowDetailFilesItem(sibling.path, 4.0)),
+                fileContents = listOf(sibling),
+            )
+        openWorkflow()
+        model.edit(WorkflowEdit.File("💬.txt", "copy"))
+        val editing = ui.editing as WorkflowEditSession.File
+        val reads = service.detailReads
+        // Removing half the emoji would encode the new path as the sibling's name.
+        editing.path.edit { replace(1, 2, "") }
+        saveAndRun(editing.draft)
+        assertEquals(reads, service.detailReads)
+        editing.path.edit { replace(0, length, "💬.txt") }
+        editing.content.edit { replace(0, length, "\uDC00") }
+        saveAndRun(editing.draft)
+        assertEquals(reads, service.detailReads)
+        assertTrue(service.workflowUpdates.isEmpty())
+
+        editing.content.edit { replace(0, length, "😀") }
+        model.save(editing.draft)
+        model.state.first { !it.writing }
+        assertEquals(
+            mapOf(sibling.path to sibling.content, "💬.txt" to "😀"),
+            service.workflowUpdates.single().files?.associate { it.path to it.content },
+        )
+    }
+
+    @Test
     fun fileLimitsUseUtf8BytesAndCreditOnlyThePathBeingReplaced() {
         val files =
             listOf(

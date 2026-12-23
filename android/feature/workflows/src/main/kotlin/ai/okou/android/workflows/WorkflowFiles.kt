@@ -17,6 +17,16 @@ internal class WorkflowFileConflict : Exception()
 
 private fun String.isChildOf(parent: String) = startsWith(parent) && getOrNull(parent.length) == '/'
 
+// UTF-8 encoding replaces an unpaired surrogate with '?', which can alias another file.
+internal fun String.isWorkflowText(): Boolean {
+    var needsLowSurrogate = false
+    for (char in this) {
+        if (char == '\u0000' || char.isLowSurrogate() != needsLowSurrogate) return false
+        needsLowSurrogate = char.isHighSurrogate()
+    }
+    return !needsLowSurrogate
+}
+
 @StringRes
 internal fun workflowPathError(
     path: String,
@@ -29,7 +39,7 @@ internal fun workflowPathError(
             path.isChildOf("SKILL.md") ||
             ".." in path ||
             '\\' in path ||
-            '\u0000' in path
+            !path.isWorkflowText()
     )
         return R.string.workflow_invalid_path
     for (part in path.split('/')) {
@@ -82,7 +92,7 @@ internal fun WorkflowDetail.fileUpdate(
             .map { UpdateWorkflowRequestFilesItem(it.path, it.content) }
             .toMutableList()
     if (replacement != null) {
-        if (workflowPathError(path, this.files.orEmpty()) != null || '\u0000' in replacement)
+        if (workflowPathError(path, this.files.orEmpty()) != null || !replacement.isWorkflowText())
             throw WorkflowFileConflict()
         files.add(UpdateWorkflowRequestFilesItem(path, replacement))
     }
