@@ -1982,6 +1982,13 @@
       "title": "Read Gmail attachments?",
       "unavailable": "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total)."
     },
+    "gmailTrigger": {
+      "authorize": "Connect and create",
+      "create": "Create trigger",
+      "created": "Gmail trigger created",
+      "followup": "The Gmail trigger is set up. Check that it’s enabled and continue.",
+      "wrongMailbox": "Choose the Gmail account shown here and try again."
+    },
     "holidayTemplates": {
       "empty": "Holiday templates are coming soon. You can describe your website below to get started.",
       "title": "Holiday templates"
@@ -6639,8 +6646,11 @@
         "addMessageTitle": "Add Gmail automation",
         "allInboundMessages": "all inbound messages",
         "anyMessageRule": "When any Gmail message arrives",
+        "authorize": "Allow and continue",
         "conditionField": "Condition {{number}} field",
         "conditionOperator": "Condition {{number}} operator",
+        "confirmMailbox": "Enable for this inbox",
+        "connect": "I need access to Gmail to watch for matching messages. This account will stay connected to Okou.",
         "editLabel": "Edit label",
         "editMatch": "Edit match",
         "enterValue": "Enter a value",
@@ -6658,6 +6668,7 @@
         "labelNotFound": "Label not found in the connected Gmail account. Check the label name and connected account.",
         "labelPlaceholder": "Support",
         "labelSummary": "Label {{label}}",
+        "mailbox": "Which inbox should I watch?",
         "messageMatchesRule": "When Gmail message matches {{summary}}",
         "newMessageDescription": "Run this workflow from matching email.",
         "newMessageTitle": "Gmail new message",
@@ -6667,6 +6678,7 @@
           "doesNotContain": "Does not contain",
           "is": "Is"
         },
+        "reconnect": "Please reconnect this Gmail account so I can watch for matching messages.",
         "removeCondition": "Remove condition {{number}}",
         "saveLabel": "Save label",
         "saveMatch": "Save match",
@@ -6677,6 +6689,7 @@
           "doesNotContainAny": "{{field}} does not contain any of {{value}}",
           "threadId": "Thread ID is {{value}}"
         },
+        "unavailable": "I can’t access this inbox right now. Check your Gmail connection and try again.",
         "updateLabelAria": "Update Gmail label automation",
         "updateMessageAria": "Update Gmail new message automation"
       },

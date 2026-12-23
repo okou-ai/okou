@@ -201,14 +201,14 @@
     {"method":"POST","path":"/api/web/chats/:threadId/gmail-attachments/:sourceEventId","pathParams":473,"body":475},
     {"method":"GET","path":"/api/web/file-url","query":476},
     {"method":"GET","path":"/api/web/chats/:threadId/gmail-attachments/:sourceEventId","pathParams":473},
-    {"method":"POST","path":"/api/workflow-automations/:id/enable","pathParams":241},
+    {"method":"POST","path":"/api/workflow-automations/:id/enable","pathParams":241,"query":477},
     {"method":"GET","path":"/api/workflow-automations/:id","pathParams":241},
     {"method":"GET","path":"/api/workflows/for-composer","query":17},
-    {"method":"POST","path":"/api/workflows/recent/import","body":478},
-    {"method":"GET","path":"/api/workflows","query":480},
+    {"method":"POST","path":"/api/workflows/recent/import","body":479},
+    {"method":"GET","path":"/api/workflows","query":481},
     {"method":"GET","path":"/api/workflows/recent"},
-    {"method":"POST","path":"/api/workflows/recent/use","body":478},
-    {"method":"GET","path":"/api/workflows/:workflowId","pathParams":481}
+    {"method":"POST","path":"/api/workflows/recent/use","body":479},
+    {"method":"GET","path":"/api/workflows/:workflowId","pathParams":482}
   ],
   "rules": [
     {"exclusiveMinimum":0,"maximum":200,"types":["integer"]},
@@ -688,10 +688,11 @@
     {"literals":["allow_once"],"types":["string"]},
     {"additionalProperties":31,"properties":{"decision":474,"sourceUrl":8,"authorizedConnectionId":4},"required":["decision","sourceUrl"],"types":["object"]},
     {"properties":{"file_id":22},"required":["file_id"],"types":["object"]},
+    {"properties":{"gmailSourceId":4,"gmailConnectionId":4},"types":["object"]},
     {"items":4,"types":["array"]},
-    {"properties":{"workflowIds":477},"required":["workflowIds"],"types":["object"]},
+    {"properties":{"workflowIds":478},"required":["workflowIds"],"types":["object"]},
     {"literals":["workspace"],"types":["string"]},
-    {"properties":{"scope":479},"types":["object"]},
+    {"properties":{"scope":480},"types":["object"]},
     {"properties":{"workflowId":4},"required":["workflowId"],"types":["object"]}
   ]
 }

@@ -2000,6 +2000,13 @@
       "title": "Lire les pièces jointes Gmail ?",
       "unavailable": "Téléchargement impossible. Vérifiez le compte Gmail, l’expéditeur, les noms et la taille des fichiers (25 Mo au total)."
     },
+    "gmailTrigger": {
+      "authorize": "Connecter et créer",
+      "create": "Créer le déclencheur",
+      "created": "Déclencheur Gmail créé",
+      "followup": "Le déclencheur Gmail a été créé. Vérifie qu’il est actif et continue.",
+      "wrongMailbox": "Sélectionnez le compte Gmail indiqué et réessayez."
+    },
     "holidayTemplates": {
       "empty": "Les modèles de fêtes arrivent bientôt. Décrivez votre site ci-dessous pour commencer.",
       "title": "Modèles de fêtes"
@@ -6703,8 +6710,11 @@
         "addMessageTitle": "Ajouter l'automatisation Gmail",
         "allInboundMessages": "tous les messages entrants",
         "anyMessageRule": "Lorsque n'importe quel message Gmail arrive",
+        "authorize": "Autoriser et continuer",
         "conditionField": "Champ de condition {{number}}",
         "conditionOperator": "Opérateur de condition {{number}}",
+        "confirmMailbox": "Activer pour cette boîte",
+        "connect": "J’ai besoin d’accéder à Gmail pour repérer les messages correspondants. Ce compte restera connecté à Okou.",
         "editLabel": "Modifier l'étiquette",
         "editMatch": "Modifier la correspondance",
         "enterValue": "Entrer une valeur",
@@ -6722,6 +6732,7 @@
         "labelNotFound": "Libellé introuvable dans le compte Gmail connecté. Vérifiez le nom du libellé et le compte connecté.",
         "labelPlaceholder": "Support",
         "labelSummary": "Étiquette {{label}}",
+        "mailbox": "Quelle boîte de réception dois-je surveiller ?",
         "messageMatchesRule": "Lorsque le message Gmail correspond à {{summary}}",
         "newMessageDescription": "Exécuter ce workflow à partir de l'e-mail correspondant.",
         "newMessageTitle": "Nouveau message Gmail",
@@ -6731,6 +6742,7 @@
           "doesNotContain": "Ne contient pas",
           "is": "Est"
         },
+        "reconnect": "Reconnectez ce compte Gmail pour que je puisse repérer les messages correspondants.",
         "removeCondition": "Supprimer la condition {{number}}",
         "saveLabel": "Enregistrer l'étiquette",
         "saveMatch": "Enregistrer la correspondance",
@@ -6741,6 +6753,7 @@
           "doesNotContainAny": "{{field}} ne contient aucun des {{value}}",
           "threadId": "L'ID du fil est {{value}}"
         },
+        "unavailable": "Je ne peux pas accéder à cette boîte pour le moment. Vérifiez la connexion à Gmail et réessayez.",
         "updateLabelAria": "Mettre à jour l'automatisation des étiquettes Gmail",
         "updateMessageAria": "Mettre à jour l'automatisation des nouveaux messages Gmail"
       },
