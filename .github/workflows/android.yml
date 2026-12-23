@@ -479,10 +479,11 @@ jobs:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
           OKOU_AVD_ROOT: ${{ runner.temp }}/okou-release
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
-          # Match the hosted publishing build's 4 CI workers; checkReleaseBuilds = false removes
-          # parallel lintVital contention with multi-threaded R8.
-          GRADLE_OPTS: >-
-            ${{ env.GRADLE_OPTS }}
+          # R8 runs in the Gradle daemon. Use Parallel GC only for the two optimized CI builds.
+          GRADLE_OPTS: &r8-gradle-opts >-
+            -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:+UseParallelGC'
+            -Dorg.gradle.parallel=true
+            -Dorg.gradle.workers.max=4
             -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false
         run: exec bash android/scripts/test-release.sh --install-emulator
       - name: Verify the Release artifact pair exists
@@ -539,9 +540,7 @@ jobs:
       - name: Verify the unsigned Play bundle
         env:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
-          GRADLE_OPTS: >-
-            ${{ env.GRADLE_OPTS }}
-            -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false
+          GRADLE_OPTS: *r8-gradle-opts
         run: bash .github/scripts/artifacts/build-okou-android-aab.sh
       - *report-r2-gradle-cache
 

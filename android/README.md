@@ -448,7 +448,9 @@ explicitly, sets a 6 GiB workflow heap with `-Dorg.gradle.parallel=true` and
 (`:app` sets `lint.checkReleaseBuilds = false` so `assembleRelease` skips redundant fatal-only
 release lint and R8 runs without lint contention, while `check.sh --ci-lint` enforces full Debug
 lint with `warningsAsErrors = true` across every Android module), and also verifies generated
-palettes using the pinned Node and pnpm toolchain. CI runs `check.sh --ci-build` and
+palettes using the pinned Node and pnpm toolchain. Only the `release-smoke` and `play-bundle`
+validation steps enable Parallel GC in the Gradle JVM that runs R8. Publishing, manual builds
+and local builds keep their default collector. CI runs `check.sh --ci-build` and
 `check.sh --ci-lint` on separate runners, each with its own four workers and heap, so Debug lint
 analysis runs alongside module tests. The default local `check.sh` still runs the full suite in
 one Gradle invocation.
