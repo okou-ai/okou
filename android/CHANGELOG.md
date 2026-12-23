@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.199.1](https://github.com/okou-ai/okou/compare/android-v0.199.0...android-v0.199.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **android:** disable language splits for the google play bundle ([#58792](https://github.com/okou-ai/okou/issues/58792)) ([be24951](https://github.com/okou-ai/okou/commit/be249518117c67c8d97c6ba53184a0dc5118b2e1))
+
 ## [0.199.0](https://github.com/okou-ai/okou/compare/android-v0.198.1...android-v0.199.0) (2026-12-23)
 
 

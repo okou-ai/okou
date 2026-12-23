@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.126.1](https://github.com/okou-ai/okou/compare/ios-v0.126.0...ios-v0.126.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ios:** dismiss the browser input sheet after a successful fill ([#58777](https://github.com/okou-ai/okou/issues/58777)) ([0206ad1](https://github.com/okou-ai/okou/commit/0206ad1b548526a2ba3cd15702fadae09fdc0fe2))
+
 ## [0.126.0](https://github.com/okou-ai/okou/compare/ios-v0.125.1...ios-v0.126.0) (2026-12-22)
 
 
