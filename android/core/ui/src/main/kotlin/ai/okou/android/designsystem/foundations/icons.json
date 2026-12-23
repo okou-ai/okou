@@ -110,7 +110,6 @@
     "feature/artifacts": {
       "okou_ic_keyboard_arrow_down": "chevron-down",
       "okou_ic_keyboard_arrow_up": "chevron-up",
-      "okou_ic_lock": "lock",
       "okou_ic_star": "star",
       "okou_ic_table_chart": "table",
       "okou_ic_unfold_less": "chevrons-down-up",
@@ -120,8 +119,7 @@
     "feature/remote-devices": {
       "okou_ic_cloud": "cloud",
       "okou_ic_desktop_windows": "monitor",
-      "okou_ic_keyboard": "keyboard",
-      "okou_ic_terminal": "terminal"
+      "okou_ic_keyboard": "keyboard"
     },
     "feature/settings": {
       "okou_ic_add_photo_alternate": "image-plus",

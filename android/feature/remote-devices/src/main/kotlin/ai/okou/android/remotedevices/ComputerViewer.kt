@@ -6,6 +6,7 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.SettingsModal
 import ai.okou.android.WorkspaceDetailTopBar
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
 import ai.okou.android.designsystem.components.selectionandinput.OkouSegment
 import ai.okou.android.designsystem.components.selectionandinput.OkouSegmentControl
@@ -80,7 +81,7 @@ private val ComputerMode.icon: Int
     @DrawableRes
     get() =
         if (this == ComputerMode.Desktop) R.drawable.okou_ic_desktop_windows
-        else R.drawable.okou_ic_terminal
+        else UiR.drawable.okou_ic_terminal
 
 /**
  * The remote session a page has open. It belongs to the page and not to the computer's card, so a
