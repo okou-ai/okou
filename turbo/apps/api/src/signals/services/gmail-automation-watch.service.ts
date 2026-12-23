@@ -1,9 +1,22 @@
+import { pinGmailAutomations$ } from "./gmail-automation-account.service";
 import { connectors } from "@okouai/db/runtime/connector";
 import { gmailWatchStates } from "@okouai/db/schema/gmail-event";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
-import { workflowAutomationConnectorSelectionSql } from "./workflow-automation-account.service";
-import { and, asc, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
+import {
+  workflowAutomationConnectorSelectionSql,
+  workflowAutomationBoundConnectorEligibleSql,
+} from "./workflow-automation-account.service";
+import {
+  and,
+  asc,
+  eq,
+  getTableColumns,
+  inArray,
+  not,
+  ne,
+  sql,
+} from "drizzle-orm";
 import { array, object, string, uuid } from "zod";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -459,6 +472,24 @@ export const repairGmailAutomationProjections$ = command(
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
+    if (await set(pinGmailAutomations$, args, signal)) {
+      // Pause a detached or denied mailbox. Signing into another account must
+      // never reactivate the listener or move its filters to that account.
+      await db
+        .update(workflowAutomations)
+        .set({ enabled: false, updatedAt: nowDate() })
+        .where(
+          and(
+            eq(workflowAutomations.orgId, args.orgId),
+            eq(workflowAutomations.ownerUserId, args.userId),
+            eq(workflowAutomations.enabled, true),
+            inArray(workflowAutomations.eventType, [...GMAIL_EVENT_TYPES]),
+            not(workflowAutomationBoundConnectorEligibleSql("gmail")),
+          ),
+        );
+      signal.throwIfAborted();
+      return;
+    }
     // One conditional UPDATE computes each target from the current
     // selection and default-account rows; no rows are locked up front. An
     // account change committed after this statement's snapshot is picked

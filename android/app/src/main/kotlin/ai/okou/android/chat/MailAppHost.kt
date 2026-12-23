@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.R
 import ai.okou.android.artifacts.LocalFilePreviewItem
 import ai.okou.android.artifacts.LocalFileState
@@ -9,8 +10,11 @@ import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -21,6 +25,110 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 internal data class ConnectorMailProviderMark(val icon: ConnectorBrandIcon) : MailProviderMark
+
+@Composable
+internal fun rememberConversationLinkHost(
+    threadId: String,
+    historyAvailable: Boolean,
+    overlayDismissEpoch: Int,
+): ConversationLinkHost {
+    val cards = LocalConversationActionCards.current
+    val mail = cards?.mailDrafts.takeIf { historyAvailable }
+    return remember(threadId, cards, mail, overlayDismissEpoch) {
+        ConversationLinkHost(threadId, cards, mail)
+    }
+}
+
+internal class ConversationLinkHost(
+    private val threadId: String,
+    private val cards: ConversationActionCards?,
+    private val mail: MailDraftModel?,
+) {
+    val hasNativeLinks: Boolean
+        get() = mail != null
+
+    var restoreKey by mutableStateOf<String?>(null)
+        private set
+
+    fun restored() {
+        restoreKey = null
+    }
+
+    private fun nativeMail(link: ConversationLink): MailReviewLink? {
+        val url = (link as? ConversationLink.Web)?.url ?: return null
+        // Recheck the current model when tapped, even before the next composition.
+        return mail?.reviewLink(url.toString(), BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)
+    }
+
+    fun actions(
+        onLink: ((ConversationLink, ConversationLinkSource) -> Unit)?,
+        readingAnchor: () -> ConversationAnchor?,
+        restoreKey: String?,
+        restored: () -> Unit,
+        canOpenTrigger: (ConversationLink) -> Boolean,
+    ) =
+        ConversationLinkActions(
+            open = { link, key ->
+                val source = ConversationLinkSource(key, readingAnchor())
+                val review = nativeMail(link)
+                if (review != null && cards != null) {
+                    cards.showMailReview(
+                        ConversationCardOverlay.MailReview(review, link, source, threadId),
+                    )
+                } else onLink?.invoke(link, source)
+            },
+            restoreKey = restoreKey,
+            restored = restored,
+            canOpenTrigger = canOpenTrigger,
+            isNativeMail = { nativeMail(it) != null },
+            canOpenNonMail = onLink != null,
+        )
+
+    @Composable
+    fun Overlay(
+        missing: Boolean,
+        onLink: ((ConversationLink, ConversationLinkSource) -> Unit)?,
+        onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)?,
+    ) {
+        if (cards == null) return
+        val state by cards.overlayState.collectAsStateWithLifecycle()
+        val active = state.activeMailReview?.takeIf { it.threadId == threadId } ?: return
+        if (missing) {
+            LaunchedEffect(cards, active) { cards.closeMailReview(active) }
+            return
+        }
+        if (mail == null) return
+        val link = active.link
+        val source = active.source
+        val dismiss: () -> Unit = {
+            cards.closeMailReview(active, returnFocus = true)
+            source?.key?.let { restoreKey = it }
+        }
+        MailReviewPanel(
+            model = mail,
+            review = active.review,
+            attachmentHost = AppMailAttachmentHost,
+            onUnavailable = {
+                if (onLink == null || link == null || source == null) dismiss()
+                else {
+                    cards.closeMailReview(active)
+                    onLink(link, source)
+                }
+            },
+            selectionModifier =
+                mailSelectionQuoteModifier(
+                    onQuoteSelection?.let { quote ->
+                        { selection ->
+                            quote(selection).also { accepted ->
+                                if (accepted) cards.closeMailReview(active)
+                            }
+                        }
+                    },
+                ),
+            dismiss = dismiss,
+        )
+    }
+}
 
 internal class ConversationMailReconnectHost(
     internal val overlayAuthorization: ConversationConnectorAuthorization,

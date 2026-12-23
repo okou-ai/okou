@@ -69,6 +69,7 @@ export const linkTelegramAccount$ = command(
         owner.client.link({ headers: {}, body, fetchOptions: { signal } }),
         [200],
         signal,
+        { expectedErrors: { 409: ["CONFLICT"] } },
       ),
       unsubscribe,
     );
