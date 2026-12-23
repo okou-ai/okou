@@ -16,7 +16,6 @@ import http_network_log
 import mitm_addon
 import request_classification
 import request_streaming
-import stream_capture
 from body_limits import STREAM_BUFFER_LIMIT
 from tests.flow_helpers import header_map, response_stream
 from tests.jsonl_log_helpers import (
@@ -565,8 +564,7 @@ def test_response_size_tracks_streamed_bytes(tmp_path, real_flow, mitm_ctx):
     assert entry["response_size"] == 100
 
 
-def test_response_size_tracks_large_stream_without_body_buffer(tmp_path, real_flow, mitm_ctx):
-    """A large ordinary response keeps exact size without retaining a prefix."""
+def test_response_size_tracks_large_stream(tmp_path, real_flow, mitm_ctx):
     flow = real_flow(with_response=False, host="api.example.com")
     log_path = str(tmp_path / "network.jsonl")
     body = b"x" * (STREAM_BUFFER_LIMIT + 4096)
@@ -589,7 +587,6 @@ def test_response_size_tracks_large_stream_without_body_buffer(tmp_path, real_fl
     mitm_addon.responseheaders(flow)
     for chunk in (body[:123], body[123:]):
         assert response_stream(flow)(chunk) == chunk
-    assert stream_capture.captured_response_stream_body(flow) is None
 
     with mitm_ctx():
         mitm_addon.response(flow)
@@ -1026,7 +1023,6 @@ def test_response_size_tracks_large_unbounded_stream_without_length(tmp_path, re
     mitm_addon.responseheaders(flow)
     response_stream(flow)(body[:123])
     response_stream(flow)(body[123:])
-    assert stream_capture.captured_response_stream_body(flow) is None
 
     with mitm_ctx():
         mitm_addon.response(flow)

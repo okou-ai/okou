@@ -9,7 +9,6 @@ import body_decoding
 import content_encoding
 import flow_metadata_keys as metadata_keys
 import mitm_addon
-import stream_capture
 from tests.body_decode_helpers import compress_one_shot_body
 from tests.content_encoding_cases import TrackedEncodingValue
 from tests.flow_helpers import header_map, response_stream
@@ -61,7 +60,6 @@ class TestResponseEncodingInspectionRisk:
             "content_type",
             "decode_skip_reason",
             "rejected",
-            "buffered_fallback",
         ),
         [
             pytest.param(
@@ -69,7 +67,6 @@ class TestResponseEncodingInspectionRisk:
                 "application/json",
                 "zstd streaming output cannot be hard-bounded",
                 False,
-                True,
                 id="model-json-zstd",
             ),
             pytest.param(
@@ -77,7 +74,6 @@ class TestResponseEncodingInspectionRisk:
                 "application/json",
                 "unsupported content encoding",
                 True,
-                False,
                 id="model-json-unknown",
             ),
         ],
@@ -91,7 +87,6 @@ class TestResponseEncodingInspectionRisk:
         content_type: str,
         decode_skip_reason: str,
         rejected: bool,
-        buffered_fallback: bool,
     ) -> None:
         flow = self._model_flow(
             real_flow,
@@ -122,7 +117,6 @@ class TestResponseEncodingInspectionRisk:
         assert response_stream(flow)(upstream_chunk) == (b"" if rejected else upstream_chunk)
         assert flow.response is not None
         assert flow.response.status_code == (502 if rejected else 200)
-        assert (stream_capture.captured_response_stream_body(flow) is not None) is buffered_fallback
 
     def test_unknown_encoding_value_is_not_persisted(self, real_flow, tmp_path, mitm_ctx) -> None:
         flow = self._model_flow(
@@ -141,7 +135,6 @@ class TestResponseEncodingInspectionRisk:
         assert flow.response is not None
         assert flow.response.status_code == 502
         assert response_stream(flow)(b"unknown-encoding-body") == b""
-        assert stream_capture.captured_response_stream_body(flow) is None
 
     @pytest.mark.parametrize("content_encoding", ["gzip", "br"])
     def test_stream_safe_model_response_keeps_parser_without_risk(
@@ -230,7 +223,6 @@ class TestResponseEncodingInspectionRisk:
         assert flow.response is not None
         assert flow.response.status_code == 502
         assert response_stream(flow)(b"uninspectable-model-response") == b""
-        assert stream_capture.captured_response_stream_body(flow) is None
 
     @pytest.mark.parametrize(
         ("request_method", "response_status"),
@@ -260,12 +252,11 @@ class TestResponseEncodingInspectionRisk:
             mitm_addon.responseheaders(flow)
 
         assert not jsonl_exists_after_flush(tmp_path / "proxy.jsonl")
-        assert stream_capture.captured_response_stream_body(flow) is None
 
     @pytest.mark.parametrize("consumer", ["model", "connector"])
-    @pytest.mark.parametrize(("encoding", "buffered"), [("gzip", False), ("zstd", True)])
+    @pytest.mark.parametrize("encoding", ["gzip", "zstd"])
     def test_json_inspection_reads_encoding_once(
-        self, real_flow, tmp_path, mitm_ctx, consumer: str, encoding: str, *, buffered: bool
+        self, real_flow, tmp_path, mitm_ctx, consumer: str, encoding: str
     ) -> None:
         flow = (
             self._model_flow(real_flow, tmp_path, content_encoding=encoding)
@@ -285,7 +276,6 @@ class TestResponseEncodingInspectionRisk:
         assert value.inspections == ["decode"]
         assert not jsonl_exists_after_flush(tmp_path / "proxy.jsonl")
         assert flow.response.status_code == 200
-        assert (stream_capture.captured_response_stream_body(flow) is not None) is buffered
         wire_body = compress_one_shot_body(encoding, b"{}")
         assert response_stream(flow)(wire_body) == wire_body
 
@@ -293,7 +283,7 @@ class TestResponseEncodingInspectionRisk:
         "negotiation_outcome",
         ["preserved_client_constraints", "preserved_work_budget"],
     )
-    def test_unknown_connector_encoding_does_not_retain_unusable_fallback(
+    def test_rejects_unsupported_connector_encoding(
         self, real_flow, tmp_path, mitm_ctx, negotiation_outcome: str
     ) -> None:
         flow = make_x_pipeline_flow(
@@ -315,7 +305,6 @@ class TestResponseEncodingInspectionRisk:
         assert flow.response is not None
         assert flow.response.status_code == 502
         assert response_stream(flow)(b"unknown-connector-encoding") == b""
-        assert stream_capture.captured_response_stream_body(flow) is None
 
     def test_billable_connector_stream_rejects_non_streamable_encoding(
         self,
@@ -343,7 +332,6 @@ class TestResponseEncodingInspectionRisk:
         assert flow.response is not None
         assert flow.response.status_code == 502
         assert response_stream(flow)(b"compressed-ndjson") == b""
-        assert stream_capture.captured_response_stream_body(flow) is None
 
     @pytest.mark.parametrize(
         ("firewall_name", "firewall_billable", "response_status"),
@@ -376,4 +364,3 @@ class TestResponseEncodingInspectionRisk:
         assert encoding.inspections == []
         assert not jsonl_exists_after_flush(tmp_path / "proxy.jsonl")
         assert flow.response.status_code == response_status
-        assert stream_capture.captured_response_stream_body(flow) is None

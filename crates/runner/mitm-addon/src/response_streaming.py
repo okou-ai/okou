@@ -3,19 +3,19 @@
 Lifecycle:
 - On the general streaming path, ``mitm_addon.responseheaders()`` calls
   ``configure_response_stream()``. The pass-through callback counts bytes
-  and feeds optional buffering and inspection. If inspection rejects the
-  response during setup, the addon returns an empty 502 and discards the
-  upstream body without counting it.
+  and feeds usage observers. If inspection rejects the response during
+  setup, the addon returns an empty 502 and discards the upstream body
+  without counting it.
 - ``mitm_addon.response()`` finalizes HTTP model and connector usage before
   reporting it.
 - ``mitm_addon.error()`` may finalize partial SSE or opted-in connector usage
   before terminal cleanup.
 - hook cleanup paths call ``release_response_stream_state()`` to remove parser
-  callbacks, byte accounting, and optional buffer metadata from
-  ``flow.metadata``.
+  callbacks and byte accounting from ``flow.metadata``.
 """
 
 from collections.abc import Callable, Generator
+from dataclasses import dataclass
 from typing import NamedTuple
 
 from mitmproxy import http
@@ -25,16 +25,15 @@ import content_encoding
 import flow_metadata
 import flow_metadata_keys as metadata_keys
 import http_response_classification
+import http_stream
 import model_usage_request
 import model_websocket_usage
 import openrouter_routing_log
 import response_inspection
 import run_usage
-import stream_capture
 import subscription_usage_webhook
 import usage
 import websocket_handshake
-from body_limits import STREAM_BUFFER_LIMIT
 from logging_utils import log_proxy_entry
 from usage.parse_error_diagnostics import ParseErrorWarningBudget
 from usage.providers.connectors.response_parser import ConnectorResponseParser
@@ -47,8 +46,6 @@ _HTTP_STATUS_BAD_GATEWAY = 502
 _MODEL_JSON_USAGE_FINISH = "model_json_usage_finish"
 _MODEL_SSE_USAGE_FINISH = "model_sse_usage_finish"
 _CONNECTOR_RESPONSE_FINALIZER = "_connector_response_finalizer"
-_RESPONSE_STREAM_CALLBACK = "_response_stream_callback"
-_RESPONSE_INSPECTION = "_response_inspection"
 
 _MODEL_SSE_LOG_PROTOCOLS: dict[usage.ModelUsageProtocol, str] = {
     "anthropic_messages": "anthropic_messages_sse",
@@ -57,14 +54,27 @@ _MODEL_SSE_LOG_PROTOCOLS: dict[usage.ModelUsageProtocol, str] = {
     "openai_responses": "openai_responses_sse",
 }
 
-_ResponseChunkParser = Callable[[bytes], None]
 _SseUsageParseErrorLogger = Callable[[str, str], None]
 
 
 class _ResponseStreamSetup(NamedTuple):
-    parser: _ResponseChunkParser | None
-    needs_buffered_fallback: bool
+    inspection: response_inspection.CooperativeResponseInspection | None = None
     rejection_reason: str | None = None
+
+
+@dataclass(slots=True, eq=False, repr=False)
+class _ResponseStream:
+    inspection: response_inspection.CooperativeResponseInspection | None
+    observe_subscription: Callable[[bytes], None] | None
+    total_bytes: int = 0
+
+    def __call__(self, chunk: bytes) -> bytes:
+        self.total_bytes += len(chunk)
+        if self.inspection is not None:
+            self.inspection.feed(chunk)
+        if self.observe_subscription is not None:
+            self.observe_subscription(chunk)
+        return chunk
 
 
 def _log_response_inspection_interruption(
@@ -132,9 +142,9 @@ class _ConnectorResponseFinalizer:
         self._report_on_interruption = False
         return opted_in
 
-    def fail_decode(self, error: str) -> None:
+    def fail_decode(self, error: str, *, truncated: bool = False) -> None:
         self._inspection_failed = True
-        self._parser.finish_decode_error(error)
+        self._parser.finish_decode_error(error, truncated)
 
     def interrupt(self, error: str) -> None:
         self.fail_decode(error)
@@ -223,37 +233,11 @@ def _log_response_encoding_fail_closed(
     )
 
 
-def _configure_buffered_connector_inspection(flow: http.HTTPFlow) -> None:
-    """Defer bounded capture inspection to the normal response hook's owner."""
-    parser = usage.create_connector_response_parser(flow, buffered_response=True)
-    if parser is None:
-        raise RuntimeError("buffered connector inspection requires a parser")
-    finalizer = _ConnectorResponseFinalizer(flow, parser, report_on_interruption=False)
-
-    def inspect_body(_chunk: bytes) -> Generator[None]:
-        captured = stream_capture.captured_response_stream_body(flow)
-        if captured is None or flow.response is None:
-            raise RuntimeError("buffered connector inspection requires a response capture")
-        body, error = body_decoding.decode_captured_json_usage_body(captured, flow.response.headers)
-        if error is not None:
-            finalizer.fail_decode(error)
-            return
-        yield from parser.feed_steps(body)
-
-    inspection = response_inspection.BufferedResponseInspection(
-        inspect_body, finalizer.interrupt, allow_interrupted_start=False
-    )
-    flow.metadata[_RESPONSE_INSPECTION] = inspection
-    flow.metadata[_CONNECTOR_RESPONSE_FINALIZER] = finalizer
-
-
 def _uninspectable_model_response_setup(
     flow: http.HTTPFlow, encoding: str | None, *, reject_uninspectable: bool
 ) -> _ResponseStreamSetup:
     run_usage.mark(flow, "parse_error")
     return _ResponseStreamSetup(
-        None,
-        False,
         rejection_reason=(
             body_decoding.stream_decode_skip_reason(encoding) if reject_uninspectable else None
         ),
@@ -355,7 +339,6 @@ def _configure_model_sse_inspection(
         else parser_fn.feed_steps,
         fail_sse_inspection,
     )
-    flow.metadata[_RESPONSE_INSPECTION] = sse_inspection
 
     def finish_sse_response() -> None:
         nonlocal finished
@@ -387,7 +370,7 @@ def _configure_model_sse_inspection(
 
     flow.metadata[metadata_keys.MODEL_PROVIDER_USAGE] = usage_dict
     flow.metadata[_MODEL_SSE_USAGE_FINISH] = finish_sse_response
-    return _ResponseStreamSetup(sse_inspection.feed, False)
+    return _ResponseStreamSetup(sse_inspection)
 
 
 def _configure_model_json_inspection(
@@ -447,27 +430,25 @@ def _configure_model_json_inspection(
         )
     else:
 
-        def inspect_buffered_body(_chunk: bytes) -> Generator[None]:
+        def on_overflow() -> None:
+            nonlocal decode_error
+            decode_error = body_decoding.INCOMPLETE_COMPRESSED_BODY
+
+        def inspect_buffered_body(wire: bytes) -> Generator[None]:
             nonlocal decode_error, finished
-            stream_body = stream_capture.captured_response_stream_body(flow)
-            if stream_body is None:
-                raise RuntimeError(
-                    "buffered model JSON inspection requires a response stream buffer"
-                )
-            decoded_body, decode_error = body_decoding.decode_captured_json_usage_body(
-                stream_body, response.headers
-            )
+            if not wire:
+                finished = True
+                return
+            body, decode_error = body_decoding.decompress_json_usage_body(wire, response.headers)
             if decode_error is None:
-                if stream_body.buffer:
-                    yield from feed_steps(decoded_body)
-                else:
-                    finished = True
+                yield from feed_steps(body)
 
         json_inspection = response_inspection.BufferedResponseInspection(
-            inspect_buffered_body, fail_json_inspection, allow_interrupted_start=True
+            inspect_buffered_body,
+            fail_json_inspection,
+            on_overflow=on_overflow,
+            allow_interrupted_start=True,
         )
-
-    flow.metadata[_RESPONSE_INSPECTION] = json_inspection
 
     def finish_json_response() -> None:
         nonlocal decode_error, finished, inspection
@@ -492,10 +473,7 @@ def _configure_model_json_inspection(
         return inspection.usage, inspection.usage_error
 
     flow.metadata[_MODEL_JSON_USAGE_FINISH] = finish_json_usage
-    return _ResponseStreamSetup(
-        json_inspection.feed if decode_session is not None else None,
-        needs_buffered_fallback=decode_session is None,
-    )
+    return _ResponseStreamSetup(json_inspection)
 
 
 def _configure_connector_response_inspection(
@@ -509,26 +487,40 @@ def _configure_connector_response_inspection(
         or not _HTTP_STATUS_OK_MIN <= response.status_code < _HTTP_STATUS_REDIRECT_MIN
         or not usage.has_connector_response_parser(flow_metadata.firewall_name(flow.metadata))
     ):
-        return _ResponseStreamSetup(None, False)
+        return _ResponseStreamSetup()
 
     encoding = content_encoding.read_folded(response.headers)
     skip_reason = body_decoding.stream_decode_skip_reason(encoding)
-    if skip_reason is not None:
-        needs_buffered_fallback = (
-            http_response_classification.can_have_body(flow, response)
-            and body_decoding.can_decode_json_usage_body(encoding)
-            and usage.needs_connector_response_buffer_fallback(flow)
-        )
-        if needs_buffered_fallback:
-            _configure_buffered_connector_inspection(flow)
-        return _ResponseStreamSetup(
-            None,
-            needs_buffered_fallback,
-            rejection_reason=None if needs_buffered_fallback else skip_reason,
-        )
-    parser = usage.create_connector_response_parser(flow, buffered_response=False)
+    if skip_reason is not None and not (
+        body_decoding.can_decode_json_usage_body(encoding)
+        and usage.needs_connector_response_buffer_fallback(flow)
+    ):
+        return _ResponseStreamSetup(rejection_reason=skip_reason)
+
+    parser = usage.create_connector_response_parser(flow)
     if parser is None:
-        return _ResponseStreamSetup(None, False)
+        return _ResponseStreamSetup(rejection_reason=skip_reason)
+
+    if skip_reason is not None:
+        finalizer = _ConnectorResponseFinalizer(flow, parser, report_on_interruption=False)
+
+        def inspect_body(wire: bytes) -> Generator[None]:
+            body, error = body_decoding.decompress_json_usage_body(wire, response.headers)
+            if error is not None:
+                finalizer.fail_decode(error)
+                return
+            yield from parser.feed_steps(body)
+
+        inspection = response_inspection.BufferedResponseInspection(
+            inspect_body,
+            finalizer.interrupt,
+            on_overflow=lambda: finalizer.fail_decode(
+                body_decoding.INCOMPLETE_COMPRESSED_BODY, truncated=True
+            ),
+            allow_interrupted_start=False,
+        )
+        flow.metadata[_CONNECTOR_RESPONSE_FINALIZER] = finalizer
+        return _ResponseStreamSetup(inspection)
 
     decode_session = body_decoding.create_stream_decode_session(
         encoding,
@@ -548,22 +540,16 @@ def _configure_connector_response_inspection(
         parser.feed_steps,
         finalizer.interrupt,
     )
-    flow.metadata[_RESPONSE_INSPECTION] = inspection
     flow.metadata[_CONNECTOR_RESPONSE_FINALIZER] = finalizer
-    return _ResponseStreamSetup(inspection.feed, False)
+    return _ResponseStreamSetup(inspection)
 
 
 def _configure_response_inspection_stream(
     flow: http.HTTPFlow,
+    response: http.Response,
     *,
     websocket_header_work_limit: int,
 ) -> _ResponseStreamSetup:
-    # Set up model inspection or connector usage extraction for response classes
-    # that need it. Parsers consume chunks separately from the optional buffer.
-    response = flow.response
-    if response is None:
-        return _ResponseStreamSetup(None, False)
-
     # Billing admission remains separate from model usage observation.
     # Connector extraction remains gated by the billing flag.
     is_billable_flow = flow_metadata.is_firewall_billable(flow.metadata)
@@ -580,9 +566,9 @@ def _configure_response_inspection_stream(
         )
     ):
         model_websocket_usage.activate(flow)
-        return _ResponseStreamSetup(None, False)
+        return _ResponseStreamSetup()
     if not http_response_classification.can_have_body(flow, response):
-        return _ResponseStreamSetup(None, False)
+        return _ResponseStreamSetup()
     if model_protocol is not None:
         reject_uninspectable = (
             is_billable_flow
@@ -644,9 +630,9 @@ def configure_response_stream(
         return
 
     openrouter_routing_log.observe_headers(flow)
-    metrics = {"total_bytes": 0}
     setup = _configure_response_inspection_stream(
         flow,
+        flow.response,
         websocket_header_work_limit=websocket_header_work_limit,
     )
     if setup.rejection_reason is not None:
@@ -656,43 +642,30 @@ def configure_response_stream(
         _log_response_encoding_fail_closed(flow, upstream_status_code, setup.rejection_reason)
         return
 
-    response_parser = setup.parser
-    subscription_usage_observer = subscription_usage_webhook.response_stream_observer(flow)
-    capture = stream_capture.StreamCapture() if setup.needs_buffered_fallback else None
-
-    def stream_and_observe(chunk: bytes) -> bytes:
-        metrics["total_bytes"] += len(chunk)
-        if capture is not None:
-            capture.append(chunk, limit=STREAM_BUFFER_LIMIT)
-        if response_parser is not None:
-            response_parser(chunk)
-            run_usage.observe(flow, flow.metadata.get(metadata_keys.MODEL_PROVIDER_USAGE))
-        if subscription_usage_observer is not None:
-            subscription_usage_observer(chunk)
-        return chunk
-
-    flow.response.stream = stream_and_observe
-    flow.metadata[metadata_keys.RESPONSE_STREAM_STATE] = metrics
-    if capture is not None:
-        flow.metadata[metadata_keys.RESPONSE_STREAM_CAPTURE] = capture
-    flow.metadata[_RESPONSE_STREAM_CALLBACK] = stream_and_observe
+    stream = _ResponseStream(
+        setup.inspection, subscription_usage_webhook.response_stream_observer(flow)
+    )
+    flow.response.stream = stream
+    flow.metadata[metadata_keys.RESPONSE_STREAM_STATE] = stream
 
 
-def start_buffered_response_inspection(flow: http.HTTPFlow, *, interrupted: bool = False) -> bool:
-    """Start an eligible buffered inspection and report pending work on the flow."""
-    inspection = flow.metadata.get(_RESPONSE_INSPECTION)
-    if isinstance(inspection, response_inspection.BufferedResponseInspection):
-        inspection.start(interrupted=interrupted)
-    return has_pending_response_inspection(flow)
+def _response_stream(flow: http.HTTPFlow) -> _ResponseStream | None:
+    return flow.metadata.get(metadata_keys.RESPONSE_STREAM_STATE)
 
 
 def _current_response_inspector(
     flow: http.HTTPFlow,
 ) -> response_inspection.CooperativeResponseInspection | None:
-    inspection = flow.metadata.get(_RESPONSE_INSPECTION)
-    if isinstance(inspection, response_inspection.CooperativeResponseInspection):
-        return inspection
-    return None
+    stream = _response_stream(flow)
+    return stream.inspection if stream is not None else None
+
+
+def start_buffered_response_inspection(flow: http.HTTPFlow, *, interrupted: bool = False) -> bool:
+    """Start an eligible buffered inspection and report pending work on the flow."""
+    inspection = _current_response_inspector(flow)
+    if isinstance(inspection, response_inspection.BufferedResponseInspection):
+        inspection.start(interrupted=interrupted)
+    return inspection is not None and inspection.has_pending()
 
 
 def has_pending_response_inspection(flow: http.HTTPFlow) -> bool:
@@ -718,16 +691,9 @@ def abandon_response_inspection(flow: http.HTTPFlow) -> None:
 
 
 def streamed_response_size(flow: http.HTTPFlow) -> int | None:
-    """Return the pass-through byte count, including zero, or ``None`` if absent.
-
-    A callable ``flow.response.stream`` can exist without
-    ``metadata_keys.RESPONSE_STREAM_STATE``. After inspection rejects a
-    response during setup, the discard callback leaves no counter. Network
-    logging then uses the empty 502's Content-Length, so it can log zero
-    even when the upstream sent body bytes.
-    """
-    metrics = flow.metadata.get(metadata_keys.RESPONSE_STREAM_STATE)
-    return None if metrics is None else int(metrics["total_bytes"])
+    """Only pass-through streams count bytes. Local discard callbacks have no counter."""
+    stream = _response_stream(flow)
+    return stream.total_bytes if stream is not None else None
 
 
 def _take_completed_model_json_finalizer(
@@ -818,24 +784,12 @@ def finalize_interrupted_connector_response_state(flow: http.HTTPFlow) -> bool:
 
 
 def release_response_stream_state(flow: http.HTTPFlow) -> None:
-    """Release stream callbacks, buffers, and unfinalized parser state.
-
-    Called by ``mitm_addon`` hook cleanup paths after ``response()``,
-    ``error()``, and ``websocket_end()``. Safe to call repeatedly. This releases
-    stream/parser state even when a 101 response keeps usage tracking alive
-    until ``websocket_end()``. Removes ``_RESPONSE_STREAM_CALLBACK``,
-    ``metadata_keys.RESPONSE_STREAM_STATE``, optional body-buffer metadata, and
-    outstanding model finish callbacks or the connector finalizer. Preserves
-    externally replaced ``flow.response.stream`` callbacks and only disables
-    the callback installed by this module.
-    """
-    inspection = flow.metadata.pop(_RESPONSE_INSPECTION, None)
-    if isinstance(inspection, response_inspection.CooperativeResponseInspection):
-        inspection.close()
-    stream_callback = flow.metadata.pop(_RESPONSE_STREAM_CALLBACK, None)
-    stream_capture.clear_response_capture_state(flow)
+    """Close inspection and detach only the callback owned by this flow."""
+    stream: _ResponseStream | None = flow.metadata.pop(metadata_keys.RESPONSE_STREAM_STATE, None)
+    if stream is not None and stream.inspection is not None:
+        stream.inspection.close()
     flow.metadata.pop(_MODEL_JSON_USAGE_FINISH, None)
     flow.metadata.pop(_MODEL_SSE_USAGE_FINISH, None)
     flow.metadata.pop(_CONNECTOR_RESPONSE_FINALIZER, None)
     openrouter_routing_log.release(flow)
-    stream_capture.replace_owned_stream(flow.response, stream_callback)
+    http_stream.replace_owned_stream(flow.response, stream)

@@ -114,10 +114,12 @@ response-scoped selective extractor, including escaped text. The existing 65,536
 budget spans all steps and decoder deliveries. Usage becomes authoritative only
 after complete-document and compression validation; an abandoned inspection
 never finalizes an already valid prefix or reports partial selected fields.
-Buffered model and ordinary X JSON use the same steps after decoding a complete
-response. Wire callbacks discard the usage buffer as soon as it exceeds 64 KiB
-and continue forwarding and counting bytes. The normal terminal response hook
-starts and joins one inspection owner before final usage reporting and cleanup.
+For encodings that require a complete model or X JSON response, the usage
+inspector buffers up to 64 KiB of wire data and runs the same steps after
+decoding. If the response exceeds that limit, the inspector discards its
+buffer. The stream continues forwarding and counting bytes. The normal terminal
+response hook starts and joins one inspection owner before final usage reporting
+and cleanup.
 On connection errors the hook runs buffered model inspection for run observation.
 Only fully validated JSON contributes to this observation. Failed requests do
 not qualify for successful-response billing or buffered connector inspection.

@@ -144,13 +144,10 @@ Firewall and auth context
 
 Response streaming
 ------------------
-- ``RESPONSE_STREAM_STATE``: ``dict`` containing ``total_bytes`` for the
-  general response stream callback. Read for exact response-size logging and
-  removed by stream cleanup.
-- ``RESPONSE_STREAM_CAPTURE``: ``stream_capture.StreamCapture`` written by ``responseheaders()`` via
-  response streaming setup when bounded terminal inspection needs raw response
-  bytes. Read by model JSON usage inspection and connector fallback parsing.
-  Stream cleanup releases the buffer after terminal hooks.
+- ``RESPONSE_STREAM_STATE``: the pass-through callback installed by
+  ``responseheaders()``. It counts forwarded bytes and feeds the selected
+  usage observers. Terminal cleanup closes any pending inspection and
+  releases the callback.
 
 Request streaming
 -----------------
@@ -266,7 +263,6 @@ MODEL_USAGE_LONG_CONTEXT_MIN_TOTAL_INPUT_TOKENS: Final = (
 X_RESOURCE_STREAM_REPORTED: Final = "x_resource_stream_reported"
 X_RESOURCE_REPORTED: Final = "x_resource_reported"
 RESPONSE_STREAM_STATE: Final = "response_stream_state"
-RESPONSE_STREAM_CAPTURE: Final = "response_stream_capture"
 REQUEST_STREAM_STATE: Final = "request_stream_state"
 X_NDJSON_STATE: Final = "x_ndjson_state"
 X_JSON_STATE: Final = "x_json_state"

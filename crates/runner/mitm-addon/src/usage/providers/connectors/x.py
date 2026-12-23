@@ -342,7 +342,7 @@ def _response_metadata(flow: http.HTTPFlow) -> dict:
     """Read X parser observations for the terminal usage report.
 
     Streamed JSON and bounded zstd inspection both publish finalized JSON state.
-    Only buffered inspection can lose billing input to capture truncation.
+    Only buffered JSON can exceed the wire byte limit.
     Without parser state, leave the body unparsed so the usual request hints
     and visibility diagnostics apply.
     """
@@ -525,7 +525,7 @@ def needs_response_buffer_fallback(flow: http.HTTPFlow) -> bool:
 
 
 def create_response_parser(
-    flow: http.HTTPFlow, original_url: str, buffered_response: bool
+    flow: http.HTTPFlow, original_url: str
 ) -> ConnectorResponseParser | None:
     """Compose validated stream observations with the existing X billing policy."""
     original_path = runtime_url_path(original_url)
@@ -545,9 +545,7 @@ def create_response_parser(
                 row=ordinal,
             )
 
-    return create_x_response_parser(
-        flow, is_stream=is_stream, buffered_response=buffered_response, on_row=report_row
-    )
+    return create_x_response_parser(flow, is_stream=is_stream, on_row=report_row)
 
 
 def report_usage(flow: http.HTTPFlow, run_id: str, original_url: str) -> None:

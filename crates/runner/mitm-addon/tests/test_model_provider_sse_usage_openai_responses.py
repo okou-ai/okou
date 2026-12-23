@@ -13,7 +13,6 @@ from mitmproxy.flow import Error
 import body_decoding
 import flow_metadata_keys as metadata_keys
 import mitm_addon
-import stream_capture
 from tests.flow_helpers import response_stream
 from tests.model_provider_flow_helpers import (
     RealFlowFactory,
@@ -65,7 +64,6 @@ class TestOpenAIResponsesSseUsage:
             model_usage_provider="gpt-5.6-sol",
         )
         mitm_addon.responseheaders(flow)
-        assert stream_capture.captured_response_stream_body(flow) is None
         response_stream(flow)(
             b"event: response.completed\n"
             b'data: {"response":{"model":"gpt-5.6-sol",'
@@ -179,7 +177,6 @@ class TestOpenAIResponsesSseUsage:
         midpoint = len(compressed) // 2
         for chunk in (compressed[:midpoint], compressed[midpoint:]):
             assert response_stream(flow)(chunk) == chunk
-        assert stream_capture.captured_response_stream_body(flow) is None
 
         webhook = run_response(flow, self._usage_webhook_api)
 

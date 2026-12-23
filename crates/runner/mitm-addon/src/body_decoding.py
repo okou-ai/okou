@@ -23,7 +23,6 @@ from body_limits import (
     STREAM_DECODE_MAX_EXPANSION_RATIO,
 )
 from compressed_input import CompressedInputCursor
-from stream_capture import StreamCapture
 from zlib_decoding import (
     GZIP_WBITS,
     ZLIB_WRAPPED_WBITS,
@@ -445,18 +444,6 @@ def _decompress_zstd_json_usage_body(data: bytes, max_output: int) -> tuple[byte
         if not cursor:
             return bytes(output), None
     return b"", COMPRESSED_FRAME_LIMIT_EXCEEDED
-
-
-def decode_captured_json_usage_body(
-    captured_body: StreamCapture,
-    headers: http.Headers,
-) -> tuple[bytes, str | None]:
-    """A partial response can contain valid JSON but cannot establish usage."""
-    if captured_body.truncated:
-        return b"", INCOMPLETE_COMPRESSED_BODY
-    if not captured_body.buffer:
-        return b"", None
-    return decompress_json_usage_body(bytes(captured_body.buffer), headers)
 
 
 def decompress_json_usage_body(

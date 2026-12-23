@@ -86,7 +86,7 @@ flow.metadata.update(dict.fromkeys(("firewall_error" for value in rows), "auth_f
 flow.metadata.update(dict.fromkeys(["auth_cache_hit" for value in rows], False))
 flow.metadata.update(dict.fromkeys({"network_log_target" for value in rows}, {}))
 flow.metadata.update(dict.fromkeys({"sandbox_network_log_path": value for value in rows}, "path"))
-flow.metadata.update(dict([("response_stream_capture", bytearray())]))
+flow.metadata.update(dict([("response_encoding_negotiation", bytearray())]))
 flow.metadata.update({**{"browser_user_agent": True}})
 flow.metadata = {"response_stream_state": {}} | {"request_stream_state": {}}
 flow.metadata.update(**{"trusted_authority_host": "api.example.com"})

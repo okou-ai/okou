@@ -9,7 +9,7 @@ from weakref import WeakSet
 from mitmproxy import http
 
 import flow_metadata_keys as keys
-import stream_capture
+import http_stream
 
 _uploads: WeakSet[Upload] = WeakSet()
 
@@ -133,7 +133,7 @@ def release(flow: http.HTTPFlow) -> None:
     upload = flow.metadata.pop(keys.MANAGED_OPENROUTER_UPLOAD, None)
     if isinstance(upload, Upload):
         upload.close()
-        stream_capture.replace_owned_stream(flow.request, upload)
+        http_stream.replace_owned_stream(flow.request, upload)
 
 
 def close_all() -> None:

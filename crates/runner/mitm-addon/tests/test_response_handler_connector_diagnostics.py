@@ -10,7 +10,7 @@ import connector_auth_material
 import flow_metadata_keys as metadata_keys
 import mitm_addon
 import request_streaming
-import stream_capture
+import response_streaming
 from tests.connector_diagnostic_helpers import (
     record_connector_diagnostic_requestheaders_context,
     write_connector_diagnostic_catalog_cache,
@@ -67,7 +67,8 @@ async def test_replaces_unauthenticated_connector_auth_error_body(
             headers=header_map({"content-type": "text/plain", "content-length": "8"}),
             content=b"upstream",
         )
-        flow.metadata[metadata_keys.RESPONSE_STREAM_STATE] = {"total_bytes": 8}
+        response_streaming.configure_response_stream(flow, websocket_header_work_limit=8192)
+        assert response_stream(flow)(b"upstream") == b"upstream"
         mitm_addon.response(flow)
 
     assert flow.response.status_code == upstream_status
@@ -275,7 +276,6 @@ async def test_streams_unauthenticated_connector_401_diagnostic_without_upstream
     assert "transfer-encoding" not in flow.response.headers
     assert flow.response.trailers is None
     assert flow.response.stream is False
-    assert stream_capture.captured_response_stream_body(flow) is None
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["response_size"] == len(diagnostic_body)
     assert "discarded-upstream-body" not in json.dumps(entry)

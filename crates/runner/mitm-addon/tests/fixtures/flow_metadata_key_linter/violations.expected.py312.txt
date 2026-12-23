@@ -89,7 +89,7 @@ violations.py:85: use metadata_keys.FIREWALL_ERROR for flow.metadata access
 violations.py:86: use metadata_keys.AUTH_CACHE_HIT for flow.metadata access
 violations.py:87: use metadata_keys.NETWORK_LOG_TARGET for flow.metadata access
 violations.py:88: use metadata_keys.SANDBOX_NETWORK_LOG_PATH for flow.metadata access
-violations.py:89: use metadata_keys.RESPONSE_STREAM_CAPTURE for flow.metadata access
+violations.py:89: use metadata_keys.RESPONSE_ENCODING_NEGOTIATION for flow.metadata access
 violations.py:90: use metadata_keys.BROWSER_USER_AGENT for flow.metadata access
 violations.py:91: use metadata_keys.RESPONSE_STREAM_STATE for flow.metadata access
 violations.py:91: use metadata_keys.REQUEST_STREAM_STATE for flow.metadata access

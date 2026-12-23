@@ -16,7 +16,6 @@ import http_network_log
 import mitm_addon
 import request_classification
 import request_streaming
-import stream_capture
 import upstream_destination_binding
 import usage
 from tests.connector_diagnostic_helpers import (
@@ -194,7 +193,6 @@ class TestErrorHandler:
         assert flow.response.status_code == 401
         assert flow.response.trailers is None
         assert flow.response.stream is False
-        assert stream_capture.captured_response_stream_body(flow) is None
 
         [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
         assert entry["status"] == 0
@@ -289,7 +287,6 @@ class TestErrorHandler:
         assert "session=secret" not in json.dumps(entry)
         assert "partial response" not in json.dumps(entry)
         assert metadata_keys.RESPONSE_STREAM_STATE not in flow.metadata
-        assert stream_capture.captured_response_stream_body(flow) is None
         assert flow.response.stream is False
 
     async def test_browser_connector_candidate_error_keeps_original_error(
@@ -400,7 +397,6 @@ class TestErrorHandler:
             mitm_addon.error(flow)
 
         assert flow.response.stream is False
-        assert stream_capture.captured_response_stream_body(flow) is None
         assert "model_json_usage_finish" not in flow.metadata
         assert metadata_keys.MODEL_PROVIDER_USAGE not in flow.metadata
 
@@ -424,7 +420,6 @@ class TestErrorHandler:
             mitm_addon.error(flow)
 
         assert flow.response.stream is False
-        assert stream_capture.captured_response_stream_body(flow) is None
         assert "_connector_response_finalizer" not in flow.metadata
 
     def test_error_without_run_id_releases_request_stream_state(self, real_flow, mitm_ctx):
@@ -478,7 +473,6 @@ class TestErrorHandler:
 
         assert webhook.usage_events() == []
         assert flow.response.stream is False
-        assert stream_capture.captured_response_stream_body(flow) is None
         assert "_connector_response_finalizer" not in flow.metadata
 
     def test_skips_log_when_no_metadata(self, real_flow, mitm_ctx):

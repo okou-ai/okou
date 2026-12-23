@@ -2002,7 +2002,7 @@ async def request(flow: http.HTTPFlow) -> None:
 
 
 def responseheaders(flow: http.HTTPFlow) -> None:
-    """Install response stream buffering and incremental body parsers."""
+    """Set up response forwarding, byte counts and usage inspection."""
     # Invalidate cached firewall credentials on 401/403 before response headers
     # stream downstream so an immediate client retry (or aborted error body)
     # observes the cleared cache and force-refresh marker.

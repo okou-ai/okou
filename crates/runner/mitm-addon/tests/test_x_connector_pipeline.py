@@ -10,7 +10,6 @@ from mitmproxy.flow import Error
 
 import flow_metadata_keys as metadata_keys
 import mitm_addon
-import stream_capture
 import usage
 from body_limits import (
     STREAM_BUFFER_LIMIT,
@@ -40,10 +39,9 @@ class TestXConnectorResponsePipeline:
         """Keep webhook assertions synchronous while exercising the real response/error hooks."""
         self._usage_webhook_api = usage_webhook_api
 
-    async def test_full_response_pipeline_large_x_json_uses_incremental_parser_without_buffer(
+    async def test_full_response_pipeline_large_x_json_uses_incremental_parser(
         self, tmp_path, real_flow
     ):
-        """responseheaders + response bill X JSON without a body-prefix copy."""
         flow = make_x_pipeline_flow(real_flow, tmp_path, query="expansions=author_id")
 
         mitm_addon.responseheaders(flow)
@@ -52,7 +50,6 @@ class TestXConnectorResponsePipeline:
         callback(b"x" * (STREAM_BUFFER_LIMIT + 4096))
         await mitm_addon.responseinspection(flow)
         callback(b'"}],"includes":{"users":[{"id":"u1"}]},"meta":{"result_count":1}}')
-        assert stream_capture.captured_response_stream_body(flow) is None
 
         with self._usage_webhook_api() as webhook:
             mitm_addon.response(flow)
@@ -76,7 +73,6 @@ class TestXConnectorResponsePipeline:
         response_stream(flow)(compressed[:midpoint])
         response_stream(flow)(compressed[midpoint:])
         response_stream(flow)(b"")
-        assert stream_capture.captured_response_stream_body(flow) is None
 
         with self._usage_webhook_api() as webhook:
             mitm_addon.response(flow)
@@ -96,7 +92,6 @@ class TestXConnectorResponsePipeline:
         with mitm_ctx():
             mitm_addon.responseheaders(flow)
         response_stream(flow)(compress_one_shot_body("zstd", payload))
-        assert stream_capture.captured_response_stream_body(flow) is not None
 
         with self._usage_webhook_api() as webhook:
             assert mitm_addon.response(flow) is None
@@ -642,7 +637,6 @@ class TestXConnectorResponsePipeline:
         assert "_connector_response_finalizer" not in flow.metadata
 
     async def test_response_logs_x_json_parse_error_for_large_stream(self, tmp_path, real_flow):
-        """The X JSON parser handles large responses without retaining a raw prefix."""
         flow = make_x_pipeline_flow(
             real_flow,
             tmp_path,
@@ -656,7 +650,6 @@ class TestXConnectorResponsePipeline:
         response_stream(flow)(
             repeat_bytes(b'{"data":[{"id":"1","text":"', b"x", STREAM_BUFFER_LIMIT, b"")
         )
-        assert stream_capture.captured_response_stream_body(flow) is None
         await mitm_addon.responseinspection(flow)
 
         with self._usage_webhook_api() as webhook:

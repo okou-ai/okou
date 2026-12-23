@@ -9,7 +9,6 @@ from mitmproxy import http
 import flow_metadata_keys as metadata_keys
 import mitm_addon
 import model_websocket_usage
-import stream_capture
 import usage
 from tests.deferred_callback_helpers import (
     ScheduledCallback,
@@ -166,7 +165,6 @@ class TestModelProviderWebSocketSourceReporting:
         assert model_websocket_usage.is_enabled(flow)
         assert "model_json_usage_finish" not in flow.metadata
         assert "model_sse_usage_finish" not in flow.metadata
-        assert stream_capture.captured_response_stream_body(flow) is None
 
         terminal_frame = json.dumps(
             {

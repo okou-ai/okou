@@ -386,7 +386,7 @@ suites before committing the upgrade.
 | `test_public_destination_body_admission.py`             | Deferred destination body framing, count/byte admission and response/error/cancellation release                      |
 | `test_mitmproxy_websocket_framing.py`                   | Decoded WebSocket message bounds through mitmproxy's state machine and real addon hook dispatch                      |
 | `test_request_handler_usage_tracking.py`                | Request-hook billable usage tracking lifecycle                                                                       |
-| `test_response_headers_handler.py`                      | Response-header hook stream setup                                                                                    |
+| `test_response_headers_handler.py`                      | Response-header hook, pass-through and byte counting                                                                 |
 | `test_response_handler_connector_diagnostics.py`        | Response-hook connector diagnostic replacement and streaming lifecycle                                               |
 | `test_response_handler_logging.py`                      | Response-hook network/proxy logging, size accounting, and log privacy                                                |
 | `test_response_handler_auth_recovery.py`                | Response-hook 401 firewall-auth cache invalidation and refresh recovery                                              |
@@ -457,7 +457,6 @@ suites before committing the upgrade.
 | `test_openai_responses_event_json.py`                   | OpenAI Responses event JSON usage extraction and merge behavior                                                      |
 | `test_openai_responses_json.py`                         | OpenAI Responses non-SSE JSON usage extraction                                                                       |
 | `test_openai_responses_sse.py`                          | OpenAI Responses SSE usage extraction                                                                                |
-| `test_response_stream_buffering.py`                     | Response-stream byte counting and absence of unnecessary content buffering                                           |
 | `test_response_encoding_inspection_risk.py`             | Response decoder admission and non-streamable encoding risk diagnostics                                              |
 | `test_x_response_parsers.py`                            | X connector NDJSON and JSON response parser state and finalization                                                   |
 | `test_model_provider_response_parser_setup.py`          | Model-provider JSON and SSE response parser selection, feeding, and finalization                                     |

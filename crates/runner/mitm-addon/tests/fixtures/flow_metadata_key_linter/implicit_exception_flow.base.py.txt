@@ -178,7 +178,7 @@ async def later_async_iteration_failure(flow, manager, rows):
         async for _row in rows:
             metadata = flow.metadata
         metadata = {}
-    return metadata["response_stream_capture"]
+    return metadata["response_encoding_negotiation"]
 
 
 def later_with_item_failure_is_suppressible(flow, outer_manager):

@@ -9,7 +9,6 @@ import pytest
 import flow_metadata_keys as metadata_keys
 import mitm_addon
 import response_streaming
-import stream_capture
 from body_limits import LARGE_RESPONSE_DECOMPRESS_LIMIT
 from tests.flow_helpers import response_stream
 from tests.repeated_bytes_helpers import join_repeated_bytes, repeat_bytes
@@ -66,9 +65,7 @@ class TestBodylessXResponseParserAdmission:
 
         unexpected_wire_bytes = b"bodyless-response-wire-bytes"
         assert response_stream(flow)(unexpected_wire_bytes) == unexpected_wire_bytes
-        assert flow.metadata[metadata_keys.RESPONSE_STREAM_STATE]["total_bytes"] == len(
-            unexpected_wire_bytes
-        )
+        assert response_streaming.streamed_response_size(flow) == len(unexpected_wire_bytes)
 
         response_streaming.finalize_connector_response_state(flow)
 
@@ -114,14 +111,13 @@ class TestNdjsonExtractor:
         assert state["includes"] == {"users": 3}
         assert state["lines_parsed"] == 2
 
-    def test_large_stream_parses_without_retaining_a_prefix(self, real_flow):
+    def test_large_stream_counts_only_complete_rows(self, real_flow):
         flow = self._stream_flow(real_flow)
         parse = response_stream(flow)
         state = flow.metadata[metadata_keys.X_NDJSON_STATE]
 
         parse(repeat_bytes(b'{"data":{"id":"1"}}\n', b"x", 200 * 1024, b""))
 
-        assert stream_capture.captured_response_stream_body(flow) is None
         assert state["data_count"] == 1
         assert "_connector_response_finalizer" in flow.metadata
 
@@ -558,7 +554,7 @@ class TestXJsonFinalize:
         assert next_state["response_data_count"] == 1
         assert "parse_error" not in next_state
 
-    async def test_large_x_json_parses_without_retaining_a_prefix(self, real_flow):
+    async def test_large_x_json_extracts_counts_after_a_large_field(self, real_flow):
         flow = make_x_response_flow(
             real_flow,
             path="/2/users/by",
@@ -576,7 +572,6 @@ class TestXJsonFinalize:
         )
         response_streaming.finalize_connector_response_state(flow)
 
-        assert stream_capture.captured_response_stream_body(flow) is None
         assert metadata_keys.X_NDJSON_STATE not in flow.metadata
         state = flow.metadata[metadata_keys.X_JSON_STATE]
         assert state["body_parsed"] is True
