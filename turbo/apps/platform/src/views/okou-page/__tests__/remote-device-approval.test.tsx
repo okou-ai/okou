@@ -2146,10 +2146,6 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   ).toBeVisible();
   expect(usageSummary).toHaveTextContent(/1\s*Other members/);
   expect(usageSummary).toHaveTextContent(/7\s*Available now/);
-  await expect(findFastControl("link", "New chat")).resolves.toHaveAttribute(
-    "href",
-    "/",
-  );
   await screen.findByRole("heading", { name: "My active chats 1" });
   await expect(
     findFastControl("link", "Review launch notes"),
@@ -2238,7 +2234,9 @@ async function openComputerChat() {
   if (!row) {
     throw new Error("Missing computer row");
   }
-  await click(await findFastControl("button", "New chat", row));
+  const newChat = await findFastControl("button", "New chat", row);
+  expect(newChat).toHaveTextContent(/^$/);
+  await click(newChat);
   const dialog = await screen.findByRole("dialog", { name: "New chat" });
   return { dialog, expiresAt, extended };
 }

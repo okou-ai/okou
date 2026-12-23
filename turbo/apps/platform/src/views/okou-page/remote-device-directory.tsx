@@ -1218,23 +1218,22 @@ function DeviceChatButton({
   const { t } = useTranslation();
   const open = useSet(openDeviceChat$);
   const signal = useGet(pageSignal$);
-  const label = t(($) => {
-    return $.chat.newChat;
-  });
   return device.connections.some((c) => {
     return c.kind === "desktop";
   }) ? (
     <Button
       variant="quiet"
-      size="sm"
+      size="icon-sm"
       className="shrink-0 text-foreground"
-      aria-label={label}
+      showTooltip
+      aria-label={t(($) => {
+        return $.chat.newChat;
+      })}
       onClick={() => {
         detach(open(device, signal), Reason.DomCallback);
       }}
     >
       <MessageCircle size={16} aria-hidden />
-      <span>{label}</span>
     </Button>
   ) : null;
 }
@@ -1351,9 +1350,9 @@ function ComputerRowActions({
   return (
     <>
       {paired?.hostKind !== "android" && (desktop || device.services) && (
-        // 40px of inset puts the New chat glyph (12px into the button) on the
+        // 44px of inset puts the New chat glyph (8px into the button) on the
         // name's 52px column: the 40px tile plus its 12px gap.
-        <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-10 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 @3xl:col-start-3">
+        <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-11 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 @3xl:col-start-3">
           <DeviceChatButton device={device} />
           <div className="flex gap-1 empty:hidden @xl:grid @xl:w-17 @xl:grid-cols-2 @xl:empty:grid">
             {desktop && !offline && (
