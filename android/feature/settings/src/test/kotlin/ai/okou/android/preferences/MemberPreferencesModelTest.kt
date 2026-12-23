@@ -290,7 +290,7 @@ class PreferencesMappingTest {
     }
 }
 
-class MemberPreferencesModelTest {
+class MemberPreferencesDebugRunTest {
     @Test
     fun debugLoggingUsesEachConfirmedDeadlineAndNeverQueuesASecondTap() = check {
         val duration = DebugRunDuration.FiveMinutes
@@ -391,7 +391,9 @@ class MemberPreferencesModelTest {
         assertNull(model.pendingForWorkspaceRestore())
         assertTrue(model.notices.value.isEmpty())
     }
+}
 
+class MemberPreferencesModelTest {
     @Test
     fun preferenceRefreshKeepsConfirmedDataThroughTwoRetries() = check {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))

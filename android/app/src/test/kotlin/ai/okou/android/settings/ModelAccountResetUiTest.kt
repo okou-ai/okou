@@ -782,7 +782,17 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         assertTrue(text("1min").bounds().bottom <= text("7d").bounds().top)
         for (label in listOf("1min", "5min", "1h", "24h", "7d")) {
             text(label).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
-            assertFalse(text(label, useUnmergedTree = true).textLayoutResult().hasVisualOverflow)
+            val node = text(label, useUnmergedTree = true).assertIsDisplayed()
+            val layout = node.textLayoutResult()
+            assertEquals(label, 1, layout.lineCount)
+            assertFalse(label, layout.didOverflowHeight || layout.isLineEllipsized(0))
+            // String semantics can rebuild a wider paragraph. Check the visible line itself.
+            val visible = node.fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                label,
+                layout.getLineLeft(0) >= -1f && layout.getLineRight(0) <= visible.width + 1f,
+            )
+            assertEquals(label, layout.size.height.toFloat(), visible.height, 1f)
         }
     }
 
