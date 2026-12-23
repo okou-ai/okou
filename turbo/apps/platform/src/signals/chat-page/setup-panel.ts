@@ -65,7 +65,7 @@ const panels = {
   "mail-batch": ["threadId"],
   browser: ["threadId"],
   artifacts: ["threadId"],
-  artifact: ["threadId", "artifactId"],
+  artifact: ["threadId", "artifactId", "artifactSource"],
   attachment: ["threadId", "attachmentId"],
   computers: ["threadId"],
   automations: ["threadId"],

@@ -18,6 +18,7 @@ export const PANEL_SEARCH_PARAMS = [
   "threadId",
   "projectId",
   "artifactId",
+  "artifactSource",
   "connectionId",
   "groupId",
   "imageId",
@@ -39,7 +40,12 @@ export type PanelLocation =
       panel: "artifacts" | "browser" | "automations" | "computers";
       threadId?: string;
     }
-  | { panel: "artifact"; artifactId: string; threadId?: string }
+  | {
+      panel: "artifact";
+      artifactId: string;
+      threadId?: string;
+      artifactSource?: "favorite";
+    }
   | {
       panel: "terminal" | "desktop" | "dashboard";
       connectionId: string;

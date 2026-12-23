@@ -3,6 +3,4 @@ import { createArtifactCatalogSignals } from "./create-artifact-catalog-signals.
 
 /** Panel detail reads stay independent of the page filters and pagination. */
 export const pageCatalog = createArtifactCatalogSignals();
-export const artifactCatalogSidebar = createArtifactCatalogSidebarSignals(
-  createArtifactCatalogSignals(),
-);
+export const artifactCatalogSidebar = createArtifactCatalogSidebarSignals();

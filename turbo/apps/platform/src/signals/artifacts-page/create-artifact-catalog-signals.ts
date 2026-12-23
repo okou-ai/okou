@@ -148,11 +148,6 @@ export interface ArtifactCatalogQuery {
   readonly collection?: ArtifactLibraryCollection;
 }
 
-type FavoriteDetailRequest = (
-  createClient: ApiClientFactory,
-  artifactId: string,
-) => Promise<CatalogArtifactDetail | null>;
-
 type CatalogPageRequest = (
   createClient: ApiClientFactory,
   query: ArtifactCatalogListClientQuery,
@@ -307,7 +302,7 @@ function createCatalogArtifacts(
       });
 }
 
-interface ArtifactCatalogSelection {
+export interface ArtifactCatalogSelection {
   readonly refreshArtifactPreviews$: Command<void, []>;
 
   readonly reloadSelectedArtifactDetail$: Command<void, []>;
@@ -547,7 +542,6 @@ function createArtifactLibraryQuerySignals() {
   const internalKeyword$ = state(Promise.resolve(""));
   const internalDirection$ = state<ArtifactCatalogDirection>("desc");
   const internalRequest$ = state<CatalogPageRequest | null>(null);
-  const internalDetailRequest$ = state<FavoriteDetailRequest | null>(null);
   const resetRequests$ = resetSignal();
   const resetSearch$ = resetSignal();
   const restartRequests$ = command(({ set }, signal: AbortSignal) => {
@@ -555,19 +549,6 @@ function createArtifactLibraryQuerySignals() {
     const requestSignal = set(resetRequests$, signal);
     set(internalRequest$, () => {
       return artifactLibraryPageRequest(requestSignal);
-    });
-    set(internalDetailRequest$, () => {
-      return async (createClient: ApiClientFactory, artifactId: string) => {
-        const result = await accept(
-          createClient(artifactFavoritesContract).get({
-            params: { artifactId },
-            fetchOptions: { signal: requestSignal },
-          }),
-          [200, 404],
-          requestSignal,
-        );
-        return result.status === 404 ? null : result.body;
-      };
     });
   });
   const debounceSearch$ = debounceCommand(
@@ -619,7 +600,6 @@ function createArtifactLibraryQuerySignals() {
     set(resetSearch$);
     set(resetRequests$);
     set(internalRequest$, null);
-    set(internalDetailRequest$, null);
     set(internalKeyword$, Promise.resolve(get(internalSearch$).trim()));
   });
   return {
@@ -642,9 +622,6 @@ function createArtifactLibraryQuerySignals() {
     }),
     request$: computed((get) => {
       return get(internalRequest$);
-    }),
-    detailRequest$: computed((get) => {
-      return get(internalDetailRequest$);
     }),
     setSearch$,
     setDirection$,
@@ -915,16 +892,45 @@ function createCatalogPagingSignals({
   };
 }
 
-function createCatalogSelectionSignals(
+export type LibraryDetailRequest = (
+  client: ApiClientFactory,
+  artifactId: string,
+) => Promise<CatalogArtifactDetail | null>;
+
+export function libraryDetailRequest(
+  favorite: boolean,
+  signal: AbortSignal,
+): LibraryDetailRequest {
+  return async (createClient, artifactId) => {
+    signal.throwIfAborted();
+    const options = { params: { artifactId }, fetchOptions: { signal } };
+    if (favorite) {
+      const result = await accept(
+        createClient(artifactFavoritesContract).get(options),
+        [200, 404],
+        signal,
+      );
+      return result.status === 404 ? null : result.body;
+    }
+    const result = await accept(
+      createClient(artifactCatalogContract).get({ ...options, query: {} }),
+      [200, 404],
+      signal,
+    );
+    return result.status === 404 ? null : result.body;
+  };
+}
+
+export function createCatalogSelectionSignals(
   selectedId$: Computed<string | null> | State<string | null>,
   {
     reloadVersion$,
     chatThreadId,
-    library,
+    detailRequest$,
   }: {
     reloadVersion$: State<number>;
     chatThreadId?: string;
-    library?: ReturnType<typeof createArtifactLibraryQuerySignals>;
+    detailRequest$?: State<LibraryDetailRequest | null>;
   },
 ): ArtifactCatalogSelection {
   const previews = createAttachmentPreviewRegistry();
@@ -948,15 +954,8 @@ function createCatalogSelectionSignals(
       if (!artifactId) {
         return null;
       }
-      const favoritesEnabled = library
-        ? await get(artifactFavoritesEnabled$)
-        : false;
-      if (
-        favoritesEnabled &&
-        library &&
-        get(library.collection$) === "favorites"
-      ) {
-        const request = get(library.detailRequest$);
+      if (detailRequest$) {
+        const request = get(detailRequest$);
         return request ? await request(get(apiClient$), artifactId) : null;
       }
       const client = get(apiClient$)(artifactCatalogContract);

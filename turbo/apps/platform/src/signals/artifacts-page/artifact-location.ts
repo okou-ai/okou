@@ -11,6 +11,9 @@ export function artifactIdFromCatalogSearchParams(params: URLSearchParams) {
     ? artifactId
     : null;
 }
+export const favoritePreview$ = computed((get) => {
+  return get(searchParams$).get("artifactSource") === "favorite";
+});
 export const libraryArtifactId$ = computed((get) => {
   return !get(searchParams$).has("threadId")
     ? artifactIdFromCatalogSearchParams(get(searchParams$))

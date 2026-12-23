@@ -367,8 +367,13 @@ export const closeArtifactCatalogPreview$ = command(({ get, set }) => {
 });
 
 export const openArtifactFromTrigger$ = command(
-  ({ set }, artifactId: string, trigger: HTMLElement) => {
+  ({ get, set }, artifactId: string, trigger: HTMLElement) => {
     set(internalPreviewTrigger$, trigger);
-    set(changePanel$, { panel: "artifact", artifactId });
+    set(changePanel$, {
+      panel: "artifact",
+      artifactId,
+      artifactSource:
+        get(pageCatalog.collection$) === "favorites" ? "favorite" : undefined,
+    });
   },
 );
