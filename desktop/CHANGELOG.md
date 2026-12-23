@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.45.0](https://github.com/okou-ai/okou/compare/desktop-v1.44.1...desktop-v1.45.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** add a computers tab and native remote desktop viewer ([#58730](https://github.com/okou-ai/okou/issues/58730)) ([97bdfae](https://github.com/okou-ai/okou/commit/97bdfaeeec6b6ff28f1806842591ffc761650ba8))
+
+
+### Bug Fixes
+
+* **desktop:** prevent silent corruption of chrome number fields ([#58720](https://github.com/okou-ai/okou/issues/58720)) ([b8eb3b8](https://github.com/okou-ai/okou/commit/b8eb3b8d0f194935db2546e01e179a6a30090e5a))
+* **desktop:** reload newer unpacked chrome extensions while idle ([#58723](https://github.com/okou-ai/okou/issues/58723)) ([8f135c1](https://github.com/okou-ai/okou/commit/8f135c1aafa17adcb26689bbc6500522840951da))
+
+
+### Performance Improvements
+
+* **ci:** skip unrelated jobs for ios changes and documentation ([#58706](https://github.com/okou-ai/okou/issues/58706)) ([c8adf06](https://github.com/okou-ai/okou/commit/c8adf06f7b1e4ebdd7ba1ea88092844d466344a0))
+
+### Release Dependencies
+
+* Release of `turbo/apps/desktop-browser-extension`
+
 ## [1.44.1](https://github.com/okou-ai/okou/compare/desktop-v1.44.0...desktop-v1.44.1) (2026-12-22)
 
 

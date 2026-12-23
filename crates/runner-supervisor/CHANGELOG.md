@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.3](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.37.2...runner-supervisor-v0.37.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner:** hand off home when a direct successor arrives before finalization ([#58683](https://github.com/okou-ai/okou/issues/58683)) ([35cf0f6](https://github.com/okou-ai/okou/commit/35cf0f60ba8fb5d581da6d53b1b1bc3eec61f7fc))
+
 ## [0.37.2](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.37.1...runner-supervisor-v0.37.2) (2026-12-22)
 
 

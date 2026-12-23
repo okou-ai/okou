@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.283.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.282.7...runner-rs-v0.283.0) (2026-12-22)
+
+
+### Features
+
+* **subscriptions:** collect usage during runs and report codex credit expiry ([#58597](https://github.com/okou-ai/okou/issues/58597)) ([fdb6294](https://github.com/okou-ai/okou/commit/fdb62946143731b195b7423f51ec597e0b08d8eb))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.282.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.282.6...runner-rs-v0.282.7) (2026-12-22)
 
 ### Release Dependencies

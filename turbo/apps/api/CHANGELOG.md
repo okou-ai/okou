@@ -11,6 +11,43 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.106.0](https://github.com/okou-ai/okou/compare/api-v3.105.0...api-v3.106.0) (2026-12-22)
+
+
+### Features
+
+* **eslint:** prevent new API waitUntil usage ([#58690](https://github.com/okou-ai/okou/issues/58690)) ([e57a639](https://github.com/okou-ai/okou/commit/e57a63980dca26a5cb35bc75a0994c05fc71e6af)) [#58524](https://github.com/okou-ai/okou/issues/58524)
+* **subscriptions:** collect usage during runs and report codex credit expiry ([#58597](https://github.com/okou-ai/okou/issues/58597)) ([fdb6294](https://github.com/okou-ai/okou/commit/fdb62946143731b195b7423f51ec597e0b08d8eb))
+
+
+### Bug Fixes
+
+* **api:** restore bounded decompression on cloudflare workers ([#58689](https://github.com/okou-ai/okou/issues/58689)) ([8b745a2](https://github.com/okou-ai/okou/commit/8b745a28d70d3f1c6e8b4c8fea1a5e0c5fc3e812))
+* **api:** retain safe openrouter 403 diagnostics for auxiliary text requests ([#58700](https://github.com/okou-ai/okou/issues/58700)) ([dc121af](https://github.com/okou-ai/okou/commit/dc121af6afc9b5d14206618b60751f4a1fbaaf28))
+
+
+### Refactoring
+
+* **api:** join request reads and transient notifications before returning ([#58710](https://github.com/okou-ai/okou/issues/58710)) ([26fd233](https://github.com/okou-ai/okou/commit/26fd2330d409bf86a191298f0324b0bbe6dfa666))
+* **api:** persist get started progress refreshes with their source facts ([#58703](https://github.com/okou-ai/okou/issues/58703)) ([c83e391](https://github.com/okou-ai/okou/commit/c83e391326b3ac04ba1790c2e8fb4434a15ab7f3))
+* **api:** retire waituntil with postgres tasks and cloudflare workflows ([#58725](https://github.com/okou-ai/okou/issues/58725)) ([5ba7a55](https://github.com/okou-ai/okou/commit/5ba7a559c21747cc0a7b539742610aec02bd2c3b))
+* remove expired deployment compatibility ([#58731](https://github.com/okou-ai/okou/issues/58731)) ([e4c47bf](https://github.com/okou-ai/okou/commit/e4c47bf5141f75e12d828adf842e26029063e3bf))
+
+
+### Performance Improvements
+
+* **api:** reduce file copies in r2 and s3 reads and provider uploads ([#58709](https://github.com/okou-ai/okou/issues/58709)) ([e4e1e0c](https://github.com/okou-ai/okou/commit/e4e1e0c224f87d40f63054cf5eca40d1987090ff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.99.0
+    * @okouai/core bumped to 8.1025.0
+    * @okouai/db bumped to 3.52.0
+    * @okouai/pi-agent-runtime bumped to 1.59.35
+
 ## [3.105.0](https://github.com/okou-ai/okou/compare/api-v3.104.1...api-v3.105.0) (2026-12-22)
 
 

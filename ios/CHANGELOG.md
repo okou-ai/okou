@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.126.0](https://github.com/okou-ai/okou/compare/ios-v0.125.1...ios-v0.126.0) (2026-12-22)
+
+
+### Features
+
+* **subscriptions:** collect usage during runs and report codex credit expiry ([#58597](https://github.com/okou-ai/okou/issues/58597)) ([fdb6294](https://github.com/okou-ai/okou/commit/fdb62946143731b195b7423f51ec597e0b08d8eb))
+
 ## [0.125.1](https://github.com/okou-ai/okou/compare/ios-v0.125.0...ios-v0.125.1) (2026-12-22)
 
 

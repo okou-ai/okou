@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Okou Chrome Extension",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Use Okou Desktop to read and organize selected tabs, find visited pages and complete browser tasks on your Mac.",
   "minimum_chrome_version": "125",
   "background": {
