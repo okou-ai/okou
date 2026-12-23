@@ -1704,6 +1704,61 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun revisitingAPrivateWorkflowAfterARenameKeepsItsCommandWhenAnOlderListArrives() {
+        for (fullCatalog in listOf(true, false)) {
+            workflowTest {
+                val mine = service.detail
+                val before = service.summary.copy(name = "before")
+                val shared =
+                    service.summary.copy(
+                        id = "shared",
+                        visibility = WorkflowSummaryVisibility.PUBLIC,
+                        canManage = false,
+                    )
+                val previous = listOf(before, shared)
+                service.catalogRead = { previous }
+                showDirectory()
+
+                val pending = CompletableDeferred<Unit>()
+                service.catalogRead = {
+                    pending.await()
+                    previous
+                }
+                service.commandRead = {
+                    pending.await()
+                    previous.map { it.toCatalogItem().command }
+                }
+                if (fullCatalog) reforeground() else model.repository.refresh()
+                runCurrent()
+
+                service.detail = mine.copy(name = before.name)
+                selectAndRun(mine.id)
+                service.detail =
+                    mine.copy(
+                        id = shared.id,
+                        visibility = WorkflowDetailVisibility.PUBLIC,
+                        canManage = false,
+                    )
+                selectAndRun(shared.id)
+                service.detail = mine
+                selectAndRun(mine.id)
+                val command = mine.toCommand()
+                assertEquals(mine.id, model.useTarget(command)?.id)
+
+                release(pending)
+                assertEquals(mine.id, model.useTarget(command)?.id)
+                assertEquals(mine.id, ui.catalog?.single { it.id == shared.id }?.shadowedBy?.id)
+                assertEquals(listOf(command), commands)
+                model.repository.recordUse(setOf(command.name))
+                runCurrent()
+                assertEquals(listOf(listOf(mine.id)), service.usageWrites)
+                assertEquals(if (fullCatalog) 0 else 1, service.commandReads)
+                assertEquals(if (fullCatalog) 2 else 1, service.catalogReads)
+            }
+        }
+    }
+
+    @Test
     fun lateCatalogLeavesUnavailableWorkflowRemoved() = workflowTest {
         val other = service.summary.copy(id = "b2222222-2222-4222-8222-222222222222")
         val previous = listOf(service.summary, other)

@@ -1571,11 +1571,14 @@ internal class WorkflowRangeRead {
 }
 
 internal class WorkflowRangeAttempt(val sequence: Long) {
-    val updates = mutableMapOf<String, WorkflowDirectoryUpdate?>()
+    val updates = linkedMapOf<String, WorkflowDirectoryUpdate?>()
 
     fun record(id: String, update: WorkflowDirectoryUpdate?, fromSequence: Long) {
         // A confirmed loss of access also removes the workflow from this in-flight result.
-        if (update == null || fromSequence > sequence) updates[id] = update
+        if (update != null && fromSequence <= sequence) return
+        // A revisited workflow can take over another's name. Replay IDs in last-confirmed order.
+        updates.remove(id)
+        updates[id] = update
     }
 }
 
