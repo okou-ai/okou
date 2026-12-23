@@ -5,7 +5,7 @@ import { asInputChatEvent } from "./chat-event-display.ts";
 import type { ChatRunModelSelection } from "./chat-event-state.ts";
 import type { ChatInputEvent } from "./chat-event-types.ts";
 
-function modelSelectionFromUserMessage(
+export function modelSelectionFromUserMessage(
   document: UserMessageDocument | undefined,
 ): ChatRunModelSelection | undefined {
   const modelPart = document?.parts.find((part) => {

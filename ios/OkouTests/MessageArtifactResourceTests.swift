@@ -11,6 +11,58 @@ import XCTest
 
 @MainActor
 final class MessageArtifactResourceTests: XCTestCase {
+  func testGallerySplitsConsecutiveRatiosWithoutChangingImageOrder() {
+    let items = (1...9).map { index in
+      MessageArtifactBody.Media(
+        resource: ChatArtifact(source: .file(String(index)), filename: "\(index).png"),
+        label: String(index))
+    }
+    var ratios = Dictionary(uniqueKeysWithValues: items.map { ($0.id, CGFloat(1)) })
+    XCTAssertEqual(MessageArtifactBody.mediaRows(items, ratios: ratios).count, 1)
+    ratios[items[0].id] = 2.5
+    let rows = MessageArtifactBody.mediaRows(items, ratios: ratios)
+    XCTAssertEqual(rows.map { $0.items.count }, [1, 8])
+    XCTAssertEqual(rows.flatMap { $0.items.map(\.id) }, items.map(\.id))
+    ratios[items[2].id] = 1.1
+    ratios[items[3].id] = 1.16
+    let mixed = MessageArtifactBody.mediaRows(items, ratios: ratios)
+    XCTAssertEqual(mixed.map { $0.items.count }, [1, 2, 1, 5])
+    XCTAssertEqual(mixed[1].ratio, 1)
+  }
+
+  func testInlineGalleryPreservesProseAndSeparatesMediaOnlyAtTextBoundaries() async throws {
+    let fixture = try await ArtifactReadFixture.make(owner: self)
+    let viewer = fixture.viewer
+    let cache = MessageMarkdownCache(baseURL: viewer.webURL)
+    let text = """
+      Before [01](/artifacts/image00001.png) · **[02](/artifacts/image00002.png)**
+
+      [Film](/artifacts/video00003.mp4) after
+
+      ![Poster](/artifacts/image00004.jpg)
+      """
+    let content = await cache.content(for: text)
+    func parts(enabled: Bool) -> [String] {
+      var result: [String] = []
+      MessageArtifactBody.forEachReplyPart(
+        in: content,
+        resolve: { ChatArtifactReference.parse($0, webURL: viewer.webURL, apiURL: viewer.apiURL) },
+        inlineMedia: enabled,
+        markdown: {
+          result.append(String($0.characters).trimmingCharacters(in: .whitespacesAndNewlines))
+        },
+        card: { card in
+          let labels = card.gallery?.map(\.label).joined(separator: ",")
+          result.append(labels ?? "card")
+        })
+      return result
+    }
+    XCTAssertEqual(parts(enabled: true), ["Before", "01,02,Film", "after", "Poster"])
+    let legacy = parts(enabled: false)
+    XCTAssertTrue(legacy.first?.contains("01") == true)
+    XCTAssertTrue(legacy.contains("card"))
+  }
+
   func testGalleryKeepsAnExtensionlessImageWhenMemoryPressureInterruptsLookup() async throws {
     let entered = expectation(description: "Reading the next image's metadata")
     let firstLookup = Mutex(true)

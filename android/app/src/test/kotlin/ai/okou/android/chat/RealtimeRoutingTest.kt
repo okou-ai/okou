@@ -13,6 +13,7 @@ import ai.okou.android.chatEventWire
 import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
+import ai.okou.android.rowEventTail
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -102,16 +103,17 @@ class RealtimeRoutingTest {
     private fun assertOnlyThreadPaths(paths: Collection<String>) =
         assertTrue(paths.all { it.startsWith(threadPath) })
 
-    private fun withReadyModel(
-        block: suspend TestScope.(ChatListApiFixture, ChatListModel, TestRealtimeService) -> Unit,
-    ) =
+    private fun withReadyWorkspace(block: suspend ReadyChatListModel.() -> Unit) =
         withReadyChatListModel(
             temporary.newFolder(),
             onError = { throw it },
             refreshMetadata = true,
-        ) {
-            scope.block(api, model, realtime)
-        }
+            block = block,
+        )
+
+    private fun withReadyModel(
+        block: suspend TestScope.(ChatListApiFixture, ChatListModel, TestRealtimeService) -> Unit,
+    ) = withReadyWorkspace { scope.block(api, model, realtime) }
 
     @Test
     fun streamedOutputStaysTransientWhilePersistenceRefreshesHistoryAndWarming() =
@@ -211,42 +213,40 @@ class RealtimeRoutingTest {
         }
 
     @Test
-    fun detailChangesRefreshOnlySelectedDetailAndMessagesCatchUpHistory() =
-        withReadyModel { api, model, realtime ->
-            val history = model.history
-            val paths = record(api)
-            val confirmation = history.uiState.value.confirmation
-            val warmed = model.warming.state.value
-            val selectedDetail = checkNotNull(chatChanges("chatThreadDetailChanged:$CHAT_PERSONAL"))
-            val otherDetail = checkNotNull(chatChanges("chatThreadDetailChanged:$CHAT_IN_PROJECT"))
-            api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
-            realtime.invalidate(selectedDetail + otherDetail)
-            history.uiState.first {
-                it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
-            }
-            advanceTimeBy(1_000)
-            runCurrent()
-            assertEquals(warmed, model.warming.state.value)
-            assertEquals(confirmation, history.uiState.value.confirmation)
-            assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
-            assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
-            assertEquals(listOf(threadPath), paths.toList())
-
-            paths.clear()
-            api.historyDetail = { jsonResponse("""{"lastReadAt":null}""") }
-            val message = checkNotNull(chatChanges("chatThreadMessageCreated:$CHAT_PERSONAL"))
-            realtime.invalidate(message + selectedDetail + otherDetail)
-            history.uiState.first {
-                it.phase == HistoryPhase.Ready &&
-                    it.confirmation != confirmation &&
-                    it.detailPhase == ChatReadPhase.Ready &&
-                    it.detail?.lastReadAt == null
-            }
-            runCurrent()
-            assertEquals(1, paths.count { it == threadPath })
-            assertEquals(1, paths.count { it == "$threadPath/event-rows" })
-            assertEquals(2, paths.size)
+    fun detailChangesRefreshOnlySelectedDetailAndMessagesCatchUpHistory() = withReadyWorkspace {
+        val paths = record(api)
+        val confirmation = history.uiState.value.confirmation
+        val warmed = warming.state.value
+        val selectedDetail = checkNotNull(chatChanges("chatThreadDetailChanged:$CHAT_PERSONAL"))
+        val otherDetail = checkNotNull(chatChanges("chatThreadDetailChanged:$CHAT_IN_PROJECT"))
+        api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
+        realtime.invalidate(selectedDetail + otherDetail)
+        history.uiState.first {
+            it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
         }
+        scope.advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(warmed, warming.state.value)
+        assertEquals(confirmation, history.uiState.value.confirmation)
+        assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
+        assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
+        assertEquals(listOf(threadPath), paths.toList())
+
+        paths.clear()
+        api.historyDetail = { jsonResponse("""{"lastReadAt":null}""") }
+        val message = checkNotNull(chatChanges("chatThreadMessageCreated:$CHAT_PERSONAL"))
+        realtime.invalidate(message + selectedDetail + otherDetail)
+        history.uiState.first {
+            it.phase == HistoryPhase.Ready &&
+                it.confirmation != confirmation &&
+                it.detailPhase == ChatReadPhase.Ready &&
+                it.detail?.lastReadAt == null
+        }
+        runCurrent()
+        assertEquals(1, paths.count { it == threadPath })
+        assertEquals(1, paths.count { it == "$threadPath/event-rows" })
+        assertEquals(2, paths.size)
+    }
 
     @Test
     fun heldDetailFailureDoesNotDelayMessageHistoryOrEraseItsConfirmation() =
@@ -508,12 +508,56 @@ class RealtimeRoutingTest {
     }
 
     @Test
+    fun reconnectRefreshesListUnreadAndSelectedHistoryWhileWarmingIsBlocked() = withReadyWorkspace {
+        withGate { gate ->
+            val paths = record(api)
+            val revision = warming.state.value.revision
+            val initial = history.uiState.value.confirmation
+            val catchUp = api.historyCatchUp
+            api.historyCatchUp = { request -> gate.hold { catchUp(request) } }
+            updates.foreground(false)
+            updates.foreground(true)
+            gate.awaitEntered()
+            history.uiState.first { it.phase == HistoryPhase.Ready && it.confirmation != initial }
+            model.uiState.first {
+                it.listPhase == ChatReadPhase.Ready && it.indicatorsPhase == ChatReadPhase.Ready
+            }
+
+            realtime.snapshot.value = RealtimeSnapshot(RealtimePhase.Unavailable)
+            updates.phase.first { it == RealtimePhase.Unavailable }
+            val before = history.uiState.value.confirmation
+            val stamp = "2026-11-13T00:00:01Z"
+            indicators(api, stamp)
+            api.rowEventTail() +=
+                41L to
+                    chatEventWire(
+                        seq = 41,
+                        id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                        kind = "renamed",
+                        title = "After reconnect",
+                    )
+            realtime.snapshot.value =
+                RealtimeSnapshot(
+                    RealtimePhase.Connected,
+                    revision = 1,
+                    changes = ChatChanges(resync = true),
+                )
+            model.uiState.first { it.threads.any { row -> row.title == "After reconnect" } }
+            model.observedIndicators(stamp)
+            history.uiState.first { it.phase == HistoryPhase.Ready && it.confirmation != before }
+            assertEquals(ChatReadPhase.Loading, warming.state.value.phase)
+
+            gate.open()
+            awaitWarming(revision)
+            runCurrent()
+            assertEquals(1, paths.count { it == "/api/chat/events/catch-up" })
+            assertEquals(0, api.readRequests.get())
+        }
+    }
+
+    @Test
     fun heldHistoryAndFailedIndicatorsDoNotBlockListOrDropTrailingCanonicalChange() =
-        withReadyChatListModel(
-            temporary.newFolder(),
-            onError = { throw it },
-            refreshMetadata = true,
-        ) {
+        withReadyWorkspace {
             updates.foreground(false)
             runCurrent()
             withGate { gate ->

@@ -19,6 +19,9 @@ internal data class WorkflowMembership(
         return WorkflowMembership(updated, unresolved - byId.keys)
     }
 
+    fun withAccess(item: WorkflowCatalogItem) =
+        copy(rows = rows?.map { if (it.id == item.id) it.withAccess(item) else it })
+
     fun without(id: String) = WorkflowMembership(rows?.filterNot { it.id == id }, unresolved - id)
 }
 
@@ -29,11 +32,17 @@ internal data class WorkflowMembership(
  */
 internal class WorkflowDirectoryChanges {
     private val details = mutableMapOf<String, WorkflowCatalogItem>()
+    private val sharing = mutableMapOf<String, WorkflowCatalogItem>()
     private val denied = mutableSetOf<String>()
     private val claims = mutableMapOf<String, WorkflowCatalogItem>()
     private val overrides = mutableMapOf<String, WorkflowShadow>()
 
+    fun confirmAccess(item: WorkflowCatalogItem) {
+        sharing[item.id] = item
+    }
+
     fun confirmSummary(item: WorkflowCatalogItem) {
+        sharing.remove(item.id)
         denied.remove(item.id)
         details[item.id] = item
     }
@@ -48,6 +57,7 @@ internal class WorkflowDirectoryChanges {
     fun deny(id: String) {
         denied.add(id)
         details.remove(id)
+        sharing.remove(id)
         overrides.remove(id)
     }
 
@@ -74,10 +84,15 @@ internal class WorkflowDirectoryChanges {
         rows: List<WorkflowCatalogItem>,
         unresolved: MutableSet<String>,
     ): List<WorkflowCatalogItem> {
-        if (details.isEmpty() && denied.isEmpty()) return rows
+        if (details.isEmpty() && denied.isEmpty() && sharing.isEmpty()) return rows
         val byId = rows.associateByTo(linkedMapOf(), WorkflowCatalogItem::id)
         for (id in denied) byId.remove(id)
         byId.putAll(details)
+        // A later role read confirms membership even if the older catalog omitted the ID.
+        // It cannot claim a command or replace labels supplied by the catalog.
+        for ((id, item) in sharing) {
+            byId[id] = byId[id]?.withAccess(item) ?: item
+        }
         return byId.values.map { summary(it, unresolved) }
     }
 
@@ -102,6 +117,9 @@ internal class WorkflowDirectoryChanges {
         }
     }
 }
+
+private fun WorkflowCatalogItem.withAccess(item: WorkflowCatalogItem) =
+    copy(visibility = item.visibility, canManage = item.canManage)
 
 private fun WorkflowShadow.command(description: String?) =
     ComposerWorkflow(id, name, displayName, description)

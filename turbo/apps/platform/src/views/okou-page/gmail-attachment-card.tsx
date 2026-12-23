@@ -44,7 +44,9 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
     failed,
     cancel,
     connecting: account?.kind === "connect" ? account.email : null,
-    checking: access.state === "loading",
+    checking:
+      access.state === "loading" ||
+      (access.state === "hasData" && !access.data),
     onApprove: () => {
       detach(approve(retryCheck, pageSignal), Reason.DomCallback);
     },
@@ -106,10 +108,11 @@ export function GmailAttachmentCard({
 }) {
   const { t } = useTranslation();
   const approval = useAttachmentApproval(signals);
+  const mount = useSet(signals.mount$);
   const { busy, done, submitted } = approval;
   return (
     <ChatCard className="flex w-full min-w-0 flex-col gap-3 p-4 text-left">
-      <div className="flex items-center gap-3">
+      <div ref={mount} className="flex items-center gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
           <ConnectorIcon icon={connectorCatalogIcon("gmail")} size={23} />
         </span>

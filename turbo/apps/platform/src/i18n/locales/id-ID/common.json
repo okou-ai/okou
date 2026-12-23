@@ -1964,8 +1964,44 @@
       "wrongMailbox": "Pilih akun Gmail yang tertera dan coba lagi."
     },
     "holidayTemplates": {
-      "empty": "Templat hari raya akan segera tersedia. Jelaskan situs web yang Anda inginkan di bawah ini untuk memulai.",
-      "title": "Templat hari raya"
+      "aurora": {
+        "description": "Putar cermin untuk menyalakan semua lentera.",
+        "sample": "Buat teka-teki cermin untuk anak-anak. Tampilkan hewan berbeda setiap kali lentera menyala.",
+        "title": "Cermin aurora"
+      },
+      "booth": {
+        "description": "Ubah empat foto menjadi setrip foto retro.",
+        "sample": "Buat bilik foto pernikahan agar tamu bisa menulis pesan untuk pengantin dan mengunduh setrip foto bertanggal.",
+        "title": "Bilik foto Natal"
+      },
+      "cards": "Buat kartu",
+      "fill": "Isi contoh",
+      "fireworks": {
+        "description": "Hiasi langit dengan kembang api, foto, dan harapan.",
+        "sample": "Buat hitung mundur tahun baru di pelabuhan. Saat tengah malam, tampilkan foto dan harapan tim kami di antara kembang api.",
+        "title": "Kembang api harapan"
+      },
+      "hint": "Apa yang ingin Anda ubah?",
+      "open": "Buka situs",
+      "reference": "Buat situs berdasarkan {{title}} ({{url}}).",
+      "request": "Permintaan Anda",
+      "title": "Studio Natal",
+      "together": {
+        "description": "Tulis di salju dan nyalakan pohon bersama teman.",
+        "sample": "Buat taman salju untukku dan adikku. Saat kami berdua menahan tombol, nyalakan lampu rumah masa kecil kami.",
+        "title": "Salju bersama"
+      },
+      "train": {
+        "description": "Cetak harapan Anda di tiket menuju 2027.",
+        "sample": "Buat kereta ulang tahun dengan foto satu tahun di setiap stasiun dan surat di akhir perjalanan.",
+        "title": "Kereta terakhir 2026"
+      },
+      "tree": {
+        "description": "Gantung foto di pohon dan tulis pesan.",
+        "sample": "Pasang dua belas foto keluarga di pohon, satu untuk tiap bulan. Saat foto diketuk, tampilkan cerita singkat bulan itu.",
+        "title": "Pohon berbintang"
+      },
+      "tryIt": "Coba"
     },
     "homePage": {
       "getStarted": {
@@ -2365,6 +2401,7 @@
       "keepGoing": "Lanjutkan",
       "keepGoingAt": "Lanjutkan · {{timestamp}}",
       "modelChangedTo": "Model diganti menjadi {{model}}",
+      "modelWorkedFor": "{{model}} bekerja selama {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artefak",
       "relatedArtifactCount_other": "{{formattedCount}} artefak",
       "relatedArtifacts": "Artefak terkait",

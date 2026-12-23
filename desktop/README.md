@@ -25,13 +25,16 @@ The View menu numbers shortcuts in toolbar order. With Computers visible,
 ⌘2 opens Logs and ⌘3 opens Settings.
 
 After signing in and selecting a workspace, open **Computers** (⌘2) and
-select an owned or shared computer. You can connect without going online
-as a host or enabling Screen Recording on this Mac. **View only**
-starts the live preview without sending input. **Take control** enables the
-mouse and keyboard after the first decoded frame. Press Escape to return to
-view-only mode. Disconnect or close the viewer to end the stream. Opening
-a different computer replaces the current session. Terminal opens in the
-browser with the selected connection.
+select an owned or shared computer. Its dashboard shows live metrics when
+the computer supports monitoring. **Terminal** opens the selected connection
+in the browser. **View only** and **Take control** open a separate window,
+leaving the dashboard visible. Use **Show window** to return to that viewer.
+
+You can connect without going online as a host or enabling Screen Recording
+on this Mac. **View only** sends no input. **Take control** enables the mouse
+and keyboard after the first decoded frame. Press Escape to return to
+view-only mode. Disconnect or close the viewer to end the stream. Starting
+a remote desktop session on a different computer replaces the current one.
 
 In the viewer’s **Shortcuts** menu, choose **This Mac** to keep ⌘Tab and
 ⌘Space local or **Remote computer** to forward them while controlling a

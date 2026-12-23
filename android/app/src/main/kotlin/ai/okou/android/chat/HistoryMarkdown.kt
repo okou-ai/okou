@@ -464,6 +464,8 @@ internal fun HistoryMarkdownBlocks(
 ) {
     val embeds =
         conversationMarkdownEmbeds(
+            blocks,
+            compactReply,
             artifacts,
             focusPrefix,
             artifactTurnKey,

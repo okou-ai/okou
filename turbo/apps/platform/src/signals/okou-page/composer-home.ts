@@ -217,7 +217,9 @@ export function createComposerHomeSignals(
   });
   // The collection is a view of Website, never a new submission type.
   const holidayTemplates$ = state(false);
+  const holidayRequests$ = state<ReadonlyMap<string, string>>(new Map());
   const openHolidayTemplates$ = command(({ set }) => {
+    set(holidayRequests$, new Map());
     set(openPage$, "website");
     set(holidayTemplates$, true);
   });
@@ -239,6 +241,7 @@ export function createComposerHomeSignals(
     templateQuery$,
     holidayTemplates$,
     openHolidayTemplates$,
+    holidayRequests$,
     activateCapability$,
     swap$: createHomeSwapCommand(home, openPage$),
   };

@@ -1,5 +1,6 @@
 package ai.okou.android.auth
 
+import ai.okou.android.OkouNavRouteMetadataKey
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +27,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.scene.SceneInfo
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.clerk.api.Clerk
 import com.clerk.api.user.fullName
 import com.clerk.ui.R as ClerkR
@@ -35,12 +38,28 @@ import com.clerk.ui.userprofile.UserProfileView
 internal fun NativeAccountProfile(onDismiss: () -> Unit) {
     val background = MaterialTheme.colorScheme.background
     BoxWithConstraints(Modifier.fillMaxSize().background(background).safeDrawingPadding()) {
-        // Clerk's root cannot scroll, but the nested lazy lists need bounded constraints.
-        val height = accountProfileHeight(constraints.maxWidth)
-        Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).height(height)) {
+        // The overview and editor cannot scroll themselves. The nested lists need a finite
+        // height, but should fill the window even when the overview is short.
+        val overviewHeight = accountProfileHeight(constraints.maxWidth)
+        val nested = clerkHandlesBack()
+        val height = if (nested) maxOf(overviewHeight, maxHeight) else overviewHeight
+        // Open the nested toolbar at the top and keep the overview's position for Back.
+        val overviewScroll = rememberScrollState()
+        val scroll = if (nested) rememberScrollState() else overviewScroll
+        Box(Modifier.fillMaxWidth().verticalScroll(scroll).height(height)) {
             UserProfileView(clerkTheme = okouClerkTheme(muted = background), onDismiss = onDismiss)
         }
     }
+}
+
+// Clerk 1.5.3 exposes no destination callback. The overview leaves Back to Okou, Security
+// uses a nested NavDisplay and Manage account installs its own BackHandler.
+@Composable
+private fun clerkHandlesBack(): Boolean {
+    val owner = checkNotNull(LocalNavigationEventDispatcherOwner.current)
+    val history by owner.navigationEventDispatcher.history.collectAsStateWithLifecycle()
+    val current = history.mergedHistory.getOrNull(history.currentIndex) ?: return false
+    return current !is SceneInfo<*> || OkouNavRouteMetadataKey !in current.scene.metadata
 }
 
 // Clerk 1.5.3 puts all spare height between Security and the session actions. Measure the

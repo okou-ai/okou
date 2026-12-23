@@ -821,6 +821,54 @@ internal class BareUrlMarkdownLayoutTest : ComposeRuleFixture {
     }
 
     @Test
+    fun consecutiveMediaRowsKeepTheFirstFrameAndOriginalViewerOrder() {
+        val items = (1..9).map { MarkdownMediaItem("image$it", "$it", "key$it") }
+        val ratios = items.associate { it.source to 1f }.toMutableMap()
+        assertEquals(1, items.mediaRows(ratios).size)
+        ratios["image1"] = 2.5f
+        val rows = items.mediaRows(ratios)
+        assertEquals(listOf(1, 8), rows.map { it.items.size })
+        assertEquals(items, rows.flatMap { it.items })
+        ratios["image3"] = 1.1f
+        ratios["image4"] = 1.16f
+        val mixed = items.mediaRows(ratios)
+        assertEquals(listOf(1, 2, 1, 5), mixed.map { it.items.size })
+        assertEquals(1f, mixed[1].ratio)
+    }
+
+    @Test
+    fun mediaThumbnailsSwitchBetweenLinkedPhotosAndVideoAcrossParagraphs() {
+        ChatListApiFixture().use { api ->
+            compose.withViewModel(
+                "gallery images",
+                { ArtifactCatalogModel(api.service.artifacts) { throw it } },
+            ) { catalog ->
+                api.interceptCommand { MockResponse().setResponseCode(404) }
+                setMarkdown(
+                    "gallery",
+                    {
+                        "Before [01](https://a.okou.io/aaaaaaaaaa.png) · [02](https://a.okou.io/bbbbbbbbbb.png)\n\n[Film](https://a.okou.io/cccccccccc.mp4) after"
+                    },
+                    artifacts =
+                        artifactActions(catalog.inlineImages, threadId)
+                            .copy(mediaGalleryEnabled = true),
+                    scrollable = true,
+                )
+                val first = hasContentDescription("01") and isSelected()
+                val film = hasContentDescription("Film") and isNotSelected()
+                waitExists(first, 5_000)
+                val page = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
+                node(hasContentDescription("01") and page).performTouchInput { swipeLeft() }
+                waitExists(hasContentDescription("02") and isSelected(), 5_000)
+                node(film).performClick()
+                waitExists(hasContentDescription("Film") and isSelected(), 5_000)
+                text("Before", substring = true).assertExists()
+                text("after", substring = true).assertExists()
+            }
+        }
+    }
+
+    @Test
     fun imageWrappedInvalidActionFailsClosedWithoutLaunchingOuterLink() {
         val imageRef = "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png"
         val pngBytes = testPngBytes()

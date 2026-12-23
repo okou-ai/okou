@@ -491,7 +491,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             assertEquals(1_700_000_000_000L, workspaceCache.loadProjects()?.confirmedAt)
 
             wallNow = 1_700_000_123_000L
-            model.warming.warmThread(CHAT_IN_PROJECT)
+            warming.warmThread(CHAT_IN_PROJECT)
             assertEquals(
                 1_700_000_123_000L,
                 workspaceCache.loadHistory(CHAT_IN_PROJECT)?.confirmedAt,
