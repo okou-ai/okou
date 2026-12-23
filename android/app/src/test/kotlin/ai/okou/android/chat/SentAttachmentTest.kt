@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -352,8 +353,12 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 """{"type":"file","fileId":"${marked.id}","filenameSnapshot":"$name","contentType":"$type"}"""
             showGallery(model, file, wide = false)
             waitDesc("Try again")
-            desc(name).performClick()
-            waitExists(hasTestTag("artifact_image_transform"), useUnmergedTree = true)
+            // The center of the tile retries the thumbnail. Tap beside it to open the viewer.
+            desc(name).performTouchInput { click(percentOffset(.2f, .5f)) }
+            waitExists(
+                hasTestTag("artifact_image_transform") and hasContentDescription(name),
+                useUnmergedTree = true,
+            )
             val beforeBack = requests.size
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
             waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
