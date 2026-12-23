@@ -200,7 +200,7 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
     }
 
     protected fun openDirectionEditor(destination: String = "Personal chat") {
-        text(str(R.string.for_you_write)).performScrollTo().performClick()
+        dockWrite.performClick()
         awaitDestination(destination)
     }
 

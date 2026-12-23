@@ -1,10 +1,12 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.OkouComposerSurfaceDefaults
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.foryou.ForYouAction
+import ai.okou.android.foryou.ForYouCard
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -88,13 +90,17 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     @Test
     fun hiddenCardActionsCannotReplaceOrDiscardTheDirectionDraft() {
         openFeed()
-        val preset = text("Continue in the original chat").performScrollTo().clickAction()
-        val later = text(str(R.string.for_you_later)).performScrollTo().clickAction()
+        val card = compose.runOnIdle { forYouModel().state.value.current as ForYouCard.Suggestion }
+        val preset =
+            ForYouAction.Choose(card.content.options.single { it.threadId == CHAT_PERSONAL })
+        val later = ForYouAction.Respond(ForYouFeedbackRequestKind.LATER)
         openDirectionEditor()
         input.performTextInput("Write a different note")
+        // Deliver the actions after the editor has removed the original buttons.
         compose.runOnIdle {
-            assertTrue(preset())
-            assertTrue(later())
+            val model = forYouModel()
+            model.act(card.id, preset)
+            model.act(card.id, later)
         }
         send.assertIsEnabled().performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
@@ -109,12 +115,11 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     fun cancellingFeedbackKeepsTheDraftWhenAReasonArrivesLate() {
         openDirection()
         input.performTextInput("Keep my note")
-        desc(str(R.string.for_you_hide_editor)).performClick()
-        text(str(R.string.for_you_feedback)).performScrollTo().performClick()
+        closeDirection()
+        dockDismiss.performClick()
         val done = text(str(R.string.for_you_feedback_done)).performScrollTo().clickAction()
-        val cancel = text(str(UiR.string.settings_cancel)).clickAction()
         compose.runOnIdle {
-            assertTrue(cancel())
+            forYouModel().showFeedback(FIRST_SUGGESTION, false)
             assertTrue(done())
         }
         openDirectionEditor()
