@@ -1,6 +1,7 @@
 import ChatData
 import ChatDataTestSupport
 import ChatDomain
+import Observation
 import SwiftUI
 import XCTest
 
@@ -179,7 +180,27 @@ final class ChatComposerMentionTests: XCTestCase {
     try await focusMentionInput(input)
     let composer = workspace.newComposer
     input.insertText("@mAc")
-    try await waitForBusinessResult { !composer.editor.mentionSuggestions.isEmpty }
+    // Wake XCTest during the change. A separate main-actor task can run too late
+    // while UIKit lays out the menu. Recheck after the setter finishes.
+    let deadline = ContinuousClock.now + .seconds(3)
+    while composer.editor.mentionSuggestions.isEmpty {
+      let changed = XCTestExpectation(description: "Desktop mention suggestions changed")
+      withObservationTracking {
+        _ = composer.editor.mentionSuggestions
+      } onChange: {
+        changed.fulfill()
+      }
+      let remaining = ContinuousClock.now.duration(to: deadline) / .seconds(1)
+      let result = await XCTWaiter.fulfillment(of: [changed], timeout: max(0, remaining))
+      try Task.checkCancellation()
+      guard result == .completed else {
+        return XCTFail("Desktop mentions \(result). " + mentionState(input, in: host.view))
+      }
+    }
+    let selectedID = "19000000-0000-4000-8000-000000000004"
+    XCTAssertEqual(
+      composer.editor.mentionSuggestions.map(\.referenceID),
+      ["19000000-0000-4000-8000-000000000003", selectedID])
     try mentionKey(UIKeyCommand.inputDownArrow, input: input, host: host.view)
     input.insertText("\n")
     try await waitForBusinessResult(watching: composer) {
@@ -197,7 +218,7 @@ final class ChatComposerMentionTests: XCTestCase {
       .array([
         .object([
           "type": .string("remote_device"), "nameSnapshot": .string("Mac"),
-          "deviceId": .string("19000000-0000-4000-8000-000000000004")
+          "deviceId": .string(selectedID)
         ]),
         .object(["type": .string("text"), "text": .string(" Check the report")])
       ]))
