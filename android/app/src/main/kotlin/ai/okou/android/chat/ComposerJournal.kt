@@ -526,13 +526,18 @@ internal constructor(
         val draftKey = draftKey(target)
         val draft = journal?.drafts?.get(draftKey)
         val attachments = draft?.attachments.orEmpty()
-        return draftKey !in readingAttachmentKeys.values &&
-            attachments.all { it.reference != null || it.failure != null } &&
-            !attachments.voiceOverLimit &&
-            (inlineContent(target).hasContent ||
-                attachments.any { it.reference != null } ||
-                draft?.hasFeedback == true ||
-                draft?.hasStructuredContent == true)
+        if (
+            draftKey in readingAttachmentKeys.values ||
+                attachments.any { it.reference == null && it.failure == null } ||
+                attachments.voiceOverLimit
+        )
+            return false
+        if (inlineContent(target).hasContent) return true
+        // A custom direction needs a note or mention even when files are ready.
+        if (target.suggestionId != null) return false
+        return attachments.any { it.reference != null } ||
+            draft?.hasFeedback == true ||
+            draft?.hasStructuredContent == true
     }
 }
 

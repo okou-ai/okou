@@ -1440,6 +1440,67 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun changingOnlyTheBackgroundRejectsTheOldSendAndKeepsTheNote() {
+        openFeed()
+        openDirectionEditor()
+        input.performTextInput(SUGGESTION_NOTE)
+        val previousSend = send.clickAction()
+        val quote = "The latest interviews highlighted notification settings."
+        compose.runWithManualClock {
+            val model = refreshDirectionQuote(quote)
+            compose.runOnIdle {
+                assertTrue(previousSend())
+                assertFalse(model.state.value.busy)
+            }
+        }
+
+        input.assertTextContains(SUGGESTION_NOTE)
+        assertTrue(feed.composer.inputs.isEmpty())
+        send.assertIsEnabled().performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
+        assertEquals(SUGGESTION_NOTE, accepted.string("prompt"))
+        assertEquals(quote, accepted.parts()[1].string("quote"))
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun aNewBackgroundRequiresANewAttachmentConfirmation() {
+        openFeed()
+        openDirectionEditor()
+        input.performTextInput(SUGGESTION_NOTE)
+        val attachment = addUnreadableDirectionAttachment()
+        val title = str(R.string.composer_skip_attachments_title)
+        val confirm = text(str(R.string.composer_skip_attachments_send))
+        send.performClick()
+        awaitText(title)
+        val previousConfirm = confirm.clickAction()
+        val quote = "Use the revised setup notes."
+        refreshDirectionQuote(quote)
+        waitGone(hasText(title), 8_000)
+        compose.runOnIdle { assertTrue(previousConfirm()) }
+        input.assertTextContains(SUGGESTION_NOTE)
+        attachment.assertIsDisplayed()
+        assertTrue(feed.composer.inputs.isEmpty())
+
+        send.performClick()
+        awaitText(title)
+        confirm.performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(quote, feed.composer.inputs.values.single().parts()[1].string("quote"))
+    }
+
+    private fun refreshDirectionQuote(quote: String): ForYouModel {
+        val previous = compose.runOnIdle { forYouModel().state.value.current }
+        feed.revisedDirectionQuote = quote
+        val model = reloadFeed()
+        waitUntilMainIdle { model.state.value.current != previous }
+        return model
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun refreshingTheDirectionTargetKeepsTheNoteAndIgnoresThePreviousSend() {
         openFeed()
         openDirectionEditor()

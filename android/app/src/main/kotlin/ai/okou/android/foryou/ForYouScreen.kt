@@ -262,7 +262,17 @@ internal fun ForYouScreen(
     isCurrentDestination: () -> Boolean,
     hasDirectionInput: (String) -> Boolean,
     attemptedOption: (String) -> String?,
-    directionEditor: @Composable (ForYouDirection, Boolean, Dp, Modifier, SnackbarHostState, (Boolean) -> Unit, (Boolean) -> Unit) -> Unit,
+    directionEditor:
+        @Composable
+        (
+            ForYouDirection,
+            Boolean,
+            Dp,
+            Modifier,
+            SnackbarHostState,
+            (Boolean) -> Unit,
+            (Boolean) -> Unit,
+        ) -> Unit,
 ) {
     // Reading here keeps detail updates in this screen's recomposition scope.
     val state = stateInput.value
@@ -329,7 +339,8 @@ internal fun ForYouScreen(
     // As iOS: beside the card an empty input folds back, one with words only lowers the keyboard.
     val collapse = {
         if (direction != null) {
-            if (!voiceBusy && !hasDirectionInput(direction.cardId)) model.closeDirection(direction.cardId)
+            if (!voiceBusy && !hasDirectionInput(direction.cardId))
+                model.closeDirection(direction.cardId)
             else {
                 focus.clearFocus()
                 keyboard?.hide()
@@ -449,7 +460,9 @@ internal fun ForYouScreen(
                                             dismissOpen = state.feedbackOpen && direction == null,
                                             showDismiss = { show ->
                                                 val id = state.current?.id
-                                                if (id != null && (!show || isCurrentDestination())) {
+                                                if (
+                                                    id != null && (!show || isCurrentDestination())
+                                                ) {
                                                     if (show)
                                                         dockFocus.focusReturn?.value =
                                                             ForYouFocusReturn.Feedback.takeIf {
@@ -481,7 +494,10 @@ internal fun ForYouScreen(
                     if (written != null) {
                         editorState.Content(written.cardId) {
                             ForYouDirectionEditor(
-                                state, written, direction != null, inset, Modifier.heightIn(max = editorHeight),
+                                written,
+                                direction != null,
+                                inset,
+                                Modifier.heightIn(max = editorHeight),
                             ) { modifier ->
                                 directionEditor(
                                     written,
@@ -1068,7 +1084,8 @@ private fun ForYouCardBody(
                             }
                         },
                         actions = {
-                            SuggestionDirections(state, card, attemptedOption, pendingOption) { option ->
+                            SuggestionDirections(state, card, attemptedOption, pendingOption) {
+                                option ->
                                 if (!direction) onAction(ForYouAction.Choose(option))
                             }
                         },
@@ -1168,10 +1185,7 @@ private fun SuggestionDirections(
     val attempt = attemptedOption(card.id)
     Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
         for (option in card.content.options) {
-            if (
-                option.threadId in state.unavailableSources && attempt != option.id
-            )
-                continue
+            if (option.threadId in state.unavailableSources && attempt != option.id) continue
             val sends = option.threadId == null
             ForYouOptionButton(
                 label = option.label,
@@ -1247,7 +1261,11 @@ private fun AutomationDetails(card: ForYouCard.Automation) {
 /** A card's actions are compact, side by side at their own width; Enable is its one commitment. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AutomationActions(state: ForYouState, card: ForYouCard.Automation, onAction: (ForYouAction) -> Unit) {
+private fun AutomationActions(
+    state: ForYouState,
+    card: ForYouCard.Automation,
+    onAction: (ForYouAction) -> Unit,
+) {
     var chosen by remember(card.id) { mutableStateOf<ForYouAction?>(null) }
     val choose = { action: ForYouAction ->
         chosen = action
@@ -1280,16 +1298,16 @@ private fun AutomationActions(state: ForYouState, card: ForYouCard.Automation, o
  */
 @Composable
 private fun ForYouDirectionEditor(
-    state: ForYouState,
     direction: ForYouDirection,
     open: Boolean,
     inset: Dp,
     modifier: Modifier,
     editor: @Composable (Modifier) -> Unit,
 ) {
-    val card = state.cards?.firstOrNull { it.id == direction.cardId } as? ForYouCard.Suggestion
     val files =
-        remember(card) { card?.content?.customOption?.draft?.attachmentReferences().orEmpty() }
+        remember(direction.card) {
+            direction.card.content.customOption.draft.attachmentReferences().orEmpty()
+        }
     Column(
         modifier
             .widthIn(max = OkouControl.readableWidth + inset * 2)

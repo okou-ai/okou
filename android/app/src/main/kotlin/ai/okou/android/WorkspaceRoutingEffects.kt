@@ -157,9 +157,17 @@ private val WorkspaceState.detailPaneVisible: Boolean
             !showingFind &&
             (listWidth != null || !hub.searchActive)
 
-// Navigation can cover the same chat before its next frame is composed.
-internal val WorkspaceState.conversationInputVisible: Boolean
-    get() = detailPaneVisible && models.sharing?.visit?.value == null
+// A route, fork or attachment preview can change before the next frame is composed.
+internal fun WorkspaceState.isInputVisible(
+    page: WorkspaceTarget,
+    fork: ComposerTarget? = null,
+): Boolean {
+    val composer = models.composer
+    if (target != page || composer?.replyFork != fork || composer?.draftPreviewVisit != null)
+        return false
+    return if (page == WorkspaceTarget.ForYou) forYouVisible
+    else detailPaneVisible && models.sharing?.visit?.value == null
+}
 
 @Composable
 internal fun rememberWorkspaceConversationSession(

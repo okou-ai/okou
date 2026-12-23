@@ -6,6 +6,7 @@ import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ComposerDestination
+import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
@@ -42,7 +43,7 @@ internal fun WorkspaceReplyForkHost(
     picker: ChatAttachmentPicker?,
     images: InlineArtifactImages?,
     snackbar: SnackbarHostState,
-    isSourceVisible: (String) -> Boolean,
+    isSourceVisible: (String, ComposerTarget) -> Boolean,
     open: (String) -> Unit,
 ) {
     var result by remember(model, thread?.id) { mutableStateOf<String?>(null) }
@@ -128,7 +129,7 @@ internal fun WorkspaceReplyForkHost(
             sendDestination = destination,
             focusOnOpen = true,
             editAvailable = !sending,
-            isCurrentDestination = { model.replyFork == target && isSourceVisible(thread.id) },
+            isCurrentDestination = { isSourceVisible(thread.id, target) },
             sendAvailable = !sending,
         )
     }

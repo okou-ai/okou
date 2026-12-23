@@ -128,11 +128,17 @@ submitted can finish for its original destination.
     seamlessly redirect to a new chat on the same tap without a second
     confirmation (unlike unavailable
     [Project targets](composer.md#project-target), which require re-selection).
-  - When a refreshed card changes the destination, update the card and the
-    `Send to …` label together. Keep the note and attachments, and ignore
-    taps from the previous destination. A pending send keeps its original
-    destination.
-  - Supports attachments, drafts (preserved when collapsing the editor),
+  - Refresh the card and its destination chip together. Keep the note and
+    attachments. A change to the destination or the suggestion background
+    invalidates previous taps and attachment confirmations. A pending send
+    keeps its original destination and message.
+  - While checking a changed chat, keep editing available and disable Send.
+    A failed lookup affects only that chat. Keep the refreshed cards and
+    unread count, show the chat error and check again on the next refresh
+    or when the editor reopens. Only a confirmed deletion redirects to
+    `New chat`.
+  - A note or mention is required even when uploads are ready. Supports
+    attachments, drafts (preserved when collapsing the editor),
     `Add to chat` (camera, photos, files and `Clear draft`), slash workflows,
     `@` mentions (mention-only sends allowed), and **dictation-only** [voice
     input](composer.md#voice-input) (hold shows `Release to transcribe` with no

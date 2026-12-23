@@ -981,12 +981,13 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) detail@{
+        val resumed by rememberUpdatedState(rememberDestinationResumed())
+        val isCurrentDestination = { resumed && currentMain && state.isInputVisible(page.target) }
         if (page.target == WorkspaceTarget.ForYou) {
             val forYou = models.forYou
             val forYouState = models.forYouState
             val composer = models.composer
             if (forYou != null && forYouState != null && forYouScene != null) {
-                val isCurrentDestination = { state.forYouVisible }
                 ForYouScreen(
                     forYou,
                     forYouState,
@@ -1045,18 +1046,11 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             composerTarget != null &&
                 models.composer != null &&
                 (pageDraft != null || session.pendingNewChat == null)
-        val resumed by rememberUpdatedState(rememberDestinationResumed())
         val pageContext =
             WorkspaceMainPageContext(
                 pageKey = route.key,
                 currentMain = currentMain,
-                isCurrentDestination = {
-                    resumed &&
-                        currentMain &&
-                        state.target == page.target &&
-                        state.conversationInputVisible &&
-                        models.composer?.replyFork == null
-                },
+                isCurrentDestination = isCurrentDestination,
                 findMatch = page.findMatch,
                 chatTarget = chatTarget,
                 pageThread = pageThread,
@@ -1288,11 +1282,7 @@ private fun WorkspaceConversationTranscriptHost(
                     onRetryRejectedSend =
                         composer?.let { model ->
                             { eventId ->
-                                if (
-                                    pageContext.isCurrentDestination() &&
-                                        model.draftPreviewVisit?.draftKey !=
-                                            ComposerTarget(threadId = threadId).key
-                                )
+                                if (pageContext.isCurrentDestination())
                                     model.retryRejectedSend(threadId, eventId)
                             }
                         },

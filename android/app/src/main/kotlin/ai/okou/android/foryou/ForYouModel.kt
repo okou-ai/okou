@@ -36,7 +36,14 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
-internal data class ForYouDirection(val cardId: String, val chat: ChatThreadMetadata?)
+internal data class ForYouDirection(
+    val card: ForYouCard.Suggestion,
+    val chat: ChatThreadMetadata?,
+    val verified: Boolean = true,
+) {
+    val cardId: String
+        get() = card.id
+}
 
 internal data class ForYouNotice(
     val message: Int,
@@ -64,6 +71,9 @@ internal data class ForYouState(
 
     val position: Int
         get() = cards?.indexOfFirst { it.id == selectedId } ?: -1
+
+    val unverifiedChatId: String?
+        get() = direction?.takeUnless { it.verified }?.chat?.id
 }
 
 internal sealed interface ForYouAction {
@@ -71,7 +81,7 @@ internal sealed interface ForYouAction {
 
     data object OpenDirection : ForYouAction
 
-    class SendDirection(val submit: SubmitDirection) : ForYouAction
+    class SendDirection(val direction: ForYouDirection, val submit: SubmitDirection) : ForYouAction
 
     data class Choose(val option: ForYouOption) : ForYouAction
 
@@ -233,38 +243,36 @@ internal constructor(
     private suspend fun readDeck() {
         // Cached inboxes can open this screen before the verified composer is available.
         val responses = responsesReady.await()
-        val error =
-            retryBoundedRead(::canReadDeck) {
-                deckDirty = false
-                try {
-                    val page = service.cards()
-                    val snapshots = page.items.toMutableList()
-                    for (reminder in page.creditExpiryReminders.orEmpty()) {
-                        if (reminder.position !in 0L..snapshots.size.toLong())
-                            throw ApiFailure.IncompatibleResponse()
-                        snapshots.add(reminder.position.toInt(), reminder.item)
-                    }
-                    requireCurrent()
-                    // A lagging feed read can still offer an input we already confirmed.
-                    val cards = snapshots.mapNotNull { snapshot ->
-                        val card = snapshot.toForYouCard() ?: return@mapNotNull null
-                        val attempt = responses.attempt(card.id)
-                        card.takeUnless { attempt.optionId == "custom" && attempt.accepted }
-                    }
-                    val direction = refreshedDirection(cards, responses)
-                    acknowledgeSettledDirections(responses, page.receipts.orEmpty())
-                    mutable.value =
-                        pruneForDeck(cards).copy(direction = direction, refreshFailure = null)
-                    null
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    error
+        try {
+            val page =
+                readWithBoundedRetry(::canReadDeck) {
+                    deckDirty = false
+                    service.cards()
                 }
+            requireCurrent()
+            val snapshots = page.items.toMutableList()
+            for (reminder in page.creditExpiryReminders.orEmpty()) {
+                if (reminder.position !in 0L..snapshots.size.toLong())
+                    throw ApiFailure.IncompatibleResponse()
+                snapshots.add(reminder.position.toInt(), reminder.item)
             }
-        currentCoroutineContext().ensureActive()
-        if (error != null) {
+            // A lagging feed read can still offer an input we already confirmed.
+            val cards = snapshots.mapNotNull { snapshot ->
+                val card = snapshot.toForYouCard() ?: return@mapNotNull null
+                val attempt = responses.attempt(card.id)
+                card.takeUnless { attempt.optionId == "custom" && attempt.accepted }
+            }
+            acknowledgeSettledDirections(responses, page.receipts.orEmpty())
+            val next = pruneForDeck(cards)
+            mutable.value =
+                next.copy(
+                    direction = next.refreshedDirection(responses),
+                    refreshFailure = null,
+                )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
             if (error.isAuthorizationLostFailure()) {
                 evictAuthorizationLost(error, currentCoroutineContext()[Job])
             } else if (canReadDeck() && !deckDirty) {
@@ -272,35 +280,23 @@ internal constructor(
                 mutable.value =
                     if (state.cards == null)
                         state.copy(readFailed = true, initialReadStartedAt = null)
-                    else
-                        state.copy(
-                            refreshFailure = FeedbackReceipt(R.string.for_you_read_failed),
-                        )
+                    else state.copy(refreshFailure = FeedbackReceipt(R.string.for_you_read_failed))
             }
+            return
         }
+        // A changed destination has its own retry budget and cannot invalidate this deck.
+        mutable.value.unverifiedChatId?.let(::checkSource)
     }
 
-    private suspend fun refreshedDirection(
-        cards: List<ForYouCard>,
-        responses: ForYouResponses,
-    ): ForYouDirection? {
-        val state = mutable.value
-        val editor = state.direction ?: return null
-        val previous = state.current as? ForYouCard.Suggestion ?: return null
-        val updated =
-            cards.firstOrNull { it.id == editor.cardId } as? ForYouCard.Suggestion ?: return null
+    private fun ForYouState.refreshedDirection(responses: ForYouResponses): ForYouDirection? {
+        val editor = direction ?: return null
+        val updated = current as? ForYouCard.Suggestion ?: return null
+        if (responses.attempt(editor.cardId).submitted) return editor
         val id = updated.content.customOption.threadId
-        if (
-            id == previous.content.customOption.threadId ||
-                responses.attempt(editor.cardId).submitted
-        )
-            return editor
-
-        // Publish the changed card and its destination together under the deck's retry budget.
-        val chat = id?.let { service.source(it) }
-        requireCurrent()
-        // The user can close the editor while the lookup is in flight.
-        return mutable.value.direction?.copy(chat = chat)
+        if (id == editor.card.content.customOption.threadId) return editor.copy(card = updated)
+        if (id == null) return ForYouDirection(updated, null)
+        val chat = ChatThreadMetadata(id, sourceTitles[id] ?: responses.sourceTitle(id))
+        return ForYouDirection(updated, chat, verified = false)
     }
 
     private fun pruneForDeck(cards: List<ForYouCard>): ForYouState {
@@ -369,8 +365,8 @@ internal constructor(
     }
 
     internal fun checkSource(id: String) {
-        if (!visible || !foreground || !authorized() || id in checkedSources || id in sourceReads)
-            return
+        if (!canReadDeck() || id in sourceReads) return
+        if (id in checkedSources && mutable.value.unverifiedChatId != id) return
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 val owner = currentCoroutineContext()[Job]
@@ -382,6 +378,8 @@ internal constructor(
                     currentCoroutineContext().ensureActive()
                     if (error.isWorkspaceSessionFailure()) {
                         evictAuthorizationLost(error, owner)
+                    } else if (mutable.value.unverifiedChatId == id) {
+                        announce(R.string.for_you_chat_failed, cardId = mutable.value.selectedId)
                     }
                 } finally {
                     if (sourceReads[id] === owner) sourceReads.remove(id)
@@ -424,7 +422,8 @@ internal constructor(
         // A card keeps its ID when the editor or the feedback panel replaces its actions.
         val actionVisible =
             when {
-                action is ForYouAction.SendDirection -> state.direction?.cardId == cardId
+                action is ForYouAction.SendDirection ->
+                    action.direction.verified && state.direction == action.direction
                 action is ForYouAction.Respond -> state.feedbackOpen
                 else -> state.direction == null && !state.feedbackOpen
             }
@@ -478,7 +477,9 @@ internal constructor(
                                                 ?: responses.sourceTitle(threadId),
                                         )
                                     }
-                            mutable.update { it.copy(direction = ForYouDirection(card.id, chat)) }
+                            mutable.update {
+                                it.copy(direction = ForYouDirection(suggestion, chat))
+                            }
                             if (attempt.submitted) {
                                 sendingDirection = true
                                 sendDirection(suggestion, attempt, responses.sendDirection)
@@ -486,7 +487,7 @@ internal constructor(
                         }
                         is ForYouAction.SendDirection ->
                             sendDirection(
-                                card as ForYouCard.Suggestion,
+                                action.direction.card,
                                 attempt,
                                 action.submit,
                             )
@@ -578,8 +579,7 @@ internal constructor(
         val chat =
             if (!attempt.submitted) card.content.customOption.threadId?.let { source(it) } else null
         requireCurrent()
-        if (!attempt.submitted)
-            mutable.update { it.copy(direction = ForYouDirection(card.id, chat)) }
+        if (!attempt.submitted) mutable.update { it.copy(direction = ForYouDirection(card, chat)) }
         submit(card, chat?.id)
         remove(card, retainReceipt = true)
     }
@@ -652,6 +652,10 @@ internal constructor(
             checkedSources += id
             mutable.update {
                 it.copy(
+                    direction =
+                        if (it.unverifiedChatId == id)
+                            it.direction?.copy(chat = result, verified = true)
+                        else it.direction,
                     unavailableSources =
                         if (result == null || result.hidden == true) it.unavailableSources + id
                         else it.unavailableSources - id,

@@ -320,7 +320,7 @@ internal fun ChatComposerField(
     followup: String? = null,
     onFollowupInserted: () -> Unit = {},
     beforeSend: () -> Unit = {},
-    isCurrentDestination: () -> Boolean = { true },
+    isCurrentDestination: () -> Boolean = { model.draftPreviewVisit == null },
     sendAvailable: Boolean = true,
     workspacePreparing: Boolean = false,
     defaultModel: DefaultModelSettings? = null,
@@ -335,6 +335,7 @@ internal fun ChatComposerField(
     inputLabel: Int = R.string.composer_message,
     focusOnOpen: Boolean = false,
     editAvailable: Boolean = true,
+    sendContextVersion: String? = null,
     submitInPlace: ((AttachmentSkip?) -> Unit)? = null,
     sendProjects: List<ConfirmedProject>? = null,
     sendDestination: ComposerDestination? = null,
@@ -562,6 +563,10 @@ internal fun ChatComposerField(
     // across rotation without putting the draft into the Activity's saved state.
     var inputBeforeOptions by retain(model, target.key) { mutableStateOf<ComposerTextEdit?>(null) }
     val hasDraft = state.hasDraft
+    val editingEnabled by
+        rememberUpdatedState(
+            editAvailable && (target.suggestionId == null || (hasDraft && entry.pending == null)),
+        )
     var uploadedAttachmentReturn by rememberUploadedAttachmentReturn(target.key)
     val openUploaded = openUploadedAttachment?.let { open ->
         { attachment: ChatAttachmentReference ->
@@ -586,15 +591,13 @@ internal fun ChatComposerField(
             uploadedAttachmentReturn?.takeIf { hasDraft && activeEditorReady }
                 ?: return@LaunchedWhenInteractive
         withFrameNanos {}
-        if (restore.focused && editAvailable) {
+        if (restore.focused && editingEnabled) {
             latestActiveFocus.requestFocus()
             if (restore.keyboard) keyboard?.show()
         }
         latestActiveInput.select(restore.selection)
         uploadedAttachmentReturn = null
     }
-    val editingEnabled by
-        rememberUpdatedState(editAvailable && (target.suggestionId == null || hasDraft))
     controller.editingEnabled = editingEnabled && !state.hasFeedback
     controller.currentShortWindow = shortWindow
     val context = LocalContext.current
@@ -867,7 +870,7 @@ internal fun ChatComposerField(
     )
     var returnImage by remember(target, draftKey) { mutableStateOf<String?>(null) }
     var attachmentConfirmation by
-        remember(model, target, draftKey) {
+        remember(model, target, draftKey, sendContextVersion) {
             mutableStateOf<AttachmentSendConfirmation?>(null)
         }
     var restoreSendFocus by remember(model, target, draftKey) { mutableStateOf(false) }
@@ -896,19 +899,13 @@ internal fun ChatComposerField(
     // A retained editor can outlive its page or acquire a different draft on first send.
     // Invalidate callbacks from the previous visit even if the same page becomes active again.
     val sendVisit =
-        remember(model, target, draftKey, resumed, sendAvailable) {
+        remember(model, target, draftKey, sendContextVersion, resumed, sendAvailable) {
             mutableStateOf(resumed && sendAvailable)
         }
     DisposableEffect(sendVisit) { onDispose { sendVisit.value = false } }
 
-    fun currentPreview() =
-        model.draftPreviewVisit?.takeIf {
-            it.targetKey == target.key && it.draftKey == draftKey
-        }
-
     fun send(skip: AttachmentSkip?, askToSkip: Boolean = false): Boolean {
-        // A route or dialog preview can already cover this draft before the next composition.
-        if (!sendVisit.value || !isCurrentDestination() || currentPreview() != null) return false
+        if (!sendVisit.value || !isCurrentDestination()) return false
         synchronizeAll()
         val current = model.uiState.value
         if (current.draftKey(target) != draftKey || !current.canSend(target)) return false
@@ -1014,7 +1011,10 @@ internal fun ChatComposerField(
             restoreSendFocus = false
         }
     }
-    val previewVisit = currentPreview()
+    val previewVisit =
+        model.draftPreviewVisit?.takeIf {
+            it.targetKey == target.key && it.draftKey == draftKey
+        }
     val draftPreviewReturn =
         model.draftPreviewReturn?.takeIf {
             it.targetKey == target.key && it.draftKey == draftKey
@@ -1073,7 +1073,7 @@ internal fun ChatComposerField(
     ) {
         val request = pendingBlockFocus ?: return@LaunchedWhenInteractive
         if (!hasDraft) return@LaunchedWhenInteractive
-        if (!editAvailable) {
+        if (!editingEnabled) {
             model.consumeBlockFocus(request.token)
             return@LaunchedWhenInteractive
         }
@@ -1106,7 +1106,9 @@ internal fun ChatComposerField(
     }
     var initialFocusHandled by remember(target.key, focusOnOpen) { mutableStateOf(false) }
     LaunchedWhenInteractive(target.key, focusOnOpen, hasDraft, activeEditorReady) {
-        if (!initialFocusHandled && focusOnOpen && hasDraft && editAvailable && activeEditorReady) {
+        if (
+            !initialFocusHandled && focusOnOpen && hasDraft && editingEnabled && activeEditorReady
+        ) {
             initialFocusHandled = true
             if (
                 pendingBlockFocus == null &&
@@ -1126,7 +1128,7 @@ internal fun ChatComposerField(
         pendingEntry?.id,
         hasDraft,
         activeEditorReady,
-        editAvailable,
+        editingEnabled,
         workspacePreparing,
         dismissOverlaysToken,
         dismissChatOptions,
@@ -1151,7 +1153,7 @@ internal fun ChatComposerField(
         withFrameNanos {}
         when (request.kind) {
             PendingComposerEntryKind.FocusInput -> {
-                if (editAvailable) {
+                if (editingEnabled) {
                     latestActiveFocus.requestFocus()
                     keyboard?.show()
                 }
@@ -1163,7 +1165,7 @@ internal fun ChatComposerField(
                     val controls = voice?.takeIf { voiceAvailable }
                     if (controls != null) {
                         controls.request(false)
-                    } else if (editAvailable) {
+                    } else if (editingEnabled) {
                         latestActiveFocus.requestFocus()
                         keyboard?.show()
                     }
@@ -1184,7 +1186,7 @@ internal fun ChatComposerField(
                         conversationSnackbar?.let { snackbar ->
                             feedbackScope.launch { snackbar.showFeedbackFailure(cameraUnavailable) }
                         }
-                    editAvailable -> {
+                    editingEnabled -> {
                         latestActiveFocus.requestFocus()
                         keyboard?.show()
                     }
@@ -1193,7 +1195,7 @@ internal fun ChatComposerField(
             PendingComposerEntryKind.PickPhotos -> {
                 if (editingEnabled && attachmentPicker != null) {
                     attachmentPicker.pick(true, draftKey, target.key, null)
-                } else if (editAvailable) {
+                } else if (editingEnabled) {
                     latestActiveFocus.requestFocus()
                     keyboard?.show()
                 }
@@ -1201,7 +1203,7 @@ internal fun ChatComposerField(
             PendingComposerEntryKind.PickFiles -> {
                 if (editingEnabled && attachmentPicker != null) {
                     attachmentPicker.pick(false, draftKey, target.key, null)
-                } else if (editAvailable) {
+                } else if (editingEnabled) {
                     latestActiveFocus.requestFocus()
                     keyboard?.show()
                 }

@@ -129,6 +129,63 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         }
 
     @Test
+    fun destinationDenialKeepsTheRefreshedCardsAndUnreadCount() = check { service, model ->
+        service.sourceRead = { id ->
+            if (id == "new-custom") throw httpError(403)
+            ChatThreadMetadata(id, "Title for $id")
+        }
+        seedDeck(service, model, "live", "old", unread = 2L)
+        runStep { model.act("live", ForYouAction.OpenDirection) }
+        val previous = checkNotNull(model.state.value.direction)
+        service.cardsRead = { cards(suggestion("live", "new-"), suggestion("other")) }
+        load(model)
+
+        val state = model.state.value
+        assertEquals(listOf("live", "other"), state.cards?.map { it.id })
+        assertEquals(2L, state.unreadCount)
+        assertEquals(setOf("new-custom"), state.unavailableSources)
+        assertFalse(state.readFailed)
+        assertNull(state.refreshFailure)
+        assertNotNull(state.notice)
+        val current = checkNotNull(state.direction)
+        assertEquals("new-custom", current.chat?.id)
+        for (editor in listOf(previous, current)) {
+            model.act(
+                "live",
+                ForYouAction.SendDirection(editor) { _, _ -> error("Unexpected send") },
+            )
+            assertFalse(model.state.value.busy)
+        }
+    }
+
+    @Test
+    fun onlyTheChangedDestinationRetriesAndARefreshCanVerifyItAgain() = check { service, model ->
+        service.sourceRead = { id ->
+            if (id == "new-custom") throw httpError(503)
+            ChatThreadMetadata(id, "Original chat")
+        }
+        seedDeck(service, model, "live")
+        runStep { model.act("live", ForYouAction.OpenDirection) }
+        service.cardsRead = { cards(suggestion("live", "new-")) }
+        load(model)
+        assertEquals("new-custom", model.state.value.unverifiedChatId)
+        advanceAndRun(6_000)
+        assertEquals(2, service.cardAttempts)
+        assertEquals(3, service.sourceAttempts["new-custom"])
+        assertNull(model.state.value.refreshFailure)
+        assertNotNull(model.state.value.notice)
+        assertEquals("new-custom", model.state.value.unverifiedChatId)
+
+        service.sourceRead = { id -> ChatThreadMetadata(id, "Updated chat") }
+        load(model)
+        assertNull(model.state.value.unverifiedChatId)
+        assertEquals("Updated chat", model.state.value.direction?.chat?.title)
+        assertEquals(4, service.sourceAttempts["new-custom"])
+        checkSource(model, "new-custom")
+        assertEquals(4, service.sourceAttempts["new-custom"])
+    }
+
+    @Test
     fun removedCardDoesNotKeepLateReadOrPreviousFeedbackAttempt() = check { service, model ->
         val readResponse = CompletableDeferred<Unit>()
         val feedback = mutableListOf<String>()

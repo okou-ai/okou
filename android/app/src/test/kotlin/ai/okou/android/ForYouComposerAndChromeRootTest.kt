@@ -56,7 +56,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
+internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
     fun leavingForYouIgnoresTheOldPresetButAllowsANewTapOnReturn() {
@@ -110,7 +110,8 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
 
     @Test
     fun cancellingFeedbackKeepsTheDraftWhenAReasonArrivesLate() {
-        openDirection()
+        openFeed()
+        openDirectionEditor()
         input.performTextInput("Keep my note")
         closeDirection()
         dockDismiss.performClick()
@@ -127,7 +128,8 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
     fun switchingBetweenChatAndItsDirectionKeepsBothDraftsAndIgnoresTheDepartingSend() {
-        openDirection()
+        openFeed()
+        openDirectionEditor()
         input.performTextInput("Card note")
         val chat = tag("chat_$CHAT_PERSONAL")
         chat.performClick()
@@ -153,7 +155,11 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
         assertEquals("Card note", accepted.string("prompt"))
     }
+}
 
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     @Test
     fun directionCanSendAChatReferenceWithoutOtherText() {
         openDirection()
@@ -440,7 +446,10 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
                 val composer = checkNotNull(session.uiState.value.ready).composer
                 model.act(
                     FIRST_SUGGESTION,
-                    ForYouAction.SendDirection(composer.directionSubmission(null)),
+                    ForYouAction.SendDirection(
+                        checkNotNull(model.state.value.direction),
+                        composer.directionSubmission(null),
+                    ),
                 )
                 assertTrue(model.state.value.busy)
             }
