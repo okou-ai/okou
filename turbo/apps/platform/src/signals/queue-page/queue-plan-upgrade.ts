@@ -1,5 +1,6 @@
 import { command, computed, state } from "ccstate";
 
+import { pageSignal$ } from "../page-signal.ts";
 import { currentUserInfo$ } from "../auth.ts";
 import { recordBillingEntry$ } from "../billing-attribution.ts";
 import {
@@ -106,8 +107,12 @@ export const startQueuePlanUpgrade$ = command(
     if (!management) {
       // Legacy subscriptions require an explicit conversion, never a default package.
       set(closeQueuePanel$);
-      await set(openSettingsBillingPlansDialog$, "queue_upgrade", signal);
-      return;
+      // Settings belongs to the underlying page after Queue closes.
+      return set(
+        openSettingsBillingPlansDialog$,
+        "queue_upgrade",
+        get(pageSignal$),
+      );
     }
     if (management.tier !== "pro") {
       throw new Error(

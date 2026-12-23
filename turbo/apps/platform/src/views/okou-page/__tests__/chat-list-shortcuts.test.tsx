@@ -68,7 +68,7 @@ async function openHistory(path: string) {
   await waitFor(() => {
     expect(sidebarThreadLinks()[0]).toHaveAttribute(
       "href",
-      `/chats/${newest.id}`,
+      `/chats/${newest.id}${new URL(path, location.origin).search}`,
     );
   });
 }

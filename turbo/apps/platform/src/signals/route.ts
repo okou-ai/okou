@@ -322,10 +322,15 @@ export const routeSessionChanged$ = command(
     if (!get(currentRoute$)?.syncPanel$) {
       return;
     }
+    // Retire the panel immediately. A settled member switch navigates the
+    // document via watchOrgSwitch$. Keep the mounted shell alive until that
+    // navigation so settings can reconcile pending edits against the new identity.
+    const mounted = get(workspaceReady$);
     set(leaveWorkspace$);
-    set(resetRouteSignal$);
     if (sameMember) {
       detach(set(loadRoute$, get(rootSignal$)), Reason.Daemon);
+    } else if (!mounted || !get(authenticatedSessionKey$)) {
+      set(resetRouteSignal$);
     }
   },
 );

@@ -1,4 +1,5 @@
 import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
+import { rootSignal$ } from "../signals/root-signal.ts";
 import { pageSignal$, pageVersion$ } from "../signals/page-signal.ts";
 import type { ReactNode } from "react";
 import { useGet } from "ccstate-react";
@@ -27,15 +28,18 @@ function LayoutHost({ children }: { children: ReactNode }) {
 }
 
 export function PageLifetime({ children }: { children: ReactNode }) {
-  const signal = useGet(pageSignal$);
+  // A public callback can render before it enters an authenticated page.
+  // Change the provider value without remounting that first screen.
+  const initialized = useGet(pageVersion$) > 0;
+  const signal = useGet(initialized ? pageSignal$ : rootSignal$);
   return <ViewLifetime value={signal}>{children}</ViewLifetime>;
 }
 export function Router() {
-  const initialized = useGet(pageVersion$) > 0;
-  const layout = (
-    <LayoutHost>
-      <PageSlot />
-    </LayoutHost>
+  return (
+    <PageLifetime>
+      <LayoutHost>
+        <PageSlot />
+      </LayoutHost>
+    </PageLifetime>
   );
-  return initialized ? <PageLifetime>{layout}</PageLifetime> : layout;
 }

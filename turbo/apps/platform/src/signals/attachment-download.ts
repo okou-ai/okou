@@ -29,7 +29,7 @@ import { openSettingsBillingPlansDialog$ } from "./okou-page/settings/settings-d
 import { passArtifactPaywall$ } from "./okou-page/artifact-paywall.ts";
 import { logger } from "./log.ts";
 import { settle } from "./utils.ts";
-import { pageVersion$ } from "./page-signal.ts";
+import { pageSignal$, pageVersion$ } from "./page-signal.ts";
 
 const log = logger("okou-attachment-download");
 
@@ -206,8 +206,10 @@ async function saveHostedPublication(
     filename,
     resourceUrl,
     read,
+    downloadOwner,
     onProgress,
   }: {
+    readonly downloadOwner: () => AbortSignal;
     readonly site: HostedSiteFilesResponse;
     readonly requestedFile:
       HostedSiteFilesResponse["files"][number] | undefined;
@@ -235,7 +237,7 @@ async function saveHostedPublication(
       signal,
     );
     signal.throwIfAborted();
-    triggerBlobDownload(blob, filename, signal);
+    triggerBlobDownload(blob, filename, downloadOwner());
     return;
   }
   if (site.files.length === 0) {
@@ -265,7 +267,7 @@ async function saveHostedPublication(
   triggerBlobDownload(
     new Blob(chunks as BlobPart[], { type: "application/zip" }),
     `${site.publicSlug}.zip`,
-    signal,
+    downloadOwner(),
   );
 }
 
@@ -273,6 +275,7 @@ const downloadHostedPublication$ = command(
   async (
     { set },
     args: {
+      readonly downloadOwner: () => AbortSignal;
       readonly attachment: AttachmentDownload;
       readonly resourceUrl: string;
       readonly siteUrl: URL | null;
@@ -365,6 +368,7 @@ const downloadHostedPublication$ = command(
             requestedFile,
             filename: args.attachment.filename,
             onProgress: args.attachment.onProgress,
+            downloadOwner: args.downloadOwner,
             resourceUrl,
             read,
           },
@@ -391,7 +395,7 @@ const downloadHostedPublication$ = command(
  */
 const performAttachmentDownload$ = command(
   async (
-    { set },
+    { get, set },
     attachment: AttachmentDownload,
     audience: "app" | "public",
     signal: AbortSignal,
@@ -428,10 +432,15 @@ const performAttachmentDownload$ = command(
     const { resourceUrl, hosted } = source;
     const siteUrl =
       hostedPublicationUrl(attachment.url) ?? hostedPublicationUrl(resourceUrl);
+    // The view owns the fetch. Once the browser takes the file, its bytes
+    // must stay available after the panel closes. Use the page at handoff.
+    const downloadOwner = () => {
+      return audience === "app" ? get(pageSignal$) : signal;
+    };
     if (hosted || siteUrl) {
       await set(
         downloadHostedPublication$,
-        { attachment, resourceUrl, siteUrl, audience },
+        { attachment, resourceUrl, siteUrl, audience, downloadOwner },
         signal,
       );
       return;
@@ -447,7 +456,7 @@ const performAttachmentDownload$ = command(
           }) === "file")
         ? "native"
         : "blob",
-      attachment.onProgress,
+      { onProgress: attachment.onProgress, downloadOwner },
       signal,
     );
   },
