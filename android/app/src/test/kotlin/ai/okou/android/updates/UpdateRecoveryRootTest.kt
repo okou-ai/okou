@@ -123,14 +123,20 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         compose.waitUntil(10_000) { app.updates.state.value.canDownload }
     }
 
+    private fun assertPackageRejected() {
+        text("This package can’t update this installation of Okou.")
+            .performScrollTo()
+            .assertIsDisplayed()
+        text("Retry check").assertIsEnabled()
+        assertFalse(app.updates.state.value.canDownload)
+    }
+
     private fun rejectDownload() {
         text("Download update").performClick()
         compose.runOnIdle {
             app.fixture.transfer.completeExceptionally(UpdateException(UpdateProblem.Identity))
         }
-        text("This package can’t update this installation of Okou.").assertIsDisplayed()
-        text("Retry check").assertIsEnabled()
-        assertFalse(app.updates.state.value.canDownload)
+        assertPackageRejected()
     }
 
     @Test
@@ -140,9 +146,9 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
             app.fixture.failCheck = true
             app.updates.check()
         }
-        text("Couldn’t check for updates.").assertIsDisplayed()
+        text("Couldn’t check for updates.").performScrollTo().assertIsDisplayed()
         rejectDownload()
-        text("Couldn’t check for updates.").assertIsDisplayed()
+        text("Couldn’t check for updates.").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -152,14 +158,12 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
 
         compose.runOnIdle { app.fixture.failCheck = true }
         text("Retry check").performClick()
-        text("Couldn’t check for updates.").assertIsDisplayed()
-        text("This package can’t update this installation of Okou.").assertIsDisplayed()
-        assertFalse(app.updates.state.value.canDownload)
+        text("Couldn’t check for updates.").performScrollTo().assertIsDisplayed()
+        assertPackageRejected()
         compose.runOnIdle { app.fixture.failCheck = false }
         text("Retry check").performClick()
         text("Couldn’t check for updates.").assertDoesNotExist()
-        text("This package can’t update this installation of Okou.").assertIsDisplayed()
-        assertFalse(app.updates.state.value.canDownload)
+        assertPackageRejected()
 
         val check = CompletableDeferred<Unit>()
         completeOnExit(check) {
@@ -171,7 +175,7 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
             text("Checking…").assertIsDisplayed().assertHasNoClickAction()
             check.complete(Unit)
             compose.waitUntil(10_000) { app.updates.state.value.canDownload }
-            text("99.2.0").assertIsDisplayed()
+            text("99.2.0").performScrollTo().assertIsDisplayed()
             text("Download update").assertIsEnabled()
             assertEquals(listOf(app.latest), app.fixture.downloadedReleases)
         }

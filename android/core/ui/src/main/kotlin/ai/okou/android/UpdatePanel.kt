@@ -107,13 +107,19 @@ fun UpdateSettingsRow(
             focus.restoreFocusIfKeyboard(inputMode)
         }
     }
+    // Two lines of body text can be taller than the title and its smaller version caption.
+    val line = with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() }
     SettingsRow(
         stringResource(UiR.string.updates_title),
         leading = { SettingsIcon(UiR.drawable.okou_ic_update) },
-        modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
+        modifier =
+            Modifier.heightIn(
+                    min = (OkouListDefaults.RowVerticalPadding + line) * 2 + OkouSpace.one,
+                )
+                .focusRequester(focus)
+                .onFocusChanged { focused = it.isFocused },
         value = status,
         supportingText = stringResource(UiR.string.updates_installed, installedVersion),
-        // An inline value can use the height already occupied by title and version.
         valueMaxLines = if (settingsDetailsStacked()) 1 else 2,
         reserveValueSpace = true,
         onClick = {

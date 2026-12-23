@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -155,11 +154,8 @@ internal fun PlayUpdateContent(
             details = true
             if (status.checkOnOpen) request(PlayRequest.Check)
         }
-        Box(
-            Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .safeDrawingPadding(),
-        ) {
+        // Each page insets its own content, so its ground reaches the window's edges.
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             content(
                 {
                     UpdateSettingsRow(
