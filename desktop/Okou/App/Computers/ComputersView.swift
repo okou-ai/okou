@@ -164,7 +164,7 @@ struct ComputersView: View {
           } label: {
             Image(systemName: "xmark.circle.fill")
           }
-          .buttonStyle(.borderless).help("Clear search")
+          .buttonStyle(.borderless).help("Clear search").accessibilityLabel("Clear search")
         }
         refreshButton
       }
@@ -343,7 +343,7 @@ struct ComputersView: View {
           select(computer, desktop: true)
         } label: {
           Image(systemName: "display")
-        }.buttonStyle(.borderless).help("Desktop")
+        }.buttonStyle(.borderless).help("Desktop").accessibilityLabel("Desktop")
         let title = viewer(for: computer) == nil ? "View only" : "Show window"
         Button {
           open(computer, control: false)
@@ -440,6 +440,7 @@ struct ComputersView: View {
             viewer == nil
               ? "Availability is checked when you connect."
               : "Resource data isn’t available for this shared computer."))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if !reachable {
         if directory.loading && presence == nil {
           ProgressView("Checking status…").frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -448,6 +449,7 @@ struct ComputersView: View {
             presence?.status == .offline ? "This computer is offline" : "Status unavailable",
             systemImage: "wifi.slash",
             description: Text("Make sure Okou is online on this computer, then refresh the list."))
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       } else if computer.supportsResources, let client = model.computerClient {
         ComputerDashboard(
@@ -457,6 +459,7 @@ struct ComputersView: View {
         ContentUnavailableView(
           "Resource data unavailable", systemImage: "waveform.path.ecg",
           description: Text("This computer doesn’t support resource monitoring."))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
       HStack {
         if let input = viewer?.session.input, input.hasVideo {
