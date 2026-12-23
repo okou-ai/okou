@@ -112,7 +112,7 @@ test("The composer lists available image models by vendor priority", async () =>
   }
 });
 
-test("Image model guidance recommends Nano Banana without changing the user's selection", async () => {
+test("Image model guidance lets users select a model by its description", async () => {
   configureChatModel();
   await setupPage({
     context,
@@ -126,10 +126,11 @@ test("Image model guidance recommends Nano Banana without changing the user's se
   });
   click(picker);
   const list = within(await screen.findByRole("listbox"));
-  const recommended = await list.findByRole("option", {
-    name: /Nano Banana 3 Recommended/u,
-  });
-  expect(recommended).toHaveTextContent("Reference photos and targeted edits");
+  await expect(
+    list.findByRole("option", {
+      name: "Nano Banana 3 Reference photos and targeted edits $$",
+    }),
+  ).resolves.toBeInTheDocument();
   click(list.getByText("Chinese text, posters and graphics"));
   await waitFor(() => {
     expect(picker).toHaveTextContent("Qwen Image 3");
@@ -138,7 +139,6 @@ test("Image model guidance recommends Nano Banana without changing the user's se
   await expect(
     screen.findByRole("option", { name: /Qwen Image 3/u, selected: true }),
   ).resolves.toBeInTheDocument();
-  await expect(screen.findByText("Recommended")).resolves.toBeInTheDocument();
 });
 
 async function selectImageModelDuringSave(outcome: "saved" | "rejected") {

@@ -5790,7 +5790,6 @@
         "label": "模型",
         "nanoBanana": "日常創作、多圖參考與局部修改",
         "qwen": "中文文字、海報與圖文設計",
-        "recommended": "推薦",
         "recraft": "生成可編輯的 SVG 圖示和向量插畫",
         "saveError": "圖片模型沒有儲存成功。",
         "seedream": "寫實人像、自然光影與生活攝影"

@@ -1,7 +1,7 @@
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 import { Check, ChevronDown, PowerOff } from "lucide-react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { Badge, cn, PopoverItem } from "@okouai/ui";
+import { cn, PopoverItem } from "@okouai/ui";
 import { ComposerImageDrawer } from "../composer-image-drawer.tsx";
 import type { Select as SelectPrimitive } from "@base-ui/react/select";
 import {
@@ -84,10 +84,8 @@ function ImageModelUpgradeDialog({
   );
 }
 
-function useImageModelOptions(current: ImageModel | null) {
+function useImageModelOptions(current: ImageModel | null, enabled: boolean) {
   const { t } = useTranslation();
-  const features = useLastResolved(featureSwitches$);
-  const enabled = features?.[FeatureSwitchKey.ImageModelGuidance];
   const descriptions: Partial<Record<ImageModel, string>> = enabled
     ? {
         "openai/gpt-image-2.6-sunburst": t(($) => {
@@ -114,12 +112,6 @@ function useImageModelOptions(current: ImageModel | null) {
     return {
       ...option,
       description: descriptions[option.value],
-      recommendation:
-        enabled && option.value === "google/gemini-nano-banana-3"
-          ? t(($) => {
-              return $.settings.paidTools.imageModel.recommended;
-            })
-          : undefined,
     };
   });
 }
@@ -133,11 +125,16 @@ function ImageModelOption({
   readonly restricted: boolean;
   readonly drawer?: { selected: boolean; choose: () => void };
 }) {
-  const { value: model, label, vendor, description, recommendation } = option;
+  const { value: model, label, vendor, description } = option;
   const tier = IMAGE_MODEL_PRICE_TIER[model];
 
   const content = (
-    <span className="flex min-w-0 flex-1 items-center gap-2">
+    <span
+      className={cn(
+        "flex min-w-0 flex-1 items-center",
+        description ? "min-h-11 gap-3" : "gap-2",
+      )}
+    >
       <ImageModelLogo vendor={vendor} />
       <span className="min-w-0">
         <span
@@ -146,24 +143,26 @@ function ImageModelOption({
             description && "flex-wrap gap-y-0.5",
           )}
         >
-          <span className={description ? "whitespace-normal" : "truncate"}>
+          <span
+            className={
+              description ? "whitespace-normal font-medium" : "truncate"
+            }
+          >
             {label}
           </span>
           {restricted && <ProBadge />}
-          {recommendation && (
-            <Badge className="shrink-0 text-xs text-muted-foreground">
-              {recommendation}
-            </Badge>
-          )}
         </span>
         {description && (
-          <span className="block whitespace-normal text-xs text-muted-foreground">
+          <span className="mt-1 block whitespace-normal text-xs text-muted-foreground">
             {description}
           </span>
         )}
       </span>
       <span
-        className="ml-auto shrink-0 pl-4 text-xs font-medium text-muted-foreground"
+        className={cn(
+          "ml-auto shrink-0 text-xs font-medium text-muted-foreground",
+          description ? "pl-1" : "pl-4",
+        )}
         aria-description={getMediaModelPriceTierLabel(tier)}
       >
         {tier}
@@ -373,7 +372,9 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
     return $.remoteDevices.off;
   });
   const upgrading = useGet(upgrade.open$);
-  const options = useImageModelOptions(current);
+  const features = useLastResolved(featureSwitches$);
+  const showGuidance = features?.[FeatureSwitchKey.ImageModelGuidance] === true;
+  const options = useImageModelOptions(current, showGuidance);
   if (composer?.mobile) {
     return (
       <>
@@ -432,7 +433,11 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
             Dialog owns the interaction so an option cannot become its return target. */}
         {!upgrading && (
           <SelectContent
-            className="w-max min-w-[max(18rem,var(--anchor-width))] max-w-[min(24rem,calc(100vw-2rem))]"
+            className={cn(
+              "w-max min-w-[max(18rem,var(--anchor-width))] max-w-[min(24rem,calc(100vw-2rem))]",
+              showGuidance &&
+                "max-h-[min(28rem,var(--available-height))] sm:min-w-[max(22rem,var(--anchor-width))]",
+            )}
             side={composer ? "top" : "bottom"}
             align={composer ? "start" : "center"}
           >
