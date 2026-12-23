@@ -41,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
 import androidx.compose.runtime.MutableState
@@ -66,6 +67,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
@@ -77,12 +79,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
@@ -761,27 +760,39 @@ private fun MessageBody(
         if (canQuote || canFork) stringResource(android.R.string.selectAll) else null
     val quoteLabel = if (canQuote) stringResource(R.string.conversation_selection_quote) else null
     val forkLabel = if (canFork) stringResource(R.string.conversation_selection_fork) else null
-    SelectionContainer(
-        state = selectionState,
-        modifier =
-            if ((canQuote || canFork) && selectAllLabel != null) {
-                Modifier.conversationSelectionContextMenu(
-                    selectionState = selectionState,
-                    context = context,
-                    selectAllLabel = selectAllLabel,
-                    inputModeManager = inputModeManager,
-                    quoteLabel = quoteLabel,
-                    forkLabel = forkLabel,
-                    eventId = message.id,
-                    onQuote = if (canQuote) onQuoteSelection else null,
-                    onFork =
-                        if (canFork) {
-                            { selection -> onForkSelection(message, selection) }
-                        } else null,
-                )
-            } else Modifier,
-        content = bodyContent,
-    )
+    val clipboard =
+        if (
+            message.role == HistoryRole.User &&
+                message.blocks.any {
+                    it.inlineReference != null ||
+                        it.feedback?.note?.any { item -> item.inlineReference != null } == true
+                }
+        )
+            rememberUserClipboard(selectionState)
+        else LocalClipboard.current
+    CompositionLocalProvider(LocalClipboard provides clipboard) {
+        SelectionContainer(
+            state = selectionState,
+            modifier =
+                if ((canQuote || canFork) && selectAllLabel != null) {
+                    Modifier.conversationSelectionContextMenu(
+                        selectionState = selectionState,
+                        context = context,
+                        selectAllLabel = selectAllLabel,
+                        inputModeManager = inputModeManager,
+                        quoteLabel = quoteLabel,
+                        forkLabel = forkLabel,
+                        eventId = message.id,
+                        onQuote = if (canQuote) onQuoteSelection else null,
+                        onFork =
+                            if (canFork) {
+                                { selection -> onForkSelection(message, selection) }
+                            } else null,
+                    )
+                } else Modifier,
+            content = bodyContent,
+        )
+    }
     if (replyArtifacts != null && group.cards.isNotEmpty()) {
         EarlierReplyArtifacts(
             group,
@@ -879,19 +890,7 @@ internal fun UserMessageBlocks(
                 } else if (run.size == 1 && run.single().kind == HistoryBlockKind.Text) {
                     Text(run.single().text, style = style, color = foreground)
                 } else {
-                    val inlineText =
-                        remember(run) {
-                            buildAnnotatedString {
-                                for (part in run) {
-                                    if (part.kind == HistoryBlockKind.Text) append(part.text)
-                                    else
-                                        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) {
-                                            append(part.title.orEmpty())
-                                        }
-                                }
-                            }
-                        }
-                    Text(inlineText, style = style, color = foreground)
+                    InlineUserText(run, style, foreground, forShare)
                 }
                 index = next
             }
@@ -966,6 +965,7 @@ private fun UserFeedbackGroup(
                         mutedForeground = mutedForeground,
                         quoteBorderColor = borderColor,
                         trigger = null,
+                        forShare = forShare,
                     )
                 }
             }

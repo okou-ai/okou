@@ -49,7 +49,11 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val choice = str(R.string.composer_mention_chat_item, "Personal chat")
         waitDesc(choice, 8_000)
         desc(choice).performClick()
-        input.assertTextContains("@Personal chat ")
+        assertEquals(
+            "@Personal chat ",
+            input.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
+        )
+        input.assertTextContains("Chat", substring = true)
         send.assertIsEnabled().performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
 

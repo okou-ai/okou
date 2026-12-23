@@ -417,7 +417,7 @@ class StructuredUserMessageTest {
                     txt(" using "),
                     """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Notes"}""",
                     txt(" and "),
-                    """{"type":"template","titleSnapshot":"Brief","template":{"type":"document","selection":{"slug":"brief"}}}""",
+                    """{"type":"template","titleSnapshot":"Brief","template":{"type":"document","selection":{"documentTemplateId":"brief"}}}""",
                     """{"type":"future_note","payload":{"keep":true}}""",
                 )
                 .joinToString(",")
@@ -452,9 +452,10 @@ class StructuredUserMessageTest {
             ),
             fb.note.map { it.kind },
         )
-        assertTrue(
-            fb.note.filter { it.kind == HistoryBlockKind.Reference }.all { it.isInlineReference },
-        )
+        assertEquals(HistoryInlineReference.Artifact(artifactId), fb.note[1].inlineReference)
+        assertEquals(HistoryInlineReference.Project(projectId), fb.note[3].inlineReference)
+        assertEquals(HistoryInlineReference.Chat(CHAT_IN_PROJECT), fb.note[5].inlineReference)
+        assertTrue(fb.note[7].inlineReference is HistoryInlineReference.Template)
         assertEquals(
             "Original line\nUpdate Report for Launch using Notes and Brief",
             projected.blocks.userSummaryText(),
@@ -518,7 +519,8 @@ class StructuredUserMessageTest {
             eventParts(
                 txt("Compare "),
                 proj("Android Core"),
-                txt(" rollout"),
+                txt(" rollout on "),
+                """{"type":"remote_device","deviceId":"$projectId","nameSnapshot":"Mac","chromeProfiles":[{"profileId":"$artifactId","name":"Office"}]}""",
                 id = "77777777-7777-4777-8777-777777777777",
                 seq = 2,
             )
@@ -542,7 +544,7 @@ class StructuredUserMessageTest {
             transcript.messages[0].blocks.userSummaryText(),
         )
         assertEquals(
-            "Compare Android Core rollout",
+            "Compare Android Core rollout on Mac · Office",
             transcript.messages[1].blocks.userSummaryText(),
         )
 
@@ -555,7 +557,9 @@ class StructuredUserMessageTest {
         )
         assertEquals("", browse[0].text)
         assertFalse(browse[0].attachmentOnly)
-        assertEquals("Compare Android Core rollout", browse[1].text)
+        assertEquals("Compare Android Core rollout on Mac · Office", browse[1].text)
+        assertEquals(inlineEvent.id, find("Office").single().id)
+        assertTrue(find(projectId).isEmpty())
         assertEquals(
             "Fix save permission Avoid restoring denied access. Apply Design Spec",
             browse[2].text,

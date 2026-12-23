@@ -157,14 +157,14 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             completedEventWire(HISTORY_LAST_EVENT, 3),
         )
         openConversation()
-        assertShown("@$path", "Use /review")
+        assertShown("File @$path", "Use Skill /review")
         fun checkPreview() {
             awaitText("Who can view")
             text("Only me").assertIsSelected()
             assertPreviewMessages(
                 str(R.string.conversation_share_snapshot_hint),
-                "@$path",
-                "Use /review",
+                "File @$path",
+                "Use Skill /review",
             )
             listOf("internal/SKILL.md", "hidden").forEach {
                 text(it, substring = true).assertDoesNotExist()
@@ -181,8 +181,8 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         tag("conversation_share_choice_$SHARE_QUESTION_ID").performClick()
         review.performClick()
         awaitText("Who can view")
-        node(hasText("@$path") and inPanel).assertDoesNotExist()
-        node(hasText("Use /review") and inPanel).assertDoesNotExist()
+        node(hasText("File @$path") and inPanel).assertDoesNotExist()
+        node(hasText("Use Skill /review") and inPanel).assertDoesNotExist()
         assertTrue(sharing.creates.isEmpty())
     }
 

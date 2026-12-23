@@ -362,7 +362,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 "user-inline",
                 HistoryRole.User,
                 textBlock("Review "),
-                referenceBlock("spec.md", inline = true),
+                referenceBlock("spec.md", HistoryInlineReference.Artifact(CHAT_PERSONAL)),
                 textBlock(" before release"),
                 referenceBlock(),
                 attachmentBlock("brief.pdf"),
@@ -406,7 +406,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         }
 
         val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        text("Review spec.md before release").assertIsDisplayed()
+        text("Review Artifact spec.md before release").assertIsDisplayed()
         text("spec.md").assertDoesNotExist()
         assertStyledText("Reference", 12.sp, palette.onSurfaceVariant)
         assertStyledText("brief.pdf", 14.sp, palette.onSurfaceVariant)
@@ -429,13 +429,22 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                     "Ship on Tuesday.",
                     artifact,
                     textBlock("Check "),
-                    referenceBlock("checklist.md", inline = true),
+                    referenceBlock("checklist.md", HistoryInlineReference.Artifact(CHAT_PERSONAL)),
                     textBlock(" first."),
                 ),
                 feedbackBlock(
                     "Confirm rollback owner.",
                     artifact,
-                    textBlock("Assign to release lead."),
+                    textBlock("Assign to "),
+                    referenceBlock(
+                        "Mac",
+                        HistoryInlineReference.Computer(
+                            CHAT_PERSONAL,
+                            listOf(
+                                HistoryInlineReference.Profile(CHAT_PERSONAL, "Private profile"),
+                            ),
+                        ),
+                    ),
                 ),
                 runId = "run-6",
                 sourceSeqId = 8L,
@@ -459,15 +468,15 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             val expectedMuted =
                 if (isSelected) palette.onSecondaryContainer else palette.onSurfaceVariant
 
-            assertSubstringsAbsent("launch-plan.md")
+            assertSubstringsAbsent("launch-plan.md", "Private profile")
             assertStyledText("Ship on Tuesday.", 14.sp, expectedMuted, useUnmergedTree = true)
             assertStyledText(
-                "Check checklist.md first.",
+                "Check Artifact checklist.md first.",
                 16.sp,
                 expectedForeground,
                 useUnmergedTree = true,
             )
-            text("Assign to release lead.", useUnmergedTree = true).assertIsDisplayed()
+            text("Assign to Computer Mac", useUnmergedTree = true).assertIsDisplayed()
         }
 
         val row = tag("conversation_share_choice_user-feedback")
@@ -541,11 +550,13 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         }
         val row = tag("conversation_share_choice_path")
         row.assertIsOff()
-        val label = text("@$path", useUnmergedTree = true)
+        val label = text("File @$path", useUnmergedTree = true)
         val layout = label.assertIsDisplayed().assertHasNoClickAction().textLayoutResult()
         assertTrue(layout.lineCount > 1)
         assertFalse(layout.hasVisualOverflow)
-        assertTrue(layout.layoutInput.text.getLinkAnnotations(0, path.length + 1).isEmpty())
+        val content = layout.layoutInput.text
+        assertEquals("@$path", content.withoutReferenceDecorations())
+        assertTrue(content.getLinkAnnotations(0, content.length).isEmpty())
         row.performClick().assertIsOn()
         label.assertIsDisplayed().assertHasNoClickAction()
     }
@@ -810,8 +821,8 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
     private fun attachmentBlock(title: String) =
         HistoryBlock(HistoryBlockKind.Attachment, "", title = title)
 
-    private fun referenceBlock(title: String? = null, inline: Boolean = false) =
-        HistoryBlock(HistoryBlockKind.Reference, "", title = title, isInlineReference = inline)
+    private fun referenceBlock(title: String? = null, inline: HistoryInlineReference? = null) =
+        HistoryBlock(HistoryBlockKind.Reference, "", title = title, inlineReference = inline)
 
     private fun feedbackBlock(
         quote: String,

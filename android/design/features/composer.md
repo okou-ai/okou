@@ -156,7 +156,9 @@ Back, and returns.
 
 ### References from another device
 
-Restore references in place in the message and in each quote note. Show
+Restore references in place in the message and in each quote note. Use the
+same [icon and type](../shared/foundations.md#inline-references) as in the sent
+message, including separate file and folder labels. Follow the type with
 artifacts and templates by their saved title, workspace files and folders as
 `@path`, and skills as `/name`. Use the [inline mention](#at-sign-mention-suggestions)
 highlight, selection and deletion behavior. A bound skill does not open workflow
@@ -167,7 +169,7 @@ When inserting a workflow command or follow-up, only matching
 plain text counts as already inserted. Spaces in a reference title do not
 separate a command from that reference. Keep any same-label reference intact.
 Typing the same label as ordinary text does not select a resource. If a
-refresh binds that text to a reference without changing the visible text,
+refresh binds that text to a reference without changing the underlying text,
 keep focus in the current editor and snap the caret or selection to the
 reference boundaries. If the user picks a workflow from `+` during that
 refresh, insert the command at the same boundary, keeping the reference
@@ -341,8 +343,14 @@ per type filling unused slots up to 6 total, Projects before Chats per tier) in
 the shared popup (`20dp` `folder` or `chat_bubble` icon, `labelLarge` title,
 full-screen sheet fallback when tight).
 
-Inserts `@Title` inline with `SecondaryContainer` / `OnSecondaryContainer`
-Medium highlight ([color exceptions](../shared/foundations.md#color-exceptions)).
+Keep the bound `@Title` token in the draft. Show the shared
+[inline reference](../shared/foundations.md#inline-references) in its place,
+including in text between quotes and notes below them. Use the same
+[symbols and types as the sent message](conversation.md#structured-feedback-and-inline-references).
+Match the bubble’s filled reference and foreground colors in each editor. Keep the
+selection and caret visible as text scrolls or wraps. Typing or pasting the
+same text leaves it unbound. Copy and cut preserve the
+editable text without the display prefix.
 Arrow keys cross the token in one press, taps snap to boundaries, Backspace at
 end deletes the whole reference, partial IME edits convert safely to plain
 text, and reference-only messages are sendable.
@@ -452,6 +460,10 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
   sends, exit before confirmation, repeated picks, explicit clear and retry.
   Verify keyboard return and reachable Send at 200%.
 
+- Check short and wrapped references with the keyboard open, at narrow widths
+  and with large fonts. Check the fill and selection after theme changes.
+  Verify scrolling, caret and selection, composition,
+  copy, whole-reference deletion and reachable Send in each editor.
 - Verify regular vs. compact composer bounds, IME inset tracking, voice tap and
   hold-to-record circular reveal (including RTL and 60s cap), and quoted
   passages with multi-quote scrolling.

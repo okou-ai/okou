@@ -68,7 +68,7 @@ data class HistoryBlock(
     val text: String,
     val title: String? = null,
     val attachment: ChatAttachmentReference? = null,
-    val isInlineReference: Boolean = false,
+    val inlineReference: HistoryInlineReference? = null,
     val feedback: HistoryFeedback? = null,
     val questionAnswer: HistoryQuestionAnswer? = null,
     internal val voiceClipIds: List<String> = emptyList(),
@@ -419,7 +419,7 @@ internal fun projectUserMessageBlocks(
 }
 
 internal fun HistoryBlock.isInlineUserContent(): Boolean =
-    kind == HistoryBlockKind.Text || kind == HistoryBlockKind.Reference && isInlineReference
+    kind == HistoryBlockKind.Text || kind == HistoryBlockKind.Reference && inlineReference != null
 
 internal fun HistoryBlock.isAttachmentBlock(): Boolean {
     if (kind == HistoryBlockKind.Attachment) return true
@@ -452,7 +452,7 @@ internal fun List<HistoryBlock>.userSummaryText(): String {
                 block.title?.takeIf { it.isNotBlank() }?.let { attachmentTitles += it }
             block.isInlineUserContent() ->
                 inline.append(
-                    if (block.kind == HistoryBlockKind.Text) block.text else block.title.orEmpty(),
+                    if (block.kind == HistoryBlockKind.Text) block.text else block.referenceLabel(),
                 )
             block.kind == HistoryBlockKind.Feedback -> {
                 flushInline()
@@ -709,69 +709,15 @@ private fun JsonElement.inlineUserBlock(): HistoryBlock? {
         "text" ->
             fields.stringField("text")?.let { HistoryBlock(HistoryBlockKind.Text, it) }
                 ?: HistoryBlock(HistoryBlockKind.Unsupported, fields.toString())
-        "artifact" -> fields.artifactReference()
-        "chat_thread" -> if ("runId" in fields) null else fields.inlineReference("titleSnapshot")
+        "chat_thread" -> if ("runId" in fields) null else fields.inlineReferenceBlock()
+        "artifact",
         "remote_device",
-        "project" -> fields.inlineReference("nameSnapshot")
-        "template" -> fields.inlineReference("titleSnapshot")
+        "project",
+        "template",
         "workspace_file",
-        "workspace_skill" -> fields.workspaceReference()
+        "workspace_skill" -> fields.inlineReferenceBlock()
         else -> HistoryBlock(HistoryBlockKind.Unsupported, toString())
     }
-}
-
-private fun JsonObject.workspaceReference(): HistoryBlock {
-    val workspaceId = stringField("workspaceId")
-    val path = stringField("path")
-    val name = stringField("name")?.trim(Char::isWebWhitespace)
-    val label =
-        when {
-            !isStrictUuid(workspaceId) || path.isNullOrEmpty() -> null
-            stringField("type") == "workspace_file" ->
-                if (
-                    size == 4 &&
-                        path.hasAtMostCodePoints(4096) &&
-                        stringField("entryKind") in listOf("file", "directory")
-                )
-                    "@$path"
-                else null
-            size == 5 &&
-                path.hasAtMostCodePoints(2048) &&
-                !name.isNullOrEmpty() &&
-                name.hasAtMostCodePoints(120) &&
-                stringField("scope") in listOf("workspace", "personal") -> "/$name"
-            else -> null
-        }
-    return if (label == null) HistoryBlock(HistoryBlockKind.Unsupported, toString())
-    else
-        HistoryBlock(
-            HistoryBlockKind.Reference,
-            toString(),
-            label,
-            isInlineReference = true,
-        )
-}
-
-private fun JsonObject.artifactReference(): HistoryBlock {
-    val id = stringField("artifactId")
-    val title = stringField("titleSnapshot")
-    return if (
-        keys == setOf("type", "artifactId", "titleSnapshot") &&
-            isStrictUuid(id) &&
-            !title.isNullOrEmpty()
-    )
-        inlineReference("titleSnapshot")
-    else HistoryBlock(HistoryBlockKind.Unsupported, toString())
-}
-
-private fun JsonObject.inlineReference(titleKey: String): HistoryBlock {
-    val title = stringField(titleKey)?.takeIf { it.isNotEmpty() }
-    return HistoryBlock(
-        HistoryBlockKind.Reference,
-        toString(),
-        title,
-        isInlineReference = title != null,
-    )
 }
 
 private fun JsonObject.reference(titleKey: String? = null) =

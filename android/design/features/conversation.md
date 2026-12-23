@@ -107,15 +107,19 @@ creates no transcript notice.
   Changes in the local draft leave the message unchanged. Show only recognized
   choices, never private instructions or an older automatic report default.
   Omit the entire row when there are no explicit choices.
-- **Inline references:** Keep adjacent plain text and valid inline references
-  (chats, Projects, artifacts, templates, workspace files, workspace skills) in
-  one continuous selectable `bodyLarge` `OnSurface` paragraph. Render chat,
-  Project, artifact, and template titles in `Medium` weight without `@` or
-  background fill (non-clickable, literal even if URL- or Markdown-like);
-  render workspace files/directories as `@<full path>` and skills as `/<name>`
-  (wrapping without ellipsis). Keep reference-only messages visible; render
-  unsupported or malformed parts as `bodySmall` `OnSurfaceVariant` fallback
-  placeholders.
+- **[Inline references](../shared/foundations.md#inline-references):** Keep
+  adjacent prose and references in a single selectable paragraph. Show the
+  literal snapshot even for URL- or Markdown-like names. Distinguish `Chat`
+  (`chat_bubble`), `Project` (`folder`), `Computer` (`computer`, including the
+  selected browser profile names), `Artifact` (`description`), `Template`
+  (`slideshow`), workspace `File` (`description`) or `Folder` (`folder_open`)
+  with the full path, and `Skill` (`extension`) with its slash name.
+  Match the editor’s `PrimaryContainer` fill and `OnPrimaryContainer` symbol and text.
+  Leave line spacing and adjacent prose clear when a long label wraps. Keep
+  the editor’s normal line breaking so a short label can move with its symbol.
+  Keep references read-only and visible on their own. Keep originating turns
+  in the source row. Show unsupported or malformed parts as `bodySmall`
+  `OnSurfaceVariant` placeholders.
 - **Voice message parts:** Make a voice-only bubble one play/pause button
   with one ripple and TalkBack action. The row owns the bubble padding
   (`184dp` standard width, `48dp` minimum height). Keep the user bubble shape,
@@ -543,6 +547,10 @@ the full-page empty state when no rules deliver here.
 - Verify explicit Report and chart-only messages after reload, including
   mixed languages, wrapped labels, light/dark themes and large text.
 
+- Compare ordinary and referenced lines, repeated names, mixed scripts,
+  long paths and notes under selection and Find across workspace palettes
+  in light and dark modes. Check TalkBack labels, copy and sharing, including
+  at narrow widths and large fonts.
 - Check sent voice playback from the time and icon, pause, resume, delayed
   buffering, failure, clip advancement and replay. Verify mixed text stays
   selectable, sharing stays read-only and the row fits in both themes at

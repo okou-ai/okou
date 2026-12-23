@@ -8,6 +8,10 @@ import android.view.KeyEvent
 import android.view.View
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -401,7 +405,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         node(mentionPopup).assertIsDisplayed()
         node(mentionPersonal).assertDoesNotExist()
         node(mentionResearch).performClick()
-        input.assertTextContains("Read @Research later")
+        input.assertRawDraft("Read @Research later")
         node(mentionPopup).assertDoesNotExist()
         sendButton().performClick()
 
@@ -431,14 +435,15 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             pressKey(Key.DirectionDown)
             pressKey(Key.Enter)
         }
-        input.assertIsFocused().assertTextContains("@$title ")
+        input.assertIsFocused().assertRawDraft("@$title ")
+        val visualEnd = input.textLayoutResult().layoutInput.text.length - 1
         fun pressAndCheckCaret(key: Key, offset: Int) {
             input.performKeyInput { pressKey(key) }
             assertEquals(TextRange(offset), input.selectionRange())
         }
-        pressAndCheckCaret(Key.DirectionLeft, "@$title".length)
+        pressAndCheckCaret(Key.DirectionLeft, visualEnd)
         pressAndCheckCaret(Key.DirectionLeft, 0)
-        pressAndCheckCaret(Key.DirectionRight, "@$title".length)
+        pressAndCheckCaret(Key.DirectionRight, visualEnd)
         input.performKeyInput { pressKey(Key.Backspace) }
         input.assertTextEquals(" ")
         node(mentionPopup).assertDoesNotExist()
@@ -492,7 +497,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         waitExists(option, 8_000)
         node(option).performClick()
         node(mentionSearch).assertDoesNotExist()
-        input.assertTextContains("@Research ")
+        input.assertRawDraft("@Research ")
     }
 
     @Test
@@ -516,13 +521,16 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         compose.runOnIdle { model.open(target) }
         awaitConversation { model.uiState.value.mentions(target) == listOf(binding) }
         waitGone(mentionPopup, 8_000)
-        input.assertIsFocused().assertTextContains(draft)
+        input.assertIsFocused().assertRawDraft(draft)
+        input
+            .assertTextContains("Artifact", substring = true)
+            .assertTextContains("Report", substring = true)
         input.performTextInputSelection(TextRange(binding.start))
         input.performTextInput("/rel")
         awaitClick("/release-check")
         input.performTextInput("this ")
         val inserted = "/release-check this "
-        input.assertTextContains("Compare ${inserted}Report")
+        input.assertRawDraft("Compare ${inserted}Report")
         assertEquals(
             listOf(binding.shiftedBy(inserted.length)),
             model.uiState.value.mentions(target),
@@ -551,7 +559,10 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         awaitConversation { model.uiState.value.mentions(target) == listOf(binding) }
         waitGone(mentionSearch, 8_000)
         input.assertIsFocused().performTextInput("!")
-        input.assertTextContains("$label!")
+        input.assertRawDraft("$label!")
+        input
+            .assertTextContains("Folder", substring = true)
+            .assertTextContains(label, substring = true)
         assertEquals(listOf(binding), model.uiState.value.mentions(target))
     }
 
@@ -662,19 +673,37 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         }
     }
 
+    private fun SemanticsNodeInteraction.assertRawDraft(expected: String) {
+        assertEquals(expected, fetchSemanticsNode().config[SemanticsProperties.InputText].text)
+    }
+
     private fun verifyVisibleMention(dark: Boolean) {
         val input = openMentionComposer()
         input.performClick().performTextInput("@rese")
         waitExists(mentionResearch, 8_000)
         node(mentionResearch).assertIsDisplayed().assertHeightIsAtLeast(56.dp)
         node(mentionResearch).performClick()
-        input.assertIsDisplayed().assertTextContains("@Research ")
+        input.assertIsDisplayed().assertRawDraft("@Research ")
         val text = input.textLayoutResult().layoutInput.text
-        val span = text.spanStyles.single { it.start == 0 && it.end == "@Research".length }
+        assertTrue(text.text.contains("Project"))
+        assertTrue(text.text.contains("Research"))
+        val span = text.spanStyles.single { it.start == 0 && it.end == text.length - 1 }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
-        assertEquals(colors.secondaryContainer, span.item.background)
-        assertEquals(colors.onSecondaryContainer, span.item.color)
+        assertEquals(Color.Unspecified, span.item.background)
+        assertEquals(colors.onPrimaryContainer, span.item.color)
         assertEquals(FontWeight.Medium, span.item.fontWeight)
+
+        val fill = colors.primaryContainer
+        assertTrue(input.captureToImage().toPixelMap().containsColor(fill, tolerance = .01f))
+        input.performTextInputSelection(TextRange(0, "@Research ".length))
+        val selection = colors.primary.copy(alpha = if (dark) .20f else .30f)
+        val selected = selection.compositeOver(fill)
+        assertTrue(input.captureToImage().toPixelMap().containsColor(selected, tolerance = .01f))
+        val ink = span.item.color.luminance()
+        val background = selected.luminance()
+        val contrast = (maxOf(ink, background) + .05f) / (minOf(ink, background) + .05f)
+        assertTrue("Selected reference text contrast was $contrast", contrast >= 4.5f)
+        input.assertRawDraft("@Research ")
     }
 
     private fun openMentionComposer(name: String = "New chat"): SemanticsNodeInteraction {
