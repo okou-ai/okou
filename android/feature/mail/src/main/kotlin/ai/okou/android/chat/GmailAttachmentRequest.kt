@@ -1,6 +1,21 @@
 package ai.okou.android.chat
 
 import java.net.URLDecoder
+import java.security.MessageDigest
+import kotlin.uuid.Uuid
+
+private val inputNamespace = Uuid.parse("2ceda042-94b5-46b8-a2d9-fc3dcfa31222")
+
+// Match gmailAttachmentInputId in api-contracts. UUIDv5 identifies a receipt, never a grant.
+private fun gmailAttachmentInputId(threadId: String, eventId: String): String {
+    val digest = MessageDigest.getInstance("SHA-1")
+    digest.update(inputNamespace.toByteArray())
+    val name = "${threadId.lowercase()}:${eventId.lowercase()}"
+    val bytes = digest.digest(name.encodeToByteArray()).copyOf(Uuid.SIZE_BYTES)
+    bytes[6] = ((bytes[6].toInt() and 0x0f) or 0x50).toByte()
+    bytes[8] = ((bytes[8].toInt() and 0x3f) or 0x80).toByte()
+    return Uuid.fromByteArray(bytes).toString()
+}
 
 /** A single standalone request in one durable assistant event. Preserve the exact wire URL. */
 class GmailAttachmentRequest
@@ -11,6 +26,8 @@ private constructor(
     val sender: String,
     val filenames: List<String>,
 ) {
+    val inputId = gmailAttachmentInputId(threadId, eventId)
+
     companion object {
         private val link = Regex("""\[[^\]]+]\(([^)]+)\)""")
         private val email =

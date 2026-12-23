@@ -23,6 +23,15 @@ internal fun <K, E> StateFlow<Map<K, E>>.observeEntry(
     return history?.let { combine(base, it, reconcile).distinctUntilChanged() } ?: base
 }
 
+internal fun ConversationUiState.recordedInput(
+    threadId: String,
+    actionId: String,
+): FollowupDelivery? {
+    if (!thread?.id.equals(threadId, ignoreCase = true)) return null
+    val receipts = transcript?.inputReceipts ?: return null
+    return receipts[actionId] ?: receipts[actionId.lowercase(Locale.ROOT)]
+}
+
 internal class ChatActionContinuation(
     private val composer: ChatComposerService,
     private val history: StateFlow<ConversationUiState>? = null,
@@ -34,14 +43,7 @@ internal class ChatActionContinuation(
         threadId: String,
         actionId: String,
         state: ConversationUiState?,
-    ): FollowupDelivery? {
-        val receipts =
-            state
-                ?.takeIf { it.thread?.id.equals(threadId, ignoreCase = true) }
-                ?.transcript
-                ?.inputReceipts ?: return null
-        return receipts[actionId] ?: receipts[actionId.lowercase(Locale.ROOT)]
-    }
+    ): FollowupDelivery? = state?.recordedInput(threadId, actionId)
 
     override fun observeRecorded(threadId: String, actionId: String): Flow<FollowupDelivery?>? =
         history?.map { recorded(threadId, actionId, it) }?.distinctUntilChanged()
