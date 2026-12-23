@@ -111,14 +111,14 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
     fun sameNameSelectionsBindDifferentIdsInPlaceAndSurviveAutosaveAndSend() =
         withTouchModeDisabled {
             val input = open()
-            input.performClick().performTextInput("Before @wee after @Weekly")
+            input.performClick().performTextInput("Before @wee  after @Weekly")
             input.performTextInputSelection(TextRange(11))
             waitExists(computer)
             waitExists(artifact)
             node(artifact).performClick()
             input.assertIsFocused().assertTextContains("Weekly", substring = true)
             assertEquals(
-                "Before Weekly after @Weekly",
+                "Before Weekly  after @Weekly",
                 input.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
             )
             input.performTextInput("@wee")
