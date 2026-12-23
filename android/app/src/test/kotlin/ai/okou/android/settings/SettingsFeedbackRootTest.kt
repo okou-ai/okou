@@ -72,30 +72,45 @@ class SettingsFeedbackApplication : TestOkouApplication() {
     qualifiers = "en-rUS-w400dp-h800dp",
     application = SettingsFeedbackApplication::class,
 )
-internal class SettingsFeedbackRootTest : MainActivityFixture() {
-    private val app: SettingsFeedbackApplication
+internal abstract class SettingsFeedbackRootFixture : MainActivityFixture() {
+    protected val app: SettingsFeedbackApplication
         get() = ApplicationProvider.getApplicationContext()
 
-    private fun await(label: String) = waitExists(hasText(label))
+    protected fun await(label: String) = waitExists(hasText(label))
 
-    private fun awaitShown(vararg labels: String) = labels.forEach {
+    protected fun awaitShown(vararg labels: String) = labels.forEach {
         awaitLabel(it).assertIsDisplayed()
     }
 
+    protected fun openSettings() {
+        app.fixtureReady.countDown()
+        waitDesc("Settings")
+        compose.openChatListSettings()
+    }
+
+    protected fun openSection(title: String) {
+        text(title).performScrollTo().performClick()
+    }
+
+    protected fun sessionReady() = compose.activity.sessionModel().uiState.value.ready
+
+    protected fun settingsModel() = compose.runOnIdle { checkNotNull(sessionReady()).settings }
+
+    @After
+    fun closeTransport() {
+        val application = app
+        application.fixtureReady.countDown()
+        application.transport.use { compose.activityRule.scenario.close() }
+    }
+}
+
+internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
     private fun awaitClick(label: String) {
         awaitLabel(label).performClick()
     }
 
     private fun interceptCommands(handler: (RecordedRequest) -> MockResponse?) =
         app.transport.interceptCommand(handler)
-
-    private fun openSection(title: String) {
-        text(title).performScrollTo().performClick()
-    }
-
-    private fun sessionReady() = compose.activity.sessionModel().uiState.value.ready
-
-    private fun settingsModel() = compose.runOnIdle { checkNotNull(sessionReady()).settings }
 
     private fun modelCatalog(
         id: String,
@@ -121,13 +136,6 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
             error.assertIsDisplayed()
             trigger.assertIsEnabled()
         }
-    }
-
-    @After
-    fun closeTransport() {
-        val application = app
-        application.fixtureReady.countDown()
-        application.transport.use { compose.activityRule.scenario.close() }
     }
 
     @Test
@@ -390,12 +398,6 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
         }
     }
 
-    private fun openSettings() {
-        app.fixtureReady.countDown()
-        waitDesc("Settings")
-        compose.openChatListSettings()
-    }
-
     private fun openRecoveryFailure(reason: String, selectedModel: String? = null) {
         app.transport.setChatHistory(
             RecoveryApiFixture.input(selectedModel = selectedModel),
@@ -546,7 +548,9 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
         await("google-work@example.com")
         assertMissing("google-personal@example.com")
     }
+}
 
+internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h680dp")
     fun developerOptionsShowsPrivacyWarningAndLocksAllDurationsUntilConfirmed() {
