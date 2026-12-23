@@ -16,7 +16,6 @@ export type ThreadMailDestination =
       readonly view: "detail";
       readonly mailDraftId: string;
       readonly fromList?: true;
-      readonly fromBatchId?: string;
     };
 
 /** The URL names a stored batch by ID; its members are read before it opens. */
@@ -37,20 +36,16 @@ export function threadMailParams(
   destination: ThreadMailDestination,
 ) {
   const detail = destination.view === "detail" ? destination : undefined;
-  const batchId =
-    destination.view === "batch" ? destination.batchId : detail?.fromBatchId;
-  const keepFilters = !batchId && params.get("pnl_threadId") === threadId;
+  const keepFilters =
+    (destination.view === "list" || detail?.fromList) &&
+    params.get("pnl_threadId") === threadId;
   return panelParams({
     type:
       destination.view === "list" ? "mails" : detail ? "mail" : "mail-batch",
     threadId: threadId || undefined,
     mailId: detail?.mailDraftId,
-    batchId,
-    mailFrom: detail?.fromBatchId
-      ? "batch"
-      : detail?.fromList
-        ? "list"
-        : undefined,
+    batchId: destination.view === "batch" ? destination.batchId : undefined,
+    mailFrom: detail?.fromList ? "list" : undefined,
     mailFilter: keepFilters
       ? (params.get("pnl_mailFilter") ?? undefined)
       : undefined,

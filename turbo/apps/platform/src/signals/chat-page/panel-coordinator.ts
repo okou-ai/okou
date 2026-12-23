@@ -8,7 +8,6 @@ import { toolPanel$ } from "./tool-panel.ts";
 import { attachmentPanelId } from "./attachment-panel.ts";
 import { galleryImageId } from "./image-gallery.ts";
 import { imagePanelCanvas, imageLocation$ } from "./image-panel.ts";
-import { mailPanelTarget$ } from "./mail-panel.ts";
 import { panelParams } from "./panel-location.ts";
 
 import type { NodeTab } from "../remote-node.ts";
@@ -265,19 +264,10 @@ export const openThreadMailDraft$ = command(
     if (!threadId) {
       return;
     }
-    const batch = get(mailPanelTarget$);
-    const fromBatchId =
-      batch?.type === "email-batch" &&
-      batch.threadId === threadId &&
-      get(batch.signals.memberDrafts$).some((draft) => {
-        return draft.mailDraftId === mailDraftId;
-      })
-        ? batch.signals.batchId
-        : undefined;
     set(
       navigateThreadMail$,
       threadId,
-      { view: "detail", mailDraftId, fromBatchId },
+      { view: "detail", mailDraftId },
       get(pageSignal$),
     );
   },
