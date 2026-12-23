@@ -211,12 +211,13 @@ tasks.withType<Test>().configureEach {
                 "Set okou.debugUnitTestShardIndex to a zero-based index within okou.debugUnitTestShardCount"
             }
             val shardOverrides =
-                if (shardCount == 3) {
-                    // Spread slow Compose suites that hash to shards 1 and 2 onto shard 0.
+                if (shardCount == 6) {
+                    // Spread slow Compose suites from heavy shards onto lighter shards.
                     mapOf(
-                        "ai.okou.android.ArtifactCatalogAccessRootTest" to 0,
-                        "ai.okou.android.ArtifactMarkdownRootTest" to 0,
-                        "ai.okou.android.AdaptivePanelAndIconBaselineTest" to 0,
+                        "ai.okou.android.ArtifactCatalogRootTest" to 0,
+                        "ai.okou.android.ConversationInlineImageRootTest" to 3,
+                        "ai.okou.android.ArtifactLinkRootTest" to 5,
+                        "ai.okou.android.ArtifactMarkdownRootTest" to 5,
                     )
                 } else {
                     emptyMap()

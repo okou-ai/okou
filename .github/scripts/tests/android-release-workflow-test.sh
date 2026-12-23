@@ -1472,8 +1472,8 @@ assert (pathlib.Path(os.environ["RUNNER_TEMP"]) / "gmd-avd-url").is_file()
                 assert (avd_root / 'avd/gradle-managed/restored').read_text() == 'ok'
             else:
                 assert not (work / 'restored.flag').exists()
-for sharded in ['build-test', 'instrumentation']:
-    assert android[sharded]['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2]}}
+assert android['build-test']['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2, 3, 4, 5]}}
+assert android['instrumentation']['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2]}}
 jvm_steps = android['build-test']['steps']
 jvm_step, = (step for step in jvm_steps if step.get('name') == 'Run Debug JVM test shard')
 assert all(step.get('name') != shallow['name'] for step in jvm_steps)
@@ -1869,21 +1869,27 @@ fi
     gradlew = work / 'gradlew'
     gradlew.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@"\nexit "${GRADLE_EXIT:-0}"\n')
     gradlew.chmod(0o755)
-    env = dict(os.environ, SHARD_COUNT='3')
-    for key in ('GRADLE_OPTS', 'JAVA_OPTS', 'OKOU_ANDROID_GRADLE_HEAP'):
+    env = dict(os.environ)
+    for key in ('GRADLE_OPTS', 'JAVA_OPTS', 'OKOU_ANDROID_GRADLE_HEAP', 'SHARD_COUNT'):
         env.pop(key, None)
     android_env = {
         key: str(value).lower() if isinstance(value, bool) else str(value)
         for key, value in android_workflow['env'].items()
     }
-    for shard in range(3):
+    for shard in range(6):
         args = ['--no-daemon', '-Pokou.debugUnitTestForks=2',
-                f'-Pokou.debugUnitTestShardIndex={shard}', '-Pokou.debugUnitTestShardCount=3']
-        shard_env = env | android_env | {'SHARD_INDEX': str(shard), 'GRADLE_EXIT': '7', 'ANDROID_HOME': str(work)}
+                f'-Pokou.debugUnitTestShardIndex={shard}', '-Pokou.debugUnitTestShardCount=6']
+        shard_env = env | android_env | {
+            'SHARD_INDEX': str(shard), 'SHARD_COUNT': '6', 'GRADLE_EXIT': '7', 'ANDROID_HOME': str(work),
+        }
         result = subprocess.run(['bash', '-c', jvm_step['run']], cwd=work, env=shard_env,
                                 text=True, capture_output=True)
         assert result.returncode == 7, result.stderr
         assert result.stdout.splitlines() == [':app:testDebugUnitTest', *args], result.stdout
+    for shard in range(3):
+        shard_env = env | android_env | {
+            'SHARD_INDEX': str(shard), 'SHARD_COUNT': '3', 'GRADLE_EXIT': '7', 'ANDROID_HOME': str(work),
+        }
         # Local test-instrumentation.sh (without --install-emulator) preserves single-invocation --no-daemon and failures.
         result = subprocess.run(['bash', 'scripts/test-instrumentation.sh'], cwd=work, env=shard_env,
                                 text=True, capture_output=True)
