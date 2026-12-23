@@ -246,6 +246,12 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
         WorkspaceIdentity("https://api.example/", "user-a", "session-a", "org-a")
     protected val existing = ComposerTarget(threadId = CHAT_PERSONAL)
 
+    protected fun forwardedChatSource() =
+        Json.parseToJsonElement(
+                """{"type":"chat_thread","threadId":"$CHAT_PERSONAL","runId":"$CHAT_EVENT","titleSnapshot":"Original"}""",
+            )
+            .jsonObject
+
     protected fun registerStubProvider(authority: String, provider: ContentProvider) {
         provider.attachInfo(app, ProviderInfo().apply { this.authority = authority })
         ShadowContentResolver.registerProviderInternal(authority, provider)
@@ -1368,10 +1374,7 @@ internal class ChatComposerSuggestionDraftTest : ChatComposerModelTestFixture() 
     @Test
     fun suggestionCombinesAPausedForwardedDraftWithSeparateLocalEdits() =
         check { service, _, create ->
-            val source =
-                Json.parseToJsonElement(
-                    """{"type":"chat_thread","threadId":"$CHAT_PERSONAL","runId":"$CHAT_EVENT","titleSnapshot":"Original"}""",
-                ) as JsonObject
+            val source = forwardedChatSource()
             service.drafts[existingRemote] =
                 plainDraftDocument("Web", structuredParts = listOf(textDraftPart("Web"), source))
             val model = openIdle(create)
@@ -1425,6 +1428,16 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         readOrder: Long = 0,
     ) = draftThreadIdsFromFlags(confirmed, uiState.value.listDraftFlags(), readOrder)
 
+    private fun Service.holdDelivery(): CompletableDeferred<Unit> {
+        val delivery = gate()
+        val accept = write
+        write = {
+            delivery.await()
+            accept(it)
+        }
+        return delivery
+    }
+
     @Test
     fun emptyFirstReadSupersedesAStaleMarkerEvenAfterARejectedSend() = check { service, _, create ->
         // Web cleared the draft. The first unversioned read is empty before any local edit.
@@ -1447,13 +1460,8 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         check { service, _, create ->
             service.drafts[existingRemote] = plainDraftDocument("Send this")
             val model = openModel(create)
-            val delivery = service.gate()
+            val delivery = service.holdDelivery()
             val reset = service.gate()
-            val accept = service.write
-            service.write = {
-                delivery.await()
-                accept(it)
-            }
             service.draftWrite = { target, text ->
                 reset.await()
                 service.drafts[target] = plainDraftDocument(text)
@@ -1484,12 +1492,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         check { service, _, create ->
             service.drafts[existingRemote] = plainDraftDocument("Original")
             val model = openModel(create)
-            val delivery = service.gate()
-            val accept = service.write
-            service.write = {
-                delivery.await()
-                accept(it)
-            }
+            val delivery = service.holdDelivery()
             runStep { model.send(existing) }
             val other = setOf(CHAT_IN_PROJECT)
 
@@ -1521,15 +1524,44 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun forwardedDraftReplacingASubmittedMessageKeepsItsOwnMarker() = check { service, _, create ->
+        service.drafts[existingRemote] = plainDraftDocument("Original")
+        val model = openModel(create)
+        val delivery = service.holdDelivery()
+        runStep { model.send(existing) }
+        val other = setOf(CHAT_IN_PROJECT)
+        assertEquals(other, model.markers())
+
+        val forwarded =
+            plainDraftDocument(
+                "Web",
+                structuredParts = listOf(textDraftPart("Web"), forwardedChatSource()),
+            )
+        service.drafts[existingRemote] = forwarded
+        runStep { model.draftChanged(CHAT_PERSONAL) }
+        assertEquals(ComposerSync.Unsupported, model.sync())
+        assertEquals("", model.entry().text)
+        assertEquals(marked, model.markers(other))
+
+        delivery.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
+        assertEquals(marked, model.markers())
+        assertEquals(forwarded, service.drafts[existingRemote])
+        assertTrue(service.saves.isEmpty())
+
+        // A later list deletion wins even before the editor can refresh.
+        service.drafts[existingRemote] = plainDraftDocument("")
+        assertEquals(other, model.markers(other, SavedDraftMarker.currentOrder()))
+        runStep { model.draftChanged(CHAT_PERSONAL) }
+        assertEquals(other, model.markers())
+    }
+
+    @Test
     fun followUpHasItsOwnMarkerDuringAndAfterSend() = check { service, _, create ->
         service.drafts[existingRemote] = plainDraftDocument("Original")
         val model = openModel(create)
-        val delivery = service.gate()
-        val accept = service.write
-        service.write = {
-            delivery.await()
-            accept(it)
-        }
+        val delivery = service.holdDelivery()
         runStep { model.send(existing) }
         model.edit(existing, "New draft")
         assertEquals(marked, model.markers(setOf(CHAT_IN_PROJECT)))

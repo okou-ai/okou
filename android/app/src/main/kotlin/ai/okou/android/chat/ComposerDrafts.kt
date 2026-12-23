@@ -311,7 +311,11 @@ internal fun JsonObject.isMessageSource(): Boolean =
 internal fun String.isBlankWebDraft() = all(Char::isWebWhitespace)
 
 // Compare reads when they start and writes when they are confirmed.
-internal class SavedDraftMarker(val hasContent: Boolean, val order: Long = nextOrder()) {
+internal class SavedDraftMarker(
+    val hasContent: Boolean,
+    val order: Long = nextOrder(),
+    val readOnly: Boolean = false,
+) {
     companion object {
         private val sequence = AtomicLong()
 
@@ -322,7 +326,6 @@ internal class SavedDraftMarker(val hasContent: Boolean, val order: Long = nextO
 }
 
 internal data class ThreadDraftFlags(
-    val cachedIds: Set<String>,
     val overrides: Map<String, Boolean>,
     val saved: Map<String, SavedDraftMarker>,
 )
@@ -335,26 +338,26 @@ internal fun threadDraftFlags(
     submittedDraftKeys: Set<String> = emptySet(),
     savedMarkers: Map<String, SavedDraftMarker> = emptyMap(),
 ): ThreadDraftFlags {
-    val cached = mutableSetOf<String>()
     val overrides = mutableMapOf<String, Boolean>()
     for ((key, draft) in localDrafts) {
-        if (!key.startsWith("thread:")) continue
-        val id = key.removePrefix("thread:")
-        if (draft.needsSave || key in submittedDraftKeys) overrides[id] = draft.hasContent
-        else if (draft.hasContent) cached.add(id)
+        if (!key.startsWith("thread:") || (!draft.needsSave && key !in submittedDraftKeys)) continue
+        val hasContent = draft.hasContent
+        // An empty editor cannot clear a separate draft that Android cannot edit.
+        if (!hasContent && savedMarkers[key]?.readOnly == true) continue
+        overrides[key.removePrefix("thread:")] = hasContent
     }
-    return ThreadDraftFlags(cached, overrides, savedMarkers)
+    return ThreadDraftFlags(overrides, savedMarkers)
 }
 
 internal fun List<ConfirmedChat>.confirmedDraftIds(): Set<String> =
     mapNotNullTo(mutableSetOf()) { if (it.hasDraft == true) it.id else null }
 
 internal fun draftThreadIdsFromFlags(
-    confirmedIds: Set<String>?,
+    confirmedIds: Set<String>,
     flags: ThreadDraftFlags,
     listReadOrder: Long = 0,
 ): Set<String> = buildSet {
-    addAll(confirmedIds ?: flags.cachedIds)
+    addAll(confirmedIds)
     for ((key, saved) in flags.saved) {
         if (saved.order <= listReadOrder) continue
         val id = key.removePrefix("thread:")

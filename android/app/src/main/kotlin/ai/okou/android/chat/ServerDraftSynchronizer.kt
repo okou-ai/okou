@@ -130,7 +130,14 @@ internal class ServerDraftSynchronizer(
         val updated =
             session(target.key).read(local, read.document, pending?.eventId, suggestion?.draft)
         if (updated == null) {
-            if (suggestion == null) syncStatus(target.key, ComposerSync.Unsupported)
+            if (suggestion != null) return false
+            // Replacing a draft with a forwarded message need not change the list flag.
+            if (target.threadId != null && !read.document.messageParts().isNullOrEmpty()) {
+                val marker =
+                    SavedDraftMarker(hasContent = true, order = read.order, readOnly = true)
+                publish(null, target.savedMarkers(marker))
+            }
+            syncStatus(target.key, ComposerSync.Unsupported)
             return false
         }
         val changed =

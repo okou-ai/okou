@@ -183,8 +183,9 @@ Back, and returns.
   text, inline references, editable quotes, uploaded files, and voice clips
   silently with bounded retry. Pause sync and leave the server draft untouched
   if Android cannot edit any part of it, including unknown attachment details
-  or malformed references in the body or quote notes. An empty list of parts
-  in a saved message is invalid. Each uploaded file needs an ID, filename and
+  or malformed references in the body or quote notes. Keep the marker for
+  such a draft even if it replaces a message still being sent. An empty list
+  of parts in a saved message is invalid. Each uploaded file needs an ID, filename and
   content type. File parts and attachment rows must agree on these fields
   and the number of copies. Each copy remains independently removable.
   A For You suggestion can keep a forwarded chat with its run, but the same
