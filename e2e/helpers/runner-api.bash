@@ -485,11 +485,16 @@ runner_e2e_network_logs() {
 }
 
 runner_e2e_assert_network_content_omitted() {
-    # Axiom's legacy query response includes nulls for absent columns.
+    # Axiom returns nulls for absent columns, including individual header names.
     jq -e --arg marker "$1" '
+        if tostring | contains($marker) then error("Private marker in network telemetry") end |
         all(.[] | to_entries[] | select(.value != null);
-            .key | test("^(request|response)_(headers|body)($|[._])") | not) and
-        (tostring | contains($marker) | not)
+            if .key == "request_headers" or .key == "response_headers" then
+                ((.value | type) == "object" and all(.value[]; . == null)) or
+                    error("Populated \(.key) (\(.value | type))")
+            elif .key | test("^(request|response)_(headers|body)($|[._])") then
+                error("Populated HTTP content field (\(.value | type))")
+            else true end)
     ' >/dev/null
 }
 
