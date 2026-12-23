@@ -112,8 +112,24 @@
     <string name="okou_name_required">Saisissez un nom.</string>
     <string name="okou_expanded">Développé</string>
     <string name="okou_collapsed">Réduit</string>
+    <string name="updates_current">Vous utilisez la dernière version</string>
+    <string name="updates_preparing">Préparation…</string>
+    <string name="updates_installing">Installation…</string>
+    <string name="updates_check">Rechercher des mises à jour</string>
+    <string name="updates_download_failed">Échec du téléchargement</string>
+    <string name="updates_downloading">Téléchargement · %1$s</string>
+    <string name="updates_needed">Mise à jour disponible</string>
+    <string name="updates_not_needed">À jour</string>
+    <string name="updates_status_check_failed">Échec de la recherche</string>
+    <string name="updates_error_check">Impossible de rechercher les mises à jour.</string>
+    <string name="updates_error_download">Le téléchargement est incomplet.</string>
+    <string name="updates_unavailable">Aucune mise à jour adaptée n’est encore disponible.</string>
+    <string name="updates_retry_download">Relancer le téléchargement</string>
+    <string name="updates_retry_check">Relancer la vérification</string>
+    <string name="updates_downloaded">Téléchargée</string>
     <string name="updates_title">Mises à jour de l’application</string>
     <string name="updates_installed">Version actuelle\u00A0: %1$s</string>
+    <string name="updates_fact_installed" tools:ignore="UnusedResources">Installée</string>
     <string name="updates_toolbar">Mettre à jour</string>
     <string name="updates_required">Mettez Okou à jour pour continuer</string>
     <string name="updates_required_description">Cette version n’est plus prise en charge. Mettez à jour l’application pour reprendre votre travail.</string>

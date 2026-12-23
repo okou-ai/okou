@@ -25,9 +25,9 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.openChatCache
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.preferences.MemberPreferences
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.MemberPreferencesSettings
@@ -42,7 +42,6 @@ import ai.okou.android.updates.UpdateInfo
 import ai.okou.android.updates.UpdateTransfer
 import ai.okou.android.updates.UpdateUiState
 import ai.okou.android.updates.updateRelease
-import ai.okou.android.updates.updateToolbarAction
 import android.content.res.Configuration
 import android.os.Looper
 import androidx.annotation.StringRes
@@ -105,8 +104,6 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import java.text.NumberFormat
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -360,17 +357,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
                                     OkouAppConfig(
                                         sessionStage = sessionStage,
                                         feedbackInOverlay = feedbackInOverlay,
-                                        updateToolbarAction =
-                                            updateState()?.let {
-                                                updateToolbarAction(
-                                                        it,
-                                                        download = {},
-                                                        install = {},
-                                                        installProgress = null,
-                                                        openDetails = {},
-                                                    )
-                                                    ?.toolbarContent()
-                                            },
+                                        updateAvailable = updateState()?.available == true,
                                     ),
                                 snackbar = snackbar,
                             )
@@ -514,79 +501,43 @@ internal class OkouAppTest : ActivityComposeFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun updateToolbarKeepsThePercentageReadableWithLargerText() {
-        val percent = "50%"
-        render(
-            fontScale = 2f,
-            updateState = {
-                availableUpdate.copy(
-                    transfer = UpdateTransfer.Downloading(release, release.size / 2),
-                )
-            },
-        )
-        val action =
-            desc(str(UpdatesR.string.updates_downloading, percent)).assertWidthIsEqualTo(48.dp)
-        val bounds = action.bounds()
-        assertTrue(bounds.bottom - bounds.top > 48.dp)
-        action.assertMinTouchTarget()
-        val layout = unmergedText(percent).textLayoutResult()
-        assertEquals(1, layout.lineCount)
-        assertEquals(percent.length, layout.getLineEnd(0, visibleEnd = true))
-        assertFalse(layout.didOverflowHeight || layout.isLineEllipsized(0))
-        assertTrue(
-            "Progress glyphs at ${layout.getLineLeft(0)}..${layout.getLineRight(0)} exceed ${layout.size.width}px",
-            layout.getLineLeft(0) >= -1f && layout.getLineRight(0) <= layout.size.width + 1f,
-        )
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "de-rDE-w320dp-h640dp-420dpi")
-    fun updateToolbarKeepsItsBoundsAcrossLocalizedActionsWithLargeText() {
-        val update = mutableStateOf(availableUpdate.copy(transfer = UpdateTransfer.Failed))
+    fun updateIndicatorLeavesBothActionsInPlaceWithLargeText() {
+        val update = mutableStateOf<UpdateUiState?>(null)
         render(fontScale = 2f, updateState = { update.value })
-        val retry =
-            desc(compose.activity.getString(UpdatesR.string.updates_download_failed))
-                .assertIsDisplayed()
-        val actionBounds = retry.getUnclippedBoundsInRoot()
-        // The update action keeps its place beside the header's round list menu.
-        val filterBounds = tag("chat_list_filter").getUnclippedBoundsInRoot()
-        assertEquals(8f, (filterBounds.left - actionBounds.right).value, 0.5f)
-        assertEquals(
-            ((filterBounds.top + filterBounds.bottom) / 2).value,
-            ((actionBounds.top + actionBounds.bottom) / 2).value,
-            0.5f,
-        )
-        val listBounds = tag("chat_list").getUnclippedBoundsInRoot()
-        val percentFormat = NumberFormat.getPercentInstance(Locale.GERMANY)
-        val largeRelease = release.copy(size = 2_000_000_000L)
-        fun progressCase(bytes: Long?, expectedFraction: Double) =
-            UpdateTransfer.Downloading(largeRelease, bytes) to
-                compose.activity.getString(
-                    UpdatesR.string.updates_downloading,
-                    percentFormat.format(expectedFraction),
-                )
-        listOf(
-                UpdateTransfer.Idle to compose.activity.getString(UpdatesR.string.updates_download),
-                UpdateTransfer.Interrupted to
-                    compose.activity.getString(UpdatesR.string.updates_error_interrupted),
-                progressCase(null, 0.0),
-                progressCase(1_060_000_000L, 0.53),
-                progressCase(1_180_000_000L, 0.59),
-                progressCase(largeRelease.size - 1, 0.99),
-                progressCase(largeRelease.size, 1.0),
-                UpdateTransfer.Ready(release) to
-                    compose.activity.getString(UpdatesR.string.updates_ready),
+        val settings = desc(str(R.string.settings))
+        val filter = desc(str(R.string.chat_filter))
+        val settingsBounds = settings.assertIsDisplayed().bounds()
+        val filterBounds = filter.assertIsDisplayed().bounds()
+        val listBounds = tag("chat_list").bounds()
+        val searchBounds = tag("workspace_search_entry").bounds()
+        settings.assertMinTouchTarget()
+        filter.assertMinTouchTarget()
+        val available =
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                str(UiR.string.updates_needed),
             )
-            .forEach { (transfer, label) ->
+        listOf(
+                UpdateTransfer.Idle,
+                UpdateTransfer.Downloading(release, release.size / 2),
+                UpdateTransfer.Failed,
+                UpdateTransfer.Ready(release),
+            )
+            .forEach { transfer ->
                 compose.runOnIdle { update.value = availableUpdate.copy(transfer = transfer) }
-                val action = desc(label).assertIsDisplayed()
-                assertEquals(actionBounds, action.getUnclippedBoundsInRoot())
-                assertEquals(
-                    listBounds,
-                    tag("chat_list").getUnclippedBoundsInRoot(),
-                )
+                assertEquals(settingsBounds, settings.assert(available).bounds())
+                assertEquals(filterBounds, filter.bounds())
+                assertEquals(searchBounds, tag("workspace_search_entry").bounds())
+                assertEquals(listBounds, tag("chat_list").bounds())
             }
+        compose.runOnIdle { update.value = null }
+        assertEquals(
+            settingsBounds,
+            settings
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+                .bounds(),
+        )
     }
 
     @Test
@@ -619,7 +570,6 @@ internal class OkouAppTest : ActivityComposeFixture() {
             update = availableUpdate
         }
         clickBack()
-        // The update joins the header; Settings keeps its own place.
         settings.assertIsDisplayed().assertIsNotFocused()
         compose.runOnIdle { mode = InputMode.Keyboard }
         settings.assertIsNotFocused()
@@ -655,22 +605,17 @@ internal class OkouAppTest : ActivityComposeFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun updateSitsBesideTheSameFilterMenu() = compose.withKeyboardInput {
-        render(updateState = { availableUpdate }, namePresentation = WorkspaceNamePresentation())
-        assertUpdateBesideFilterMenu()
-    }
-
-    private fun assertUpdateBesideFilterMenu() {
-        // No overflow: the update keeps its own button beside the one round list menu.
-        desc("More actions").assertDoesNotExist()
-        val update =
-            desc(compose.activity.getString(UpdatesR.string.updates_download))
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        val filter = desc("Filter")
-        assertEquals(8f, (filter.getUnclippedBoundsInRoot().left - update.right).value, 0.5f)
+    fun availableUpdatePreservesTheFilterMenuAndProjectFocus() = compose.withKeyboardInput {
+        var update by mutableStateOf<UpdateUiState?>(null)
+        render(updateState = { update }, namePresentation = WorkspaceNamePresentation())
+        val filter = compose.onNodeWithContentDescription("Filter")
         filter.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         filter.performClick()
+        compose.runOnIdle { update = availableUpdate }
+        text("Mark all as read").assertIsDisplayed()
+        compose.runOnIdle { update = null }
+        text("Mark all as read").assertIsDisplayed()
+        compose.runOnIdle { update = availableUpdate }
         assertProjectFilterMenu()
         text("New project").performClick()
         desc("Project name").assertIsDisplayed()

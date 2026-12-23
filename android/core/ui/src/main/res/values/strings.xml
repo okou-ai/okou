@@ -114,8 +114,24 @@
     <string name="okou_name_required" tools:ignore="UnusedResources">Enter a name.</string>
     <string name="okou_expanded" tools:ignore="UnusedResources">Expanded</string>
     <string name="okou_collapsed" tools:ignore="UnusedResources">Collapsed</string>
+    <string name="updates_current" tools:ignore="UnusedResources">You are up to date</string>
+    <string name="updates_preparing" tools:ignore="UnusedResources">Preparing…</string>
+    <string name="updates_installing" tools:ignore="UnusedResources">Installing…</string>
+    <string name="updates_check" tools:ignore="UnusedResources">Check for updates</string>
+    <string name="updates_download_failed" tools:ignore="UnusedResources">Download failed</string>
+    <string name="updates_downloading" tools:ignore="UnusedResources">Downloading · %1$s</string>
+    <string name="updates_needed" tools:ignore="UnusedResources">New version</string>
+    <string name="updates_not_needed" tools:ignore="UnusedResources">Up to date</string>
+    <string name="updates_status_check_failed" tools:ignore="UnusedResources">Check failed</string>
+    <string name="updates_error_check" tools:ignore="UnusedResources">Couldn’t check for updates.</string>
+    <string name="updates_error_download" tools:ignore="UnusedResources">The download didn’t finish.</string>
+    <string name="updates_unavailable" tools:ignore="UnusedResources">A suitable update is not available yet.</string>
+    <string name="updates_retry_download" tools:ignore="UnusedResources">Retry download</string>
+    <string name="updates_retry_check" tools:ignore="UnusedResources">Retry check</string>
+    <string name="updates_downloaded" tools:ignore="UnusedResources">Downloaded</string>
     <string name="updates_title" tools:ignore="UnusedResources">App updates</string>
     <string name="updates_installed" tools:ignore="UnusedResources">Current version: %1$s</string>
+    <string name="updates_fact_installed" tools:ignore="UnusedResources">Installed</string>
     <string name="updates_toolbar" tools:ignore="UnusedResources">Update</string>
     <string name="updates_required" tools:ignore="UnusedResources">Update Okou to continue</string>
     <string name="updates_required_description" tools:ignore="UnusedResources">This version is no longer supported. Update to keep working.</string>

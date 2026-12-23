@@ -112,8 +112,24 @@
     <string name="okou_name_required">이름을 입력하세요.</string>
     <string name="okou_expanded">펼쳐짐</string>
     <string name="okou_collapsed">접힘</string>
+    <string name="updates_current">최신 버전입니다</string>
+    <string name="updates_preparing">준비 중…</string>
+    <string name="updates_installing">설치 중…</string>
+    <string name="updates_check">업데이트 확인</string>
+    <string name="updates_download_failed">다운로드 실패</string>
+    <string name="updates_downloading">다운로드 중 · %1$s</string>
+    <string name="updates_needed">새 버전 사용 가능</string>
+    <string name="updates_not_needed">최신 버전</string>
+    <string name="updates_status_check_failed">확인 실패</string>
+    <string name="updates_error_check">업데이트를 확인할 수 없습니다.</string>
+    <string name="updates_error_download">다운로드를 완료하지 못했습니다.</string>
+    <string name="updates_unavailable">적합한 업데이트가 아직 없습니다.</string>
+    <string name="updates_retry_download">다운로드 다시 시도</string>
+    <string name="updates_retry_check">다시 확인</string>
+    <string name="updates_downloaded">다운로드 완료</string>
     <string name="updates_title">앱 업데이트</string>
     <string name="updates_installed">현재 버전: %1$s</string>
+    <string name="updates_fact_installed" tools:ignore="UnusedResources">현재 버전</string>
     <string name="updates_toolbar">업데이트</string>
     <string name="updates_required">계속하려면 Okou를 업데이트하세요</string>
     <string name="updates_required_description">이 버전은 더 이상 지원되지 않습니다. 작업을 계속하려면 업데이트하세요.</string>

@@ -1129,9 +1129,12 @@ Android CI runs `play-bundle` in parallel with `release-smoke` after the native
 libraries are ready on build configuration changes, update-related changes
 and manual runs.
 
-Play uses `:feature:play-updates`. Settings and the HTTP 426 screen open the
-Google Play listing. Debug and the website APK use `:feature:updates`, which
-owns APK checks, installation and both package installation permissions.
+Play uses `:feature:play-updates` with Google's in-app update API for flexible
+downloads and immediate required updates. The store listing remains available
+when an in-app flow is unavailable. Debug and the website APK use
+`:feature:updates` for discovery, verification, installation and both package
+installation permissions. Both show the installed version, progress and recovery
+actions in the [native update panel](design/features/app-updates.md).
 The bundle check does not verify availability on a Play track. Confirm rollout
 availability separately before raising the shared Android minimum version.
 

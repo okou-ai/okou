@@ -1,0 +1,130 @@
+package ai.okou.android.updates.play
+
+import android.app.Activity
+import android.os.Looper
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityOptionsCompat
+import androidx.test.core.app.ApplicationProvider
+import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
+import com.google.android.play.core.install.model.AppUpdateType
+import com.google.android.play.core.install.model.InstallErrorCode
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class PlayUpdateFlowTest {
+    private val play = FakeAppUpdateManager(ApplicationProvider.getApplicationContext())
+    private var flow = PlayUpdateFlow(play)
+    private val launcher =
+        object : ActivityResultLauncher<IntentSenderRequest>() {
+            override val contract = ActivityResultContracts.StartIntentSenderForResult()
+
+            override fun launch(input: IntentSenderRequest, options: ActivityOptionsCompat?) =
+                error("Fake Play owns consent")
+
+            override fun unregister() = Unit
+        }
+
+    @Before
+    fun observe() {
+        flow.observe()
+        play.setUpdateAvailable(42)
+    }
+
+    @After fun close() = flow.stopObserving()
+
+    private suspend fun checkOffer(required: Boolean = false) {
+        flow.refresh(required, launcher)
+        assertEquals(PlayPhase.Available, flow.phase)
+        assertFalse(play.isConfirmationDialogVisible)
+        assertFalse(play.isImmediateFlowVisible)
+    }
+
+    private suspend fun startDownload() {
+        flow.refresh(false, launcher, requested = true)
+        assertTrue(play.isConfirmationDialogVisible)
+        play.userAcceptsUpdate()
+        flow.confirmationResult(Activity.RESULT_OK)
+        play.downloadStarts()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(PlayPhase.Downloading, flow.phase)
+    }
+
+    @Test
+    fun consentProgressRecoveryAndExplicitRestart() = runTest {
+        checkOffer()
+        startDownload()
+        assertNull(flow.percent)
+        play.setTotalBytesToDownload(200)
+        play.setBytesDownloaded(106)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(53, flow.percent)
+        flow.stopObserving()
+        play.downloadCompletes()
+        assertEquals(PlayPhase.Downloading, flow.phase)
+
+        flow = PlayUpdateFlow(play)
+        flow.observe()
+        flow.refresh(false, launcher)
+        assertEquals(PlayPhase.Downloaded, flow.phase)
+        assertFalse(play.isInstallSplashScreenVisible)
+        flow.refresh(false, launcher, requested = true)
+        assertTrue(play.isInstallSplashScreenVisible)
+        assertEquals(PlayPhase.Installing, flow.phase)
+    }
+
+    @Test
+    fun cancellationIsQuietAndADownloadFailureCanBeRetried() = runTest {
+        checkOffer()
+        flow.refresh(false, launcher, requested = true)
+        play.userRejectsUpdate()
+        flow.confirmationResult(Activity.RESULT_CANCELED)
+        assertEquals(PlayPhase.Available, flow.phase)
+        startDownload()
+        play.downloadFails()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(PlayPhase.DownloadFailed, flow.phase)
+        startDownload()
+        play.userCancelsDownload()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(PlayPhase.Available, flow.phase)
+    }
+
+    @Test
+    fun requiredConsentUsesImmediateAndDoesNotLoopAfterRejection() = runTest {
+        checkOffer(required = true)
+        flow.refresh(true, launcher, requested = true)
+        assertTrue(play.isImmediateFlowVisible)
+        assertEquals(AppUpdateType.IMMEDIATE, play.typeForUpdateInProgress)
+        play.userRejectsUpdate()
+        flow.confirmationResult(Activity.RESULT_CANCELED)
+        checkOffer(required = true)
+    }
+
+    @Test
+    fun unavailableStoreFailedCheckAndConfirmedCurrentAreDistinct() = runTest {
+        play.setInstallErrorCode(InstallErrorCode.ERROR_PLAY_STORE_NOT_FOUND)
+        flow.refresh(false, launcher)
+        assertEquals(PlayPhase.Store, flow.phase)
+        play.setInstallErrorCode(InstallErrorCode.ERROR_INTERNAL_ERROR)
+        flow.refresh(false, launcher)
+        assertEquals(PlayPhase.CheckFailed, flow.phase)
+        play.setInstallErrorCode(InstallErrorCode.NO_ERROR)
+        play.setUpdateNotAvailable()
+        flow.refresh(false, launcher)
+        assertEquals(PlayPhase.Current, flow.phase)
+    }
+}

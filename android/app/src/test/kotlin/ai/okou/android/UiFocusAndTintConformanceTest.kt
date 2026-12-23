@@ -16,8 +16,6 @@ import ai.okou.android.chat.ProjectListUiState
 import ai.okou.android.connectors.CustomConnectorMark
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.updates.UpdateToolbarAction
-import ai.okou.android.updates.UpdateToolbarButton
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -105,39 +103,33 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         )
 
     @Test
-    fun updateToolbarButtonIsNeutralWithADotUntilThereIsNothingToDo() {
+    fun updateControlUsesTheCommitColorAndItsPairedFocusOutline() {
         val dark = mutableStateOf(false)
-        val action = mutableStateOf(UpdateToolbarAction(label = "Download update", activate = {}))
         compose.setContent {
             OkouTheme(dark = dark.value) {
                 Box(
-                    Modifier.background(LocalOkouColors.current.tokens.sidebar)
+                    Modifier.background(MaterialTheme.colorScheme.surface)
                         .padding(12.dp)
-                        .testTag("toolbar_host"),
+                        .testTag("update_host"),
                 ) {
-                    UpdateToolbarButton(action.value, height = 48.dp)
+                    UpdateControl(Modifier, "Download update", onClick = {})
                 }
             }
         }
-        val host = tag("toolbar_host")
-        val button = desc("Download update")
+        val host = tag("update_host")
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
-            val colors = okouColors(isDark)
             val pixels = host.captureToImage().toPixelMap()
-            assertTrue(pixels.countColor(colors.floatingControl, tolerance = 0f) > 0)
-            assertTrue(pixels.countColor(colors.running, tolerance = 0f) > 0)
-            // Amber waits for the commit in the sheet.
-            assertEquals(0, pixels.countColor(colors.primaryAction, tolerance = 0f))
+            assertTrue(pixels.countColor(okouColors(isDark).primaryAction, tolerance = 0f) > 0)
         }
-        val ring = resolvePalette(OkouColorPalette.DEFAULT, dark = true).onSurface
+        val ring = okouColors(true).onPrimaryAction
         val before = host.captureToImage().toPixelMap()
-        button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        compose
+            .onNodeWithText("Download update")
+            .performSemanticsAction(SemanticsActions.RequestFocus)
+            .assertIsFocused()
         val after = host.captureToImage().toPixelMap()
         assertTrue(after.countColor(ring, tolerance = 0f) > before.countColor(ring, tolerance = 0f))
-        compose.runOnIdle { action.value = UpdateToolbarAction("Download update", activate = null) }
-        val idle = host.captureToImage().toPixelMap()
-        assertEquals(0, idle.countColor(okouColors(true).running, tolerance = 0f))
     }
 
     @Test

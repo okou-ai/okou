@@ -45,8 +45,8 @@ import androidx.compose.ui.unit.dp
  * The inbox header's trailing controls. As on iOS, one round control holds the list menu (filter,
  * Mark all read, New project) and names any filter other than the inbox, so a filtered list never
  * reads as missing chats. It is drawn flat on the surface shared by the bar's floating controls,
- * and the menu is Material's themed dropdown. An available update keeps its own button beside it.
- * Settings lives on the account avatar in the bottom bar.
+ * and the menu is Material's themed dropdown. Settings lives on the account avatar in the bottom
+ * bar.
  */
 @Composable
 internal fun WorkspaceToolbarActions(
@@ -54,7 +54,6 @@ internal fun WorkspaceToolbarActions(
     listState: State<ChatListUiState>,
     selectFilter: ((ChatListFilter) -> Unit)?,
     markAllRead: (() -> Unit)?,
-    update: UpdateToolbarContent?,
     filterFocus: FocusRequester,
     openProjectCreation: ((restoreFocus: Boolean) -> Unit)?,
 ) {
@@ -88,7 +87,6 @@ internal fun WorkspaceToolbarActions(
             restoreMenuFocus = false
         }
     }
-    update?.invoke(workspaceSearchControlHeight())
     if (!showFilter) return
     Box {
         val named = filter != ChatListFilter.Inbox
