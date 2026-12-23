@@ -331,6 +331,22 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
     return { actor, accountId: providerId, runId, execution, publish };
   }
 
+  it("keeps Claude bindings without an external account ID private", async () => {
+    mockNow(Date.UTC(2030, 6, 1));
+    const first = await startClaudeRun();
+    const second = await startClaudeRun();
+    await first.publish({ five_hour: { utilization: 12 } });
+    await expect(
+      listSubscription(second.actor, second.accountId),
+    ).resolves.toMatchObject({
+      subscriptionUsage: null,
+    });
+    await expect(heartbeat(second)).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: true,
+    });
+  });
+
   it("only reserves Claude usage on request, then exposes the reported quota", async () => {
     const start = Date.UTC(2030, 6, 1, 0, 0, 0, 123);
     mockNow(start);
@@ -590,13 +606,172 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     clearMockNow();
   });
 
+  async function startWorkspaceRun(workspaceId: string) {
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    const { id } = await addCodexAccountViaDeviceAuth(actor, workspaceId);
+    const run = await launchCodexRun(actor, tokens, "Use the shared workspace");
+    return { ...run, actor, id };
+  }
+
+  it("shares one first grant and snapshot across organizations while isolating credentials", async () => {
+    const start = Date.UTC(2030, 6, 6);
+    mockNow(start);
+    const workspaceId = randomUUID();
+    const first = await startWorkspaceRun(workspaceId);
+    const second = await startWorkspaceRun(workspaceId);
+    expect(first.id).not.toBe(second.id);
+    expect(first.actor.orgId).not.toBe(second.actor.orgId);
+    const grant = { ok: true, fetchSubscriptionUsage: true };
+    const grants = await Promise.all([heartbeat(first), heartbeat(second)]);
+    expect(grants).toStrictEqual(expect.arrayContaining([grant, { ok: true }]));
+
+    mockNow(start + 1000);
+    await publishUsage(first.execution.firewallToken, {
+      accountId: first.id,
+      endpoint: "codex_usage",
+      observedAtMs: now(),
+      httpStatus: 200,
+      responseBody: makeChatgptUsageJson({ baseMs: now(), planType: "pro" }),
+    });
+    await expect(
+      listSubscription(second.actor, second.id),
+    ).resolves.toMatchObject({
+      planType: "plus",
+      subscriptionUsage: { fiveHour: { usedPercent: 45 } },
+      subscriptionCredits: { balance: 18.5, unlimited: false },
+      subscriptionResetCredits: 2,
+    });
+    // A later success on the first credential cannot supersede the second's 401.
+    await expect(
+      publishUsage(second.execution.firewallToken, {
+        accountId: second.id,
+        endpoint: "codex_usage",
+        observedAtMs: start,
+        httpStatus: 401,
+      }),
+    ).resolves.toStrictEqual({ status: "auth_rejected" });
+    mockNow(now() + FIVE_MINUTES_MS);
+    await expect(heartbeat(second)).resolves.toStrictEqual({ ok: true });
+    await expect(heartbeat(first)).resolves.toStrictEqual(grant);
+    mocks.clerk.session(second.actor.userId, second.actor.orgId, "org:admin");
+    await accept(
+      app()(personalModelProviderAccountsByIdContract).delete({
+        headers: userHeaders,
+        params: { id: second.id },
+      }),
+      [204],
+    );
+    await expect(
+      listSubscription(first.actor, first.id),
+    ).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { usedPercent: 45 } },
+    });
+  });
+
+  it("requires evidence of workspace access before exposing another binding's usage to an import", async () => {
+    mockNow(Date.UTC(2030, 6, 6));
+    const workspaceId = randomUUID();
+    const first = await startWorkspaceRun(workspaceId);
+    await publishUsage(first.execution.firewallToken, {
+      accountId: first.id,
+      endpoint: "codex_usage",
+      observedAtMs: now(),
+      httpStatus: 200,
+      responseBody: makeChatgptUsageJson({ baseMs: now() }),
+    });
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    const { providerId } = await createCodexAccount(actor, workspaceId);
+    await expect(listSubscription(actor, providerId)).resolves.toMatchObject({
+      subscriptionUsage: null,
+      subscriptionNextResetAt: null,
+      subscriptionUsageCachedAt: null,
+    });
+    const run = await launchCodexRun(
+      actor,
+      tokens,
+      "Confirm the imported workspace",
+    );
+    await publishUsage(run.execution.firewallToken, {
+      accountId: providerId,
+      endpoint: "codex_usage",
+      observedAtMs: now(),
+      httpStatus: 200,
+      responseBody: JSON.stringify({ plan_type: "plus" }),
+    });
+    await expect(listSubscription(actor, providerId)).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { usedPercent: 45 } },
+    });
+  });
+
+  it("shares reset invalidation and 429 backoff and ignores pre-reset reports from a sibling", async () => {
+    const start = Date.UTC(2030, 6, 6);
+    mockNow(start);
+    const workspaceId = randomUUID();
+    const first = await startWorkspaceRun(workspaceId);
+    const second = await startWorkspaceRun(workspaceId);
+    const report = () => {
+      return publishUsage(first.execution.firewallToken, {
+        accountId: first.id,
+        endpoint: "codex_usage",
+        observedAtMs: start,
+        httpStatus: 200,
+        responseBody: makeChatgptUsageJson({
+          baseMs: start,
+          fiveHourUsed: 100,
+        }),
+      });
+    };
+    await report();
+    await publishUsage(
+      first.execution.firewallToken,
+      {
+        accountId: first.id,
+        endpoint: "codex_reset_credits",
+        observedAtMs: start,
+        httpStatus: 429,
+      },
+      "1800",
+    );
+    mockNow(start + 60_000);
+    server.use(
+      http.post(DIRECT_CONSUME_URL, () => {
+        return HttpResponse.json({ code: "reset" });
+      }),
+    );
+    mocks.clerk.session(second.actor.userId, second.actor.orgId, "org:admin");
+    await accept(
+      app()(personalModelProviderAccountsByIdContract).resetSubscriptionUsage({
+        headers: userHeaders,
+        params: { id: second.id },
+        body: { idempotencyKey: randomUUID() },
+      }),
+      [200],
+    );
+    await expect(report()).resolves.toStrictEqual({ status: "ignored" });
+    await expect(
+      listSubscription(first.actor, first.id),
+    ).resolves.toMatchObject({
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+      subscriptionNextResetAt: null,
+    });
+    mockNow(start + FIVE_MINUTES_MS);
+    await expect(heartbeat(second)).resolves.toStrictEqual({ ok: true });
+    mockNow(start + 30 * 60_000);
+    await expect(heartbeat(second)).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: true,
+    });
+  });
+
   it("merges concurrent Codex responses and expires the reported credit count without hiding quota", async () => {
     const start = Date.UTC(2030, 6, 6);
     mockNow(start);
     const { actor, tokens } = await setupSubscriptionRunEnvironment();
     const { providerId: accountId } = await createCodexAccount(
       actor,
-      "ws-expiry",
+      randomUUID(),
     );
     const { execution, runId } = await launchCodexRun(
       actor,
@@ -704,7 +879,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       const { actor, tokens } = await setupSubscriptionRunEnvironment();
       const { providerId: accountId } = await createCodexAccount(
         actor,
-        "ws-profile",
+        randomUUID(),
       );
       const { execution } = await launchCodexRun(
         actor,
@@ -790,7 +965,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       const { actor, tokens } = await setupSubscriptionRunEnvironment();
       const { providerId: accountId } = await createCodexAccount(
         actor,
-        "ws-delayed-details",
+        randomUUID(),
       );
       const { execution } = await launchCodexRun(
         actor,
@@ -855,7 +1030,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       const { actor, tokens } = await setupSubscriptionRunEnvironment();
       const { providerId: accountId } = await createCodexAccount(
         actor,
-        "ws-consume",
+        randomUUID(),
       );
       const run = await launchCodexRun(actor, tokens, "Publish before reset");
       const grant = { ok: true, fetchSubscriptionUsage: true };
@@ -919,7 +1094,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     const { actor, tokens } = await setupSubscriptionRunEnvironment();
     const { providerId: accountId } = await createCodexAccount(
       actor,
-      "ws-limited-reset",
+      randomUUID(),
     );
     const run = await launchCodexRun(actor, tokens, "Limited credit details");
     const token = run.execution.firewallToken;
@@ -983,7 +1158,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         authMethod: "auth_json",
         secrets: {
           CODEX_AUTH_JSON: makeCodexAuthJson({
-            accountId: "ws-rotate",
+            accountId: randomUUID(),
             accessTokenExpiresAt: expSeconds,
             refreshToken,
           }),
@@ -1148,7 +1323,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         return new HttpResponse(null, { status: 503 });
       }),
     );
-    const account = await createCodexAccount(actor, "ws-throttled");
+    const account = await createCodexAccount(actor, randomUUID());
     const run = await launchCodexRun(actor, tokens, "Throttled account");
     const other = await launchCodexRun(actor, tokens, "Overlapping CLI read");
     const grant = { ok: true, fetchSubscriptionUsage: true };
@@ -1206,7 +1381,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     const { actor, tokens } = await setupSubscriptionRunEnvironment();
     const { providerId: accountId } = await createCodexAccount(
       actor,
-      "ws-throttled-details",
+      randomUUID(),
     );
     const run = await launchCodexRun(actor, tokens, "Throttled details");
     const token = run.execution.firewallToken;
@@ -1254,7 +1429,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         return new HttpResponse(null, { status: 503 });
       }),
     );
-    const account = await createCodexAccount(actor, "ws-shared");
+    const account = await createCodexAccount(actor, randomUUID());
     const first = await launchCodexRun(actor, tokens, "Shared account first");
     const second = await launchCodexRun(actor, tokens, "Shared account second");
     const results = await Promise.all([heartbeat(first), heartbeat(second)]);
@@ -1287,7 +1462,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       mockNow(start);
       const { actor, tokens } = await setupSubscriptionRunEnvironment();
 
-      const accountA = await createCodexAccount(actor, "ws-account-a");
+      const accountA = await createCodexAccount(actor, randomUUID());
       const { runId, execution } = await launchCodexRun(
         actor,
         tokens,
@@ -1318,10 +1493,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       }
 
       // Switch active default to Account B.
-      const accountB = await addCodexAccountViaDeviceAuth(
-        actor,
-        "ws-account-b",
-      );
+      const accountB = await addCodexAccountViaDeviceAuth(actor, randomUUID());
       mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
       await accept(
         app()(personalModelProviderAccountsByIdContract).activate({
@@ -1450,7 +1622,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
           });
         }),
       );
-      const account = await createCodexAccount(actor, "ws-passive-push");
+      const account = await createCodexAccount(actor, randomUUID());
 
       // Personal Codex runs carry subscriptionUsageIdentity.
       const run1 = await launchCodexRun(actor, tokens, "First Codex run");
@@ -1579,7 +1751,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       const { actor, tokens } = await setupSubscriptionRunEnvironment();
 
       const initialExpiryIso = new Date(start + 7_200_000).toISOString();
-      const account = await createCodexAccount(actor, "ws-host-validation");
+      const account = await createCodexAccount(actor, randomUUID());
       const { execution } = await launchCodexRun(
         actor,
         tokens,
@@ -1779,7 +1951,8 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         }),
       );
 
-      const account = await createCodexAccount(actor, "ws-race-guards");
+      const workspaceId = randomUUID();
+      const account = await createCodexAccount(actor, workspaceId);
       const { execution } = await launchCodexRun(
         actor,
         tokens,
@@ -1958,7 +2131,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
             authMethod: "auth_json",
             secrets: {
               CODEX_AUTH_JSON: makeCodexAuthJson({
-                accountId: "ws-race-guards",
+                accountId: workspaceId,
               }),
             },
           },
@@ -2150,7 +2323,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
     mockNow(start);
     const { actor, tokens } = await setupAntigravityRunEnvironment();
     const accountId = await connectAntigravityAccount(actor, {
-      googleId: "agy-startup",
+      googleId: randomUUID(),
       email: "startup@gmail.com",
       failInitialCloudCode: true,
     });
@@ -2202,7 +2375,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       );
 
       const accountId = await connectAntigravityAccount(actor, {
-        googleId: "agy-order-1",
+        googleId: randomUUID(),
         email: "order@gmail.com",
       });
 
@@ -2522,9 +2695,9 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       mockNow(start);
       const { actor, tokens } = await setupAntigravityRunEnvironment();
 
-      const codexAccount = await createCodexAccount(actor, "ws-cross-check");
+      const codexAccount = await createCodexAccount(actor, randomUUID());
       const agyAccountA = await connectAntigravityAccount(actor, {
-        googleId: "agy-iso-a",
+        googleId: randomUUID(),
         email: "a@gmail.com",
         failInitialCloudCode: true,
       });
@@ -2559,7 +2732,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
 
       // Connect Account B and activate it -> Run bound to A cannot publish to B.
       const agyAccountB = await connectAntigravityAccount(actor, {
-        googleId: "agy-iso-b",
+        googleId: randomUUID(),
         email: "b@gmail.com",
         mode: "add",
         failInitialCloudCode: true,

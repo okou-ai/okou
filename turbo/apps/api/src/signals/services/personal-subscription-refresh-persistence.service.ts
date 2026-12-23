@@ -1,8 +1,6 @@
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
-import {
-  modelProviderAccounts,
-  modelProviderAccountSecrets,
-} from "@okouai/db/schema/model-provider-account";
+import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
+import { modelProviderAccountSecrets } from "@okouai/db/schema/model-provider-account";
 import { command, computed } from "ccstate";
 import {
   and,
@@ -154,7 +152,7 @@ function encryptedSecretValuesSql(
 }
 
 function clearedUsageAuthBackoffSql() {
-  const cache = modelProviderAccounts.subscriptionUsageCache;
+  const cache = modelProviderAccounts.usageCredential;
   return sql`nullif(${cache} - 'usageAuthRetryAfterMs', '{}'::jsonb)`;
 }
 
@@ -217,7 +215,7 @@ export const persistPersonalSubscriptionRefresh$ = command(
             ? { needsReconnect: false, lastRefreshErrorCode: null }
             : {}),
           ...(args.type === "codex-oauth-token"
-            ? { subscriptionUsageCache: clearedUsageAuthBackoffSql() }
+            ? { usageCredential: clearedUsageAuthBackoffSql() }
             : {}),
           updatedAt: nowDate(),
         })
@@ -359,8 +357,7 @@ export const markPersonalSubscriptionGrantRejected$ = command(
         needsReconnect: true,
         lastRefreshErrorCode: args.errorCode,
         tokenExpiresAt: null,
-        subscriptionUsageCache: null,
-        subscriptionUsageCachedAt: null,
+        usageCredential: null,
         updatedAt: nowDate(),
       })
       .where(

@@ -1,8 +1,10 @@
 import { command } from "ccstate";
 import type { ModelProviderListResponse } from "@okouai/api-contracts/contracts/model-providers";
-import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
+import { modelProviderSubscriptionUsage as usage } from "@okouai/db/schema/model-provider-account";
+import { getTableColumns, sql } from "drizzle-orm";
 
+import { usageKey, visibleUsage } from "./subscription-usage-storage";
 import { notFound } from "../../lib/error";
 import { now, nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
@@ -35,8 +37,15 @@ export const readPersonalSubscriptions$ = command(
     signal: AbortSignal,
   ): Promise<ModelProviderListResponse> => {
     const rows = await get(db$)
-      .select()
+      .select({
+        ...getTableColumns(modelProviderAccounts),
+        subscriptionResetPeriod: usage.subscriptionResetPeriod,
+        subscriptionNextResetAt: usage.subscriptionNextResetAt,
+        subscriptionUsageCache: usage.subscriptionUsageCache,
+        subscriptionUsageCachedAt: usage.subscriptionUsageCachedAt,
+      })
       .from(modelProviderAccounts)
+      .leftJoin(usage, visibleUsage())
       .where(connectedPersonalAccounts(request, request.accountId))
       .orderBy(...personalModelProviderAccountOrder());
     signal.throwIfAborted();
@@ -111,34 +120,32 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
       return notFound("Resource not found");
     }
 
-    // A read can start during consumption. Even if the response is lost,
-    // the provider may have reset the quota. Revoke that read and its expiry.
+    // Pin both invalidations to the binding that supplied the credential,
+    // even if the caller switches accounts while the provider is responding.
+    const key = usageKey(accessTokenResult.account);
+    const confirmed =
+      accessTokenResult.account.usageCredential?.codexWorkspaceConfirmed;
     const invalidateUsage = async () => {
+      const invalidatedAt = nowDate();
+      const cache = usage.subscriptionUsageCache;
       await set(writeDb$)
-        .update(modelProviderAccounts)
-        .set({
-          subscriptionResetPeriod: null,
-          subscriptionNextResetAt: null,
-          // Retain automatic read limits from the current row across both updates.
-          subscriptionUsageCache: sql`(
-            SELECT jsonb_object_agg(key, value)
-            FROM jsonb_each(${modelProviderAccounts.subscriptionUsageCache})
-            WHERE key IN ('lastUsageRequestAtMs', 'usageRetryAfterMs', 'usageAuthRetryAfterMs')
-          )`,
-          subscriptionUsageCachedAt: null,
-          updatedAt: nowDate(),
-        })
-        .where(
-          and(
-            eq(modelProviderAccounts.orgId, args.orgId),
-            eq(modelProviderAccounts.userId, args.userId),
-            eq(modelProviderAccounts.type, "codex-oauth-token"),
-            isNull(modelProviderAccounts.disconnectedAt),
-            ...(args.modelProviderAccountId
-              ? [eq(modelProviderAccounts.id, args.modelProviderAccountId)]
-              : [eq(modelProviderAccounts.isActive, true)]),
-          ),
-        );
+        .insert(usage)
+        .values({ ...key, subscriptionUsageCache: {}, invalidatedAt })
+        .onConflictDoUpdate({
+          target: key.bindingId
+            ? usage.bindingId
+            : [usage.type, usage.externalAccountId],
+          set: {
+            subscriptionResetPeriod: null,
+            subscriptionNextResetAt: null,
+            subscriptionUsageCachedAt: null,
+            invalidatedAt,
+            subscriptionUsageCache: sql`jsonb_strip_nulls(jsonb_build_object(
+              'lastUsageRequestAtMs', ${cache}->'lastUsageRequestAtMs',
+              'usageRetryAfterMs', ${cache}->'usageRetryAfterMs'
+            ))`,
+          },
+        });
     };
     // Once sent, the reset is irreversible. Finish its cleanup before
     // propagating cancellation or the provider's error to the caller.
@@ -153,10 +160,16 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
           signal,
         ),
       );
-      await invalidateUsage();
+      // An unconfirmed paste must not let a failed request clear someone
+      // else's quota. A successful provider response confirms the request.
+      if (confirmed || result.ok) {
+        await invalidateUsage();
+      }
       return result;
     };
-    await invalidateUsage();
+    if (confirmed) {
+      await invalidateUsage();
+    }
     signal.throwIfAborted();
     const result = await consumeAndInvalidate();
     signal.throwIfAborted();
