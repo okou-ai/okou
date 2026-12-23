@@ -336,6 +336,10 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val line = projectLayout.getLineForOffset(icon)
         assertEquals(line, projectLayout.getLineForOffset(displayed.indexOf('项')))
         assertEquals(line, projectLayout.getLineForOffset(displayed.indexOf('报')))
+        assertEquals(
+            projectLayout.getLineForOffset(displayed.indexOf('里')),
+            projectLayout.getLineForOffset(displayed.indexOf('。')),
+        )
     }
 
     @Test

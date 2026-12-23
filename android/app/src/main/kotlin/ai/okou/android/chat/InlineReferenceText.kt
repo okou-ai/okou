@@ -72,10 +72,10 @@ private val HistoryInlineReference.kind: ReferenceKind
 // A break belongs before the whole reference. Figure spaces (GL) stay with the type.
 // The direction mark anchors the icon on the LTR side of a mixed-direction boundary.
 private const val ReferenceStart = "\u200b\u2066\u200e"
-private const val EdgeSpace = '\u202f'
-private const val IconGap = "$ReferenceStart$EdgeSpace\u2007\u2007"
+private const val IconGap = "$ReferenceStart\u202f\u2007\u2007"
 private const val DividerGap = "\u00a0\u00a0"
-private const val EndIsolate = '\u2069'
+// A breakable thin space lets following prose wrap with its punctuation.
+private const val ReferenceEnd = "\u2009\u2069"
 private const val Decoration = "reference-decoration"
 
 internal class ReferenceMark(val type: String, val painter: Painter) {
@@ -88,7 +88,7 @@ internal class ReferenceMark(val type: String, val painter: Painter) {
         val label =
             if (split < 0) name.keepTogether()
             else name.substring(0, split).keepTogether() + name.substring(split)
-        return prefix + label + EdgeSpace + EndIsolate
+        return prefix + label + ReferenceEnd
     }
 }
 

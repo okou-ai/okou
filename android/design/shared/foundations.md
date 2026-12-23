@@ -68,8 +68,9 @@ the text and keep the space between lines clear. Draw the native selection
 above it. Decorations never increase line height or add an accessibility stop.
 
 Move short references to a fresh line together when possible. Keep the type
-with the start of a longer name and let the full name or path wrap. Announce
-type and name once. Keep copy, selection and Find free of decorative marks.
+with the start of a longer name and let the full name or path wrap. Allow a
+break after the reference so following prose can wrap with its punctuation.
+Announce type and name once. Keep copy, selection and Find free of decorative marks.
 
 ### Registered typography exceptions
 
