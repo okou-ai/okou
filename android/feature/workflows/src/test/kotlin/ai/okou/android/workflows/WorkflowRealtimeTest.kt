@@ -101,12 +101,21 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         assertFalse(rule.needsConnection(ui.connections))
         assertEquals(1, reads)
         assertEquals(2, service.connectionReads)
+        val refresh = CompletableDeferred<Unit>()
+        service.connectionsRead = { emptySet() }
         service.chatRead = {
             reads++
+            refresh.await()
             listOf(rule.copy(enabled = true))
         }
-        model.realtimeChanged(connectorSlugs = setOf("gmail"))
-        runCurrent()
+        try {
+            model.realtimeChanged(connectorSlugs = setOf("gmail"))
+            runCurrent()
+            assertEquals(listOf(rule), model.chatAutomations.value.rules)
+            assertTrue(rule.needsConnection(ui.connections))
+        } finally {
+            release(refresh)
+        }
         assertEquals(listOf(rule.copy(enabled = true)), model.chatAutomations.value.rules)
         assertEquals(2, reads)
         assertEquals(3, service.connectionReads)

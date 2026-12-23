@@ -495,7 +495,6 @@ class WorkflowModel(
         if (
             resync || threadId in affectedChats || connectionsChanged && chatRead?.isActive == true
         ) {
-            // The chat read also checks connections for the rules it receives.
             invalidateChatAutomations(threadId)
         } else if (connectionsChanged && !visible && chat.value.needsConnections) {
             loadConnections()
@@ -522,6 +521,9 @@ class WorkflowModel(
                         startedAt = markContentReadStart(readClock),
                         failure = chat.value.failure.whileReading(chat.value.rules != null),
                     )
+                // Visible rules still need current connection status if the rule read stalls.
+                val checkingConnections = chat.value.needsConnections
+                if (checkingConnections) loadConnections()
                 retryReads({ chat.value = chat.value.copy(failure = it, startedAt = null) }) {
                     val result = read { readRules { operations.chatAutomations(threadId) } }
                     if (!authorized() || chat.value.threadId != threadId) return@retryReads null
@@ -536,7 +538,8 @@ class WorkflowModel(
                             val (rules, catalog) = result.getOrThrow()
                             ruleStore.replaceChat(threadId, rules, catalog)
                             publishRules(chatReceived = true)
-                            if (chat.value.needsConnections) loadConnections()
+                            if (!checkingConnections && chat.value.needsConnections)
+                                loadConnections()
                         }
                     }
                     null
