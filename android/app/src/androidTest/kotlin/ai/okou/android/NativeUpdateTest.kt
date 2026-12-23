@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateCheck
@@ -653,13 +654,17 @@ class NativeUpdateTest {
                 assertGap(48, bounds.width())
                 assertEquals(searchField.top, bounds.top)
                 assertEquals(searchField.bottom, bounds.bottom)
-                val primary =
-                    resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary.toArgb()
+                val container = okouColors(dark = false).floatingControl.toArgb()
+                val insideEdge = (4 * app.resources.displayMetrics.density).roundToInt()
                 device.waitForIdle()
                 val screenshot = takeScreenshot()
                 try {
-                    // Sample inside the painted container, above the icon or progress label.
-                    assertEquals(primary, screenshot.getPixel(bounds.centerX(), bounds.top + 2))
+                    // Sample inside the edge of the painted container, above the icon or progress
+                    // label.
+                    assertEquals(
+                        container,
+                        screenshot.getPixel(bounds.centerX(), bounds.top + insideEdge),
+                    )
                     screenshot.writeToTestStorage("android-update-$name")
                 } finally {
                     screenshot.recycle()
