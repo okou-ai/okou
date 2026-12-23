@@ -12,6 +12,7 @@ import android.os.LocaleList
 import android.view.KeyEvent
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,7 +34,9 @@ class CaptureScenario {
             val auth = preserveAuth()
             preserveAppState(clearPreferences = true)
             val fixture = autoClose(ComposerApiFixture())
+            val reads = CopyOnWriteArrayList<String>()
             fixture.chats.interceptCommandPath("/api/projects/$CHAT_PROJECT", "GET") {
+                reads += "project"
                 jsonResponse(
                     """{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","connectionId":"$CHAT_IN_PROJECT","path":"/My Project"}""",
                 )
@@ -45,6 +48,7 @@ class CaptureScenario {
                 app::captureSearch,
                 WorkspaceFileSearch { host, root, query, checkOwner ->
                     checkOwner()
+                    reads += "query=$query"
                     check(host == CHAT_IN_PROJECT && root == "/My Project")
                     listOf(
                             WorkspaceFileMatch(path, "file"),
@@ -110,14 +114,25 @@ class CaptureScenario {
                     checkNotNull(device.waitObject(editText(true).textContains("brief")))
                     val target = ComposerTarget()
                     composer {
+                        checkNotNull(it.workspaceFiles)
                         it.selectDestination(target, DraftSendDestination(CHAT_PROJECT, "Research"))
+                        check(
+                            it.uiState.value.entry(target).workspaceProject(target) == CHAT_PROJECT,
+                        )
                     }
                     editor(enabled = true).click()
                     awaitIme(scenario, true)
                     check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END, KeyEvent.META_CTRL_ON))
+                    // The English keyboard can mark the last word as composing on focus.
+                    // Complete its stem and keep the caret inside the same @ token.
+                    check(device.pressKeyCode(KeyEvent.KEYCODE_PERIOD))
+                    checkNotNull(device.waitObject(editText(true).textContains("brief.")))
                     val result =
                         app.pkgDesc(app.getString(R.string.inline_reference_file) + ", " + path)
-                    checkNotNull(device.waitObject(result)) { "Missing file in $name" }
+                    checkNotNull(device.waitObject(result)) {
+                        "Missing file in $name, reads=$reads"
+                    }
+                    check("query=brief." in reads) { "Wrong query, reads=$reads" }
                     snap("picker")
                     checkNotNull(device.waitObject(result)).click()
                     checkNotNull(device.waitObject(editText(true).textContains("brief.md")))

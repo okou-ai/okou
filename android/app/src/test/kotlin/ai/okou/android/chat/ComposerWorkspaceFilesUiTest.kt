@@ -5,9 +5,11 @@ import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.remotedevices.WorkspaceFileMatch
+import ai.okou.android.selectionRange
 import ai.okou.android.setOkouContent
 import ai.okou.android.waitMainIdle
 import ai.okou.android.withTouchModeDisabled
+import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
@@ -35,6 +37,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
@@ -224,6 +227,73 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 state.mentions(target).single().target,
             )
             assertEquals(1, checkNotNull(state.draft(target)).sendMessageParts().size)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h160dp")
+    fun compactSearchUsesItsOwnQueryAndBackKeepsTheOriginalRange() {
+        render(search = { _, query -> if (query == "src") listOf(file) else listOf(folder) }) {
+            model ->
+            val draft = "Read @docs later"
+            val caret = TextRange(10)
+            input.performClick().performTextInput(draft)
+            input.performTextInputSelection(caret)
+            waitTag("composer-mention-search")
+            val search = tag("composer-mention-search")
+            search.assertTextContains("docs")
+            waitDesc("Folder, ${folder.path}")
+            search.performClick().performTextReplacement("src")
+            waitDesc("File, ${file.path}")
+            desc("Folder, ${folder.path}").assertDoesNotExist()
+            compose.runOnIdle {
+                (ShadowDialog.getLatestDialog() as ComponentDialog)
+                    .onBackPressedDispatcher
+                    .onBackPressed()
+            }
+            search.assertDoesNotExist()
+            input.assertIsFocused().assertTextContains(draft)
+            assertEquals(caret, input.selectionRange())
+            assertTrue(model.uiState.value.mentions(target).isEmpty())
+        }
+    }
+
+    @Test
+    fun movingFromAGapToANoteRetiresTheSameQueryInFlight() {
+        val gapRead = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val draft =
+            EditableComposerDraft(
+                dirty = true,
+                feedbackBlocks = listOf(ComposerFeedbackBlock("q", "Excerpt")),
+                textGaps = listOf(ComposerTextGap("a", "@notes"), ComposerTextGap("b")),
+            )
+        render(
+            draft,
+            search = { _, query ->
+                if (query == "notes" && gapRead.complete(Unit)) {
+                    withContext(NonCancellable) { release.await() }
+                    listOf(file)
+                } else listOf(folder)
+            },
+        ) { model ->
+            try {
+                tag("composer_gap_a").performClick().performTextInputSelection(TextRange(6))
+                waitMainIdle { gapRead.isCompleted }
+                val note = tag("composer_quote_note_q")
+                note.performClick().performTextInput("@notes")
+                waitDesc("Folder, ${folder.path}")
+                release.complete(Unit)
+                compose.waitForIdle()
+                desc("File, ${file.path}").assertDoesNotExist()
+                desc("Folder, ${folder.path}").performClick()
+                note.assertIsFocused()
+                val updated = checkNotNull(model.uiState.value.draft(target))
+                assertEquals(draft.textGaps.first(), updated.textGaps.first())
+                assertEquals("@${folder.path} ", updated.feedbackBlocks.single().noteText)
+            } finally {
+                release.complete(Unit)
+            }
         }
     }
 
