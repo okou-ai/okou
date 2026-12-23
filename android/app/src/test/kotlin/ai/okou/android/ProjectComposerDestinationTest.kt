@@ -595,7 +595,11 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val chats = activeChats()
         input.performTextInput("First message in the selected Project")
         send.assertIsEnabled().performClick()
-        awaitConversation { current.fixture.inputs.size == 1 }
+        // The request can arrive before Compose places the bubble. Check both sides of refresh.
+        awaitConversation {
+            val id = current.fixture.inputs.keys.singleOrNull() ?: return@awaitConversation false
+            messageDelivery(id, "Sending…").isDisplayed()
+        }
         val create = current.fixture.created.single()
         assertEquals(CHAT_PROJECT, create.str("projectId"))
         val threadId = create.str("clientThreadId")
