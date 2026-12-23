@@ -95,7 +95,10 @@ available and shows an error.
 
 List relative paths under `Instructions`. Open a file to read or edit its
 text. `Add file` offers a blank document or the system file picker. Keep
-the path editable for additions and ignore whitespace around it. Accept
+the path editable for additions. Match the single-line field when checking
+and saving a new name. Ignore carriage returns, treat line feeds as spaces
+and trim surrounding whitespace. Preserve an existing file’s exact path
+when a refresh requires confirmation or the original disappears. Accept
 UTF-8 text and relative paths of 1–256 characters. Keep Save disabled if a
 path or file contains a NUL or an incomplete Unicode character. Encoding it
 could change the text or make the path match another file. Reject empty or dot

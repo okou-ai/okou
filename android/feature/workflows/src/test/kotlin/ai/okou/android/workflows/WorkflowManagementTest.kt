@@ -615,7 +615,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun whitespaceAroundAnAddedPathStillRequiresReplacementConfirmation() = workflowTest {
+    fun hiddenWhitespaceInAnAddedPathStillRequiresReplacementConfirmation() = workflowTest {
         val existing = WorkflowDetailFileContentsItem("notes.txt", "one")
         service.detail =
             service.detail.copy(
@@ -626,7 +626,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         model.edit(WorkflowEdit.File("", "two"))
         val editing = ui.editing as WorkflowEditSession.File
         val reads = service.detailReads
-        for (input in listOf(" notes.txt", "notes.txt ", "notes.txt\n")) {
+        for (input in listOf(" notes.txt", "notes.txt ", "notes.txt\n", "note\rs.txt")) {
             editing.path.edit { replace(0, length, input) }
             val status = WorkflowEditStatus(ui, checkNotNull(ui.detail), editing.draft)
             assertEquals(existing, status.replacement)
@@ -640,9 +640,61 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         val sent = checkNotNull(service.workflowUpdates.single().files).single()
         assertEquals(existing.path, sent.path)
         assertEquals("two", sent.content)
+    }
 
-        val stored = WorkflowEdit.File("notes.txt ", "two", "one")
-        assertEquals(stored, WorkflowEditSession.File(stored).draft)
+    @Test
+    fun pastedLineBreaksMatchTheDisplayedNameWithoutChangingFileContent() = workflowTest {
+        val existing = WorkflowDetailFileContentsItem("release notes.txt", "one")
+        service.detail =
+            service.detail.copy(
+                files = listOf(WorkflowDetailFilesItem(existing.path, 3.0)),
+                fileContents = listOf(existing),
+            )
+        openWorkflow()
+        val body = "first\r\nsecond\n"
+        model.edit(WorkflowEdit.File("release\nnotes.txt", body))
+        val editing = ui.editing as WorkflowEditSession.File
+        assertEquals(existing, editing.draft.replacementIn(ui.detail))
+        editing.path.edit { replace(0, length, "release\r\nnotes.txt") }
+        saveAndRun(editing.draft)
+        assertFalse(ui.writing)
+        assertTrue(service.workflowUpdates.isEmpty())
+        model.save(editing.draft, replacing = existing)
+        model.state.first { !it.writing }
+        val sent = checkNotNull(service.workflowUpdates.single().files).single()
+        assertEquals(existing.path, sent.path)
+        assertEquals(body, sent.content)
+    }
+
+    @Test
+    fun refreshedFileKeepsItsExactPathWhenASiblingMatchesTheDraft() = workflowTest {
+        val stored = WorkflowDetailFileContentsItem("notes.txt ", "one")
+        val sibling = WorkflowDetailFileContentsItem("notes.txt", "mine")
+        service.detail =
+            service.detail.copy(
+                files =
+                    listOf(
+                        WorkflowDetailFilesItem(stored.path, 3.0),
+                        WorkflowDetailFilesItem(sibling.path, 4.0),
+                    ),
+                fileContents = listOf(stored, sibling),
+            )
+        openWorkflow()
+        model.edit(WorkflowEdit.File(stored.path, "mine", stored.content))
+        val changed = stored.copy(content = "two")
+        service.detail = service.detail.copy(fileContents = listOf(changed, sibling))
+        reforeground()
+        val draft = ui.editor as WorkflowEdit.File
+        assertTrue(ui.hasUnsavedEdits)
+        assertEquals(changed, draft.replacementIn(ui.detail))
+        model.save(draft, replacing = sibling)
+        assertFalse(ui.writing)
+        model.save(draft, replacing = changed)
+        model.state.first { !it.writing }
+        assertEquals(
+            mapOf(stored.path to "mine", sibling.path to sibling.content),
+            service.workflowUpdates.single().files?.associate { it.path to it.content },
+        )
     }
 
     @Test

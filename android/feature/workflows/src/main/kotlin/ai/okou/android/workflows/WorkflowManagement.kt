@@ -624,7 +624,7 @@ internal fun WorkflowEditor(
                                     workflowValidation(
                                         256,
                                         stringResource(UiR.string.okou_field_required),
-                                        trim = true,
+                                        normalize = editing::targetPath,
                                         invalidMessage =
                                             stringResource(
                                                 status.pathError ?: R.string.workflow_invalid_path,
@@ -950,7 +950,7 @@ private fun WorkflowRuleFields(
                     workflowValidation(
                         WORKFLOW_CALENDAR_ID_LIMIT,
                         stringResource(R.string.workflow_calendar_id_required),
-                        trim = true,
+                        normalize = { it.trim() },
                     ),
             )
     }
@@ -1356,12 +1356,12 @@ internal data class WorkflowValidation(
     val limit: Int?,
     val lengthMessage: String?,
     val requiredMessage: String?,
-    val trim: Boolean,
+    val normalize: (CharSequence) -> CharSequence,
     val invalidMessage: String?,
     val accepts: (String) -> Boolean,
 ) {
     fun error(input: CharSequence): String? {
-        val value = if (trim) input.trim() else input
+        val value = normalize(input)
         return when {
             requiredMessage != null && value.isBlank() -> requiredMessage
             limit != null && value.length > limit -> lengthMessage
@@ -1375,7 +1375,7 @@ internal data class WorkflowValidation(
 private fun workflowValidation(
     limit: Int? = null,
     requiredMessage: String? = null,
-    trim: Boolean = false,
+    normalize: (CharSequence) -> CharSequence = { it },
     invalidMessage: String? = null,
     accepts: (String) -> Boolean = { true },
 ): WorkflowValidation {
@@ -1387,7 +1387,14 @@ private fun workflowValidation(
             val formatted = remember(number, limit) { number.format(limit) }
             stringResource(R.string.workflow_field_too_long, formatted)
         }
-    return WorkflowValidation(limit, lengthMessage, requiredMessage, trim, invalidMessage, accepts)
+    return WorkflowValidation(
+        limit,
+        lengthMessage,
+        requiredMessage,
+        normalize,
+        invalidMessage,
+        accepts,
+    )
 }
 
 private class WorkflowFieldFocus(

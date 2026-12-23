@@ -1500,18 +1500,20 @@ internal class WorkflowAutomationEditorRootTest : WorkflowRootTestFixture() {
 internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
     @Test
     fun addingTextAtAnExistingPathWaitsForExplicitReplacement() {
-        val path = "notes.txt"
+        val path = "release notes.txt"
         app.fixture.releaseFiles = mapOf(path to "old")
         openWorkflowDetail()
         text("Add file").performScrollTo().performClick()
         inMenu("New").performClick()
-        desc("Relative path").performTextInput(path)
+        // The single-line field displays this pasted CRLF as one space.
+        desc("Relative path").performTextInput("release\r\nnotes.txt")
         desc("File content").performTextInput("new")
         tag("workflow_save").assertIsEnabled().performClick()
         text("Replace existing file?").assertIsDisplayed()
         assertEquals("old", app.fixture.releaseFiles[path])
         text("Replace").performClick()
         awaitTag("workflow_detail_title")
+        assertEquals(mapOf(path to "new"), app.fixture.releaseFiles)
         awaitNode(hasText(path) and isEnabled()).performScrollTo().performClick()
         desc("File content").assertTextContains("new")
     }

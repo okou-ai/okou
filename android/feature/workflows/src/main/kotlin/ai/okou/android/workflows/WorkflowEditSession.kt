@@ -64,14 +64,20 @@ internal sealed class WorkflowEditSession {
     class File(initial: WorkflowEdit.File) : WorkflowEditSession() {
         val path = TextFieldState(initial.path)
         val content = TextFieldState(initial.text)
+        private val storedPath = initial.path.takeIf { initial.original != null }
         private var baseline by mutableStateOf(initial)
         override val draft by
             derivedStateOf(structuralEqualityPolicy()) {
-                val input = path.text
-                // The field hides surrounding whitespace, which would name a different file.
-                val target = if (baseline.original == null) input.trim() else input
-                baseline.copy(path = target.toString(), text = content.text.toString())
+                baseline.copy(path = targetPath(path.text), text = content.text.toString())
             }
+
+        fun targetPath(input: CharSequence): String {
+            val raw = input.toString()
+            // A conflict clears the original text, but must not rename the stored file.
+            if (raw == storedPath) return raw
+            // Compose displays pasted CR as zero width and LF as a space in a single-line field.
+            return raw.replace("\r", "").replace('\n', ' ').trim()
+        }
 
         override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =
             Snapshot.withMutableSnapshot {
