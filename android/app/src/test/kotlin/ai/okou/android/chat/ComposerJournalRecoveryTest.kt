@@ -1111,6 +1111,13 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         assertEquals(1, f.posts())
         assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
     }
+}
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
+    private val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
 
     private suspend fun Fixture.sendDuringSupersededSave(reject: Boolean) {
         val original = syncSnapshot(4)
