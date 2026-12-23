@@ -1,5 +1,53 @@
 # Changelog
 
+## [1.47.0](https://github.com/okou-ai/okou/compare/desktop-v1.46.2...desktop-v1.47.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** unify cloud and chrome page controls on upstream agent-browser ([#58766](https://github.com/okou-ai/okou/issues/58766)) ([54dbc57](https://github.com/okou-ai/okou/commit/54dbc57415efddfa4d91d05da7770c9bc9b4a35d))
+* **desktop:** show a live dashboard and an overview in computers ([#58847](https://github.com/okou-ai/okou/issues/58847)) ([7964e42](https://github.com/okou-ai/okou/commit/7964e420b4bfa4cf586646d1e3fd10003ac2f9df))
+
+
+### Bug Fixes
+
+* **desktop:** connect bundled and Web Store Chrome extensions to the same host ([#58837](https://github.com/okou-ai/okou/issues/58837)) ([24928ec](https://github.com/okou-ai/okou/commit/24928ec9f5b6c4b3f06a39daba4a535b5ea0a89e))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.46.2](https://github.com/okou-ai/okou/compare/desktop-v1.46.1...desktop-v1.46.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **desktop:** retry transient dmg attach failures during symbol verification ([#58836](https://github.com/okou-ai/okou/issues/58836)) ([0ebba16](https://github.com/okou-ai/okou/commit/0ebba16a9ada6020dc632156de4225b62a8d5c5e))
+
+## [1.46.1](https://github.com/okou-ai/okou/compare/desktop-v1.46.0...desktop-v1.46.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **desktop:** preserve native arrow flags for remote mac shortcuts ([#58810](https://github.com/okou-ai/okou/issues/58810)) ([4f05479](https://github.com/okou-ai/okou/commit/4f054799c98e210816805d89f3dbcbef1d56885d))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.46.0](https://github.com/okou-ai/okou/compare/desktop-v1.45.0...desktop-v1.46.0) (2026-12-23)
+
+
+### Features
+
+* **desktop:** switch system shortcuts between this mac and remote ([#58812](https://github.com/okou-ai/okou/issues/58812)) ([1071370](https://github.com/okou-ai/okou/commit/10713704722ccb4747f154d0161f0f6708222d56))
+
+
+### Bug Fixes
+
+* **desktop:** match command shortcuts to visible tab order ([#58798](https://github.com/okou-ai/okou/issues/58798)) ([a4f2602](https://github.com/okou-ai/okou/commit/a4f2602738ce7e5b65d418aac99dcd1ac0f3fbbc))
+
 ## [1.45.0](https://github.com/okou-ai/okou/compare/desktop-v1.44.1...desktop-v1.45.0) (2026-12-22)
 
 

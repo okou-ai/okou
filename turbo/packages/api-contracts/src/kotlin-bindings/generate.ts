@@ -235,22 +235,24 @@ function streamingMode(
   return null;
 }
 
-function validateAcceptedResponse(
-  { name, route, acceptedResponse }: KotlinRouteBinding,
+function validateAlternateResponse(
+  { name, route, alternateResponse }: KotlinRouteBinding,
   types: readonly KotlinTypeBinding[],
 ) {
-  if (acceptedResponse) {
+  if (alternateResponse) {
     const accepted = types.find((type) => {
-      return type.name === acceptedResponse;
+      return type.name === alternateResponse.type;
     });
     if (
       !route.responses[200] ||
       !accepted ||
       accepted.direction !== "output" ||
-      accepted.schema !== route.responses[202] ||
+      accepted.schema !== route.responses[alternateResponse.status] ||
       route.query
     ) {
-      throw new Error(`${name}: expected a canonical 202 response DTO`);
+      throw new Error(
+        `${name}: expected a canonical ${alternateResponse.status} response DTO`,
+      );
     }
   }
 }
@@ -259,7 +261,7 @@ function validateRouteBinding(
   binding: KotlinRouteBinding,
   types: readonly KotlinTypeBinding[],
 ): StreamingMode | null {
-  const { name, response, acceptedResponse, request, route } = binding;
+  const { name, response, alternateResponse, request, route } = binding;
   if (!/^(GET|POST|PUT|PATCH|DELETE)$/u.test(route.method)) {
     throw new Error(`${name}: unsupported Retrofit route`);
   }
@@ -274,8 +276,8 @@ function validateRouteBinding(
   const responseType = types.find((binding) => {
     return binding.name === response;
   });
-  validateAcceptedResponse(binding, types);
-  const success = successResponse(route, !!acceptedResponse);
+  validateAlternateResponse(binding, types);
+  const success = successResponse(route, alternateResponse?.status);
   const mode = streamingMode(success);
   const validResponse = mode
     ? response === "ResponseBody" &&
@@ -346,7 +348,7 @@ function collectRouteImports(
     imports.add("retrofit2.http.Header");
   }
   for (const [index, { route, request, response }] of routes.entries()) {
-    if (routes[index]!.acceptedResponse)
+    if (routes[index]!.alternateResponse)
       imports.add("kotlinx.serialization.json.JsonObject");
     imports.add(`retrofit2.http.${retrofitHttpMethod(route.method, request)}`);
     if (response === "ResponseBody") {
@@ -470,7 +472,7 @@ export function renderKotlinFiles(
     if (mode === "binary") {
       return `    @Streaming\n    ${annotation}\n    ${signature}: Call<ResponseBody>`;
     }
-    const body = binding.acceptedResponse ? "JsonObject" : typeName(response);
+    const body = binding.alternateResponse ? "JsonObject" : typeName(response);
     return `    ${annotation}\n    suspend ${signature}: Response<${body}>`;
   });
   const routeImports = collectRouteImports(

@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.PATCH
@@ -91,6 +92,12 @@ interface WorkflowsApi {
         @Path("id") `pathId`: String,
         @Body body: UpdateWorkflowAutomationRequest,
     ): Response<WorkflowAutomation>
+
+    @DELETE("/api/workflow-automations/{id}")
+    suspend fun `deleteWorkflowAutomation`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<Unit>
 
     @POST("/api/workflow-automations/{id}/enable")
     suspend fun `enableWorkflowAutomation`(

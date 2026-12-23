@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.51.2...guest-contracts-v0.52.0) (2026-12-23)
+
+
+### Features
+
+* **runner:** report local session migration failure reasons ([#58824](https://github.com/okou-ai/okou/issues/58824)) ([d04bd51](https://github.com/okou-ai/okou/commit/d04bd51ed2ea665f1418d06165f7975d715c99c9))
+
 ## [0.51.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.51.1...guest-contracts-v0.51.2) (2026-12-22)
 
 

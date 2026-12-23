@@ -945,7 +945,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       ]);
 
       signIn(setup.actor);
-      await accept(
+      const sending = accept(
         chatEventsApi.send({
           headers: SESSION_HEADERS,
           body: {
@@ -974,6 +974,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         setPaidTool(setup.actor, "image-generation", false),
       ]);
       releaseFirst();
+      await sending;
       await flushApiTasksForTest();
 
       const firstExecution = setup.runner.executionFor(firstRunId);

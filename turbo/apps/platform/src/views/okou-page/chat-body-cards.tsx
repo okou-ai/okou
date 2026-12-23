@@ -737,10 +737,6 @@ export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
   const open = useSet(signals.open$);
   const billing = useLastLoadable(billingStatusAsync$);
 
-  if (signals.presentationRunId) {
-    return null;
-  }
-
   const handleClick = () => {
     detach(open("chat_upgrade_card", pageSignal), Reason.DomCallback);
   };

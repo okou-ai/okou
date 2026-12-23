@@ -1,7 +1,7 @@
 import type { ProviderResponseCacheValue } from "@okouai/db/jsonb-contracts/provider-response-cache";
 import { providerResponseCache } from "@okouai/db/schema/provider-response-cache";
 import { command } from "ccstate";
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, gt, lt, lte } from "drizzle-orm";
 import { object, string } from "zod";
 
 import { nowDate } from "../../lib/time";
@@ -108,5 +108,46 @@ export const storeProviderToken$ = command(
       },
       signal,
     );
+  },
+);
+
+/**
+ * APNs rate-limits changes of authorization on a connection. Concurrent
+ * signers may prepare candidates, but only the first published token may
+ * be sent until it expires. A conflicting insert can see a row outside its
+ * statement snapshot, so read the winner in a fresh statement.
+ */
+export const publishApnsToken$ = command(
+  async (
+    { set },
+    entry: {
+      readonly key: string;
+      readonly token: string;
+      readonly expiresAt: Date;
+    },
+    signal: AbortSignal,
+  ): Promise<string> => {
+    const { key, token, expiresAt } = entry;
+    const value = { encryptedToken: encryptSecretValue(token) };
+    const [published] = await set(writeDb$)
+      .insert(providerResponseCache)
+      .values({ key, value, expiresAt })
+      .onConflictDoUpdate({
+        target: providerResponseCache.key,
+        set: { value, expiresAt },
+        setWhere: lte(providerResponseCache.expiresAt, nowDate()),
+      })
+      .returning({ key: providerResponseCache.key });
+    signal.throwIfAborted();
+    if (published) {
+      return token;
+    }
+    const winner = await set(readProviderToken$, key, signal);
+    if (winner === undefined) {
+      throw new Error(
+        "APNs provider token unavailable after concurrent refresh",
+      );
+    }
+    return winner;
   },
 );

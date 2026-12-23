@@ -31,14 +31,23 @@ data class WorkflowShadow(
 )
 
 data class WorkflowCatalogItem(
-    val id: String,
-    val name: String,
-    val displayName: String?,
-    val description: String?,
+    val command: ComposerWorkflow,
     val visibility: WorkflowVisibility,
     val canManage: Boolean,
     val shadowedBy: WorkflowShadow? = null,
 ) {
+    val id
+        get() = command.id
+
+    val name
+        get() = command.name
+
+    val displayName
+        get() = command.displayName
+
+    val description
+        get() = command.description
+
     val canUse: Boolean
         get() = shadowedBy == null
 }
@@ -66,10 +75,7 @@ interface ComposerWorkflowService {
 
 internal fun WorkflowSummary.toCatalogItem(): WorkflowCatalogItem =
     WorkflowCatalogItem(
-        id = id,
-        name = name,
-        displayName = displayName,
-        description = description,
+        command = ComposerWorkflow(id, name, displayName, description),
         visibility =
             when (visibility) {
                 WorkflowSummaryVisibility.PRIVATE -> WorkflowVisibility.Private
@@ -80,6 +86,8 @@ internal fun WorkflowSummary.toCatalogItem(): WorkflowCatalogItem =
     )
 
 internal interface WorkflowOperations : ComposerWorkflowService {
+    suspend fun deleteAutomation(id: String)
+
     suspend fun workflows(): Workflows
 
     suspend fun workflow(id: String): WorkflowDetail
@@ -128,6 +136,9 @@ private class HttpWorkflowOperations(private val transport: ApiTransport) : Work
                 recordComposerWorkflowUse(it, RecordComposerWorkflowUseRequest(ids))
             }
             .workflowIds
+
+    override suspend fun deleteAutomation(id: String) =
+        transport.writeNoContent(service) { deleteWorkflowAutomation(it, id) }
 
     override suspend fun workflows(): Workflows =
         transport.read(service) { workflows(it, WorkflowsQuery()) }

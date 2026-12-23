@@ -4,8 +4,16 @@ package ai.okou.android.api.generated.mail
 
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.CanonicalTrue
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 enum class MailDraftBatchDraftsItemProvider {
@@ -204,6 +212,287 @@ data class MailDraftResponseMailDraft(
 data class MailDraftResponse(
     val `mailDraftId`: String,
     val `mailDraft`: MailDraftResponseMailDraft,
+)
+
+@Serializable(with = GmailAttachmentAccessSerializer::class) sealed interface GmailAttachmentAccess
+
+@Serializable
+enum class GmailAttachmentAccessVariant1Kind {
+    @SerialName("ready") READY,
+}
+
+@Serializable
+data class GmailAttachmentAccessVariant1(
+    val `kind`: GmailAttachmentAccessVariant1Kind,
+) : GmailAttachmentAccess
+
+@Serializable
+enum class GmailAttachmentAccessVariant2Kind {
+    @SerialName("submitted") SUBMITTED,
+}
+
+@Serializable
+data class GmailAttachmentAccessVariant2(
+    val `kind`: GmailAttachmentAccessVariant2Kind,
+) : GmailAttachmentAccess
+
+@Serializable
+enum class GmailAttachmentAccessVariant3Kind {
+    @SerialName("connect") CONNECT,
+}
+
+@Serializable(with = GmailAttachmentAccessVariant3AccountSerializer::class)
+sealed interface GmailAttachmentAccessVariant3Account
+
+@Serializable
+enum class GmailAttachmentAccessVariant3AccountVariant1Intent {
+    @SerialName("add") ADD,
+}
+
+@Serializable
+data class GmailAttachmentAccessVariant3AccountVariant1(
+    val `intent`: GmailAttachmentAccessVariant3AccountVariant1Intent,
+    val `displayName`: String? = null,
+) : GmailAttachmentAccessVariant3Account
+
+@Serializable
+enum class GmailAttachmentAccessVariant3AccountVariant2Intent {
+    @SerialName("reconnect") RECONNECT,
+}
+
+@Serializable
+data class GmailAttachmentAccessVariant3AccountVariant2(
+    val `intent`: GmailAttachmentAccessVariant3AccountVariant2Intent,
+    val `connectionId`: String,
+) : GmailAttachmentAccessVariant3Account
+
+object GmailAttachmentAccessVariant3AccountSerializer :
+    KSerializer<GmailAttachmentAccessVariant3Account> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.mail.GmailAttachmentAccessVariant3Account",
+        )
+
+    override fun deserialize(decoder: Decoder): GmailAttachmentAccessVariant3Account {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for GmailAttachmentAccessVariant3Account",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for GmailAttachmentAccessVariant3Account",
+                )
+        val matches =
+            listOf(
+                (value["intent"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("add")
+                } == true,
+                (value["intent"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("reconnect")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous GmailAttachmentAccessVariant3Account variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    GmailAttachmentAccessVariant3AccountVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    GmailAttachmentAccessVariant3AccountVariant2.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException("Unknown GmailAttachmentAccessVariant3Account variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: GmailAttachmentAccessVariant3Account) {
+        when (value) {
+            is GmailAttachmentAccessVariant3AccountVariant1 ->
+                encoder.encodeSerializableValue(
+                    GmailAttachmentAccessVariant3AccountVariant1.serializer(),
+                    value,
+                )
+            is GmailAttachmentAccessVariant3AccountVariant2 ->
+                encoder.encodeSerializableValue(
+                    GmailAttachmentAccessVariant3AccountVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class GmailAttachmentAccessVariant3(
+    val `kind`: GmailAttachmentAccessVariant3Kind,
+    val `email`: String,
+    val `account`: GmailAttachmentAccessVariant3Account,
+) : GmailAttachmentAccess
+
+object GmailAttachmentAccessSerializer : KSerializer<GmailAttachmentAccess> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.mail.GmailAttachmentAccess")
+
+    override fun deserialize(decoder: Decoder): GmailAttachmentAccess {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException("Expected JSON object for GmailAttachmentAccess")
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for GmailAttachmentAccess")
+        val matches =
+            listOf(
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("ready")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("submitted")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("connect")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException("Unknown or ambiguous GmailAttachmentAccess variant")
+        return when (matches.indexOf(true)) {
+            0 -> input.json.decodeFromJsonElement(GmailAttachmentAccessVariant1.serializer(), value)
+            1 -> input.json.decodeFromJsonElement(GmailAttachmentAccessVariant2.serializer(), value)
+            2 -> input.json.decodeFromJsonElement(GmailAttachmentAccessVariant3.serializer(), value)
+            else -> throw SerializationException("Unknown GmailAttachmentAccess variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: GmailAttachmentAccess) {
+        when (value) {
+            is GmailAttachmentAccessVariant1 ->
+                encoder.encodeSerializableValue(GmailAttachmentAccessVariant1.serializer(), value)
+            is GmailAttachmentAccessVariant2 ->
+                encoder.encodeSerializableValue(GmailAttachmentAccessVariant2.serializer(), value)
+            is GmailAttachmentAccessVariant3 ->
+                encoder.encodeSerializableValue(GmailAttachmentAccessVariant3.serializer(), value)
+        }
+    }
+}
+
+@Serializable
+enum class GmailAttachmentApprovalDecision {
+    @SerialName("allow_once") ALLOW_ONCE,
+}
+
+@Serializable
+data class GmailAttachmentApproval(
+    val `decision`: GmailAttachmentApprovalDecision,
+    val `sourceUrl`: String,
+    val `authorizedConnectionId`: String? = null,
+)
+
+@Serializable
+enum class GmailAttachmentConnectKind {
+    @SerialName("connect") CONNECT,
+}
+
+@Serializable(with = GmailAttachmentConnectAccountSerializer::class)
+sealed interface GmailAttachmentConnectAccount
+
+@Serializable
+enum class GmailAttachmentConnectAccountVariant1Intent {
+    @SerialName("add") ADD,
+}
+
+@Serializable
+data class GmailAttachmentConnectAccountVariant1(
+    val `intent`: GmailAttachmentConnectAccountVariant1Intent,
+    val `displayName`: String? = null,
+) : GmailAttachmentConnectAccount
+
+@Serializable
+enum class GmailAttachmentConnectAccountVariant2Intent {
+    @SerialName("reconnect") RECONNECT,
+}
+
+@Serializable
+data class GmailAttachmentConnectAccountVariant2(
+    val `intent`: GmailAttachmentConnectAccountVariant2Intent,
+    val `connectionId`: String,
+) : GmailAttachmentConnectAccount
+
+object GmailAttachmentConnectAccountSerializer : KSerializer<GmailAttachmentConnectAccount> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.mail.GmailAttachmentConnectAccount",
+        )
+
+    override fun deserialize(decoder: Decoder): GmailAttachmentConnectAccount {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for GmailAttachmentConnectAccount",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for GmailAttachmentConnectAccount")
+        val matches =
+            listOf(
+                (value["intent"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("add")
+                } == true,
+                (value["intent"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("reconnect")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous GmailAttachmentConnectAccount variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    GmailAttachmentConnectAccountVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    GmailAttachmentConnectAccountVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown GmailAttachmentConnectAccount variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: GmailAttachmentConnectAccount) {
+        when (value) {
+            is GmailAttachmentConnectAccountVariant1 ->
+                encoder.encodeSerializableValue(
+                    GmailAttachmentConnectAccountVariant1.serializer(),
+                    value,
+                )
+            is GmailAttachmentConnectAccountVariant2 ->
+                encoder.encodeSerializableValue(
+                    GmailAttachmentConnectAccountVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class GmailAttachmentConnect(
+    val `kind`: GmailAttachmentConnectKind,
+    val `email`: String,
+    val `account`: GmailAttachmentConnectAccount,
+)
+
+@Serializable
+data class GmailAttachmentReceipt(
+    val `threadId`: String,
+    val `createdAt`: String? = null,
 )
 
 @Serializable

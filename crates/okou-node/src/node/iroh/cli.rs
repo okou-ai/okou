@@ -126,6 +126,9 @@ pub enum IrohCommand {
         /// Force relay-only mode by disabling direct IP/UDP transports.
         #[arg(long)]
         relay_only: bool,
+        /// Emit a network sample on stdout once per second after the ready record.
+        #[arg(long)]
+        watch_network: bool,
     },
 }
 
@@ -191,6 +194,7 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
             relay_urls,
             relay_token,
             relay_only,
+            watch_network,
         } => {
             run_mux(
                 identity,
@@ -199,6 +203,7 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
                 relay_urls,
                 relay_token,
                 relay_only,
+                watch_network,
             )
             .await
         }
@@ -448,6 +453,7 @@ async fn run_mux(
     relay_urls: Vec<String>,
     relay_token: Option<String>,
     relay_only: bool,
+    watch_network: bool,
 ) -> Result<(), String> {
     let target_id = EndpointId::from_str(&endpoint_id_hex)
         .map_err(|err| format!("Invalid target endpoint ID '{endpoint_id_hex}': {err}"))?;
@@ -497,6 +503,12 @@ async fn run_mux(
     tokio::select! {
         () = wait_signal_or_stdin_eof(Some(tx)) => {}
         () = serve_local(&conn,listener,cancellations) => {}
+        () = async {
+            loop {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                println!("{}", super::loopback::network(&endpoint, &conn));
+            }
+        }, if watch_network => {}
     }
     conn.close(iroh::endpoint::VarInt::from_u32(0), b"mux_closed");
     let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;

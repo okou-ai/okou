@@ -100,6 +100,7 @@
     <string name="workflow_scope_filter">Filtrar por alcance del flujo</string>
     <string name="workflow_select">Selecciona un flujo para ver sus detalles</string>
     <string name="workflow_shadowed">Un flujo privado usa este comando.</string>
+    <string name="workflow_command_unavailable">Comando no disponible</string>
     <string name="workflow_shared">Compartidos</string>
     <string name="workflow_shared_manageable">Compartido en el espacio · Puedes gestionar</string>
     <string name="workflow_shared_usable">Compartido en el espacio · Puedes usar</string>

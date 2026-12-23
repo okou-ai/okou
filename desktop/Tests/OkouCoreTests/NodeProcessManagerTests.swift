@@ -237,25 +237,30 @@ final class NodeProcessManagerTests: XCTestCase {
     await manager.stop()
   }
 
-  func testChromeManifestAllowsOnlyTheSelectedExtension() throws {
+  func testChromeManifestAcceptsStoreAndBundledOriginsOnlyInProduction() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let helper = URL(fileURLWithPath: "/bin/sh")
     XCTAssertNil(ChromeRegistration(extensionID: "../bad", development: true, helper: helper, support: root))
-    let production = String(repeating: "a", count: 32)
-    let preview = String(repeating: "b", count: 32)
+    let production = "poamihhgpdaecnbkadnjdbnnbbcjbjbc"
+    let store = "bmognlenmkabmphpncckgpgihdapkief"
+    let preview = "hhgdkphkgelbkkpkmhipademihjdgfcd"
+    for (id, development) in [(preview, false), (production, true), (store, true), (store, false)] {
+      XCTAssertNil(ChromeRegistration(
+        extensionID: id, development: development, helper: helper, support: root))
+    }
     for (id, development) in [(production, false), (preview, true)] {
       let registration = try XCTUnwrap(ChromeRegistration(
         extensionID: id, development: development, helper: helper, support: root))
       try registration.install()
     }
     let directory = root.appendingPathComponent("Google/Chrome/NativeMessagingHosts")
-    for (host, id) in [("ai.okou.chrome", production), ("ai.okou.chrome.dev", preview)] {
+    for (host, ids) in [("ai.okou.chrome", [production, store]), ("ai.okou.chrome.dev", [preview])] {
       let data = try Data(contentsOf: directory.appendingPathComponent("\(host).json"))
       let value = try JSONDecoder().decode(JSONValue.self, from: data)
       XCTAssertEqual(value["name"].string, host)
       XCTAssertEqual(value["path"].string, helper.path)
-      XCTAssertEqual(value["allowed_origins"], .array([.string("chrome-extension://\(id)/")]))
+      XCTAssertEqual(value["allowed_origins"], .array(ids.map { .string("chrome-extension://\($0)/") }))
     }
   }
 

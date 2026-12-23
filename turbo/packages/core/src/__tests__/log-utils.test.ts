@@ -192,7 +192,7 @@ describe("extractFields", () => {
         message: "boom",
       },
     });
-    expect(extracted.self).toBe(cyclic);
+    expect(extracted.self).toBe("[Circular]");
   });
 
   it("bounds diamond-DAG traversal, null-prototype records, and throwing proxies inside fields", () => {
@@ -246,5 +246,100 @@ describe("extractFields", () => {
     expect(extractFields([new Error("direct")])).toMatchObject({
       error: { name: "Error", message: "direct" },
     });
+  });
+});
+
+describe("database error logging", () => {
+  function queryFailure() {
+    const query = 'insert into "accounts" ("email") values ($1)';
+    const email = "private@example.invalid\n    at fake (/tmp/leak.ts:2:1)";
+    const cause = Object.assign(new Error("duplicate key"), {
+      name: "error",
+      code: "23505",
+      severity: "ERROR",
+      detail: `Key (email)=(${email}) already exists`,
+      internalQuery: query,
+    });
+    // Drizzle 0.45 uses the default Error name and repeats values in the stack.
+    const error = Object.assign(
+      new Error(`Failed query: ${query}\nparams: ${email}`, { cause }),
+      {
+        query,
+        params: [email],
+      },
+    );
+    error.stack = `Error: ${error.message}\n    at save (/srv/private/accounts.ts:12:3)`;
+    return error;
+  }
+
+  it("emits only safe diagnostics for a direct query error without changing the thrown error", () => {
+    const error = queryFailure();
+    expect(formatMessage([error])).toBe("Database operation failed");
+    expect(extractFields([error])).toEqual({
+      error: {
+        name: "DatabaseError",
+        message: "Database operation failed",
+        code: "23505",
+        stack: "accounts.ts:12:3",
+      },
+    });
+    expect(error.params[0]).toContain("private@example.invalid");
+  });
+
+  it("redacts query and driver errors before an array becomes the log message", () => {
+    const error = queryFailure();
+    expect(formatMessage([[error]])).toBe("Database operation failed");
+    expect(
+      formatMessage([["batch", [error.cause], new Error("timeout")]]),
+    ).toBe("batch,Database operation failed,Error: timeout");
+  });
+
+  it("protects driver detail and copied messages through causes and aggregate errors", () => {
+    const error = queryFailure();
+    const wrapper = new Error(`dispatch failed: ${error.message}`, {
+      cause: error,
+    });
+    const fields = extractFields([
+      "request failed",
+      {
+        duration_ms: 42,
+        error: new AggregateError(
+          [wrapper, error.cause, new Error("timeout")],
+          "batch failed",
+        ),
+      },
+    ]);
+    expect(fields).toMatchObject({
+      duration_ms: 42,
+      error: {
+        errors: [
+          { name: "DatabaseError", code: "23505" },
+          { name: "DatabaseError", code: "23505" },
+          { message: "timeout" },
+        ],
+      },
+    });
+    expect(JSON.stringify(fields)).not.toMatch(
+      /private@example|insert into|duplicate key|Key \(email\)/,
+    );
+  });
+
+  it("protects copied query messages and plain records after the error prototype is lost", () => {
+    const error = queryFailure();
+    expect(formatMessage([error.message])).toBe("Database operation failed");
+    const result = extractFields([
+      "failed",
+      {
+        error: { ...error, message: error.message },
+        copied: { query: error.query, params: error.params },
+        search: { query: "recent runs", params: ["mine"] },
+      },
+    ]);
+    expect(result).toMatchObject({
+      error: { name: "DatabaseError" },
+      copied: { name: "DatabaseError" },
+      search: { query: "recent runs", params: ["mine"] },
+    });
+    expect(JSON.stringify(result)).not.toMatch(/private@example|insert into/);
   });
 });

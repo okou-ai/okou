@@ -271,6 +271,7 @@ class ConnectorApiFixture(
     @Volatile var rejectPolicyReadStatus: Int? = null
     @Volatile var rejectOverviewStatus: Int? = null
     @Volatile var unauthenticated = false
+    @Volatile var onToken: (suspend () -> Unit)? = null
     @Volatile var onReverify: (suspend () -> Unit)? = null
     @Volatile var policyReadReplyGate: CountDownLatch? = null
     @Volatile var policyWriteReplyGate: CountDownLatch? = null
@@ -644,6 +645,7 @@ class ConnectorApiFixture(
             ApiTransport(
                 https.server.url("/"),
                 {
+                    onToken?.invoke()
                     if (rejectConnection)
                         throw ApiFailure.Network(ConnectException("Fixture connection refused"))
                     if (unauthenticated) null else "connector-test"

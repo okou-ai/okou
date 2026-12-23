@@ -20,11 +20,6 @@ CLERK_WEBHOOK_SIGNING_SECRET=op://Development/clerk/CLERK_WEBHOOK_SIGNING_SECRET
 # Required: API and app URLs
 OKOU_API_BACKEND_URL=https://api.vm7.ai:8443
 FEISHU_CALLBACK_BASE_URL=https://api.vm7.ai:8443
-# Optional, separate Lark store application. Never reuse a custom bot identity.
-# LARK_OFFICIAL_APP_ID=
-# LARK_OFFICIAL_APP_SECRET=
-# LARK_OFFICIAL_VERIFICATION_TOKEN=
-# LARK_OFFICIAL_ENCRYPT_KEY=
 APP_URL=https://app.vm7.ai:8443
 
 # Clerk machine authentication for API integrations

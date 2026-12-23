@@ -84,6 +84,8 @@ import ai.okou.android.instructions.PersonalInstructionsService
 import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesService
 import ai.okou.android.preferences.initialLocale
+import ai.okou.android.remotedevices.AndroidNodeHostController
+import ai.okou.android.remotedevices.AppHostVisibilityTracker
 import ai.okou.android.remotedevices.CanonicalRemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.CloudComputersMemberUsage
 import ai.okou.android.remotedevices.CloudComputersUsage
@@ -95,7 +97,6 @@ import ai.okou.android.settings.CanonicalWorkspaceSettingsService
 import ai.okou.android.settings.ProactivePreferencesService
 import ai.okou.android.settings.WorkspaceMemberProfile
 import ai.okou.android.settings.WorkspaceSettingsService
-import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.WorkflowService
 import ai.okou.android.workflows.workflowDisplayTitle
 import java.io.Closeable
@@ -141,6 +142,9 @@ interface WorkspaceSession :
     val conversationActions: WorkspaceConversationActionService?
         get() = null
 
+    val gmailAttachments: ai.okou.android.chat.GmailAttachmentService?
+        get() = null
+
     val mailDrafts: ai.okou.android.chat.MailDraftService?
         get() = null
 
@@ -166,6 +170,9 @@ interface WorkspaceSession :
         get() = null
 
     val remoteDeviceDirectory: RemoteDeviceDirectoryService?
+        get() = null
+
+    val androidNodeHost: AndroidNodeHostController?
         get() = null
 
     suspend fun organization(): Organization
@@ -246,6 +253,7 @@ private class WorkspaceSessionCore(
 class CanonicalWorkspaceSession
 private constructor(
     private val core: WorkspaceSessionCore,
+    private val hostVisibility: AppHostVisibilityTracker?,
 ) :
     WorkspaceSession,
     ChatAttachmentService,
@@ -262,6 +270,7 @@ private constructor(
         locale: MemberLocale = initialLocale(Locale.getDefault()),
         timezone: String? = initialTimezone(),
         onUpdateRequired: (RequiredUpdate) -> Unit = {},
+        hostVisibility: AppHostVisibilityTracker? = null,
     ) : this(
         WorkspaceSessionCore.create(
             identity = identity,
@@ -272,6 +281,7 @@ private constructor(
             timezone = timezone,
             onUpdateRequired = onUpdateRequired,
         ),
+        hostVisibility = hostVisibility,
     )
 
     private val identity = core.identity
@@ -299,9 +309,6 @@ private constructor(
 
     override val responseFeedback: ResponseFeedbackService = CanonicalResponseFeedbackService(api)
 
-    override val composerWorkflowService: ComposerWorkflowService
-        get() = workflowService.composer
-
     override val proactivePreferences: ProactivePreferencesService
         get() = settingsService.proactivePreferences
 
@@ -321,6 +328,7 @@ private constructor(
         ai.okou.android.chat.CanonicalBankingActionService(transport, api::reverify)
     override val memberConfirmations =
         ai.okou.android.chat.MemberConfirmationService(connectors.memberConfirmations)
+    override val gmailAttachments = ai.okou.android.chat.GmailAttachmentService(transport)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
         ai.okou.android.chat.CanonicalMailDraftService(transport)
     override val remoteDevices: RemoteDeviceActionService =
@@ -362,6 +370,15 @@ private constructor(
             reverify = api::reverify,
             workspaceResources = remoteDeviceWorkspaceResources,
         )
+    override val androidNodeHost: AndroidNodeHostController =
+        AndroidNodeHostController.create(
+            contextProvider = imageContext,
+            transport = transport,
+            workspaceStorageKey = identity.workspaceStorageKey(),
+        )
+    private val hostVisibilityRegistration = hostVisibility?.attach {
+        androidNodeHost.requestBackgroundStop()
+    }
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
     override val voiceService: VoiceService = CanonicalVoiceService(api, transfers)
@@ -714,6 +731,8 @@ private constructor(
     }
 
     override fun close() {
+        hostVisibilityRegistration?.close()
+        androidNodeHost.close()
         artifacts.clearUploadedVisuals()
         artifacts.images.close()
         artifacts.pdfs.close()

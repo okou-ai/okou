@@ -530,6 +530,7 @@ async function setupDispatchWorkspace() {
   async function sendPrompt(args: {
     readonly prompt: string;
     readonly threadId?: string;
+    readonly clientThreadId?: string;
     readonly clientEventId?: string;
   }) {
     signIn(actor);
@@ -539,6 +540,7 @@ async function setupDispatchWorkspace() {
         headers: SESSION_HEADERS,
         body: {
           prompt: args.prompt,
+          clientThreadId: args.clientThreadId,
           hasTextContent: true,
           clientEventId,
           model: CLAUDE_MODEL,
@@ -717,16 +719,18 @@ describe("Direct Runner dispatch", () => {
         [200],
       );
 
-      context.mocks.s3.getSignedUrl.mockRejectedValue(
-        new Error("Object signing is unavailable"),
-      );
+      const signingError = new Error("Object signing is unavailable");
+      context.mocks.s3.getSignedUrl.mockRejectedValue(signingError);
 
       const firstSent = await setup.sendPrompt({
         prompt: "First prompt while URL signing fails",
       });
-      await expect(flushApiTasksForTest()).rejects.toThrow(
-        "Run execution preparation failed",
-      );
+      // The send has already observed the signing failure before replying.
+      expect(context.mocks.s3.getSignedUrl.mock.settledResults).toContainEqual({
+        type: "rejected",
+        value: signingError,
+      });
+      expect(setup.registry.allDispatches).toStrictEqual([]);
 
       const [firstRunId] = await setup.readThreadPromptRunIds(
         firstSent.threadId,
@@ -807,16 +811,20 @@ describe("Direct Runner dispatch", () => {
         },
       });
 
-      const firstSent = await setup.sendPrompt({
+      const threadId = randomUUID();
+      const sending = setup.sendPrompt({
+        clientThreadId: threadId,
         prompt: "First prompt that will be definitely refused",
       });
       const firstRunId = await firstDispatchArrived.promise;
 
       await setup.sendPrompt({
-        threadId: firstSent.threadId,
+        threadId,
         prompt: "Queued follow-up prompt in same thread",
       });
       release();
+      const firstSent = await sending;
+      expect(firstSent.threadId).toBe(threadId);
       await flushApiTasksForTest();
 
       const followUpDispatch = setup.registry.latestAccepted(0);

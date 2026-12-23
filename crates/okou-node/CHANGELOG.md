@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.41.0](https://github.com/okou-ai/okou/compare/okou-node-v1.40.0...okou-node-v1.41.0) (2026-12-23)
+
+
+### Features
+
+* **desktop:** show a live dashboard and an overview in computers ([#58847](https://github.com/okou-ai/okou/issues/58847)) ([7964e42](https://github.com/okou-ai/okou/commit/7964e420b4bfa4cf586646d1e3fd10003ac2f9df))
+
+
+### Bug Fixes
+
+* **desktop:** connect bundled and Web Store Chrome extensions to the same host ([#58837](https://github.com/okou-ai/okou/issues/58837)) ([24928ec](https://github.com/okou-ai/okou/commit/24928ec9f5b6c4b3f06a39daba4a535b5ea0a89e))
+
+## [1.40.0](https://github.com/okou-ai/okou/compare/okou-node-v1.39.2...okou-node-v1.40.0) (2026-12-23)
+
+
+### Features
+
+* **android:** wire embedded node host jni bridge, kotlin bindings and session runtime ([#58702](https://github.com/okou-ai/okou/issues/58702)) ([7ceb446](https://github.com/okou-ai/okou/commit/7ceb446b52ab541a2d1aea3e0422f057803b6ca8))
+
+
+### Refactoring
+
+* **node:** retire the worker probe and scope interactive stream grants ([#58795](https://github.com/okou-ai/okou/issues/58795)) ([902276c](https://github.com/okou-ai/okou/commit/902276cbd3042817cd44cca952cc1809543930ff))
+
 ## [1.39.2](https://github.com/okou-ai/okou/compare/okou-node-v1.39.1...okou-node-v1.39.2) (2026-12-22)
 
 

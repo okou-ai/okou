@@ -1,5 +1,48 @@
 # Changelog
 
+## [11.60.0](https://github.com/okou-ai/okou/compare/cli-v11.59.3...cli-v11.60.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** unify cloud and chrome page controls on upstream agent-browser ([#58766](https://github.com/okou-ai/okou/issues/58766)) ([54dbc57](https://github.com/okou-ai/okou/commit/54dbc57415efddfa4d91d05da7770c9bc9b4a35d))
+
+
+### Refactoring
+
+* retire the lark official bot integration ([#58868](https://github.com/okou-ai/okou/issues/58868)) ([f04f452](https://github.com/okou-ai/okou/commit/f04f452fe25e64725afaf908bc87daf33023f939))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.101.1
+    * @okouai/core bumped to 8.1026.0
+    * @okouai/pi-agent-runtime bumped to 1.59.39
+
+## [11.59.3](https://github.com/okou-ai/okou/compare/cli-v11.59.2...cli-v11.59.3) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.101.0
+    * @okouai/core bumped to 8.1025.3
+    * @okouai/pi-agent-runtime bumped to 1.59.38
+
+## [11.59.2](https://github.com/okou-ai/okou/compare/cli-v11.59.1...cli-v11.59.2) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.100.0
+    * @okouai/core bumped to 8.1025.2
+    * @okouai/pi-agent-runtime bumped to 1.59.37
+
 ## [11.59.1](https://github.com/okou-ai/okou/compare/cli-v11.59.0...cli-v11.59.1) (2026-12-23)
 
 

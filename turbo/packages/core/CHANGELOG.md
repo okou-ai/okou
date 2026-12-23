@@ -17,6 +17,48 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1026.0](https://github.com/okou-ai/okou/compare/core-v8.1025.3...core-v8.1026.0) (2026-12-23)
+
+
+### Features
+
+* **app:** add usage hints to the image model picker ([#58858](https://github.com/okou-ai/okou/issues/58858)) ([2d01ca7](https://github.com/okou-ai/okou/commit/2d01ca7b03b543c97d08e3ff1779bc80d8d8faed))
+
+
+### Refactoring
+
+* retire the lark official bot integration ([#58868](https://github.com/okou-ai/okou/issues/58868)) ([f04f452](https://github.com/okou-ai/okou/commit/f04f452fe25e64725afaf908bc87daf33023f939))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.101.1
+
+## [8.1025.3](https://github.com/okou-ai/okou/compare/core-v8.1025.2...core-v8.1025.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **api:** redact database errors in shared logs ([#58833](https://github.com/okou-ai/okou/issues/58833)) ([4d5171c](https://github.com/okou-ai/okou/commit/4d5171c750d6b8fcf2e77278b520ce92b320d5b3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.101.0
+
+## [8.1025.2](https://github.com/okou-ai/okou/compare/core-v8.1025.1...core-v8.1025.2) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.100.0
+
 ## [8.1025.1](https://github.com/okou-ai/okou/compare/core-v8.1025.0...core-v8.1025.1) (2026-12-23)
 
 

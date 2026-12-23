@@ -100,6 +100,7 @@
     <string name="workflow_scope_filter">वर्कफ़्लो के दायरे से फ़िल्टर करें</string>
     <string name="workflow_select">विवरण देखने के लिए कोई वर्कफ़्लो चुनें</string>
     <string name="workflow_shadowed">एक निजी वर्कफ़्लो इस कमांड का इस्तेमाल करता है।</string>
+    <string name="workflow_command_unavailable">कमांड उपलब्ध नहीं है</string>
     <string name="workflow_shared">वर्कस्पेस में शेयर किए गए</string>
     <string name="workflow_shared_manageable">वर्कस्पेस में शेयर किया गया · प्रबंधन की अनुमति</string>
     <string name="workflow_shared_usable">वर्कस्पेस में शेयर किया गया · इस्तेमाल की अनुमति</string>

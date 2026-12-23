@@ -127,18 +127,21 @@ android_workflow = json.loads(subprocess.check_output(
 android = android_workflow['jobs']
 smoke, = (step for step in android['release-smoke']['steps'] if step.get('id') == 'release-smoke')
 assert smoke['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
-smoke_opts = smoke['env']['GRADLE_OPTS'].replace(
-    '${{ env.GRADLE_OPTS }}', android_workflow['env']['GRADLE_OPTS'])
+play_step, = (step for step in android['play-bundle']['steps'] if step.get('name') == 'Verify the unsigned Play bundle')
 ci_gradle_opts = shlex.split(android_workflow['env']['GRADLE_OPTS'])
 assert '-Dorg.gradle.parallel=true' in ci_gradle_opts
 assert '-Dorg.gradle.workers.max=4' in ci_gradle_opts
 assert shlex.split(publisher['env']['GRADLE_OPTS']) == ci_gradle_opts
-assert shlex.split(smoke_opts) == [
-    *ci_gradle_opts,
-    '-Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false',
-]
+for r8_step in (smoke, play_step):
+    r8_opts = r8_step['env']['GRADLE_OPTS'].replace(
+        '${{ env.GRADLE_OPTS }}', android_workflow['env']['GRADLE_OPTS'])
+    assert shlex.split(r8_opts) == [
+        *ci_gradle_opts,
+        '-Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false',
+    ]
 app_build_gradle = (root / 'android/app/build.gradle.kts').read_text().splitlines()
 assert 'checkReleaseBuilds = false' in (line.strip() for line in app_build_gradle)
+assert any('OKOU_ANDROID_CI_VERSION_CODE' in line for line in app_build_gradle)
 capture_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-capture.yml')], text=True))
 capture_job = capture_workflow['jobs']['capture']
@@ -467,7 +470,48 @@ assert 'remote<HttpBuildCache>' in settings_gradle
 root_build_gradle = (root / 'android/build.gradle.kts').read_text()
 assert 'OKOU_ANDROID_CI_BUILD_CACHE' in root_build_gradle
 assert '!name.startsWith("lintAnalyze")' in root_build_gradle
+assert '!(name.startsWith("minify") && name.endsWith("WithR8"))' in root_build_gradle
 assert 'outputs.doNotCacheIf(' in root_build_gradle
+
+# Only the two R8 validation checkouts use a fixed version name and code.
+ci_version, = (s for s in android['release-smoke']['steps'] if s.get('name') == 'Set stable Android CI version')
+assert 'if' not in ci_version and not ci_version.get('continue-on-error', False)
+r8_builds = {'release-smoke': smoke, 'play-bundle': play_step}
+for r8_job_name, build_step in r8_builds.items():
+    r8_job = android[r8_job_name]
+    steps = r8_job['steps']
+    checkout_step, = (s for s in steps if s.get('uses', '').startswith('actions/checkout@'))
+    assert steps.count(ci_version) == 1
+    assert steps.index(checkout_step) < steps.index(ci_version) < steps.index(build_step)
+    assert r8_job.get('env', {}).get('OKOU_ANDROID_CI_VERSION_CODE') == '1', r8_job_name
+    assert all(
+        s.get('name') != 'Fetch complete history for versioned builds'
+        and '--unshallow' not in s.get('run', '')
+        for s in steps
+    ), r8_job_name
+
+with tempfile.TemporaryDirectory() as work:
+    version_file = Path(work) / 'android/version.txt'
+    version_file.parent.mkdir()
+    command = ['bash', '-e', '-c', ci_version['run']]
+    assert subprocess.run(command, cwd=work, capture_output=True).returncode != 0
+    assert not version_file.exists()
+    for version in ('0.199.1', '0.200.0'):
+        version_file.write_text(version + '\n')
+        subprocess.run(command, cwd=work, check=True)
+        assert version_file.read_text() == '0.0.1\n'
+    for invalid in ('invalid-version', '1.2.' + '3' * 61, '1.2.3\x00'):
+        version_file.write_text(invalid)
+        result = subprocess.run(command, cwd=work, capture_output=True)
+        assert result.returncode != 0 and version_file.read_text() == invalid
+
+for config in (android_workflow, capture_workflow, workflow, manual_workflow):
+    assert 'OKOU_ANDROID_CI_VERSION_CODE' not in config.get('env', {})
+    for job_name, spec in config['jobs'].items():
+        if config is android_workflow and job_name in r8_builds:
+            continue
+        assert 'OKOU_ANDROID_CI_VERSION_CODE' not in str(spec), job_name
+        assert all(step.get('run') != ci_version['run'] for step in spec.get('steps', [])), job_name
 
 expected_gradle_steps = {
     'build': (

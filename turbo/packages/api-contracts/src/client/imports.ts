@@ -1141,16 +1141,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "lark-official",
-    contracts: ["larkOfficialContract", "larkOfficialEventsContract"],
-    bindings: [],
-  },
-  {
-    module: "lark-official-read",
-    contracts: ["larkOfficialReadContract"],
-    bindings: [],
-  },
-  {
     module: "link-approval-workflow",
     contracts: ["linkApprovalWorkflowContract"],
     bindings: [],

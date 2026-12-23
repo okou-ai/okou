@@ -331,6 +331,16 @@ internal fun ConversationRoute(
             val nextModelNotice = nextModelChange?.let {
                 conversationModelNoticeLabel(it, modelOptions, preview = true)
             }
+            val gmailAttachmentsEnabled =
+                thread != null &&
+                    !missing &&
+                    shareVisit == null &&
+                    actionCards
+                        ?.gmailAttachments
+                        ?.switches
+                        ?.collectAsStateWithLifecycle()
+                        ?.value
+                        ?.get(GmailAttachmentSwitch) == true
             val rowActionContext =
                 remember(
                     threadId,
@@ -338,6 +348,7 @@ internal fun ConversationRoute(
                     actionUserId,
                     htmlPreviewEnabled,
                     chatFormsEnabled,
+                    gmailAttachmentsEnabled,
                 ) {
                     ConversationActionContext(
                         threadId = threadId,
@@ -345,6 +356,7 @@ internal fun ConversationRoute(
                         userId = actionUserId,
                         htmlPreviewEnabled = htmlPreviewEnabled,
                         chatFormsEnabled = chatFormsEnabled,
+                        gmailAttachmentsEnabled = gmailAttachmentsEnabled,
                     )
                 }
             val completion = presentation?.completion?.takeIf { activity == null }

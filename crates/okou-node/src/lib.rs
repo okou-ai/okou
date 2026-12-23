@@ -13,4 +13,6 @@ pub mod node;
 
 pub mod runtime;
 pub mod service;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod terminal;
 pub mod update;

@@ -54,23 +54,36 @@ fn rejects_unsafe_sources_bad_snapshots_and_existing_targets() {
     let recovery = scratch.path().join("recovery");
     let source = SessionSource::ClaudeCode("current".into());
     assert!(check_scratch(old.path(), &old.path().join("snapshot")).is_err());
-    assert!(
+    assert_eq!(
         stage(
             old.path(),
             &scratch.path().join("missing"),
             "run",
             source.clone()
-        )
-        .is_err()
+        ),
+        Err(exit::FILE_MISSING)
     );
     let file = old.path().join(HISTORY);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, b"private malformed record").unwrap();
+    assert_eq!(
+        stage(
+            old.path(),
+            &scratch.path().join("invalid"),
+            "run",
+            source.clone()
+        ),
+        Err(exit::SESSION_REJECTED)
+    );
     fs::write(&file, br#"{"sessionId":"current","data":"A"}"#).unwrap();
     symlink(&file, scratch.path().join(OBSERVATION)).unwrap();
     assert!(load_source(scratch.path(), "run").is_err());
     stage(old.path(), &recovery, "run", source).unwrap();
     fs::create_dir(clean.path().join(".claude")).unwrap();
-    assert!(install(clean.path(), &recovery, "run").is_err());
+    assert_eq!(
+        install(clean.path(), &recovery, "run"),
+        Err(exit::PLACEMENT_FAILED)
+    );
     assert!(!clean.path().join(HISTORY).exists());
 
     // Valid equal-length history with a different digest must fail too.
@@ -80,8 +93,37 @@ fn rejects_unsafe_sources_bad_snapshots_and_existing_targets() {
     )
     .unwrap();
     let fresh = tempdir().unwrap();
-    assert!(install(fresh.path(), &recovery, "run").is_err());
+    assert_eq!(
+        install(fresh.path(), &recovery, "run"),
+        Err(exit::SNAPSHOT_FAILED)
+    );
     assert_eq!(fresh.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn staging_distinguishes_copy_io_from_a_rejected_database() {
+    let old = tempdir().unwrap();
+    let scratch = tempdir().unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let db = old
+        .path()
+        .join(format!(".gemini/antigravity-cli/conversations/{id}.db"));
+    fs::create_dir_all(db.parent().unwrap()).unwrap();
+    fs::write(&db, b"private malformed database").unwrap();
+    let source = SessionSource::Antigravity(id);
+    let recovery = scratch.path().join("recovery");
+    assert_eq!(
+        stage(old.path(), &recovery, "run", source.clone()),
+        Err(exit::DATABASE_REJECTED)
+    );
+    assert!(!recovery.join("snapshot").exists());
+
+    // The no-follow open of a symlink fails before database validation.
+    symlink(&db, db.with_extension("db-wal")).unwrap();
+    assert_eq!(
+        stage(old.path(), &scratch.path().join("unsafe"), "run", source),
+        Err(exit::COPY_FAILED)
+    );
 }
 
 #[test]

@@ -75,6 +75,43 @@ fn inactive_host_is_silent_until_explicitly_configured() {
 }
 
 #[test]
+fn store_and_bundled_origins_share_only_the_production_listener() {
+    use std::os::unix::net::UnixListener;
+
+    // Keep the socket paths below macOS's sockaddr_un limit.
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let dir = home.path().join(".okou/chrome");
+    std::fs::create_dir_all(&dir).unwrap();
+    let bundled = "poamihhgpdaecnbkadnjdbnnbbcjbjbc";
+    let store = "bmognlenmkabmphpncckgpgihdapkief";
+    let dev = "hhgdkphkgelbkkpkmhipademihjdgfcd";
+    let production = UnixListener::bind(dir.join(bundled)).unwrap();
+    let development = UnixListener::bind(dir.join(dev)).unwrap();
+    production.set_nonblocking(true).unwrap();
+    development.set_nonblocking(true).unwrap();
+    for (id, listener) in [
+        (store, &production),
+        (bundled, &production),
+        (dev, &development),
+    ] {
+        let origin = format!("chrome-extension://{id}/");
+        let _connection = connect_extension(home.path(), &origin).unwrap();
+        listener.accept().unwrap();
+    }
+    for origin in [
+        format!("chrome-extension://{store}"),
+        format!("chrome-extension://{store}/extra/"),
+        format!("https://{store}/"),
+        format!("chrome-extension://{}/", "a".repeat(32)),
+    ] {
+        assert_eq!(
+            connect_extension(home.path(), &origin).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+}
+
+#[test]
 fn requires_desktop_permissions_switch_and_valid_extension_id() {
     let ctx = context(NodeKind::Standalone);
     assert!(!ctx.chrome.available(&ctx));

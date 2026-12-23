@@ -136,7 +136,7 @@ fn agy_request(url: &'static str, body: Value) -> ProbeResult<Request<Full<Bytes
         .header("authorization", format!("Bearer {}", placeholders::ANTIGRAVITY_ACCESS_TOKEN))
         .header("content-type", "application/json")
         .header("user-agent", format!(
-            "antigravity/cli/{} (aidev_client; os_type=linux; arch={arch}; cl=1048171266; auth_method=consumer)",
+            "antigravity/cli/{} (aidev_client; os_type=linux; arch={arch}; cl=1050352594; auth_method=consumer)",
             env!("AGY_VERSION")
         ))
         .body(Full::new(Bytes::from(serde_json::to_vec(&body)?)))?)

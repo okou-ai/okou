@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 
 import {
   click,
+  fill,
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
@@ -13,7 +14,11 @@ import {
   defaultBillingStatus,
 } from "../../../mocks/handlers/api-billing.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { createMessageExperienceHelpers } from "./chat-message-experience-test-helpers.ts";
+import {
+  createMessageExperienceHelpers,
+  findComposer,
+  findFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 
 const context = testContext();
 const { installMessageExperienceChat } =
@@ -63,7 +68,7 @@ test("Keep the general plans action for an existing paid workspace", async () =>
   ).resolves.toBeVisible();
 });
 
-test("A live free-plan presentation refusal opens plans automatically", async () => {
+async function showPresentationLimit() {
   const orgId = "org_presentation";
   const runId = "d0000000-0000-4000-a000-000000000c82";
   const prompt = "Create a 13-slide presentation.";
@@ -104,11 +109,33 @@ test("A live free-plan presentation refusal opens plans automatically", async ()
     },
   });
   await screen.findByText(prompt);
-  chat.completeRun(
-    `${refusal}\n\nhttps://app.okou.ai/?settings=billing&billingView=plans&${PRESENTATION_PAYWALL_RUN_PARAM}=${runId}`,
-  );
+  const url = `https://app.okou.ai/?settings=billing&billingView=plans&${PRESENTATION_PAYWALL_RUN_PARAM}=${runId}`;
+  return { chat, refusal, url };
+}
+
+test("A presentation limit opens plans only when the user clicks the link", async () => {
+  const { chat, refusal, url } = await showPresentationLimit();
+  chat.completeRun(`${refusal}\n\n${url}`);
+  const link = await findFastControl("link", "Compare plans");
+  expect(link).toHaveAttribute("href", url);
+  expect(screen.getByText(refusal)).toBeVisible();
+  expect(screen.queryByTestId("plan-upgrade-card")).toBeNull();
+  const editor = await findComposer();
+  await fill(editor, "My unsent notes");
+  expect(screen.queryByRole("dialog", { name: "Choose a plan" })).toBeNull();
+  click(link);
   await expect(
     screen.findByRole("dialog", { name: "Choose a plan" }),
   ).resolves.toBeVisible();
-  expect(screen.getByText(refusal)).toBeInTheDocument();
+  expect(editor).toHaveTextContent("My unsent notes");
+});
+
+test("A named presentation upgrade link stays in the original sentence", async () => {
+  const { chat, refusal, url } = await showPresentationLimit();
+  chat.completeRun(`${refusal} You can [upgrade](${url}) for 13 slides.`);
+  const link = await findFastControl("link", "upgrade");
+  expect(link.closest("p")).toHaveTextContent(
+    `${refusal} You can upgrade for 13 slides.`,
+  );
+  expect(screen.queryByRole("dialog", { name: "Choose a plan" })).toBeNull();
 });

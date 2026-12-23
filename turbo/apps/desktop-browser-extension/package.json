@@ -1,12 +1,18 @@
 {
   "name": "@okouai/desktop-browser-extension",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "python3 scripts/build.py",
     "build:unpacked": "python3 scripts/build.py --unpacked dist/unpacked",
     "test": "node --test tests/worker.mjs && python3 tests/package_test.py",
-    "test:chrome": "node --test tests/focus.mjs"
+    "test:chrome": "node --test tests/focus.mjs",
+    "test:agent-browser": "node --test tests/agent-browser.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "agent-browser": "0.45.1",
+    "ws": "^8.23.0"
   }
 }
