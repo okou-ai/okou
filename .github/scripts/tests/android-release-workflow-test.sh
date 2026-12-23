@@ -148,16 +148,18 @@ smoke, = (step for step in android['release-smoke']['steps'] if step.get('id') =
 assert smoke['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
 play_step, = (step for step in android['play-bundle']['steps'] if step.get('name') == 'Verify the unsigned Play bundle')
 ci_gradle_opts = shlex.split(android_workflow['env']['GRADLE_OPTS'])
+assert '-Dorg.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8' in ci_gradle_opts
 assert '-Dorg.gradle.parallel=true' in ci_gradle_opts
 assert '-Dorg.gradle.workers.max=4' in ci_gradle_opts
 assert shlex.split(publisher['env']['GRADLE_OPTS']) == ci_gradle_opts
+# Keep the collector flag inside the JVM arguments of the Gradle daemon running R8.
+r8_opts = [
+    opt + ' -XX:+UseParallelGC' if opt.startswith('-Dorg.gradle.jvmargs=') else opt
+    for opt in ci_gradle_opts
+]
+r8_opts.append('-Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false')
 for r8_step in (smoke, play_step):
-    r8_opts = r8_step['env']['GRADLE_OPTS'].replace(
-        '${{ env.GRADLE_OPTS }}', android_workflow['env']['GRADLE_OPTS'])
-    assert shlex.split(r8_opts) == [
-        *ci_gradle_opts,
-        '-Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false',
-    ]
+    assert shlex.split(r8_step['env']['GRADLE_OPTS']) == r8_opts
 app_build_gradle = (root / 'android/app/build.gradle.kts').read_text().splitlines()
 assert 'checkReleaseBuilds = false' in (line.strip() for line in app_build_gradle)
 assert any('OKOU_ANDROID_CI_VERSION_CODE' in line for line in app_build_gradle)
