@@ -51,8 +51,7 @@ export async function wakeContinuation(id: string, wake?: WakeApiTask) {
   }
   if (!wake) {
     // Local servers and isolated previews have no private Workflow service.
-    await run();
-    return;
+    return run();
   }
   const outcome = await settleIncludingAbort(() => {
     return wake(id, run);
@@ -158,7 +157,7 @@ const consume$ = command(
           if (stored.key !== task.key || stored.input.kind !== task.kind) {
             throw new Error("Mismatched continuation");
           }
-          if (stored.input.kind === "terminal-delivery") {
+          if (wake && stored.input.kind === "terminal-delivery") {
             settlementKey = operationKey(
               "terminal-settlement",
               stored.input.runId,

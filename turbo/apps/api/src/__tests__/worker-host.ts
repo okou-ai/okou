@@ -75,12 +75,12 @@ function bindApns(ctx: ExecutionContext, provider: HttpHandler) {
   };
 }
 
-/** A Worker host with a private task RPC and explicit lost-wake simulation. */
+/** Simulate an available, rejecting or absent Workflow binding. */
 export function workerHost(options?: {
   readonly apnsProvider?: HttpHandler;
   readonly gcpMtls?: RequestRuntime["gcpMtls"];
   readonly onFirstTask?: () => void;
-  readonly rejectWakes?: boolean;
+  readonly taskBinding?: "bound" | "reject" | "unbound";
 }) {
   const workflowKeys: string[] = [];
   const workflows: Promise<unknown>[] = [];
@@ -95,24 +95,25 @@ export function workerHost(options?: {
     tracing: untraced,
     abort() {},
   };
+  const workflow = {
+    create({ params }: { params: { apiTask: string } }): Promise<void> {
+      onFirstTask?.();
+      onFirstTask = undefined;
+      workflowKeys.push(params.apiTask);
+      if (options?.taskBinding === "reject") {
+        return Promise.reject(new Error("Workflow creation unavailable"));
+      }
+      return createLocalTask(params.apiTask, () => {
+        const runtime = new ApiTaskRunner(executionContext, bindings);
+        const execution = runtime.consumeContinuation(params.apiTask);
+        workflows.push(execution);
+        return execution;
+      });
+    },
+  };
   const bindings = {
     HYPERDRIVE: localHyperdrive(),
-    API_TASKS: {
-      create({ params }: { params: { apiTask: string } }): Promise<void> {
-        onFirstTask?.();
-        onFirstTask = undefined;
-        workflowKeys.push(params.apiTask);
-        if (options?.rejectWakes) {
-          return Promise.reject(new Error("Workflow creation unavailable"));
-        }
-        return createLocalTask(params.apiTask, () => {
-          const runtime = new ApiTaskRunner(executionContext, bindings);
-          const execution = runtime.consumeContinuation(params.apiTask);
-          workflows.push(execution);
-          return execution;
-        });
-      },
-    },
+    API_TASKS: options?.taskBinding === "unbound" ? undefined : workflow,
     ...(options?.apnsProvider
       ? { APNS: bindApns(executionContext, options.apnsProvider) }
       : {}),

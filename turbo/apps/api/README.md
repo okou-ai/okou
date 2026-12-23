@@ -93,7 +93,9 @@ migration before either consumer. The API persists a versioned, encrypted
 input and erases it on final settlement. The private Workflow receives only
 an opaque task key. The public API has no endpoint for invoking a task.
 The API binds `API_TASKS` only to the verified Workflow in its environment.
-Node and isolated previews without that binding execute the consumer inline.
+Node and isolated previews without that binding have no scheduled recovery.
+They attempt delivery and settlement separately inline so a delivery error
+cannot skip settlement.
 
 The completion statement admits delivery and settlement with the terminal
 marker and slot release. With the private binding, the webhook wakes delivery

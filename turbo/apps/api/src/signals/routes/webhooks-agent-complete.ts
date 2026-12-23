@@ -107,18 +107,21 @@ const dispatchCompletion$ = command(
           )
         : undefined;
 
-      // Both tasks are durable. Only the Workflow should claim delivery on
-      // Workers, so losing the HTTP invocation cannot strand its attempt.
+      // The delivery Workflow wakes settlement. Without a binding there is
+      // no scheduled scan, so attempt both even if delivery loses its receipt.
       const { runId } = result.sideEffects;
-      const outcome = await settleIncludingAbort(() => {
-        return wakeContinuation(
-          operationKey("terminal-delivery", runId),
-          requestIO().wake,
-        );
-      });
-      signal.throwIfAborted();
-      if (!outcome.ok) {
-        L.error("Terminal task requires reconciliation", { runId });
+      const wake = requestIO().wake;
+      const tasks = wake
+        ? (["terminal-delivery"] as const)
+        : (["terminal-delivery", "terminal-settlement"] as const);
+      for (const kind of tasks) {
+        const outcome = await settleIncludingAbort(() => {
+          return wakeContinuation(operationKey(kind, runId), wake);
+        });
+        signal.throwIfAborted();
+        if (!outcome.ok || outcome.value === "failed") {
+          L.error("Terminal task requires reconciliation", { runId, kind });
+        }
       }
 
       // Hand off delivery first. Its Workflow has its own connection pool,

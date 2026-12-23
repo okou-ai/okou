@@ -181,7 +181,7 @@ test("worker-lifecycle-009 leaves delivery and settlement for fresh Workers when
   const started = createDeferredPromise<void>(context.signal);
   const host = workerHost({
     onFirstTask: started.resolve,
-    rejectWakes: true,
+    taskBinding: "reject",
   });
   const response = host.request("/api/webhooks/run/complete", {
     method: "POST",
@@ -201,7 +201,7 @@ test("worker-lifecycle-009 leaves delivery and settlement for fresh Workers when
   expect(host.workflows).toHaveLength(0);
   expect(signals).toStrictEqual([]);
   expect(host.workflowKeys).toHaveLength(1);
-  const delivery = workerHost({ rejectWakes: true });
+  const delivery = workerHost({ taskBinding: "reject" });
   const [id] = host.workflowKeys;
   await expect(delivery.tasks.consumeContinuation(id)).resolves.toBe(
     "completed",
@@ -232,12 +232,17 @@ test("worker-lifecycle-009 leaves delivery and settlement for fresh Workers when
   ).toHaveLength(1);
 });
 
-test("worker-lifecycle-010 concurrent completion retries return the same committed terminal event", async () => {
+test.each(["bound", "unbound"] as const)(
+  "worker-lifecycle-010 concurrent completion retries return the same committed terminal event (%s)",
+  checkConcurrentCompletion,
+);
+
+async function checkConcurrentCompletion(taskBinding: "bound" | "unbound") {
   const { setupNativeRunMember } = createRunCompletionFixture(context);
   const member = await setupNativeRunMember();
   const run = await member.launchChatRun({ prompt: "Finish exactly once" });
   const signals = captureTerminalSignals();
-  const hosts = [workerHost(), workerHost()];
+  const hosts = [workerHost({ taskBinding }), workerHost({ taskBinding })];
   const responses = await Promise.all(
     hosts.map(async (host) => {
       const response = await host.request("/api/webhooks/run/complete", {
@@ -252,7 +257,9 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
       return await response.json();
     }),
   );
-  await flushApiTasksForTest();
+  if (taskBinding === "bound") {
+    await flushApiTasksForTest();
+  }
   run.trackedEntry.done = true;
   expect(signals).toStrictEqual([
     "chatIndicatorsChanged",
@@ -271,7 +278,7 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
       return row.runId === run.runId && row.eventType === "run.completed";
     }),
   ).toHaveLength(1);
-});
+}
 
 test("worker-lifecycle-008 dispatches only due jobs and reports a failure without retrying its sibling", async () => {
   const host = workerHost();
