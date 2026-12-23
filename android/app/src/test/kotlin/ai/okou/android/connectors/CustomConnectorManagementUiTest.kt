@@ -264,7 +264,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                         ) == true
                 }
                 compose.selectPopupOption("connector_filter", "Connected only")
-                compose.selectPopupOption("connector_filter", "Meetings and scheduling")
+                compose.selectPopupOption("connector_filter", "Meetings")
                 tag("chat_search_query").performTextReplacement("Google")
                 compose.waitText("Google Calendar")
                 text("Google Calendar").assertIsDisplayed()
@@ -285,7 +285,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 text("No matching connectors").assertDoesNotExist()
                 tag("connector-new-custom").assertIsNotEnabled()
 
-                compose.selectPopupOption("connector_filter", "Meetings and scheduling")
+                compose.selectPopupOption("connector_filter", "Meetings")
                 compose.waitText("No matching connectors")
                 text("No matching connectors").assertIsDisplayed()
                 text("Couldn’t load connectors.").assertDoesNotExist()
