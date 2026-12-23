@@ -296,6 +296,66 @@ test("realtime composer merges edits from the same rich draft and fences pre-sen
   expect(reset.sync?.ydoc).toBe("AAA=");
 });
 
+test("realtime composer merges a note from a saved draft across upload layouts and a retry", async () => {
+  const member = newMember();
+  const attachment = {
+    id: randomUUID(),
+    url: "https://cdn.example.test/artifacts/plan.pdf",
+    filename: "plan.pdf",
+    contentType: "application/pdf",
+    size: 4096,
+  };
+  const file = {
+    type: "file" as const,
+    fileId: attachment.id,
+    filenameSnapshot: attachment.filename,
+    contentType: attachment.contentType,
+  };
+  const artifact = {
+    type: "artifact" as const,
+    artifactId: randomUUID(),
+    titleSnapshot: "Plan",
+  };
+  const quote = {
+    type: "feedback" as const,
+    quote: "Source",
+    eventId: randomUUID(),
+    range: { start: 0, end: 6 },
+    note: [artifact],
+  };
+  const draftAttachments = [attachment];
+  await accept(
+    saveDraft(member, {
+      draftUserMessage: { version: 1, parts: [quote, file] },
+      draftAttachments,
+    }),
+    [204],
+  );
+  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  const { sync } = (await readDraft(member)).body;
+  const write = (parts: UserMessageInputDocument["parts"]) => {
+    return accept(
+      syncDraft(member, {
+        sync,
+        draftUserMessage: { version: 1, parts },
+        draftAttachments,
+      }),
+      [200],
+    );
+  };
+  const text = { type: "text" as const, text: "!" };
+  const typed = { ...quote, note: [artifact, text] };
+  await write([{ ...quote, note: [] }, file]);
+  await write([file, typed]);
+  await write([file, typed]);
+  const saved = (await readDraft(member)).body;
+  expect(saved.draftUserMessage).toStrictEqual({
+    version: 1,
+    parts: [{ ...quote, note: [text] }, file],
+  });
+  expect(saved.draftAttachments).toStrictEqual(draftAttachments);
+});
+
 test("an alpha draft cannot be overwritten through the legacy or another member's baseline", async () => {
   const alice = newMember();
   const bob = newMember(alice.orgId);

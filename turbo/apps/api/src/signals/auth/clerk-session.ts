@@ -33,6 +33,10 @@ const requestState$ = computed((get) => {
   return authenticateClerkSession(request.raw);
 });
 
+export const clerkSessionTokenExpired$ = computed(async (get) => {
+  return (await get(requestState$)).tokenExpired === true;
+});
+
 export const recentlyVerified$ = computed(async (get) => {
   const { identity } = await get(requestState$);
   return identity?.recentlyVerified === true;

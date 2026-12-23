@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
-import { expect, test } from "vitest";
+import { SESSION_TOKEN_EXPIRED_HEADER } from "@okouai/api-contracts/contracts/client-headers";
+import { exportSPKI, generateKeyPair, SignJWT } from "jose";
+import { expect, test, vi } from "vitest";
+import { env } from "../../../lib/env";
+import { now } from "../../../lib/time";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { authMeRoutes } from "../auth-me";
@@ -52,6 +56,79 @@ function profile(userId: string, primary: string, secondary: string) {
     imageUrl: null,
   };
 }
+
+test("an expired session verified by Clerk reaches the browser as a marked 401", async () => {
+  // Exercise the installed SDK's actual reason, including its refresh suffix.
+  const { createClerkClient } =
+    await vi.importActual<typeof import("@clerk/backend")>("@clerk/backend");
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const clerk = createClerkClient({
+    secretKey: env("CLERK_SECRET_KEY"),
+    publishableKey: `pk_test_${Buffer.from("clerk.example.test$").toString("base64")}`,
+    jwtKey: await exportSPKI(publicKey),
+    telemetry: { disabled: true },
+  });
+  const issued = Math.floor(now() / 1000) - 73;
+  const token = await new SignJWT({
+    sid: "sess_local",
+    azp: "https://app.okou.ai",
+  })
+    .setProtectedHeader({ alg: "RS256", kid: "local", typ: "JWT" })
+    .setIssuer("https://clerk.example.test")
+    .setSubject("user_local")
+    .setIssuedAt(issued)
+    .setNotBefore(issued)
+    .setExpirationTime(issued + 60)
+    .sign(privateKey);
+  context.mocks.clerk.authenticateRequest.mockImplementationOnce((...args) => {
+    return Reflect.apply(clerk.authenticateRequest, clerk, args);
+  });
+  const response = await rawAuthMe(authContract.me.path, {
+    method: "GET",
+    headers: {
+      origin: "https://app.okou.ai",
+      authorization: `Bearer ${token}`,
+    },
+  });
+  expect(response.status).toBe(401);
+  expect(response.headers.get(SESSION_TOKEN_EXPIRED_HEADER)).toBe("1");
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(response.headers.get("access-control-expose-headers")).toContain(
+    SESSION_TOKEN_EXPIRED_HEADER,
+  );
+  expect(response.body).toStrictEqual({
+    error: { code: "UNAUTHORIZED", message: "Not authenticated" },
+  });
+});
+
+test.each([
+  ["session-token-expired-refresh-null", true, "1"],
+  ["token-expired", true, "1"],
+  ["session-token-expired", true, "1"],
+  ["session-token-nbf", true, null],
+  ["token-invalid-signature", true, null],
+  ["session-token-expired-refresh-null", false, null],
+] as const)(
+  "auth-me exposes only an expired session bearer to the App (%s, bearer %s)",
+  async (reason, bearer, expected) => {
+    context.mocks.clerk.authenticateRequest.mockResolvedValue({
+      isAuthenticated: false,
+      reason,
+    });
+    const response = await rawAuthMe(authContract.me.path, {
+      method: "GET",
+      headers: {
+        origin: "https://app.okou.ai",
+        cookie: "__session=test-cookie",
+        ...(bearer ? headers : {}),
+      },
+    });
+    expect(response.status).toBe(401);
+    expect(response.headers.get(SESSION_TOKEN_EXPIRED_HEADER)).toBe(expected);
+    expect(context.mocks.clerk.authenticateRequest).toHaveBeenCalledTimes(1);
+    expect(context.mocks.clerk.users.getUser).not.toHaveBeenCalled();
+  },
+);
 
 test("auth-me-001 returns the user, workspace and primary email", async () => {
   const userId = `user_${randomUUID()}`;

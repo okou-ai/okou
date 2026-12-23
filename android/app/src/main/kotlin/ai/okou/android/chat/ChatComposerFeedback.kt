@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.state.JournalEditor
 import ai.okou.android.state.rememberJournalEditor
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.content.ReceiveContentListener
@@ -30,12 +29,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +41,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -54,20 +50,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalFoundationApi::class)
 internal class ComposerBlockHandle(
-    val blockId: String,
-    val editor: JournalEditor,
     val controller: ComposerTextController,
     val focusRequester: FocusRequester,
     val bringIntoViewRequester: BringIntoViewRequester,
@@ -81,7 +71,7 @@ internal fun ChatComposerFeedbackBlocks(
     target: ComposerTarget,
     editorKey: Any,
     blockHandles: SnapshotStateMap<String, ComposerBlockHandle>,
-    focusedBlockId: String?,
+    retainedBlockId: String?,
     onBlockFocusChanged: (String, Boolean) -> Unit,
     onBlockPositionChanged: (String, ComposerDraftPosition) -> Unit,
     onRemoveFeedback: (String) -> Unit,
@@ -91,22 +81,19 @@ internal fun ChatComposerFeedbackBlocks(
     maxHeight: Dp,
     gapPlaceholder: String,
     editorDescription: String,
-    mentionBgState: State<Color>,
-    mentionFgState: State<Color>,
     receiveContentActive: Boolean,
     receiveContentListener: ReceiveContentListener,
     onPreviewKeyEvent: (ComposerTextController, KeyEvent) -> Boolean,
 ) {
     val visibleBlocks =
-        remember(blocks, focusedBlockId) {
-            blocks.filter { it.isFeedback || it.hasContent || it.id == focusedBlockId }
+        remember(blocks, retainedBlockId) {
+            blocks.filter { it.isVisible(retainedBlockId) }
         }
     val scrollState = rememberScrollState()
     val colors = MaterialTheme.colorScheme
     val notePlaceholder = stringResource(R.string.composer_quote_note_hint)
     val removeLabel = stringResource(R.string.composer_quote_remove)
     val minimumBlockHeight = maxOf(40.dp, lineHeight + 12.dp)
-    val latestEditingEnabled by rememberUpdatedState(editingEnabled)
     val latestOnPositionChanged by rememberUpdatedState(onBlockPositionChanged)
     Column(
         Modifier.fillMaxWidth()
@@ -118,7 +105,7 @@ internal fun ChatComposerFeedbackBlocks(
     ) {
         for (block in visibleBlocks) {
             key(block.id) {
-                val editor = rememberJournalEditor(block.text, editorKey to block.id)
+                val editor = rememberJournalEditor(block.content.text, editorKey to block.id)
                 val controller =
                     remember(editor, model, target, block.id) {
                         ComposerTextController(editor, model, target, block.id)
@@ -128,79 +115,34 @@ internal fun ChatComposerFeedbackBlocks(
                 val focusRequester = remember(block.id) { FocusRequester() }
                 val bringIntoViewRequester = remember(block.id) { BringIntoViewRequester() }
                 val handle =
-                    remember(block.id, editor, controller, focusRequester, bringIntoViewRequester) {
-                        ComposerBlockHandle(
-                            blockId = block.id,
-                            editor = editor,
-                            controller = controller,
-                            focusRequester = focusRequester,
-                            bringIntoViewRequester = bringIntoViewRequester,
-                        )
+                    remember(controller, focusRequester, bringIntoViewRequester) {
+                        ComposerBlockHandle(controller, focusRequester, bringIntoViewRequester)
                     }
                 DisposableEffect(blockHandles, handle) {
-                    blockHandles[handle.blockId] = handle
+                    blockHandles[block.id] = handle
                     onDispose {
                         controller.synchronize()
-                        if (blockHandles[handle.blockId] === handle) {
-                            blockHandles.remove(handle.blockId)
+                        if (blockHandles[block.id] === handle) {
+                            blockHandles.remove(block.id)
                         }
                     }
                 }
+                val latestMentions = rememberUpdatedState(block.content.mentions)
                 LaunchedEffect(controller) {
-                    withContext(Dispatchers.Main.immediate) {
-                        snapshotFlow {
-                            ComposerSnapshot(
-                                controller.editor.text,
-                                controller.editor.selection,
-                                controller.editor.composition,
-                                controller.revision,
-                            )
-                        }
-                            .collect {
-                                controller.synchronize()
-                                val currentSelection = controller.editor.selection
-                                val currentComposition = controller.editor.composition
-                                val currentMentions =
-                                    controller.committedMentions(model.uiState.value)
-                                val snapped =
-                                    snapMentionSelection(
-                                        currentSelection,
-                                        currentComposition,
-                                        currentMentions,
-                                    )
-                                if (latestEditingEnabled && snapped != currentSelection) {
-                                    controller.editor.select(snapped)
-                                }
-                                latestOnPositionChanged(block.id, controller.editor.draftPosition())
-                            }
+                    controller.observeEdits(latestMentions) { position ->
+                        latestOnPositionChanged(block.id, position)
                     }
                 }
-                val latestMentions = rememberUpdatedState(block.mentions)
                 val inputTransformation =
                     remember(controller) { controller.inputTransformationFor(false) }
                 val outputTransformation =
-                    remember(block.id, controller) {
-                        OutputTransformation {
-                            val currentMentions = controller.liveMentions(latestMentions.value)
-                            if (currentMentions.isEmpty()) return@OutputTransformation
-                            val rawText = asCharSequence().toString()
-                            val style =
-                                SpanStyle(
-                                    color = mentionFgState.value,
-                                    background = mentionBgState.value,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            for (mention in normalizeMentions(rawText, currentMentions)) {
-                                addStyle(style, mention.start, mention.end)
-                            }
-                        }
-                    }
-                if (block.isFeedback) {
-                    val sourceLabel = feedbackSourceLabel(block.source)
-                    Column(
-                        Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoViewRequester),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
+                    rememberComposerDisplay(block.id, controller, latestMentions)
+                Column(
+                    Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoViewRequester),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (block.isFeedback) {
+                        val sourceLabel = feedbackSourceLabel(block.source)
                         Row(
                             Modifier.fillMaxWidth().testTag("composer_quote_${block.id}"),
                             verticalAlignment = Alignment.Top,
@@ -258,44 +200,25 @@ internal fun ChatComposerFeedbackBlocks(
                                 )
                             }
                         }
-                        BlockTextField(
-                            editor = editor,
-                            controller = controller,
-                            focusRequester = focusRequester,
-                            onFocusChanged = { onBlockFocusChanged(block.id, it) },
-                            editingEnabled = editingEnabled,
-                            textStyle = textStyle,
-                            minimumHeight = minimumBlockHeight,
-                            placeholder = notePlaceholder,
-                            description = notePlaceholder,
-                            testTag = "composer_quote_note_${block.id}",
-                            inputTransformation = inputTransformation,
-                            outputTransformation = outputTransformation,
-                            receiveContentActive = receiveContentActive,
-                            receiveContentListener = receiveContentListener,
-                            onPreviewKeyEvent = { onPreviewKeyEvent(controller, it) },
-                        )
                     }
-                } else {
-                    Box(Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoViewRequester)) {
-                        BlockTextField(
-                            editor = editor,
-                            controller = controller,
-                            focusRequester = focusRequester,
-                            onFocusChanged = { onBlockFocusChanged(block.id, it) },
-                            editingEnabled = editingEnabled,
-                            textStyle = textStyle,
-                            minimumHeight = minimumBlockHeight,
-                            placeholder = gapPlaceholder,
-                            description = editorDescription,
-                            testTag = "composer_gap_${block.id}",
-                            inputTransformation = inputTransformation,
-                            outputTransformation = outputTransformation,
-                            receiveContentActive = receiveContentActive,
-                            receiveContentListener = receiveContentListener,
-                            onPreviewKeyEvent = { onPreviewKeyEvent(controller, it) },
-                        )
-                    }
+                    BlockTextField(
+                        controller = controller,
+                        focusRequester = focusRequester,
+                        onFocusChanged = { onBlockFocusChanged(block.id, it) },
+                        editingEnabled = editingEnabled,
+                        textStyle = textStyle,
+                        minimumHeight = minimumBlockHeight,
+                        placeholder = if (block.isFeedback) notePlaceholder else gapPlaceholder,
+                        description = if (block.isFeedback) notePlaceholder else editorDescription,
+                        testTag =
+                            if (block.isFeedback) "composer_quote_note_${block.id}"
+                            else "composer_gap_${block.id}",
+                        inputTransformation = inputTransformation,
+                        outputTransformation = outputTransformation,
+                        receiveContentActive = receiveContentActive,
+                        receiveContentListener = receiveContentListener,
+                        onPreviewKeyEvent = { onPreviewKeyEvent(controller, it) },
+                    )
                 }
             }
         }
@@ -305,7 +228,6 @@ internal fun ChatComposerFeedbackBlocks(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BlockTextField(
-    editor: JournalEditor,
     controller: ComposerTextController,
     focusRequester: FocusRequester,
     onFocusChanged: (Boolean) -> Unit,
@@ -323,7 +245,7 @@ private fun BlockTextField(
 ) {
     val colors = MaterialTheme.colorScheme
     BasicTextField(
-        state = editor.state,
+        state = controller.editor.state,
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = minimumHeight)
@@ -348,7 +270,7 @@ private fun BlockTextField(
                 Modifier.fillMaxWidth().padding(top = 4.dp, end = 8.dp, bottom = 4.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (editor.state.text.isEmpty()) {
+                if (controller.editor.state.text.isEmpty()) {
                     Text(
                         text = placeholder,
                         modifier = Modifier.clearAndSetSemantics {},
