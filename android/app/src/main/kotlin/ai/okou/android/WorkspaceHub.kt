@@ -34,7 +34,7 @@ import ai.okou.android.connectors.ConnectorPermissionSave
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.connectorDirectorySections
-import ai.okou.android.connectors.rememberConnectorCatalogState
+import ai.okou.android.connectors.rememberConnectorCatalogSections
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.remotedevices.ActiveCloudChat
 import ai.okou.android.remotedevices.ComputersCatalogBody
@@ -44,6 +44,7 @@ import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.activeCloudChatRowKey
 import ai.okou.android.remotedevices.computersCatalogSections
+import ai.okou.android.remotedevices.rememberComputersCatalogState
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.ComputersDirectoryScope
@@ -153,6 +154,7 @@ internal fun WorkspaceHubPane(
     val searchingAll = all && keyword.isNotEmpty()
     val workflowScope = if (all) WorkflowScope.All else workflowRoute.scope
     val connectorScope = if (all) ConnectorDirectoryScope.All else connectorDirectory.scope
+    val computerScope = if (all) ComputersDirectoryScope.All else computersDirectory.scope
     val currentWorkflows = workflows?.state?.collectAsStateWithLifecycle()?.value
     val connectorState =
         connectors?.uiState?.collectAsStateWithLifecycle()?.value ?: remember { ConnectorUiState() }
@@ -166,19 +168,29 @@ internal fun WorkspaceHubPane(
                 searchState.hasPendingInput,
             )
         } else currentWorkflows
-    val displayedConnectors =
+    val connectorSections =
         if (searchingAll || type == WorkspaceSearchType.Connectors) {
-            rememberConnectorCatalogState(
+            rememberConnectorCatalogSections(
                 connectorState,
                 connectorScope,
                 connectorFilter,
                 keyword,
                 searchState.hasPendingInput,
+                includePartial = all,
             )
-        } else connectorState
-    val computersState =
+        } else null
+    val currentComputers =
         computers?.uiState?.collectAsStateWithLifecycle()?.value
             ?: remember { RemoteDeviceDirectoryUiState() }
+    val computersState =
+        if (searchingAll || type == WorkspaceSearchType.Computers) {
+            rememberComputersCatalogState(
+                currentComputers,
+                computerScope,
+                keyword,
+                searchState.hasPendingInput,
+            )
+        } else currentComputers
     val workflowRead =
         if (keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Workflows)) {
             remember(
@@ -194,51 +206,52 @@ internal fun WorkspaceHubPane(
     val connectorRead =
         if (keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Connectors)) {
             remember(
-                displayedConnectors.browse.data,
-                displayedConnectors.connected,
-                displayedConnectors.customConnectors,
-                displayedConnectors.matches,
-                displayedConnectors.target,
-                displayedConnectors.accounts,
-                displayedConnectors.cachedAccounts,
+                connectorSections,
+                connectorState.connected,
+                connectorState.customConnectors,
+                connectorState.matches,
+                connectorState.target,
+                connectorState.accounts,
+                connectorState.cachedAccounts,
                 keyword,
                 connectorScope,
                 connectorFilter,
             ) {
-                displayedConnectors.searchCatalog(keyword, connectorScope, connectorFilter)
+                connectorState.searchCatalog(
+                    keyword,
+                    connectorScope,
+                    connectorFilter,
+                    connectorSections,
+                )
             }
         } else null
     val computerRead =
         if (keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Computers)) {
-            val scope = if (all) ComputersDirectoryScope.All else computersDirectory.scope
             remember(
                 computersState.devices,
                 computersState.directoryRefreshing,
                 computersState.directoryFailure,
                 computersState.presenceByHostId,
                 keyword,
-                scope,
+                computerScope,
             ) {
-                computersState.searchCatalog(keyword, scope)
+                computersState.searchCatalog(keyword, computerScope)
             }
         } else null
     val connectorReadStartedAt =
         remember(
-            displayedConnectors.connected.startedAt,
-            displayedConnectors.customConnectors.startedAt,
-            displayedConnectors.matches,
+            connectorState.connected.startedAt,
+            connectorState.customConnectors.startedAt,
+            connectorState.matches,
             connectorFilter,
             all,
         ) {
             if (!all || connectorFilter == null) return@remember null
             val matchStart =
-                displayedConnectors.matches
-                    ?.takeIf { it.filter == connectorFilter }
-                    ?.entries
-                    ?.startedAt
+                connectorState.matches?.takeIf { it.filter == connectorFilter }?.entries?.startedAt
             listOfNotNull(
-                    displayedConnectors.connected.startedAt,
-                    displayedConnectors.customConnectors.startedAt,
+                    connectorState.connected.startedAt,
+                    connectorState.customConnectors.startedAt,
                     matchStart,
                 )
                 .maxByOrNull { it.elapsedNow() }
@@ -433,8 +446,8 @@ internal fun WorkspaceHubPane(
                 scope = connectorDirectory.scope,
                 category = connectorDirectory.category,
                 query = searchState.keyword,
-                directory = displayedConnectors,
-                state = connectorState,
+                directory = connectorState,
+                sections = connectorSections,
                 filter = connectorFilter,
                 position = connectorPosition,
                 announcements = connectorAnnouncements,
@@ -500,10 +513,9 @@ internal fun WorkspaceHubPane(
             val runningFrame = rememberRunningWaveFrame(computersPosition, cloudRunningKeys)
             ComputersCatalogBody(
                 model = computers,
-                state = computersState,
+                directory = computersState,
                 scope = computersDirectory.scope,
                 query = searchState.keyword,
-                hasPendingInput = searchState.hasPendingInput,
                 currentUserId = currentUserId,
                 computerLimit = computerLimit,
                 isWorkspaceAdmin = isWorkspaceAdmin,

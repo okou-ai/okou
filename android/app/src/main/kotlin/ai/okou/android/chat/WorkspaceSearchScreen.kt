@@ -130,10 +130,8 @@ private val searchMatchWeight = FontWeight.Bold
 private data class SearchSources(
     val chats: ChatListUiState,
     val remote: WorkspaceSearchResults?,
-    val computers: SearchRead<SearchComputerHit>?,
     val workspacePreparation: SearchRead<Nothing>?,
     val recentlyOpened: List<String>,
-    val computerReadStartedAt: TimeMark?,
 )
 
 internal class WorkspaceSearchInputFocus {
@@ -263,22 +261,8 @@ internal fun WorkspaceSearchScreen(
         },
 ) {
     ObserveCommittedSearchInput(search.input, search::onComposingChange, search::commitQuery)
-    val incomingResults =
-        SearchSources(
-            state,
-            remote,
-            computerResults,
-            workspacePreparation,
-            recentlyOpened,
-            computerReadStartedAt,
-        )
-    val (
-        resultList,
-        displayedRemote,
-        resultComputers,
-        resultPreparation,
-        resultRecents,
-        resultComputerStart) =
+    val incomingResults = SearchSources(state, remote, workspacePreparation, recentlyOpened)
+    val (resultList, displayedRemote, resultPreparation, resultRecents) =
         key(
             search,
             onOpenWorkflow != null,
@@ -287,7 +271,6 @@ internal fun WorkspaceSearchScreen(
             onOpenComputer != null,
             remote?.messages == SearchRead.AccessLost,
             remote?.artifacts == SearchRead.AccessLost,
-            computerResults == SearchRead.AccessLost,
         ) {
             retainSearchResultsWhileComposing(incomingResults, search.hasPendingInput)
         }
@@ -319,6 +302,12 @@ internal fun WorkspaceSearchScreen(
     val chatsById =
         remember(resultList.threadsByRecency) { resultList.threadsByRecency.associateBy { it.id } }
     val currentRemote = resultRemote?.takeIf { it.keyword == keyword }
+    // A partial preview held by the IME is still partial after discovery finishes.
+    val settledConnectors = connectorResults.settled()
+    val connectorCountKnown =
+        key(search, search.type, keyword) {
+            retainSearchResultsWhileComposing(settledConnectors != null, search.hasPendingInput)
+        }
     val counts = buildMap {
         if (keyword.isNotEmpty()) {
             if (
@@ -348,13 +337,13 @@ internal fun WorkspaceSearchScreen(
                     put(WorkspaceSearchType.Workflows, SearchCount(it.rows.size))
                 }
             }
-            if (onOpenConnector != null) {
-                connectorResults.settled()?.let {
+            if (onOpenConnector != null && connectorCountKnown) {
+                settledConnectors?.let {
                     put(WorkspaceSearchType.Connectors, SearchCount(it.rows.size))
                 }
             }
             if (onOpenComputer != null) {
-                resultComputers.settled()?.let {
+                computerResults.settled()?.let {
                     put(WorkspaceSearchType.Computers, SearchCount(it.rows.size))
                 }
             }
@@ -487,7 +476,7 @@ internal fun WorkspaceSearchScreen(
                             resultRemote,
                             workflowResults,
                             connectorResults,
-                            resultComputers,
+                            computerResults,
                             resultPreparation,
                             resultRecents,
                             matchingChats,
@@ -504,7 +493,7 @@ internal fun WorkspaceSearchScreen(
                             restoreResultFocus,
                             workflowReadStartedAt,
                             connectorReadStartedAt,
-                            resultComputerStart,
+                            computerReadStartedAt,
                             guardResultNavigation = guardResultNavigation,
                             actionErrors = actionErrors,
                             onSelectType = { type ->

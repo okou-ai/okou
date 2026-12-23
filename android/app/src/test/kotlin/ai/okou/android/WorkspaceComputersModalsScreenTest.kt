@@ -562,10 +562,9 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 val filterFocus = remember { FocusRequester() }
                 ComputersCatalogBody(
                     model = null,
-                    state = directoryState.value,
+                    directory = directoryState.value,
                     scope = ComputersDirectoryScope.All,
                     query = "",
-                    hasPendingInput = false,
                     currentUserId = "user-1",
                     computerLimit = 5,
                     isWorkspaceAdmin = false,

@@ -45,6 +45,7 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.ComputersDirectoryScope
+import ai.okou.android.visibleSearchRows
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import androidx.annotation.DrawableRes
@@ -193,12 +194,33 @@ internal fun computersReturnRowPosition(
 }
 
 @Composable
-fun ComputersCatalogBody(
-    model: RemoteDeviceDirectoryModel?,
+fun rememberComputersCatalogState(
     state: RemoteDeviceDirectoryUiState,
     scope: ComputersDirectoryScope,
     query: String,
     hasPendingInput: Boolean,
+): RemoteDeviceDirectoryUiState {
+    if (state.directoryFailure == RemoteDeviceReadFailure.Unavailable) return state
+    val displayed =
+        key(scope, query) {
+            retainSearchResultsWhileComposing(state.devices, hasPendingInput)
+        }
+    if (displayed === state.devices) return state
+    return remember(displayed, state) {
+        val devices =
+            state.devices?.let { current ->
+                displayed?.visibleSearchRows(current) { it.id }
+            }
+        state.copy(devices = devices)
+    }
+}
+
+@Composable
+fun ComputersCatalogBody(
+    model: RemoteDeviceDirectoryModel?,
+    directory: RemoteDeviceDirectoryUiState,
+    scope: ComputersDirectoryScope,
+    query: String,
     currentUserId: String?,
     computerLimit: Int?,
     isWorkspaceAdmin: Boolean,
@@ -224,15 +246,11 @@ fun ComputersCatalogBody(
     SideEffect {
         if (resumed) {
             announcements.retain(
-                listOfNotNull(state.directoryFailureRound, state.cloudFailureRound),
+                listOfNotNull(directory.directoryFailureRound, directory.cloudFailureRound),
             )
         }
     }
     var browserUnavailable by remember(scope, query) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
-    val directory =
-        key(scope, query, state.directoryFailure == RemoteDeviceReadFailure.Unavailable) {
-            retainSearchResultsWhileComposing(state, hasPendingInput)
-        }
     val sections =
         remember(directory.devices, scope, query) {
             computersCatalogSections(directory, scope, query)
@@ -605,12 +623,12 @@ fun ComputersCatalogBody(
             }
         }
     }
-    if (model != null) ComputerSessionHost(model, state, sessions)
-    if (model != null && state.setup != null && showConnect) {
+    if (model != null) ComputerSessionHost(model, directory, sessions)
+    if (model != null && directory.setup != null && showConnect) {
         ComputerSetupSheet(
             model = model,
-            state = state,
-            setup = state.setup,
+            state = directory,
+            setup = directory.setup,
             computerLimit = computerLimit,
             now = now,
             dates = dates,

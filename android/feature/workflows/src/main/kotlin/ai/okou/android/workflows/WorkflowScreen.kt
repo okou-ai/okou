@@ -59,6 +59,7 @@ import ai.okou.android.state.WorkflowScope
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.rememberWorkflowDiscardConfirmation
 import ai.okou.android.state.rememberWorkflowEditorReturnFocus
+import ai.okou.android.visibleSearchRows
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import ai.okou.android.workspaceHubListBottomPadding
@@ -574,17 +575,9 @@ fun rememberWorkflowCatalogState(
         key(keyword, scope) { retainSearchResultsWhileComposing(state, hasPendingInput) }
     if (displayed === state) return state
     return remember(displayed, state) {
-        // Hold the rendered order and labels during composition, but never restore a removed ID.
-        val current = state.catalog
-        val rows = displayed.catalog
         val catalog =
-            when {
-                current == null -> null
-                rows == null || rows === current -> rows
-                else -> {
-                    val visibleIds = current.mapTo(mutableSetOf()) { it.id }
-                    rows.filter { it.id in visibleIds }
-                }
+            state.catalog?.let { current ->
+                displayed.catalog?.visibleSearchRows(current) { it.id }
             }
         state.copy(
             membership = WorkflowMembership(catalog),

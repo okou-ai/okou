@@ -45,6 +45,7 @@ import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.rememberConnectorPermissionsOpen
+import ai.okou.android.visibleSearchRows
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import android.net.Uri
@@ -554,25 +555,58 @@ private fun ConnectorCatalogHeaderRow(
 }
 
 @Composable
-fun rememberConnectorCatalogState(
+fun rememberConnectorCatalogSections(
     state: ConnectorUiState,
     scope: ConnectorDirectoryScope,
     filter: ConnectorBrowseFilter?,
     query: String,
     hasPendingInput: Boolean,
-): ConnectorUiState =
-    key(
-        scope,
-        filter,
-        query,
-        state.browse.failure == ConnectorReadFailure.Unavailable,
-        state.connected.failure == ConnectorReadFailure.Unavailable,
-        state.customConnectors.failure == ConnectorReadFailure.Unavailable,
-        state.matches?.entries?.failure == ConnectorReadFailure.Unavailable,
-        state.accounts.failure == ConnectorReadFailure.Unavailable,
-    ) {
-        retainSearchResultsWhileComposing(state, hasPendingInput)
+    includePartial: Boolean,
+): ConnectorCatalogSections? {
+    val current =
+        remember(
+            scope,
+            filter,
+            query,
+            includePartial,
+            state.browse,
+            state.connected,
+            state.customConnectors,
+            state.matches,
+            state.target,
+            state.accounts,
+            state.cachedAccounts,
+        ) {
+            connectorDirectorySections(
+                state,
+                scope,
+                filter?.category,
+                filter,
+                query,
+                includePartial,
+            )
+        }
+    val displayed =
+        key(scope, filter, query, includePartial) {
+            retainSearchResultsWhileComposing(current, hasPendingInput)
+        }
+    if (current === displayed) return current
+    if (current == null || displayed == null) return null
+    return remember(displayed, current) {
+        // A service can move between Connected and Discover when its last account disappears.
+        val previous = displayed.connected + displayed.custom + displayed.discover
+        val connected = previous.visibleSearchRows(current.connected) { it.target }
+        current.copy(
+            connected = connected,
+            custom = previous.visibleSearchRows(current.custom) { it.target },
+            discover = previous.visibleSearchRows(current.discover) { it.target },
+            discoverHeading =
+                current.discoverHeading.takeUnless {
+                    it == R.string.connector_discover && connected.isEmpty()
+                },
+        )
     }
+}
 
 @Composable
 fun ConnectorCatalogBody(
@@ -580,7 +614,7 @@ fun ConnectorCatalogBody(
     category: String?,
     query: String,
     directory: ConnectorUiState,
-    state: ConnectorUiState,
+    sections: ConnectorCatalogSections?,
     filter: ConnectorBrowseFilter?,
     position: LazyListState,
     announcements: PaneReadAnnouncements,
@@ -606,10 +640,10 @@ fun ConnectorCatalogBody(
         if (resumed) {
             announcements.retain(
                 listOfNotNull(
-                    state.browse.failureRound,
-                    state.connected.failureRound,
-                    state.customConnectors.failureRound,
-                    state.matches?.entries?.failureRound,
+                    directory.browse.failureRound,
+                    directory.connected.failureRound,
+                    directory.customConnectors.failureRound,
+                    directory.matches?.entries?.failureRound,
                 ),
             )
         }
@@ -629,26 +663,6 @@ fun ConnectorCatalogBody(
             }
     val catalogRead = filtered ?: directory.browse
     val serviceEntries = catalogRead.data?.entries
-    val sections =
-        remember(
-            scope,
-            category,
-            filter,
-            query,
-            serviceEntries,
-            connected,
-            customData,
-            directory.browse.failure,
-            directory.connected.failure,
-            directory.customConnectors.failure,
-            filtered?.failure,
-            directory.target,
-            directory.accounts.data,
-            directory.accounts.failure,
-            directory.cachedAccounts,
-        ) {
-            connectorDirectorySections(directory, scope, category, filter, query)
-        }
     val failure =
         when (scope) {
             ConnectorDirectoryScope.Custom ->

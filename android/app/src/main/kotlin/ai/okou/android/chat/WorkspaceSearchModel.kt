@@ -12,6 +12,7 @@ import ai.okou.android.artifacts.artifactHttpProblem
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.connectors.ConnectorBrowse
 import ai.okou.android.connectors.ConnectorBrowseFilter
+import ai.okou.android.connectors.ConnectorCatalogSections
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorRead
 import ai.okou.android.connectors.ConnectorReadFailure
@@ -148,8 +149,7 @@ internal fun ConnectorUiState.searchCatalog(
     keyword: String,
     scope: ConnectorDirectoryScope = ConnectorDirectoryScope.All,
     filter: ConnectorBrowseFilter? = ConnectorBrowseFilter.of(keyword, null),
-): SearchRead<SearchConnectorHit> {
-    val sections =
+    sections: ConnectorCatalogSections? =
         connectorDirectorySections(
             state = this,
             scope = scope,
@@ -157,7 +157,8 @@ internal fun ConnectorUiState.searchCatalog(
             filter = filter,
             query = keyword,
             includePartial = true,
-        )
+        ),
+): SearchRead<SearchConnectorHit> {
     val rows =
         if (sections == null) emptyList()
         else
@@ -190,6 +191,7 @@ internal fun ConnectorUiState.searchCatalog(
         if (reads.any { it.failure == ConnectorReadFailure.Unavailable })
             return SearchRead.AccessLost
         if (failed) return SearchRead.Failed
+        if (sections == null) return SearchRead.Loading
     }
     return SearchRead.Ready(
         rows,
