@@ -214,6 +214,8 @@ including Ultrafast selected elsewhere). Failed or uncertain saves roll back
 only that change with one panel or conversation Snackbar. Use
 `Couldn’t save the model change for this chat.` for a known failure and
 `Couldn’t confirm the model change for this chat.` for an unknown outcome.
+When consecutive failures share one Snackbar, an unresolved write takes
+precedence over a known rejection.
 
 ## Slash workflow suggestions
 

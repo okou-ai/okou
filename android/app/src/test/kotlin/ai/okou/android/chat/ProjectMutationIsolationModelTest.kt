@@ -793,25 +793,30 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun consecutiveFailedModelEditsDeduplicateRollbackNotices() {
-        val holdFirst = gate()
-        modelEditTest({ request ->
-            if (request.model == "first-fail") {
-                holdFirst.await()
-                httpFail(503)
-            }
-            httpFail(400)
-        }) { service, model ->
-            model.selectModel("first-fail")
-            runCurrent()
-            model.selectModel("second-fail")
-            release(holdFirst)
+    fun consecutiveFailedModelEditsKeepOneNoticeForTheCombinedOutcome() {
+        fun checkFailures(first: Int, second: Int, expected: Int) {
+            val holdFirst = gate()
+            modelEditTest({ request ->
+                if (request.model == "first-fail") {
+                    holdFirst.await()
+                    httpFail(first)
+                }
+                httpFail(second)
+            }) { service, model ->
+                model.selectModel("first-fail")
+                runCurrent()
+                model.selectModel("second-fail")
+                release(holdFirst)
 
-            assertEquals(listOf("first-fail", "second-fail"), service.models)
-            val failures = checkNotNull(model.edits).failures
-            assertEquals(1, failures.size)
-            assertEquals(R.string.chat_model_save_unconfirmed, failures.single().value)
+                assertEquals(listOf("first-fail", "second-fail"), service.models)
+                model.dismissSingleSaveFailure(expected)
+                assertNull(model.edits)
+            }
         }
+
+        checkFailures(400, 400, R.string.chat_model_save_failed)
+        checkFailures(503, 400, R.string.chat_model_save_unconfirmed)
+        checkFailures(400, 503, R.string.chat_model_save_unconfirmed)
     }
 
     private inner class ModelService(private val write: suspend (SetThreadModelRequest) -> Unit) :

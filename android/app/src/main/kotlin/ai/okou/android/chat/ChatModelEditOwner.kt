@@ -179,7 +179,7 @@ internal class ChatModelEditOwner(
             projection.confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
         val remaining = chat?.let { edits.pending.drop(1).rebaseOn(it) }.orEmpty()
         val failures =
-            if (failure == null || edits.failures.isNotEmpty()) edits.failures
+            if (failure == null || edits.failures.firstOrNull()?.value == failure) edits.failures
             else listOf(FeedbackReceipt(failure))
         val settled = state.withModelEdits(threadId, ConversationModelEdits(remaining, failures))
         if (rowsChanged) publishRows(settled) else mutable.value = settled
