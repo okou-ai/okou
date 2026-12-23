@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 private val feedbackActionGap = 4.dp
 private val feedbackTouchTarget = 48.dp
@@ -363,18 +365,25 @@ private fun FeedbackLayout(
     }
 }
 
-private class FeedbackResult(override val message: String) : SnackbarVisuals {
-    override val actionLabel: String? = null
+private class FeedbackResult(
+    override val message: String,
+    override val actionLabel: String? = null,
+) : SnackbarVisuals {
     override val withDismissAction = false
     override val duration = SnackbarDuration.Indefinite
 }
 
+private suspend fun SnackbarHostState.showResult(result: FeedbackResult): SnackbarResult {
+    // Keep waiting results out of Material's FIFO so a later error can go first.
+    if (currentSnackbarData != null) snapshotFlow { currentSnackbarData }.first { it == null }
+    return showSnackbar(result)
+}
+
 suspend fun SnackbarHostState.showFeedbackResult(message: String) {
-    showSnackbar(FeedbackResult(message))
+    showResult(FeedbackResult(message))
 }
 
 suspend fun SnackbarHostState.showFeedbackFailure(message: String) {
-    // Some panels launch feedback directly, without an Undo or a PaneFeedback presenter.
     currentSnackbarData?.takeIf { it.visuals is FeedbackResult }?.dismiss()
     showSnackbar(message, duration = SnackbarDuration.Indefinite)
 }
@@ -382,13 +391,7 @@ suspend fun SnackbarHostState.showFeedbackFailure(message: String) {
 suspend fun SnackbarHostState.showFeedbackAction(
     message: String,
     actionLabel: String,
-): SnackbarResult =
-    showSnackbar(
-        message,
-        actionLabel = actionLabel,
-        withDismissAction = false,
-        duration = SnackbarDuration.Indefinite,
-    )
+): SnackbarResult = showResult(FeedbackResult(message, actionLabel))
 
 suspend fun SnackbarHostState.showFeedbackVisuals(visuals: SnackbarVisuals): SnackbarResult {
     require(visuals.duration == SnackbarDuration.Indefinite) {
