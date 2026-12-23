@@ -110,7 +110,7 @@ class CaptureScenario {
                             )
                         }
                     }
-                    text(UiR.string.composer_new).click()
+                    text(R.string.chat_new_message).click()
                     checkNotNull(device.waitObject(editText(true).textContains("brief")))
                     val target = ComposerTarget()
                     composer {
