@@ -21,7 +21,10 @@ import {
   type IndexedDbDiagnostics,
   type IndexedDbSnapshotMeasurement,
 } from "../external/idb-diagnostics-store.ts";
-import { createIdbEventRowStores } from "../external/idb-event-row-store.ts";
+import {
+  createIdbEventRowStores,
+  type ChatEventRowRange,
+} from "../external/idb-event-row-store.ts";
 import {
   metadataEventCursor,
   type MetadataEvent,
@@ -593,15 +596,15 @@ export class ChatDatabaseRuntime {
     signal: AbortSignal,
     syncChatEvents: ChatEventSyncRunner,
   ): Promise<ChatEventRow[]> {
-    const { dataKey, afterSeqId, consistency, syncThroughSeqId } = query;
-    if (consistency === "cache-only") {
-      return await this.readChatEventCache(dataKey, afterSeqId, signal);
+    if (query.consistency === "cache-only") {
+      return await this.readChatEventCache(query.dataKey, query, signal);
     }
+    const { dataKey, afterSeqId, syncThroughSeqId } = query;
     this.recordChatEventSyncTarget(dataKey.threadId, syncThroughSeqId);
     // Readers can leave independently. The database owns the shared sync.
     const remoteRows = await syncChatEvents(dataKey, this.rootSignal);
     signal.throwIfAborted();
-    const cached = await this.readChatEventCache(dataKey, afterSeqId, signal);
+    const cached = await this.readChatEventCache(dataKey, query, signal);
     const requestedRemoteRows = remoteRows.filter((row) => {
       return afterSeqId === null || row.seqId > afterSeqId;
     });
@@ -978,7 +981,7 @@ export class ChatDatabaseRuntime {
 
   private async readChatEventCache(
     dataKey: ChatEventDataKey,
-    afterSeqId: number | null,
+    range: ChatEventRowRange,
     signal: AbortSignal,
   ): Promise<ChatEventRow[]> {
     // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
@@ -986,11 +989,7 @@ export class ChatDatabaseRuntime {
       this.runIndexedDbOperation(
         createIdbEventRowStores,
         (stores) => {
-          return stores.readStore.readRowsAfter(
-            dataKey.threadId,
-            afterSeqId,
-            signal,
-          );
+          return stores.readStore.readRows(dataKey.threadId, range, signal);
         },
         signal,
       ),

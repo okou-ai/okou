@@ -1984,6 +1984,7 @@ function createChatThreadMessagePipeline({
     imageNavigation: createThreadImageNavigationSignals(
       threadId,
       projections.allChatGroups$,
+      renderWindow.groupForEvent$,
     ),
     ...lifecycle,
     agentActivity,
@@ -2471,6 +2472,7 @@ function createChatRenderWindow({
 
   return {
     transcriptPages,
+    groupForEvent$: transcriptWindow.groupForEvent$,
     pageByEvent$,
     visibleRows$,
     syncVisibleRows$,

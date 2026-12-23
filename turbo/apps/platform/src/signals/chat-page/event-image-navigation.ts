@@ -97,14 +97,11 @@ function createEventImageNavigation(
 export function createThreadImageNavigationSignals(
   threadId: string,
   groups$: Computed<readonly ChatEventGroup[]>,
+  groupForEvent$: Command<ChatEventGroup | undefined, [string]>,
 ): ThreadImageNavigationSignals {
   return {
-    openGroupForImage$: command(({ get }, eventId) => {
-      const found = get(groups$).find((group) => {
-        return group.events.some((event) => {
-          return event.id === eventId;
-        });
-      });
+    openGroupForImage$: command(({ set }, eventId) => {
+      const found = set(groupForEvent$, eventId);
       return found?.events[0]?.inputOriginId ?? found?.beginEventId;
     }),
     lightbox: createEventImageNavigation(

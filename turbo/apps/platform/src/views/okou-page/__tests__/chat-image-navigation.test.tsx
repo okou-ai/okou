@@ -227,6 +227,67 @@ test("an open gallery keeps its turn snapshot until reopened after a new reply i
   await screen.findByRole("group", { name: "opening.png preview" });
 });
 
+test("a gallery on a later transcript page includes the whole reply across sequence gaps", async () => {
+  const first = artifactFile("route.png", { contentType: "image/png" });
+  const second = artifactFile("arrival.png", { contentType: "image/png" });
+  const next = artifactFile("other.png", { contentType: "image/png" });
+  const earlier = Array.from({ length: 24 }, (_, index) => {
+    return {
+      role: "assistant" as const,
+      content: "Earlier response " + index,
+      runEventId: crypto.randomUUID(),
+      runId: crypto.randomUUID(),
+      seqId: index + 1,
+      createdAt: new Date(Date.UTC(2026, 2, 10, 0, index)).toISOString(),
+    };
+  });
+  const start = crypto.randomUUID();
+  mockAttachmentChat(context, {
+    chatEvents: [
+      ...earlier,
+      {
+        role: "assistant",
+        id: start,
+        runId: ATTACHMENT_RUN_ID,
+        seqId: 50,
+        content: "[Route](" + first.url + ")",
+        createdAt: "2026-03-10T01:00:00Z",
+      },
+      {
+        role: "assistant",
+        runId: ATTACHMENT_RUN_ID,
+        seqId: 70,
+        content: "[Arrival](" + second.url + ")",
+        createdAt: "2026-03-10T01:01:00Z",
+      },
+      {
+        role: "assistant",
+        runId: ATTACHMENT_RUN_ID,
+        seqId: 90,
+        content: null,
+        runLifecycleEvent: "completed",
+        createdAt: "2026-03-10T01:02:00Z",
+      },
+      {
+        role: "assistant",
+        runId: crypto.randomUUID(),
+        seqId: 95,
+        runEventId: crypto.randomUUID(),
+        content: "[Next route](" + next.url + ")",
+        createdAt: "2026-03-10T01:03:00Z",
+      },
+    ],
+    artifacts: [first, second, next],
+  });
+  await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
+  click(await findNamedLink("Arrival"));
+  const gallery = await screen.findByTestId("artifact-sidebar");
+  expect(new URLSearchParams(location.search).get("groupId")).toBe(start);
+  expect(queryNamedButton("Next image artifact", gallery)).toBeNull();
+  click(await findNamedButton("Previous image artifact", gallery));
+  await within(gallery).findByRole("group", { name: "route.png preview" });
+});
+
 test("the same photo opens in its clicked message group without reading either thread list", async () => {
   const parts = (names: string[]) => {
     return names.map((filename) => {

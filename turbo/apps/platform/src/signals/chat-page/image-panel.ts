@@ -40,7 +40,7 @@ const readGallery$ = command(
       {
         dataKey: { kind: "chat-event", threadId },
         consistency: "cache-only",
-        afterSeqId: null,
+        runFromEventId: groupId,
       },
       signal,
     );
