@@ -75,15 +75,19 @@ private struct SearchCard {
     }
   }
 
-  let block: Range<String.Index>
+  private(set) var block: Range<String.Index>
   let fields: [Field]
 
   static func read(_ source: String) -> [Self] {
     // Saved recaps are standalone messages. An example in prose is still code.
-    if source.hasPrefix("```workflow-recap\n"), source.hasSuffix("\n```"),
-      source.utf16.count <= 24_000,
-      let card = SearchCard(block: source[...], fields: workflow)
+    if source.hasPrefix("```workflow-recap\n"), source.utf16.count <= 24_000,
+      let closing = source.range(of: "\n```", options: .backwards),
+      source[closing.upperBound...].unicodeScalars.allSatisfy(
+        CharacterSet.ecmaScriptWhitespace.contains),
+      var card = SearchCard(block: source[..<closing.upperBound], fields: workflow)
     {
+      // A saved recap owns the entire message, including any whitespace after its fence.
+      card.block = source.startIndex..<source.endIndex
       return [card]
     }
     guard source.contains("okou-options"),
