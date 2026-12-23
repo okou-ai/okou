@@ -172,6 +172,7 @@ class AuthenticatedWebActivity : AppCompatActivity() {
         (application as? OkouApplication)?.hostVisibility?.windowStopped(isChangingConfigurations)
         super.onStop()
     }
+
     internal companion object {
         private const val EXTRA_URL = "ai.okou.android.web.extra.URL"
         private const val EXTRA_TITLE = "ai.okou.android.web.extra.TITLE"
