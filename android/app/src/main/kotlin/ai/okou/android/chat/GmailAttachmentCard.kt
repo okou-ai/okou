@@ -71,7 +71,7 @@ internal fun GmailAttachmentCard(modifier: Modifier = Modifier) {
 internal fun GmailRunAttachmentCard(card: GmailAttachmentRequest, modifier: Modifier) {
     val cards = LocalConversationActionCards.current?.gmailAttachments ?: return
     val switches by cards.switches.collectAsStateWithLifecycle()
-    if (switches[GmailAttachmentSwitch] != true) return
+    if (switches[GmailReviewSwitch] != true) return
     val model = cards.model
     val states by model.states.collectAsStateWithLifecycle()
     val state = states[card]

@@ -25,4 +25,18 @@
     <string name="gmail_run_attachment_scope">Apenas para esta execução</string>
     <string name="gmail_run_attachment_unavailable">Não foi possível baixar os arquivos. Confira a conta do Gmail, o remetente, os nomes e o tamanho (25 MB no total).</string>
     <string name="gmail_run_attachment_from">De: %1$s</string>
+    <string name="gmail_trigger_title">Gatilho do Gmail</string>
+    <string name="gmail_trigger_create">Criar gatilho</string>
+    <string name="gmail_trigger_authorize">Conectar e criar</string>
+    <string name="gmail_trigger_created">Gatilho do Gmail criado</string>
+    <string name="gmail_trigger_followup">O gatilho do Gmail foi criado. Confira se está ativo e continue.</string>
+    <string name="gmail_trigger_mailbox">Qual caixa de entrada devo acompanhar?</string>
+    <string name="gmail_trigger_connect">Preciso de acesso ao Gmail para identificar as mensagens correspondentes. Esta conta continuará conectada ao Okou.</string>
+    <string name="gmail_trigger_reconnect">Reconecte esta conta do Gmail para que eu possa identificar as mensagens correspondentes.</string>
+    <string name="gmail_trigger_unconfirmed">Não foi possível confirmar a criação do gatilho. Verifique o status antes de tentar de novo.</string>
+    <string name="gmail_trigger_sign_in_failed">Não foi possível conectar o Gmail. Tente de novo.</string>
+    <string name="gmail_trigger_wrong_mailbox">Escolha a conta do Gmail solicitada para este gatilho.</string>
+    <string name="gmail_trigger_missing_label">Marcador do Gmail não encontrado. Confira o nome do marcador e a conta.</string>
+    <string name="gmail_trigger_review_required">Não foi possível aprovar a solicitação. Confira os dados atualizados.</string>
+    <string name="gmail_trigger_review_again">Revisar de novo</string>
 </resources>

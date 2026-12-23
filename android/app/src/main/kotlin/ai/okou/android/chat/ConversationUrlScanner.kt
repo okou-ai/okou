@@ -17,6 +17,7 @@ internal data class ConversationActionContext(
     val htmlPreviewEnabled: Boolean = false,
     val chatFormsEnabled: Boolean = false,
     val gmailAttachmentsEnabled: Boolean = false,
+    val gmailTriggersEnabled: Boolean = false,
 )
 
 internal sealed interface ConversationActionBlock {
@@ -87,6 +88,13 @@ internal sealed interface ConversationActionBlock {
         val request: GmailAttachmentRequest? = null,
     ) : External {
         override fun toString() = "GmailAttachment"
+    }
+
+    data class GmailTrigger(val request: GmailTriggerRequest) : External {
+        override val originalUrl
+            get() = request.sourceUrl
+
+        override fun toString() = "GmailTrigger"
     }
 
     data class BrowserUserAction(

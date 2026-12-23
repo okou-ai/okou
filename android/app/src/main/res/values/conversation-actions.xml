@@ -25,4 +25,18 @@
     <string name="gmail_run_attachment_scope">This run only</string>
     <string name="gmail_run_attachment_unavailable">Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total).</string>
     <string name="gmail_run_attachment_from">From: %1$s</string>
+    <string name="gmail_trigger_title">Gmail trigger</string>
+    <string name="gmail_trigger_create">Create trigger</string>
+    <string name="gmail_trigger_authorize">Connect and create trigger</string>
+    <string name="gmail_trigger_created">Gmail trigger created</string>
+    <string name="gmail_trigger_followup">The Gmail trigger is set up. Check that it’s enabled and continue.</string>
+    <string name="gmail_trigger_mailbox">Which inbox should I watch?</string>
+    <string name="gmail_trigger_connect">I need access to Gmail to watch for matching messages. This account will stay connected to Okou.</string>
+    <string name="gmail_trigger_reconnect">Please reconnect this Gmail account so I can watch for matching messages.</string>
+    <string name="gmail_trigger_unconfirmed">Couldn’t confirm whether the trigger was created. Check its status before trying again.</string>
+    <string name="gmail_trigger_sign_in_failed">Couldn’t connect Gmail. Try again.</string>
+    <string name="gmail_trigger_wrong_mailbox">Choose the Gmail account requested for this trigger.</string>
+    <string name="gmail_trigger_missing_label">Gmail label not found. Check the label name and account.</string>
+    <string name="gmail_trigger_review_required">Couldn’t approve this request. Review the latest details.</string>
+    <string name="gmail_trigger_review_again">Review again</string>
 </resources>

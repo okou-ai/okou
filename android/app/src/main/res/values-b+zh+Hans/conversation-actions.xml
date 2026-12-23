@@ -25,4 +25,18 @@
     <string name="gmail_run_attachment_scope">仅本次运行可用</string>
     <string name="gmail_run_attachment_unavailable">无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。</string>
     <string name="gmail_run_attachment_from">发件人：%1$s</string>
+    <string name="gmail_trigger_title">Gmail 触发器</string>
+    <string name="gmail_trigger_create">创建触发器</string>
+    <string name="gmail_trigger_authorize">授权并创建</string>
+    <string name="gmail_trigger_created">已创建 Gmail 触发器</string>
+    <string name="gmail_trigger_followup">Gmail 触发器已创建，请检查是否已启用并继续。</string>
+    <string name="gmail_trigger_mailbox">你想让我留意哪个邮箱？</string>
+    <string name="gmail_trigger_connect">我还看不到这个邮箱里的邮件。授权后，我就能帮你留意符合条件的邮件了。邮箱会与 Okou 保持连接。</string>
+    <string name="gmail_trigger_reconnect">请重新授权这个 Gmail 邮箱，我才能继续留意符合条件的邮件。</string>
+    <string name="gmail_trigger_unconfirmed">暂时无法确认触发器是否已创建。请先检查状态再重试。</string>
+    <string name="gmail_trigger_sign_in_failed">无法连接 Gmail，请重试。</string>
+    <string name="gmail_trigger_wrong_mailbox">请选择此触发器要求的 Gmail 账号。</string>
+    <string name="gmail_trigger_missing_label">未找到 Gmail 标签。请检查标签名称和账号。</string>
+    <string name="gmail_trigger_review_required">无法批准此请求。请重新核对最新信息。</string>
+    <string name="gmail_trigger_review_again">重新核对</string>
 </resources>

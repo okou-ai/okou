@@ -17,7 +17,7 @@ characters.
   `message-circle` icon (`4dp` gap), wrapping naturally, jumping to the target chat or
   message and restoring draft/anchor/focus on return (case-insensitive chat
   IDs; explain unavailable targets in the source). Keep remote-device approval
-  and Gmail attachment picker links out of plain chat-jump routing.
+  and Gmail attachment picker and trigger links out of plain chat-jump routing.
 - **External & provisional links:** External URLs and valid platform links
   without a native card use
   [External links](../shared/layout-and-navigation.md#external-links). During a
@@ -503,12 +503,42 @@ table links inline):
   text-only receipts) while preserving any visible text that does not match its
   adjacent receipt.
 
+## Gmail workflow triggers
+
+- When Gmail review is enabled in a writable chat, show an inline
+  [action card](#conversation-action-cards) for a single trigger link on its
+  own line in a top-level paragraph of a completed assistant reply. Exclude
+  quoted examples, code, lists, tables, links to other chats, repeated
+  requests and replies that also request one-run attachment access.
+- Show the saved workflow and the conditions for incoming mail or the label
+  being applied. Show the required email address when specified. Select a
+  sole eligible mailbox automatically. For several choices, use wrapping
+  radio rows with no initial selection.
+- Only **Create trigger** or **Connect and create trigger** can authorize
+  creation. Use the existing Gmail sign-in flow for a new or expired
+  connection. Opening the card, selecting an address, **Cancel** and leaving
+  sign-in unfinished create nothing. If a receipt arrives from another
+  device during sign-in, release the authorization slot and ignore a late
+  return from that attempt.
+- Cancelling Google sign-in returns to the selected account. If sign-in
+  fails or times out, show the error and keep that selection for retry.
+  Show a specific message when the account does not match or a label is
+  missing. After a rejection or conflict, **Review again** reloads the
+  saved request and eligible accounts without submitting it.
+- After creation, continue the original chat once. Show **Gmail trigger
+  created** in place of approval when the chat records the result, including
+  after reopening. If only creation succeeded, **Continue** sends just the
+  follow-up. If a creation response is lost or its receipt does not
+  match, offer **Check status** before any new approval. **Try again**
+  retries a failed read. Neither action creates a trigger.
+
 ## One-run Gmail attachments
 
 - When Gmail attachment review is enabled, show an inline card for a single
   standalone `#gmail-attachment?...` request in a completed assistant event
   in the current writable chat. Show sender, exact filenames and the next-run
-  access limit of 24 hours. Do not promote examples inside code or tables.
+  access limit of 24 hours. Keep examples in quotes, lists, code and tables
+  out of the approval flow.
 - Check the event with Okou before enabling consent. Only an explicit allow
   can start the normal Gmail connector for the indicated account. Use its
   existing provider UI without an intermediate sheet. Closing the card,
@@ -598,6 +628,10 @@ and a primary filled `Choose file` button:
   saved-decision callback recovery), Options preview/switcher/prefill/receipt
   reconciliation, Gmail attachment picker, Codex idempotent reset, Workspace
   plan / presentation paywall cards, and Link Wallet consent continuation.
+- Verify Gmail trigger choices, cancellation, callback recovery and the
+  read-only receipt on return. Open a notification for the same chat while
+  the initial review is loading. The card should finish loading without
+  starting sign-in or creating a trigger.
 - Approve a one-run Gmail attachment on Web while its review stays visible
   on Android. Verify that `Allow once and continue` disappears without a tap,
   other requests remain usable and returning to the chat shows one input.

@@ -41,7 +41,7 @@ internal sealed interface ConversationCardOverlay {
     data object MailAuthorization : ConversationCardOverlay
 
     // The inline card reserves the shared connector without presenting a review sheet.
-    data object GmailAttachmentAuthorization : ConversationCardOverlay
+    data object GmailAuthorization : ConversationCardOverlay
 
     sealed class Review : ConversationCardOverlay
 
@@ -104,8 +104,7 @@ internal class ConversationCardOverlaySlot : ConnectorCardOverlays {
                     ConversationCardOverlay.ConnectorAuthorization
                 ConversationAuthorizationOwner.MailDraft ->
                     ConversationCardOverlay.MailAuthorization
-                ConversationAuthorizationOwner.GmailAttachment ->
-                    ConversationCardOverlay.GmailAttachmentAuthorization
+                ConversationAuthorizationOwner.Gmail -> ConversationCardOverlay.GmailAuthorization
             }
 
     override fun showAuthorization(owner: ConversationAuthorizationOwner) = show(owner.overlay)
@@ -180,6 +179,7 @@ internal data class ConversationActionCardStores(
     val codexResets: CodexResetModel? = null,
     val conversationHandoffs: ConversationHandoffModel? = null,
     val gmailAttachments: ConversationGmailAttachments? = null,
+    val gmailTriggers: GmailTriggerModel? = null,
     val mailDrafts: MailDraftModel? = null,
     val mailReconnectAuthorization: ConnectorModel? = null,
     val browserSessions: BrowserSessionModel? = null,
@@ -222,6 +222,9 @@ private constructor(
 
     internal val gmailAttachments
         get() = stores.gmailAttachments
+
+    internal val gmailTriggers
+        get() = stores.gmailTriggers
 
     val mailDrafts: MailDraftModel?
         get() = stores.mailDrafts
@@ -452,6 +455,7 @@ private constructor(
 
     internal fun dismissOverlays() {
         gmailAttachments?.model?.clear()
+        gmailTriggers?.onNavigation()
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
         when (val review = overlays.state.value.activeMailReview?.review) {
@@ -481,6 +485,7 @@ private constructor(
         browserUserActions?.clear()
         elicitationActions?.clear()
         gmailAttachments?.model?.clear()
+        gmailTriggers?.clear()
         optionsActions?.clear()
     }
 
@@ -570,6 +575,21 @@ private constructor(
                                 featureSwitches.snapshot,
                                 overlayAuthorization,
                                 scope,
+                                refreshAfterSend,
+                                { error ->
+                                    if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+                                },
+                            )
+                        },
+                    gmailTriggers =
+                        owner.gmailTriggers?.let { service ->
+                            GmailTriggerModel(
+                                service,
+                                owner,
+                                history,
+                                scope,
+                                featureSwitches.snapshot,
+                                { overlayAuthorization.authorizeGmailWithTimeout(it) },
                                 refreshAfterSend,
                                 { error ->
                                     if (error.isWorkspaceSessionFailure()) onSessionFailure(error)

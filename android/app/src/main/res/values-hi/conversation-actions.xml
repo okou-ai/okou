@@ -25,4 +25,18 @@
     <string name="gmail_run_attachment_scope">सिर्फ़ इस रन के लिए</string>
     <string name="gmail_run_attachment_unavailable">फ़ाइलें नहीं मिल सकीं। Gmail खाता, भेजने वाला, फ़ाइलों के नाम और आकार (कुल 25 MB तक) जाँचें।</string>
     <string name="gmail_run_attachment_from">प्रेषक: %1$s</string>
+    <string name="gmail_trigger_title">Gmail ट्रिगर</string>
+    <string name="gmail_trigger_create">ट्रिगर बनाएँ</string>
+    <string name="gmail_trigger_authorize">कनेक्ट करके बनाएँ</string>
+    <string name="gmail_trigger_created">Gmail ट्रिगर बन गया</string>
+    <string name="gmail_trigger_followup">Gmail ट्रिगर बन गया है। जाँचें कि यह चालू है और आगे बढ़ें।</string>
+    <string name="gmail_trigger_mailbox">मैं किस इनबॉक्स पर नज़र रखूँ?</string>
+    <string name="gmail_trigger_connect">मिलते-जुलते संदेशों पर नज़र रखने के लिए मुझे Gmail की अनुमति चाहिए। यह खाता Okou से जुड़ा रहेगा।</string>
+    <string name="gmail_trigger_reconnect">मिलते-जुलते संदेशों पर नज़र रखने के लिए कृपया यह Gmail खाता दोबारा कनेक्ट करें।</string>
+    <string name="gmail_trigger_unconfirmed">ट्रिगर बनने की पुष्टि नहीं हो सकी। फिर से कोशिश करने से पहले स्थिति जाँचें।</string>
+    <string name="gmail_trigger_sign_in_failed">Gmail से कनेक्ट नहीं हो सका। फिर से कोशिश करें।</string>
+    <string name="gmail_trigger_wrong_mailbox">इस ट्रिगर के लिए अनुरोध किया गया Gmail खाता चुनें।</string>
+    <string name="gmail_trigger_missing_label">Gmail लेबल नहीं मिला। लेबल का नाम और खाता जाँचें।</string>
+    <string name="gmail_trigger_review_required">अनुरोध को मंज़ूरी नहीं दी जा सकी। नई जानकारी जाँचें।</string>
+    <string name="gmail_trigger_review_again">फिर से जाँचें</string>
 </resources>

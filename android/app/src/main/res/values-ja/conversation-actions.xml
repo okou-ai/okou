@@ -25,4 +25,18 @@
     <string name="gmail_run_attachment_scope">今回の実行のみ</string>
     <string name="gmail_run_attachment_unavailable">取得できませんでした。Gmail アカウント、送信者、ファイル名、サイズ（合計 25 MB 以内）をご確認ください。</string>
     <string name="gmail_run_attachment_from">差出人: %1$s</string>
+    <string name="gmail_trigger_title">Gmail トリガー</string>
+    <string name="gmail_trigger_create">トリガーを作成</string>
+    <string name="gmail_trigger_authorize">接続して作成</string>
+    <string name="gmail_trigger_created">Gmail トリガーを作成しました</string>
+    <string name="gmail_trigger_followup">Gmail トリガーが有効になっていることを確認して続けてください。</string>
+    <string name="gmail_trigger_mailbox">どの受信トレイを確認しますか？</string>
+    <string name="gmail_trigger_connect">条件に合うメールを確認するには Gmail へのアクセス許可が必要です。このアカウントは Okou に接続されたままになります。</string>
+    <string name="gmail_trigger_reconnect">条件に合うメールを確認できるよう、この Gmail アカウントを再接続してください。</string>
+    <string name="gmail_trigger_unconfirmed">トリガーが作成されたか確認できませんでした。再試行する前にステータスを確認してください。</string>
+    <string name="gmail_trigger_sign_in_failed">Gmail に接続できませんでした。もう一度お試しください。</string>
+    <string name="gmail_trigger_wrong_mailbox">このトリガーで指定された Gmail アカウントを選択してください。</string>
+    <string name="gmail_trigger_missing_label">Gmail のラベルが見つかりません。ラベル名とアカウントを確認してください。</string>
+    <string name="gmail_trigger_review_required">リクエストを承認できませんでした。最新の内容を確認してください。</string>
+    <string name="gmail_trigger_review_again">もう一度確認</string>
 </resources>

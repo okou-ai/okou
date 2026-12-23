@@ -48,7 +48,7 @@ data class MarkdownArtifactMatch(
 
 class MarkdownParseHooks(
     val parseArtifact: ((String) -> MarkdownArtifactMatch?)? = null,
-    val classifyAction: ((destination: String, inTable: Boolean) -> Any?)? = null,
+    val classifyAction: ((destination: String, inTable: Boolean, link: Node) -> Any?)? = null,
     val standaloneParagraphAction: ((destination: String) -> Any?)? = null,
     val resolveInlineImage: ((String) -> String?)? = null,
     val linkLabelsOnly: Boolean = false,
@@ -1027,8 +1027,8 @@ private fun renderMarkdownNode(
             private val showColors: Boolean
                 get() = copyTracker == null && linkDepth == 0 && imageFallbackDepth == 0
 
-            private fun actionFor(destination: String): Any? =
-                parseHooks?.classifyAction?.invoke(destination, inTable)
+            private fun actionFor(destination: String, link: Node): Any? =
+                parseHooks?.classifyAction?.invoke(destination, inTable, link)
 
             // Record the Markdown occurrence before localized text or card layout can change
             // its display offset. An image can split a single link into multiple text controls.
@@ -1057,7 +1057,7 @@ private fun renderMarkdownNode(
                     return
                 }
                 val start = length
-                val action = actionFor(destination)
+                val action = actionFor(destination, node)
                 if (action != null) {
                     append(node.raw)
                     actions?.add(MarkdownInsert.Action(start, length, action))
@@ -1301,7 +1301,7 @@ private fun renderMarkdownNode(
                             is BareConversationLink -> firstChild.raw == node.destination
                             else -> false
                         }
-                val action = actionFor(node.destination)
+                val action = actionFor(node.destination, node)
                 val artifact =
                     if (action == null && seenArtifacts != null) {
                         parseHooks?.parseArtifact?.invoke(node.destination)?.takeIf {

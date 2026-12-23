@@ -19,6 +19,7 @@ dependencies {
     implementation(project(":core:api-workflows"))
     implementation(libs.activity.compose)
     implementation(libs.coroutines.android)
+    implementation(libs.uuid.creator)
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(testFixtures(project(":core:network")))
     testImplementation(testFixtures(project(":core:ui")))

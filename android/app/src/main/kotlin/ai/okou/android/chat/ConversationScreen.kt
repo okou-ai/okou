@@ -292,16 +292,25 @@ internal fun ConversationRoute(
                     it.runId == summarizeRun
                 }
             val conversationRow by rememberConversationRow(listState, threadId)
+            val gmailActionsEnabled = thread != null && !missing && shareVisit == null
             val gmailAttachmentsEnabled =
-                thread != null &&
-                    !missing &&
-                    shareVisit == null &&
+                gmailActionsEnabled &&
                     actionCards
                         ?.gmailAttachments
                         ?.switches
                         ?.collectAsStateWithLifecycle()
                         ?.value
-                        ?.get(GmailAttachmentSwitch) == true
+                        ?.get(GmailReviewSwitch) == true
+            val gmailTriggersEnabled =
+                gmailActionsEnabled &&
+                    remoteAccessVerified &&
+                    onFollowup != null &&
+                    actionCards
+                        ?.gmailTriggers
+                        ?.switches
+                        ?.collectAsStateWithLifecycle()
+                        ?.value
+                        ?.get(GmailReviewSwitch) == true
             val rowActionContext =
                 remember(
                     threadId,
@@ -310,6 +319,7 @@ internal fun ConversationRoute(
                     htmlPreviewEnabled,
                     chatFormsEnabled,
                     gmailAttachmentsEnabled,
+                    gmailTriggersEnabled,
                 ) {
                     ConversationActionContext(
                         threadId = threadId,
@@ -318,6 +328,7 @@ internal fun ConversationRoute(
                         htmlPreviewEnabled = htmlPreviewEnabled,
                         chatFormsEnabled = chatFormsEnabled,
                         gmailAttachmentsEnabled = gmailAttachmentsEnabled,
+                        gmailTriggersEnabled = gmailTriggersEnabled,
                     )
                 }
             val completion = presentation?.completion?.takeIf { activity == null }

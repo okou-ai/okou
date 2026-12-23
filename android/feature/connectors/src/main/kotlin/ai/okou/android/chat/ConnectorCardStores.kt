@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.emptyFlow
 class ConnectorCardStores(
     service: ConnectorService,
     continuation: ConversationActionContinuation,
-    overlayAuthorization: ConversationConnectorAuthorization,
+    val overlayAuthorization: ConversationConnectorAuthorization,
     onAccepted: (String) -> Unit,
     onSessionFailure: (ApiFailure) -> Unit,
     scope: CoroutineScope,

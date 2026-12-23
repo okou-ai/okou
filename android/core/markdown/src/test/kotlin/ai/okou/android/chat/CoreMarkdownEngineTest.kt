@@ -132,7 +132,7 @@ class CoreMarkdownEngineTest {
                         )
                     } else null
                 },
-                classifyAction = { url, inTable ->
+                classifyAction = { url, inTable, _ ->
                     if (!inTable && url == "https://app.okou.ai/options/1") "options-1" else null
                 },
                 standaloneParagraphAction = { url ->
@@ -202,7 +202,7 @@ class CoreMarkdownEngineTest {
     fun markdownFindPassagesSplitsAroundInlineImagesAndHidesNonRetainedActions() {
         val hooks =
             MarkdownParseHooks(
-                classifyAction = { url, _ ->
+                classifyAction = { url, _, _ ->
                     if (url == "https://app.okou.ai/options/2") "action-2" else null
                 },
                 resolveInlineImage = { it },

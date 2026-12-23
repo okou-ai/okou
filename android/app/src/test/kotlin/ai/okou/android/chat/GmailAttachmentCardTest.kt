@@ -33,8 +33,7 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
     fun webApprovalReplacesOnlyTheMatchingReviewWithoutLeavingTheForeground() =
         withMockApiTransport { server, transport ->
             val history = MutableStateFlow(ConversationUiState())
-            val switches =
-                MutableStateFlow(FeatureSwitchSnapshot(full = setOf(GmailAttachmentSwitch)))
+            val switches = MutableStateFlow(FeatureSwitchSnapshot(full = setOf(GmailReviewSwitch)))
             val visible = mutableStateOf(true)
             val approve = "Allow once and continue"
             val submitted = "Files submitted for one run."
