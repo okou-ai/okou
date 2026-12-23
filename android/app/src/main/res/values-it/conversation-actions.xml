@@ -15,4 +15,5 @@
     <string name="options_action_write_failed">Impossibile inviare la selezione. Riprova.</string>
     <string name="gmail_attachment_title">Aggiungi allegato Gmail</string>
     <string name="gmail_attachment_hint">Scegli un file salvato e controllalo in chat prima di inviarlo.</string>
+    <string name="gmail_run_attachment_from">Da: %1$s</string>
 </resources>

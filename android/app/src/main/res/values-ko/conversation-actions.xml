@@ -15,4 +15,5 @@
     <string name="options_action_write_failed">선택을 제출할 수 없습니다. 다시 시도해 주세요.</string>
     <string name="gmail_attachment_title">Gmail 첨부파일 추가</string>
     <string name="gmail_attachment_hint">저장된 파일을 선택하고 채팅에서 확인한 후 보내세요.</string>
+    <string name="gmail_run_attachment_from">보낸 사람: %1$s</string>
 </resources>

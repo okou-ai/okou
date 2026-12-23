@@ -288,6 +288,11 @@ extension ChatDetailView {
       threadID: conversation.thread.id,
       isStreaming: transcript.streamed.contains { $0.eventID == message.id },
       htmlPreviewEnabled: models?.snapshot.switches?.isEnabled("markdownHtmlPreview") == true,
+      attachmentEventID: models?.snapshot.switches?.isEnabled("_googleOAuthRemediation") == true
+        && message.text.contains("#gmail-attachment?")
+        && (history.persistedEventIDs.contains(message.id)
+          || history.messages.contains { $0.id == message.id })
+        ? message.id : nil,
       separatesQuestions: transcript.chatFormsEnabled && message.text.contains("/elicitation/"))
   }
 

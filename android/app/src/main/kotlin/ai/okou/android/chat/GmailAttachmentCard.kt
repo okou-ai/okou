@@ -3,6 +3,9 @@ package ai.okou.android.chat
 import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.mail.R as MailR
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
@@ -52,5 +55,24 @@ internal fun GmailAttachmentCard(modifier: Modifier = Modifier) {
                 enabled = onPickAttachment != null,
             )
         }
+    }
+}
+
+@Composable
+internal fun GmailRunAttachmentCard(card: GmailAttachmentRequest, modifier: Modifier) {
+    ConversationActionCard(
+        title = MailR.string.mail_review_gmail,
+        modifier = modifier,
+        testTag = "gmail-run-attachment",
+    ) {
+        Text(
+            stringResource(R.string.gmail_run_attachment_from, card.sender),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        for (name in card.filenames) Text(name, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            stringResource(MailR.string.mail_review_gmail_attachments),
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }

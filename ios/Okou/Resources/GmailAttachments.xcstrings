@@ -1,0 +1,46 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "From: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Von: %@" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "From: %@" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "De: %@" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "De : %@" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "प्रेषक: %@" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Dari: %@" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Da: %@" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "差出人: %@" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "보낸 사람: %@" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "De: %@" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "发件人：%@" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "寄件人：%@" }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

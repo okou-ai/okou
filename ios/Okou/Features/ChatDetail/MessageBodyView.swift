@@ -8,15 +8,17 @@ struct MessageActionContext: Hashable, Sendable {
   let threadID: String
   let isStreaming: Bool
   let htmlPreviewEnabled: Bool
+  let attachmentEventID: String?
   let separatesQuestions: Bool
 
   init(
     threadID: String, isStreaming: Bool = false, htmlPreviewEnabled: Bool = false,
-    separatesQuestions: Bool = false
+    attachmentEventID: String? = nil, separatesQuestions: Bool = false
   ) {
     self.threadID = threadID
     self.isStreaming = isStreaming
     self.htmlPreviewEnabled = htmlPreviewEnabled
+    self.attachmentEventID = attachmentEventID
     self.separatesQuestions = separatesQuestions
   }
 }
@@ -202,6 +204,18 @@ private struct MessageRenderUnitView: View {
       .padding(.horizontal, OkouSpace.lg)
       .padding(.vertical, OkouSpace.md)
       .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
+      .modifier(ChatCardSurface())
+    case .gmailAttachment(let request):
+      ChatCardHeader(title: String(localized: "Gmail"), icon: "paperclip") {
+        Text("From: \(request.sender)", tableName: "GmailAttachments")
+        ForEach(request.filenames, id: \.self) { name in
+          Text(verbatim: name).foregroundStyle(OkouColor.foreground)
+        }
+        Text("Open Gmail to check or download attachments.", tableName: "MailBatch")
+      }
+      .padding(.horizontal, OkouSpace.lg)
+      .padding(.vertical, OkouSpace.md)
+      .frame(maxWidth: .infinity, alignment: .leading)
       .modifier(ChatCardSurface())
     case .mailDraft(let id):
       if let approvals = message.approvals {

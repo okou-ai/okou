@@ -216,6 +216,7 @@ internal data class ConversationActionCardStores(
     val browserAuthorizations: BrowserAuthorizationModel? = null,
     val codexResets: CodexResetModel? = null,
     val conversationHandoffs: ConversationHandoffModel? = null,
+    val gmailAttachments: ConversationGmailAttachments? = null,
     val mailDrafts: MailDraftModel? = null,
     val mailReconnectAuthorization: ConnectorModel? = null,
     val browserSessions: BrowserSessionModel? = null,
@@ -255,6 +256,9 @@ private constructor(
 
     val conversationHandoffs: ConversationHandoffModel?
         get() = stores.conversationHandoffs
+
+    internal val gmailAttachments
+        get() = stores.gmailAttachments
 
     val mailDrafts: MailDraftModel?
         get() = stores.mailDrafts
@@ -607,6 +611,7 @@ private constructor(
                                 history = history,
                             )
                         },
+                    gmailAttachments = ConversationGmailAttachments(featureSwitches.snapshot),
                     mailDrafts =
                         owner.mailDrafts?.let { service ->
                             MailDraftModel(

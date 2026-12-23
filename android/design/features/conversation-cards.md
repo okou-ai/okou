@@ -434,6 +434,14 @@ table links inline):
   text-only receipts) while preserving any visible text that does not match its
   adjacent receipt.
 
+## Gmail attachment details
+
+- When Gmail attachment review is enabled, show the sender and filenames
+  from a single, standalone attachment request in a completed assistant
+  reply in the current chat. Exclude code, tables and shared transcripts.
+- The card is read-only. Direct the user to Gmail for personal download.
+  Do not start a connector, retrieve files or create a chat input.
+
 ## Gmail attachment picker
 
 Promote trusted current-chat Gmail attachment picker links (bare or Markdown,
