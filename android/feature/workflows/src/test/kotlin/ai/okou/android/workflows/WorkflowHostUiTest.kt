@@ -1,7 +1,10 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.OkouTheme
 import ai.okou.android.PaneFeedback
+import ai.okou.android.PaneFeedbackError
+import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3
@@ -17,7 +20,6 @@ import ai.okou.android.state.WorkflowTab
 import android.app.TimePickerDialog
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.InputMode
@@ -40,7 +42,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -156,7 +157,7 @@ class WorkflowHostUiTest {
     }
 
     @Test
-    fun workflowDetailHostRetiresConnectionNoticeOnScopeExitAndResetsSnackbarOnAnnouncementsChange() {
+    fun workflowDetailRetiresConnectionNoticesWithoutResettingAnIndependentFailure() {
         val detail =
             testWorkflowDetail(
                 description = "Check releases",
@@ -171,7 +172,7 @@ class WorkflowHostUiTest {
             )
         val tab = mutableStateOf(WorkflowTab.Automations)
         val announcements = mutableStateOf(PaneReadAnnouncements())
-        val observedSnackbars = mutableListOf<SnackbarHostState>()
+        val switchFailure = mutableStateOf<FeedbackReceipt<String>?>(null)
         val positions = List(WorkflowTab.entries.size) { LazyListState() }
         compose.setContent {
             OkouTheme {
@@ -189,10 +190,15 @@ class WorkflowHostUiTest {
                     useError = null,
                     detailReadAnnouncements = announcements.value,
                     detailPaneFeedback = { errors, snackbar ->
-                        if (observedSnackbars.lastOrNull() !== snackbar) {
-                            observedSnackbars.add(snackbar)
-                        }
-                        PaneFeedback(errors)
+                        val failure =
+                            switchFailure.value?.let { receipt ->
+                                PaneFeedbackError(receipt.order) {
+                                    PaneFeedbackFailure(snackbar, receipt, receipt.value) {
+                                        switchFailure.value = null
+                                    }
+                                }
+                            }
+                        PaneFeedback(errors + failure, snackbar)
                     },
                     onBack = {},
                     onUse = { _, _ -> },
@@ -218,12 +224,23 @@ class WorkflowHostUiTest {
         compose.runOnIdle { tab.value = WorkflowTab.Automations }
         connectionError.assertDoesNotExist()
 
-        // Replacing detailReadAnnouncements for the same workflowId resets detailSnackbar and
-        // replays.
-        val firstSnackbar = observedSnackbars.last()
+        // A new read owner attaches to the same workflow during a separate switch error.
+        val message = "Couldn’t switch workspaces."
+        compose.runOnIdle {
+            tab.value = WorkflowTab.Instructions
+            switchFailure.value = FeedbackReceipt(message)
+        }
+        val switchError = compose.onNodeWithText(message).assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(2_000)
         compose.runOnIdle { announcements.value = PaneReadAnnouncements() }
+        compose.mainClock.advanceTimeBy(1_000)
+        switchError.assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(2_500)
+        switchError.assertDoesNotExist()
+
+        // The new owner can still report its connection failure on the applicable tab.
+        compose.runOnIdle { tab.value = WorkflowTab.Automations }
         connectionError.assertIsDisplayed()
-        assertNotSame(firstSnackbar, observedSnackbars.last())
     }
 
     private fun withModel(test: (WorkflowModel) -> Unit) {
