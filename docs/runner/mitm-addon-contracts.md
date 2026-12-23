@@ -772,6 +772,8 @@ budget, released with its state by the end or connection-error hook.
 HTTP network logs contain request metadata and byte counts. The addon never
 adds request or response headers, body content, encodings or truncation markers
 to these rows. The Runner enforces the same exclusions during upload.
+On connection errors, the response size counts only bytes observed by the
+pass-through stream. A declared Content-Length can include bytes that never arrived.
 Billing and usage parsers can still inspect content within their own limits.
 
 HTTP protocol errors can quote headers or body chunks. Network and proxy logs

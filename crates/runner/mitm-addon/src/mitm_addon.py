@@ -2352,7 +2352,7 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
             status_code=original_status or 0,
             latency_ms=latency_ms,
             request_size=request_size,
-            response_size=0,
+            response_size=response_streaming.streamed_response_size(flow) or 0,
             error=error_msg,
         )
 

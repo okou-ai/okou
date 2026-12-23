@@ -198,6 +198,7 @@ class TestErrorHandler:
 
         [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
         assert entry["status"] == 0
+        assert entry["response_size"] == 0
         assert entry["error"] == "connection reset by peer"
         assert entry["firewall_error"] == "connector_not_configured_for_run"
         assert entry["connector_diagnostic_slug"] == "fal"
@@ -244,7 +245,7 @@ class TestErrorHandler:
         assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
         assert flow.request.stream is False
 
-    def test_error_omits_partial_streamed_response_and_releases_state(
+    def test_error_counts_only_forwarded_response_bytes_and_releases_state(
         self, tmp_path, real_flow, mitm_ctx
     ):
         flow = real_flow(
@@ -267,13 +268,15 @@ class TestErrorHandler:
             headers=header_map(
                 {
                     "content-type": "text/plain",
+                    "content-length": "1024",
                     "set-cookie": "session=secret",
                 }
             ),
         )
 
         mitm_addon.responseheaders(flow)
-        assert response_stream(flow)(b"partial response") == b"partial response"
+        for chunk in (b"partial ", b"response"):
+            assert response_stream(flow)(chunk) == chunk
         flow.error = Error("connection reset by peer")
 
         with mitm_ctx():
@@ -281,6 +284,7 @@ class TestErrorHandler:
 
         [entry] = read_jsonl_entries_after_flush(log_path)
         assert entry["status"] == 0
+        assert entry["response_size"] == len(b"partial response")
         assert entry["error"] == "connection reset by peer"
         assert "session=secret" not in json.dumps(entry)
         assert "partial response" not in json.dumps(entry)
