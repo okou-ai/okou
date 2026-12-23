@@ -435,6 +435,28 @@ jobs:
       EXTENSION_VERSION: ${{ needs.release-please.outputs.desktop_browser_extension_version }}
       EXTENSION_TAG: ${{ needs.release-please.outputs.desktop_browser_extension_tag }}
     steps:
+      - name: Notify Slack - Starting
+        id: slack-start
+        if: ${{ vars.SLACK_RELEASE_CHANNEL_ID != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          method: chat.postMessage
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          retries: "0"
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            text: "*Okou Chrome Extension* publishing ZIPs to GitHub..."
+            blocks:
+              - type: section
+                text:
+                  type: mrkdwn
+                  text: |-
+                    *Okou Chrome Extension* publishing ZIPs to GitHub...
+                    📦 Version: `${{ env.EXTENSION_VERSION }}`
+                    🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ env.EXTENSION_TAG }}|View Release>
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release-please.outputs.release_target }}
@@ -460,6 +482,41 @@ jobs:
             fi
             gh release download "$EXTENSION_TAG" --pattern "$asset" --output - | cmp "$archive" -
           done
+
+      - name: Calculate duration
+        id: duration
+        if: ${{ always() && steps.slack-start.outputs.ts }}
+        env:
+          START: ${{ steps.slack-start.outputs.time }}
+        run: echo "text=$(( $(date +%s) - START ))s" >> "$GITHUB_OUTPUT"
+
+      - name: Notify Slack - Result
+        if: ${{ always() && steps.slack-start.outputs.ts }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        env:
+          RESULT: >-
+            ${{ job.status == 'success' && '✅ Published Desktop and Web Store ZIPs to GitHub'
+              || job.status == 'cancelled' && '⏹️ ZIP publication cancelled'
+              || '❌ ZIP publication failed' }}
+        with:
+          method: chat.update
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          retries: "0"
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            ts: "${{ steps.slack-start.outputs.ts }}"
+            text: "*Okou Chrome Extension* ${{ env.RESULT }}"
+            blocks:
+              - type: section
+                text:
+                  type: mrkdwn
+                  text: |-
+                    *Okou Chrome Extension* ${{ env.RESULT }}
+                    📦 Version: `${{ env.EXTENSION_VERSION }}`
+                    ⏱️ `${{ steps.duration.outputs.text }}`
+                    🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ env.EXTENSION_TAG }}|View Release> · <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>
 
   publish-browser-extension:
     needs: release-please
