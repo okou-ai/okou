@@ -660,7 +660,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       diagnostics.finish(outcome: .stopped)
     }
     await fulfillment(of: [refreshing], timeout: 1)
-    let events = try collector.events()
+    let events = try await collector.events(expectedCount: 2)
     XCTAssertEqual(events.compactMap { $0["level"].string }, ["info", "info"])
   }
 
@@ -712,7 +712,8 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(
       operation.authentication.map(\.phase),
       refreshesToken ? [.tokenLookup, .tokenRefresh] : [.tokenLookup])
-    let failed = try XCTUnwrap(collector.events().first)
+    let events = try await collector.events(expectedCount: 1)
+    let failed = try XCTUnwrap(events.first)
     let context = failed["contexts"]["hostRequest"]["firstFailure"]["operation"]
     XCTAssertEqual(context["budgetScope"].string, "operation")
     XCTAssertEqual(context["phaseTimings"].array?.first?["phase"].string, "token_lookup")
