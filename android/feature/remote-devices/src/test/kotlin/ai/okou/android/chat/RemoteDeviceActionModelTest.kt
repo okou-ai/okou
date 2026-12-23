@@ -264,20 +264,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         assertNoWrites(fixture)
     }
 
-    @Test
-    fun openBatchLosesNetworkThenControlAtTheResourceDeadline() = runFixture { fixture ->
-        val start = fixture.clock.now()
-        fixture.servicePolicies =
-            listOf(
-                servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ALLOW),
-                servicePolicy(
-                    RemoteWireService.FORWARD,
-                    RemoteWireAction.ALLOW,
-                    (start + 1.seconds).toString(),
-                ),
-            )
-        fixture.resourcePolicy =
-            resourcePolicy(RemoteWireAction.ALLOW, (start + 2.seconds).toString())
+    private fun controlAndNetworkBatch(): RemoteDeviceRequest {
         val control =
             RemoteBatchItem(
                 request.deviceId,
@@ -292,21 +279,67 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
                 request.reason,
                 listOf(RemoteDeviceService.FORWARD),
             )
-        val batch =
-            serviceRequest(control.service)
-                .copy(batch = RemoteBatch("[]", listOf(control, network)))
+        return serviceRequest(control.service)
+            .copy(batch = RemoteBatch("[]", listOf(control, network)))
+    }
+
+    @Test
+    fun openBatchLosesNetworkThenControlAtTheResourceDeadline() = runFixture { fixture ->
+        val start = fixture.clock.now()
+        fixture.servicePolicies =
+            listOf(
+                servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ALLOW),
+                servicePolicy(
+                    RemoteWireService.FORWARD,
+                    RemoteWireAction.ALLOW,
+                    (start + 1.seconds).toString(),
+                ),
+            )
+        fixture.resourcePolicy =
+            resourcePolicy(RemoteWireAction.ALLOW, (start + 2.seconds).toString())
+        val batch = controlAndNetworkBatch()
         fixture.activate(batch)
         val observed = observeCard(fixture, batch)
         assertTrue(observed.single().canContinue)
 
         fixture.advance(1_000)
         assertEquals(BatchCardAction.Review, observed.last().batchCardAction)
-        assertEquals(setOf(control), observed.last().granted)
+        assertEquals(RemoteDeviceService.CONTROL, observed.last().granted.single().service)
         fixture.advance(1_000)
         assertTrue(observed.last().granted.isEmpty())
         assertTrue(observed.last().canAllow)
         assertEquals(1, fixture.directoryReads)
         assertNoWrites(fixture)
+    }
+
+    @Test
+    fun revocationStopsBatchExpiryWhileApprovalIsPending() = runFixture { fixture ->
+        val approval = CompletableDeferred<Unit>()
+        fixture.beforeServiceGrant = { approval.await() }
+        val expiry = fixture.clock.now() + 1.seconds
+        fixture.servicePolicies =
+            listOf(
+                servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK),
+                servicePolicy(RemoteWireService.FORWARD, RemoteWireAction.ALLOW, expiry.toString()),
+            )
+        fixture.resourcePolicy = resourcePolicy(RemoteWireAction.ASK)
+        val batch = controlAndNetworkBatch()
+        fixture.activate(batch)
+        val observed = observeCard(fixture, batch)
+        fixture.allow(batch)
+        fixture.recordHistory(actionId = batch.actionId, delivery = FollowupDelivery.Revoked)
+        assertEquals(Status.Approving, observed.last().status)
+        assertEquals(RemoteDeviceService.NETWORK, observed.last().granted.single().service)
+
+        val count = observed.size
+        fixture.advance(1_000)
+        assertEquals(count, observed.size)
+        assertEquals(1, fixture.directoryReads)
+        runStep { approval.complete(Unit) }
+        assertEquals(FollowupState.Revoked, observed.last().followup)
+        assertEquals(1, fixture.serviceGrants.size)
+        assertEquals(2, fixture.directoryReads)
+        assertTrue(fixture.sends.isEmpty())
     }
 
     @Test

@@ -207,13 +207,7 @@ class RemoteDeviceActionModel(
                     val now = maxOf(snapshot.evaluatedAt, clock.now())
                     val (card, expiry) = project(request, snapshot, recorded, now)
                     emit(card)
-                    if (
-                        expiry == null ||
-                            card.followup.isReceipt ||
-                            card.status == Status.Cancelled ||
-                            card.status == Status.Unavailable
-                    )
-                        break
+                    if (expiry == null) break
                     delay(expiry - clock.now())
                 }
             }
@@ -723,6 +717,14 @@ class RemoteDeviceActionModel(
                 approval == ApprovalState.Failed -> Status.ApprovalFailed
                 else -> Status.Ready
             }
+        // A receipt can arrive while the card still shows an in-flight approval.
+        if (
+            reconciledFollowup.isReceipt ||
+                status == Status.Cancelled ||
+                status == Status.Unavailable
+        ) {
+            nextExpiry = null
+        }
         val offlineDeviceIds =
             if (status.canRequestGrant) {
                 request.deviceIds.filterTo(mutableSetOf()) { id ->
