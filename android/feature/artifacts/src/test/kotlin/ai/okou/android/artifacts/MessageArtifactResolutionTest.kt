@@ -641,6 +641,14 @@ class MessageArtifactResolutionTest {
                     3000,
                     "$short?thumbnail=1&width=2048&height=2048&fit=scale-down&quality=85",
                 )
+                assertEquals(
+                    "$short?thumbnail=1&width=128&height=128&fit=scale-down&quality=85",
+                    short.toHttpUrl().inlineThumbnail(128, "image/*", 128).toString(),
+                )
+                assertEquals(
+                    "$cdn/cdn-cgi/image/width=720,height=1440,fit=scale-down,format=auto,quality=85,metadata=none/photo.png",
+                    "$cdn/photo.png".toHttpUrl().inlineThumbnail(720, "image/png", 1440).toString(),
+                )
                 checkThumb("$short?thumbnail=1&width=200", 400, "$short?thumbnail=1&width=200")
                 checkThumb(
                     "$cdn/artifacts/user_1/dir/photo.png",

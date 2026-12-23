@@ -146,9 +146,13 @@ public struct ChatArtifacts: Sendable {
     throw APIClientError.invalidResponse
   }
 
-  public func thumbnail(_ artifact: ChatArtifact, webURL: URL) async throws -> (
-    ChatArtifact, ChatAttachmentFile?
-  ) {
+  public enum ThumbnailSize: Hashable, Sendable {
+    case standard, galleryStrip, galleryFrame
+  }
+
+  public func thumbnail(
+    _ artifact: ChatArtifact, webURL: URL, size: ThumbnailSize = .standard
+  ) async throws -> (ChatArtifact, ChatAttachmentFile?) {
     try Task.checkCancellation()
     if let file = files.file(for: artifact.id, uploadedOnly: true) { return (artifact, file) }
     for attempt in 0...1 {
@@ -174,9 +178,13 @@ public struct ChatArtifacts: Sendable {
         return (resolved.artifact, nil)
       }
       do {
-        let isOriginal = cover == nil && resolved.artifact.kind == .image
+        let previewURL = ChatArtifactReference.galleryImageURL(
+          url, contentType: cover == nil ? resolved.artifact.contentType : nil,
+          webURL: webURL, size: size)
+        // A transformed response must never satisfy a later request for the original.
+        let isOriginal = cover == nil && resolved.artifact.kind == .image && previewURL == url
         let file = try await download(
-          url, filename: isOriginal ? resolved.artifact.filename : "thumbnail",
+          previewURL, filename: isOriginal ? resolved.artifact.filename : "thumbnail",
           maximumSize: 20 * 1024 * 1024, attachmentID: isOriginal ? resolved.fileID : nil)
         try Task.checkCancellation()
         if isOriginal { files.insert(file, for: key) }

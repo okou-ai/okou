@@ -105,7 +105,7 @@ private fun ConversationLink.replyArtifact(): MessageArtifact? =
     else null
 
 // Table cells and repeated mentions can render an artifact as a text link instead of a card.
-private fun MarkdownContent.artifactLinks(
+internal fun MarkdownContent.artifactLinks(
     prefix: String,
     canOpenLink: (ConversationLink) -> Boolean,
 ): List<MarkdownInsert.Card> =

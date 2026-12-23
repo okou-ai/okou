@@ -60,9 +60,9 @@ struct MessageRenderPlan: Sendable {
       case .group(let children, _):
         children.allSatisfy(\.hasStableHeight)
       case .markdown(_, let stableHeight): stableHeight
-      case .result:
-        // Artifact cards reserve the preview and information sizes before loading metadata.
-        true
+      case .result(let card):
+        // Gallery height follows the selected preview's intrinsic aspect ratio.
+        card.gallery == nil
       case .table:
         // Only tables without attachments or local times are lifted out of Markdown.
         true
@@ -85,7 +85,8 @@ struct MessageRenderPlan: Sendable {
       switch self {
       case .markdown(let content, true) where content.characters.prefix(4_097).count <= 4_096:
         .markdown(content)
-      case .result(let card) where card.stack == nil: .artifact(card.resource, label: card.label)
+      case .result(let card) where card.stack == nil && card.gallery == nil:
+        .artifact(card.resource, label: card.label)
       case .table(let table): .table(table)
       default: nil
       }
@@ -159,6 +160,7 @@ struct MessageRenderPlan: Sendable {
     var units: [Unit] = []
     MessageArtifactBody.forEachReplyPart(
       in: content, resolve: origin.resource,
+      inlineMedia: context.action?.mediaGalleryEnabled == true,
       markdown: { units.append(visualUnits($0, source: source, action: context.action)) },
       card: { units.append(.result($0)) })
     return .group(units, spacing: 8)
