@@ -106,7 +106,8 @@ Back previews and returns to Settings Overview.
     until the whole loaded range refreshes. Keep the thread being read in
     place when newer records move it. If usage shrinks, stop at the new end.
     A failed refresh leaves the last confirmed range intact while access
-    remains valid.
+    remains valid. Losing access clears the rows and closes any open thread
+    breakdown.
   - *Team usage (administrators):* One row per member showing a `40dp` circular
     monogram avatar, member name and email, tabular credits, and the same `6dp`
     relative-magnitude stacked kind bar. The member ID selects a stable color

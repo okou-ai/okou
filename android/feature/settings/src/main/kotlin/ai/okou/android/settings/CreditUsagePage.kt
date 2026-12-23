@@ -182,7 +182,10 @@ fun CreditUsagePage(
         showTeamTab = showTeamTab,
         orgMembers = orgMembers,
         myRowPositions =
-            if (state.selectedTab == CreditUsageTab.Mine && state.myData.value != null) {
+            if (
+                state.selectedTab == CreditUsageTab.Mine &&
+                    !state.myData.value?.rows.isNullOrEmpty()
+            ) {
                 val scope = rememberCoroutineScope()
                 remember(model, scroll, state.myRange, state.timezone) {
                     UsageRowPositions(scroll, scope)
@@ -215,8 +218,10 @@ internal fun CreditUsageContent(
             CreditUsageTab.Mine -> state.myRange
             CreditUsageTab.Team -> state.teamRange
         }
+    val hasPersonalRows =
+        activeTab == CreditUsageTab.Mine && !state.myData.value?.rows.isNullOrEmpty()
     var selectedDetail by
-        remember(activeTab, activeRange, state.timezone) {
+        remember(activeTab, activeRange, state.timezone, hasPersonalRows) {
             mutableStateOf<CreditUsageDetailSelection?>(null)
         }
 
