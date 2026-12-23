@@ -30,7 +30,7 @@ function fromMessage(
     event.eventType === "input.rejected"
   ) {
     for (const file of userMessageFileParts(event.userMessage)) {
-      if ("file:" + file.fileId === id) {
+      if ("file:" + encodeURIComponent(file.fileId) === id) {
         return {
           url: canonicalUserMessageFileUrl(file.fileId),
           filename: file.filenameSnapshot,
@@ -102,7 +102,9 @@ const resolveAttachment$ = command(
           }
         : previewAttachmentFromUrl(url);
     }
-    if (!url && !id.startsWith("link:")) {
+    // Only resolve non-UUID file IDs from an
+    // authenticated event that names the same upload.
+    if (!id.startsWith("file:") && !id.startsWith("link:")) {
       return;
     }
     for (const consistency of ["cache-only", "catch-up"] as const) {
