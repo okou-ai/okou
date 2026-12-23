@@ -226,6 +226,24 @@ class CaptureScenario {
                     check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
                     checkNotNull(device.waitObject(send))
                     snap("note")
+                    if (scale == 2f) {
+                        val quote =
+                            checkNotNull(device.waitObject(label("Review these changes")))
+                                .visibleBounds
+                        val x = quote.centerX()
+                        check(
+                            device.swipe(
+                                x,
+                                quote.centerY(),
+                                x,
+                                editor(enabled = true).visibleBounds.centerY(),
+                                16,
+                            ),
+                        )
+                        checkNotNull(device.waitObject(app.pkgDesc(R.string.composer_quote_remove)))
+                        awaitIme(scenario, true)
+                        snap("note-top")
+                    }
                     checkNotNull(device.waitObject(send)).click()
                     check(device.waitCondition { fixture.inputs.size == 2 }) {
                         "No quote submission"
@@ -299,7 +317,7 @@ class CaptureScenario {
                             }
                         }
                     }
-                    checkNotNull(device.waitObject(label("季度报表")))
+                    checkNotNull(device.waitObject(label("技能.*季度报表")))
                     snap("zh")
                 }
             }
