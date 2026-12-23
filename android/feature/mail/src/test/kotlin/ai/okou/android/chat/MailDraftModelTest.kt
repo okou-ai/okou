@@ -184,40 +184,38 @@ class MailDraftModelTest {
         assertNull(errorOf(firstMailId))
     }
 
-    private fun verifyReviewChangedRequiresResend(
-        initial: MailDraft? = null,
-        mutate: (MailDraft) -> MailDraft,
-    ) = mailTest {
-        if (initial != null) fixture[firstMailId] = initial
-        activate(firstMailId)
-        val reviewed = fixture[firstMailId]
-        val changed = mutate(reviewed)
-        fixture[firstMailId] = changed
-        idle { model.send(firstMailId, reviewed) }
-        assertTrue(fixture.sends.isEmpty())
-        assertEquals(changed, entryOf(firstMailId).draft)
-        assertEquals(MailError.ReviewChanged, errorOf(firstMailId))
-        idle { model.send(firstMailId, changed) }
-        assertEquals(listOf(firstMailId), fixture.sends)
-        assertEquals(Status.SENT, statusOf(firstMailId))
-    }
-
     @Test
-    fun aProviderEditBetweenReviewAndConfirmationRequiresAnotherExplicitSend() =
-        verifyReviewChangedRequiresResend {
-            it.copy(to = listOf("new@example.com"), body = "Changed body")
-        }
-
-    @Test
-    fun replacingAGmailMessageRequiresReviewWithTheSameAttachmentMetadata() =
-        verifyReviewChangedRequiresResend(
-            mailDraft()
-                .copy(
-                    gmailMessageId = "original-message",
-                    attachments = listOf(MailDraftAttachment("notes.txt", "text/plain", 16, "1")),
-                ),
-        ) {
-            it.copy(gmailMessageId = "replacement-message")
+    fun providerEditOrGmailMessageReplacementBetweenReviewAndConfirmationRequiresResend() =
+        runTest {
+            val cases =
+                listOf(
+                    mailDraft() to
+                        { d: MailDraft ->
+                            d.copy(to = listOf("new@example.com"), body = "Changed body")
+                        },
+                    mailDraft()
+                        .copy(
+                            gmailMessageId = "original-message",
+                            attachments =
+                                listOf(MailDraftAttachment("notes.txt", "text/plain", 16, "1")),
+                        ) to { d: MailDraft -> d.copy(gmailMessageId = "replacement-message") },
+                )
+            for ((initial, mutate) in cases) {
+                withMailScope {
+                    fixture[firstMailId] = initial
+                    activate(firstMailId)
+                    val reviewed = fixture[firstMailId]
+                    val changed = mutate(reviewed)
+                    fixture[firstMailId] = changed
+                    idle { model.send(firstMailId, reviewed) }
+                    assertTrue(fixture.sends.isEmpty())
+                    assertEquals(changed, entryOf(firstMailId).draft)
+                    assertEquals(MailError.ReviewChanged, errorOf(firstMailId))
+                    idle { model.send(firstMailId, changed) }
+                    assertEquals(listOf(firstMailId), fixture.sends)
+                    assertEquals(Status.SENT, statusOf(firstMailId))
+                }
+            }
         }
 
     @Test
@@ -853,67 +851,65 @@ class MailDraftBulkModelTest {
         assertNull(model.batchReviews.value[mailBatchId])
     }
 
-    @Test
-    fun confirmedOutlookBatchSurvivesDeactivationDuringWrite() = mailTest {
-        fixture[firstMailId] = outlookDraft()
-        fixture.onSwitches = { error("Outlook confirmation must not depend on Gmail review") }
-        activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
-        model.openBatchConfirmation(
-            mailBatchId,
-            MailDraftModel.Write.Send,
-            listOf(firstMailId to fixture[firstMailId].toReviewDraft()),
-        )
-        val writeStarted = CompletableDeferred<Unit>()
-        val releaseWrite = CompletableDeferred<Unit>()
-        val send = fixture.onSendBatch
-        fixture.onSendBatch = { ids ->
-            writeStarted.complete(Unit)
-            releaseWrite.await()
-            send(ids)
+    private fun verifyConfirmedBatchSurvivesDeactivation(
+        expectChecking: Boolean = false,
+        setup: MailTestScope.(suspend () -> Unit) -> Unit,
+    ) = mailTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        try {
+            setup {
+                started.complete(Unit)
+                release.await()
+            }
+            activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
+            model.openBatchConfirmation(
+                mailBatchId,
+                MailDraftModel.Write.Send,
+                listOf(firstMailId to fixture[firstMailId].toReviewDraft()),
+            )
+            step { model.confirmAndSendBatch(mailBatchId) }
+            started.await()
+            if (expectChecking) {
+                assertTrue(model.batchReviews.value[mailBatchId]?.checkingGmailReview == true)
+            }
+            model.deactivateBatch(mailBatchId)
+            deactivate(firstMailId, secondMailId)
+            runCurrent()
+            assertTrue(mailBatchId in model.batches.value)
+            assertTrue(firstMailId in model.state.value)
+            idle { release.complete(Unit) }
+            assertEquals(listOf(listOf(firstMailId)), fixture.batchSends)
+            assertEquals(1, batchResult().sent)
+            if (expectChecking) {
+                assertEquals(false, model.batchReviews.value[mailBatchId]?.checkingGmailReview)
+            }
+            assertNull(model.batchReviews.value[mailBatchId]?.confirmation)
+        } finally {
+            release.complete(Unit)
         }
-        step { model.confirmAndSendBatch(mailBatchId) }
-        writeStarted.await()
-        model.deactivateBatch(mailBatchId)
-        deactivate(firstMailId, secondMailId)
-        runCurrent()
-        assertTrue(mailBatchId in model.batches.value)
-        assertTrue(firstMailId in model.state.value)
-        idle { releaseWrite.complete(Unit) }
-        assertEquals(listOf(listOf(firstMailId)), fixture.batchSends)
-        assertEquals(1, batchResult().sent)
-        assertNull(model.batchReviews.value[mailBatchId]?.confirmation)
     }
 
     @Test
-    fun confirmAndSendBatchSurvivesDeactivationDuringGmailReviewCheck() = mailTest {
-        activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
-        model.openBatchConfirmation(
-            mailBatchId,
-            MailDraftModel.Write.Send,
-            listOf(firstMailId to fixture[firstMailId].toReviewDraft()),
-        )
-        val switchStarted = CompletableDeferred<Unit>()
-        val releaseSwitch = CompletableDeferred<Unit>()
-        fixture.onSwitches = {
-            switchStarted.complete(Unit)
-            releaseSwitch.await()
-            emptySet()
+    fun confirmedOutlookBatchSurvivesDeactivationDuringWrite() =
+        verifyConfirmedBatchSurvivesDeactivation { gate ->
+            fixture[firstMailId] = outlookDraft()
+            fixture.onSwitches = { error("Outlook confirmation must not depend on Gmail review") }
+            val send = fixture.onSendBatch
+            fixture.onSendBatch = { ids ->
+                gate()
+                send(ids)
+            }
         }
-        step { model.confirmAndSendBatch(mailBatchId) }
-        switchStarted.await()
-        assertTrue(model.batchReviews.value[mailBatchId]?.checkingGmailReview == true)
-        // Simulate configuration change / unmount while the Gmail review check is in flight.
-        model.deactivateBatch(mailBatchId)
-        deactivate(firstMailId, secondMailId)
-        runCurrent()
-        assertTrue(mailBatchId in model.batches.value)
-        assertTrue(firstMailId in model.state.value)
-        idle { releaseSwitch.complete(Unit) }
-        assertEquals(listOf(listOf(firstMailId)), fixture.batchSends)
-        assertEquals(1, batchResult().sent)
-        assertEquals(false, model.batchReviews.value[mailBatchId]?.checkingGmailReview)
-        assertNull(model.batchReviews.value[mailBatchId]?.confirmation)
-    }
+
+    @Test
+    fun confirmAndSendBatchSurvivesDeactivationDuringGmailReviewCheck() =
+        verifyConfirmedBatchSurvivesDeactivation(expectChecking = true) { gate ->
+            fixture.onSwitches = {
+                gate()
+                emptySet()
+            }
+        }
 
     @Test
     fun bulkWritesStopEarlyOnUpdateRequiredAndAccessFailuresWithoutReloadStorms() = mailTest {
@@ -1189,27 +1185,21 @@ private fun MailDraftModelTest.Fixture.holdBatch(): CompletableDeferred<Unit> =
 private fun MailDraftModelTest.Fixture.holdRead(): CompletableDeferred<Unit> =
     CompletableDeferred<Unit>().also { gate -> beforeRead = { gate.await() } }
 
-internal fun MailDraftModelTest.Fixture.holdReadGate():
-    Pair<CompletableDeferred<Unit>, CompletableDeferred<Unit>> {
+private fun gatePair(
+    assign: (suspend () -> Unit) -> Unit,
+): Pair<CompletableDeferred<Unit>, CompletableDeferred<Unit>> {
     val started = CompletableDeferred<Unit>()
     val release = CompletableDeferred<Unit>()
-    beforeRead = {
+    assign {
         started.complete(Unit)
         release.await()
     }
     return started to release
 }
 
-internal fun MailDraftModelTest.Fixture.holdBatchGate():
-    Pair<CompletableDeferred<Unit>, CompletableDeferred<Unit>> {
-    val started = CompletableDeferred<Unit>()
-    val release = CompletableDeferred<Unit>()
-    beforeBatch = {
-        started.complete(Unit)
-        release.await()
-    }
-    return started to release
-}
+internal fun MailDraftModelTest.Fixture.holdReadGate() = gatePair { beforeRead = it }
+
+internal fun MailDraftModelTest.Fixture.holdBatchGate() = gatePair { beforeBatch = it }
 
 private fun MailDraftModelTest.Fixture.failReadbackAfterDelete(id: String, failure: ApiFailure) {
     var shouldFail = false

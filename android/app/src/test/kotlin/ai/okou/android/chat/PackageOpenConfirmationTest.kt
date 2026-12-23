@@ -3,8 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactContent
@@ -26,24 +26,36 @@ import ai.okou.android.artifacts.ViewerMediaSource
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.rememberArtifactPreviewActions
+import ai.okou.android.assertDisplayed
+import ai.okou.android.assertMissing
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.desc
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.jsonResponse
+import ai.okou.android.node
+import ai.okou.android.setOkouContent
+import ai.okou.android.tag
+import ai.okou.android.text
+import ai.okou.android.waitExists
+import ai.okou.android.waitIdle
+import ai.okou.android.waitTag
 import ai.okou.android.withViewModel
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -54,9 +66,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -80,340 +89,223 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     application = TestOkouApplication::class,
     qualifiers = "en-rUS-w412dp-h892dp-mdpi",
 )
-internal class PackageOpenConfirmationTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class PackageOpenConfirmationTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
+
+    private val openWithLabel
+        get() = str(MediaR.string.artifact_open_with)
+
+    private val packageTitle
+        get() = str(MediaR.string.artifact_open_package_title)
+
+    private val packageConfirm
+        get() = str(MediaR.string.artifact_open_package_confirm)
+
+    private val cancelLabel
+        get() = str(UiR.string.settings_cancel)
+
+    private fun triggerOpenPackagePrompt(assertEnabled: Boolean = false) {
+        val button = text(openWithLabel)
+        if (assertEnabled) button.assertIsEnabled()
+        button.performClick()
+        waitText(packageTitle)
+    }
 
     @Test
     fun chatAttachmentFilePreviewPromptsBeforeOpeningApkAndCancelsCleanly() {
-        val attachmentsDir = File(compose.activity.cacheDir, "chat-attachments").apply { mkdirs() }
         val apkFile =
-            File(attachmentsDir, "release.apk").apply { writeBytes("apk-data".toByteArray()) }
+            cacheFile("release.apk", "apk-data".toByteArray(), subdir = "chat-attachments")
         val replacementApk =
-            File(attachmentsDir, "release-v2.apk").apply { writeBytes("apk-v2".toByteArray()) }
+            cacheFile("release-v2.apk", "apk-v2".toByteArray(), subdir = "chat-attachments")
         val fileState = mutableStateOf<LocalFileState>(LocalFileState.Ready(apkFile))
-        try {
-            mountChatAttachmentPreview(
-                filename = { "release.apk" },
-                contentType = { "application/octet-stream" },
-                size = apkFile.length(),
-                file = { fileState.value },
-            )
+        withCacheFiles(apkFile, replacementApk) {
+            mountChatAttachmentPreview("release.apk", apkFile.length()) { fileState.value }
 
-            val openLabel = str(MediaR.string.artifact_open_with)
-            val title = str(MediaR.string.artifact_open_package_title)
-            val confirm = str(MediaR.string.artifact_open_package_confirm)
-            val cancel = str(UiR.string.settings_cancel)
-
-            compose.onNodeWithText(openLabel).assertIsEnabled().performClick()
-            compose.waitUntilExactlyOneExists(hasText(title), 5_000)
-            compose
-                .onNodeWithText(
-                    compose.activity.getString(
-                        MediaR.string.artifact_open_package_message,
-                        "release.apk",
-                    ),
-                )
+            triggerOpenPackagePrompt(assertEnabled = true)
+            text(str(MediaR.string.artifact_open_package_message, "release.apk"))
                 .assertIsDisplayed()
 
-            compose.onNodeWithText(cancel).performClick()
-            compose.waitForIdle()
-            compose.onNodeWithText(title).assertDoesNotExist()
-            assertNull(shadowOf(compose.activity).nextStartedActivity)
+            text(cancelLabel).performClick()
+            assertMissing(text(packageTitle))
+            assertNoLaunch()
 
             // Replacing the backing file at the same display name dismisses the pending prompt.
-            compose.onNodeWithText(openLabel).assertIsEnabled().performClick()
-            compose.waitUntilExactlyOneExists(hasText(title), 5_000)
+            triggerOpenPackagePrompt(assertEnabled = true)
             compose.runOnIdle { fileState.value = LocalFileState.Ready(replacementApk) }
-            compose.waitForIdle()
-            compose.onNodeWithText(title).assertDoesNotExist()
-            assertNull(shadowOf(compose.activity).nextStartedActivity)
+            assertMissing(text(packageTitle))
+            assertNoLaunch()
 
-            compose.onNodeWithText(openLabel).assertIsEnabled().performClick()
-            compose.waitUntilExactlyOneExists(hasText(title), 5_000)
-            compose.onNodeWithText(confirm).performClick()
+            triggerOpenPackagePrompt(assertEnabled = true)
+            text(packageConfirm).performClick()
 
-            val view = awaitLaunchedIntent()
-            assertEquals(Intent.ACTION_VIEW, view.action)
-            assertEquals("application/vnd.android.package-archive", view.type)
-            assertEquals(
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                view.flags and
-                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+            assertReadOnlyViewIntent(
+                awaitLaunchedIntent(),
+                expectedMime = "application/vnd.android.package-archive",
+                expectedLabel = "release.apk",
+                expectedScheme = "content",
             )
-            val uri = checkNotNull(view.data)
-            assertEquals("content", uri.scheme)
-            assertEquals(uri, view.clipData?.getItemAt(0)?.uri)
-            assertEquals("release.apk", view.clipData?.description?.label)
-        } finally {
-            apkFile.delete()
-            replacementApk.delete()
         }
     }
 
     @Test
     fun chatAttachmentFilePreviewOpensNonPackageOfficeFileDirectlyWithConcreteMimeAndClipData() {
-        val attachmentsDir = File(compose.activity.cacheDir, "chat-attachments").apply { mkdirs() }
         val docxFile =
-            File(attachmentsDir, "report.docx").apply {
-                writeBytes("PK\u0003\u0004docx".toByteArray())
+            cacheFile(
+                "report.docx",
+                "PK\u0003\u0004docx".toByteArray(),
+                subdir = "chat-attachments",
+            )
+        withCacheFiles(docxFile) {
+            mountChatAttachmentPreview("report.docx", docxFile.length()) {
+                LocalFileState.Ready(docxFile)
             }
-        try {
-            mountChatAttachmentPreview(
-                filename = { "report.docx" },
-                contentType = { "application/octet-stream" },
-                size = docxFile.length(),
-                file = { LocalFileState.Ready(docxFile) },
-            )
 
-            compose.onNodeWithText(str(MediaR.string.artifact_open_with)).performClick()
-            compose
-                .onNodeWithText(str(MediaR.string.artifact_open_package_title))
-                .assertDoesNotExist()
+            text(openWithLabel).performClick()
+            assertMissing(text(packageTitle))
 
-            val view = awaitLaunchedIntent()
-            assertEquals(Intent.ACTION_VIEW, view.action)
-            assertEquals(
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                view.type,
+            assertReadOnlyViewIntent(
+                awaitLaunchedIntent(),
+                expectedMime =
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                expectedLabel = "report.docx",
             )
-            assertEquals(
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                view.flags and
-                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
-            )
-            val uri = checkNotNull(view.data)
-            assertEquals(uri, view.clipData?.getItemAt(0)?.uri)
-            assertEquals("report.docx", view.clipData?.description?.label)
-        } finally {
-            docxFile.delete()
         }
     }
 
     @Test
     fun localFileViewerPromptsForPackageMimeAndRespectsCancelAndAccessRevocation() {
-        val file =
-            File(compose.activity.cacheDir, "disguised-package.txt").apply {
-                writeText("package payload")
-            }
+        val file = cacheFile("disguised-package.txt", "package payload".toByteArray())
         val canAccessState = mutableStateOf(true)
         val fileState = mutableStateOf<LocalFileState>(LocalFileState.Ready(file))
-        try {
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                        LocalFileViewer(
-                            item =
-                                LocalFilePreviewItem(
-                                    accessKey = "pkg-local",
-                                    kind = LocalFilePreviewKind.Document,
-                                    filename = "disguised-package.txt",
-                                    contentType = "application/vnd.android.package-archive\u0000",
-                                    size = file.length(),
-                                    file = fileState.value,
-                                ),
-                            wide = false,
-                            onBack = {},
-                            canAccess = { canAccessState.value },
-                        )
-                    }
-                }
+        withCacheFiles(file) {
+            mountInteractive {
+                LocalFileViewer(
+                    item =
+                        LocalFilePreviewItem(
+                            accessKey = "pkg-local",
+                            kind = LocalFilePreviewKind.Document,
+                            filename = "disguised-package.txt",
+                            contentType = "application/vnd.android.package-archive\u0000",
+                            size = file.length(),
+                            file = fileState.value,
+                        ),
+                    wide = false,
+                    onBack = {},
+                    canAccess = { canAccessState.value },
+                )
             }
 
-            val moreDesc = str(UiR.string.chat_more_actions)
-            val openWithLabel = str(MediaR.string.artifact_open_with)
-            val title = str(MediaR.string.artifact_open_package_title)
-            val confirm = str(MediaR.string.artifact_open_package_confirm)
-            val cancel = str(UiR.string.settings_cancel)
             val cache = File(compose.activity.cacheDir, "artifact-shares")
             val beforeCopies = cache.list()?.toSet().orEmpty()
-
             val moreControl =
-                hasContentDescription(moreDesc) and
+                hasContentDescription(str(UiR.string.chat_more_actions)) and
                     hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
 
-            fun tapOverflowOpenWith() {
-                compose.waitUntilExactlyOneExists(moreControl, 5_000)
-                compose.onNode(moreControl).performClick()
-                compose.waitUntilExactlyOneExists(hasText(openWithLabel), 5_000)
-                compose.onNodeWithText(openWithLabel).performClick()
+            fun openOverflowPackagePrompt() {
+                waitExists(moreControl, 5_000)
+                node(moreControl).performClick()
+                waitText(openWithLabel)
+                text(openWithLabel).performClick()
+                waitText(packageTitle)
             }
 
             // Cancel aborts without staging or launching ACTION_VIEW.
-            tapOverflowOpenWith()
-            compose.waitUntilExactlyOneExists(hasText(title), 5_000)
-            compose.onNodeWithText(cancel).performClick()
-            compose.waitForIdle()
-            compose.onNodeWithText(title).assertDoesNotExist()
-            assertNull(shadowOf(compose.activity).nextStartedActivity)
+            openOverflowPackagePrompt()
+            text(cancelLabel).performClick()
+            assertMissing(text(packageTitle))
+            assertNoLaunch()
             assertEquals(beforeCopies, cache.list()?.toSet().orEmpty())
 
             // Revoking access disables confirmation so the handoff cannot proceed.
-            tapOverflowOpenWith()
-            compose.waitUntilExactlyOneExists(hasText(title), 5_000)
+            openOverflowPackagePrompt()
             compose.runOnIdle { canAccessState.value = false }
+            text(packageConfirm).assertIsNotEnabled()
+            text(cancelLabel).performClick()
             compose.waitForIdle()
-            compose.onNodeWithText(confirm).assertIsNotEnabled()
-            compose.onNodeWithText(cancel).performClick()
-            compose.waitForIdle()
-            assertNull(shadowOf(compose.activity).nextStartedActivity)
+            assertNoLaunch()
             compose.runOnIdle { canAccessState.value = true }
-            compose.waitForIdle()
 
             // Revoking file availability while dialog is visible dismisses it immediately.
-            tapOverflowOpenWith()
-            compose.waitUntilExactlyOneExists(hasText(title), 5_000)
+            openOverflowPackagePrompt()
             compose.runOnIdle { fileState.value = LocalFileState.Unavailable }
-            compose.waitForIdle()
-            compose.onNodeWithText(title).assertDoesNotExist()
-            compose.onNode(moreControl).assertDoesNotExist()
-            assertNull(shadowOf(compose.activity).nextStartedActivity)
+            assertMissing(text(packageTitle), node(moreControl))
+            assertNoLaunch()
 
             // Restoring file and confirming launches ACTION_VIEW with package-archive MIME.
             compose.runOnIdle { fileState.value = LocalFileState.Ready(file) }
-            tapOverflowOpenWith()
-            compose.waitUntilExactlyOneExists(hasText(title), 5_000)
-            compose.onNodeWithText(confirm).performClick()
+            openOverflowPackagePrompt()
+            text(packageConfirm).performClick()
 
-            val view = awaitLaunchedIntent()
-            assertEquals(Intent.ACTION_VIEW, view.action)
-            assertEquals("application/vnd.android.package-archive", view.type)
-            assertEquals("disguised-package.txt", view.clipData?.description?.label)
-        } finally {
-            file.delete()
+            assertReadOnlyViewIntent(
+                awaitLaunchedIntent(),
+                expectedMime = "application/vnd.android.package-archive",
+                expectedLabel = "disguised-package.txt",
+            )
         }
     }
 
     @Test
     fun mailPartPreviewRoutesApkAttachmentThroughConfirmationPrompt() {
-        val service =
-            testMailDraftService(
-                delete = {},
-                downloadPart = { _, _, file, _ -> file.writeBytes("mail-apk".toByteArray()) },
-            )
         val attachment =
-            MailDraftAttachment(
-                filename = "ci-build.apk",
-                contentType = "application/octet-stream",
-                size = 8L,
-                partId = "att-apk",
-            )
-        withMailDraft(service) { model ->
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                        MailPartPreview(
-                            model = model,
-                            id = "10000000-0000-4000-8000-000000000099",
-                            part = attachment,
-                            attachmentHost = AppMailAttachmentHost,
-                            close = {},
-                        )
-                    }
-                }
-            }
-
-            val openLabel = str(MediaR.string.artifact_open_with)
-            val title = str(MediaR.string.artifact_open_package_title)
-            val confirm = str(MediaR.string.artifact_open_package_confirm)
-            val cancel = str(UiR.string.settings_cancel)
-
-            compose.waitUntilExactlyOneExists(hasText(openLabel), 5_000)
-            compose.onNodeWithText(openLabel).performClick()
-            compose.waitUntilExactlyOneExists(hasText(title), 5_000)
-            compose
-                .onNodeWithText(
-                    compose.activity.getString(
-                        MediaR.string.artifact_open_package_message,
-                        "ci-build.apk",
-                    ),
-                )
+            MailDraftAttachment("ci-build.apk", "application/octet-stream", 8L, "att-apk")
+        withMailPartPreview(
+            id = "10000000-0000-4000-8000-000000000099",
+            attachment = attachment,
+            downloadPart = { it.writeBytes("mail-apk".toByteArray()) },
+        ) {
+            waitText(openWithLabel)
+            triggerOpenPackagePrompt()
+            text(str(MediaR.string.artifact_open_package_message, "ci-build.apk"))
                 .assertIsDisplayed()
 
-            compose.onNodeWithText(cancel).performClick()
+            text(cancelLabel).performClick()
             compose.waitForIdle()
-            assertNull(shadowOf(compose.activity).nextStartedActivity)
+            assertNoLaunch()
 
-            compose.onNodeWithText(openLabel).performClick()
-            compose.waitUntilExactlyOneExists(hasText(title), 5_000)
-            compose.onNodeWithText(confirm).performClick()
+            triggerOpenPackagePrompt()
+            text(packageConfirm).performClick()
 
-            val view = awaitLaunchedIntent()
-            assertEquals(Intent.ACTION_VIEW, view.action)
-            assertEquals("application/vnd.android.package-archive", view.type)
-            assertEquals(
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                view.flags and
-                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+            assertReadOnlyViewIntent(
+                awaitLaunchedIntent(),
+                expectedMime = "application/vnd.android.package-archive",
+                expectedLabel = "ci-build.apk",
+                expectedAuthority = "${compose.activity.packageName}.artifact-shares",
             )
-            val uri = checkNotNull(view.data)
-            assertEquals("${compose.activity.packageName}.artifact-shares", uri.authority)
-            assertEquals(uri, view.clipData?.getItemAt(0)?.uri)
-            assertEquals("ci-build.apk", view.clipData?.description?.label)
         }
     }
 
     @Test
     fun mailPartPreviewOpenWithStagesCopyThatSurvivesSheetDismissal() {
         var downloadedFile: File? = null
-        val service =
-            testMailDraftService(
-                delete = {},
-                downloadPart = { _, _, file, _ ->
-                    downloadedFile = file
-                    file.writeBytes("mail-staged-bytes".toByteArray())
-                },
-            )
         val attachment =
-            MailDraftAttachment(
-                filename = "brief.docx",
-                contentType = "application/octet-stream",
-                size = 17L,
-                partId = "att-docx",
-            )
-        val visible = mutableStateOf(true)
-        withMailDraft(service) { model ->
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                        if (visible.value) {
-                            MailPartPreview(
-                                model = model,
-                                id = "10000000-0000-4000-8000-000000000100",
-                                part = attachment,
-                                attachmentHost = AppMailAttachmentHost,
-                                close = { visible.value = false },
-                            )
-                        }
-                    }
-                }
-            }
-
-            val openLabel = str(MediaR.string.artifact_open_with)
-            compose.waitUntilExactlyOneExists(hasText(openLabel), 5_000)
-            compose.onNodeWithText(openLabel).performClick()
+            MailDraftAttachment("brief.docx", "application/octet-stream", 17L, "att-docx")
+        withMailPartPreview(
+            id = "10000000-0000-4000-8000-000000000100",
+            attachment = attachment,
+            downloadPart = { file ->
+                downloadedFile = file
+                file.writeBytes("mail-staged-bytes".toByteArray())
+            },
+        ) {
+            waitText(openWithLabel)
+            text(openWithLabel).performClick()
 
             val uri = checkNotNull(awaitLaunchedIntent().data)
             assertEquals("${compose.activity.packageName}.artifact-shares", uri.authority)
 
             // Closing the preview sheet deletes MailPartPreview's temp file; the staged copy stays
             // readable.
-            compose.onNodeWithText(str(UiR.string.updates_close)).performClick()
-            compose.waitUntil(5_000) {
-                compose.runOnIdle {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    downloadedFile?.exists() == false
-                }
+            text(str(UiR.string.updates_close)).performClick()
+            waitIdle(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                downloadedFile?.exists() == false
             }
             val bytes =
                 checkNotNull(compose.activity.contentResolver.openInputStream(uri)).use {
@@ -427,18 +319,14 @@ internal class PackageOpenConfirmationTest {
     fun chatAttachmentFilePreviewReportsPrepareFailureAsOpenFailedInsteadOfDenied() {
         val missingFile = File(compose.activity.cacheDir, "missing-attachment.bin")
         missingFile.delete()
-        mountChatAttachmentPreview(
-            filename = { "missing-attachment.bin" },
-            contentType = { "application/octet-stream" },
-            size = 12L,
-            file = { LocalFileState.Ready(missingFile) },
-        )
+        mountChatAttachmentPreview("missing-attachment.bin", 12L) {
+            LocalFileState.Ready(missingFile)
+        }
 
-        val openLabel = str(MediaR.string.artifact_open_with)
-        compose.onNodeWithText(openLabel).assertIsEnabled().performClick()
-        compose.waitUntilExactlyOneExists(hasText(str(MediaR.string.artifact_open_failed)), 5_000)
-        compose.onNodeWithText(str(MediaR.string.artifact_open_denied)).assertDoesNotExist()
-        assertNull(shadowOf(compose.activity).nextStartedActivity)
+        text(openWithLabel).assertIsEnabled().performClick()
+        waitText(str(MediaR.string.artifact_open_failed))
+        assertMissing(text(str(MediaR.string.artifact_open_denied)))
+        assertNoLaunch()
     }
 
     @Test
@@ -469,20 +357,17 @@ internal class PackageOpenConfirmationTest {
                 restored = {},
             )
 
-        compose.setContent {
-            OkouTheme {
-                ChatMessageAttachments(
-                    messageId = "msg-1",
-                    attachments = listOf(imageAttachment, pdfAttachment),
-                    actions = actions,
-                    localFiles = mapOf(pdfAttachment.id to localPdf),
-                )
-            }
+        compose.setOkouContent {
+            ChatMessageAttachments(
+                messageId = "msg-1",
+                attachments = listOf(imageAttachment, pdfAttachment),
+                actions = actions,
+                localFiles = mapOf(pdfAttachment.id to localPdf),
+            )
         }
 
-        compose.onNodeWithText("Quarterly.pdf").assertIsDisplayed()
-        compose.onNodeWithText("PDF", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Quarterly.pdf").performClick()
+        assertDisplayed(text("Quarterly.pdf"), text("PDF", substring = true))
+        text("Quarterly.pdf").performClick()
         compose.waitForIdle()
 
         val visit = checkNotNull(openedVisit)
@@ -538,8 +423,7 @@ internal class PackageOpenConfirmationTest {
 
             // 1. Draft PDF card shows PDF type summary and opens native viewer directly from
             // staged file.
-            compose
-                .onNodeWithContentDescription("Proposal.pdf")
+            desc("Proposal.pdf")
                 .assert(
                     SemanticsMatcher("stateDescription contains PDF") { node ->
                         node.config
@@ -548,15 +432,15 @@ internal class PackageOpenConfirmationTest {
                     },
                 )
                 .performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+            waitTag("artifact_pdf_surface", 5_000)
             assertEquals(Uri.fromFile(pdfFile), openedUri)
             assertTrue(openedUploaded.isEmpty())
-            compose.onNodeWithText("Open with").assertDoesNotExist()
+            assertMissing(text("Open with"))
 
             // 2. Removing the staged PDF while viewer is open closes PdfDocument and shows
             // unavailable.
             compose.runOnIdle { attachmentsState.value = emptyList() }
-            compose.waitUntilExactlyOneExists(hasText("PDF unavailable"), 5_000)
+            waitText("PDF unavailable")
             assertTrue("Expected draft PdfDocument closed when removed", openedHandle.closed.get())
         }
     }
@@ -580,8 +464,8 @@ internal class PackageOpenConfirmationTest {
                 openLocalPreview = { previewTarget -> openedLocalPdf.add(previewTarget.returnKey) },
             )
 
-            compose.onNodeWithContentDescription("Remote.pdf").performClick()
-            compose.waitUntil(5_000) { compose.runOnIdle { openedUploaded.isNotEmpty() } }
+            desc("Remote.pdf").performClick()
+            waitIdle(5_000) { openedUploaded.isNotEmpty() }
             assertEquals(listOf(reference), openedUploaded)
             assertTrue(openedLocalPdf.isEmpty())
         }
@@ -632,11 +516,11 @@ internal class PackageOpenConfirmationTest {
             mountArtifactSequence(model, visit, opener, unlockSupported = true)
 
             // Password dialog opens on the PDF page and stays on page 1.
-            compose.waitUntilExactlyOneExists(hasText("Password required"), 5_000)
+            waitText("Password required")
             assertEquals(1, visit.selectedIndex)
-            compose.onNodeWithTag("artifact_pdf_password_input").performTextInput("pass")
-            compose.onNodeWithText("Unlock").performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+            tag("artifact_pdf_password_input").performTextInput("pass")
+            text("Unlock").performClick()
+            waitTag("artifact_pdf_surface", 5_000)
             assertEquals(1, visit.selectedIndex)
             compose.waitUntil("LocalPdf preview content resolved", 5_000) {
                 // Polling StateFlow does not drain Android's main looper when viewModelScope
@@ -686,7 +570,7 @@ internal class PackageOpenConfirmationTest {
             model.showArtifactVisit(visit)
             mountArtifactSequence(model, visit, opener)
 
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+            waitTag("artifact_pdf_surface", 5_000)
             assertEquals(1, remoteDownloads.get())
             assertTrue(model.observePreview(pdfEntry.source).value?.content is ArtifactContent.Pdf)
             assertTrue(openedUris.any { it == localUri })
@@ -697,10 +581,7 @@ internal class PackageOpenConfirmationTest {
                 model.pause()
                 model.resume()
             }
-            compose.waitUntilExactlyOneExists(
-                hasText(str(MediaR.string.artifact_access_denied)),
-                5_000,
-            )
+            waitText(str(MediaR.string.artifact_access_denied))
             assertEquals(
                 ArtifactProblem.Denied,
                 model.observePreview(pdfEntry.source).value?.problem,
@@ -731,9 +612,9 @@ internal class PackageOpenConfirmationTest {
                 openLocalPreview = { error("Unstaged PDF should not open viewer") },
             )
 
-            compose.onNodeWithContentDescription("HugeDeck.pdf").performClick()
-            compose.waitUntilExactlyOneExists(hasText("Preview unavailable"), 5_000)
-            compose.onNodeWithText("PDF", substring = true).assertIsDisplayed()
+            desc("HugeDeck.pdf").performClick()
+            waitText("Preview unavailable")
+            text("PDF", substring = true).assertIsDisplayed()
         }
     }
 
@@ -761,26 +642,19 @@ internal class PackageOpenConfirmationTest {
             val mounted = mutableStateOf(true)
             val previewFlow = model.observePreview(pdfId)
             attachRobolectricDisplay(compose.activity)
-            compose.setContent {
+            mountInteractive(LocalPdfDocumentOpener provides opener) {
                 val preview by previewFlow.collectAsStateWithLifecycle()
-                CompositionLocalProvider(
-                    LocalDestinationInteractive provides true,
-                    LocalPdfDocumentOpener provides opener,
-                ) {
-                    OkouTheme {
-                        if (mounted.value) {
-                            PdfViewerPage(
-                                source = ViewerMediaSource.Artifact(preview, model),
-                                description = "Rotate.pdf",
-                                modifier = Modifier.fillMaxSize(),
-                                active = true,
-                            )
-                        }
-                    }
+                if (mounted.value) {
+                    PdfViewerPage(
+                        source = ViewerMediaSource.Artifact(preview, model),
+                        description = "Rotate.pdf",
+                        modifier = Modifier.fillMaxSize(),
+                        active = true,
+                    )
                 }
             }
 
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+            waitTag("artifact_pdf_surface", 5_000)
             assertEquals(1, remoteDownloads.get())
 
             // Simulate config change: ON_STOP pauses model, then ON_DESTROY unmounts viewer.
@@ -792,37 +666,82 @@ internal class PackageOpenConfirmationTest {
             // Recreated Activity composes before ON_START resume(): must not flash error.
             compose.runOnIdle { mounted.value = true }
             compose.waitForIdle()
-            compose
-                .onNodeWithText(str(ArtifactsR.string.artifact_pdf_open_failed))
-                .assertDoesNotExist()
-            compose.onNodeWithTag("artifact_pdf_loading_skeleton").assertDoesNotExist()
+            assertMissing(
+                text(str(ArtifactsR.string.artifact_pdf_open_failed)),
+                tag("artifact_pdf_loading_skeleton"),
+            )
 
             // ON_START resume() reopens from disk cache with no extra remote download.
             compose.runOnIdle { model.resume() }
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+            waitTag("artifact_pdf_surface", 5_000)
             assertEquals(1, remoteDownloads.get())
         }
     }
 
-    private fun mountChatAttachmentPreview(
-        filename: () -> String,
-        contentType: () -> String,
-        size: Long,
-        file: () -> LocalFileState,
+    private fun cacheFile(name: String, bytes: ByteArray, subdir: String? = null): File {
+        val dir =
+            if (subdir == null) compose.activity.cacheDir
+            else File(compose.activity.cacheDir, subdir).apply { mkdirs() }
+        return File(dir, name).apply { writeBytes(bytes) }
+    }
+
+    private inline fun withCacheFiles(vararg files: File, block: () -> Unit) {
+        try {
+            block()
+        } finally {
+            files.forEach(File::delete)
+        }
+    }
+
+    private fun mountInteractive(
+        vararg extras: ProvidedValue<*>,
+        content: @Composable () -> Unit,
+    ) =
+        compose.setOkouContent(dark = false) {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides true,
+                *extras,
+                content = content,
+            )
+        }
+
+    private fun withMailPartPreview(
+        id: String,
+        attachment: MailDraftAttachment,
+        downloadPart: (File) -> Unit,
+        block: () -> Unit,
     ) {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                    ChatAttachmentFilePreview(
-                        filename = filename(),
-                        contentType = contentType(),
-                        size = size,
-                        file = file(),
-                        close = {},
+        val service =
+            testMailDraftService(
+                delete = {},
+                downloadPart = { _, _, file, _ -> downloadPart(file) },
+            )
+        val visible = mutableStateOf(true)
+        compose.withViewModel("mail switches", { WorkspaceFeatureSwitches({ emptySet() }) }) {
+            switches ->
+            val model = MailDraftModel(service, switches, { throw it }, switches.viewModelScope)
+            mountInteractive {
+                if (visible.value) {
+                    MailPartPreview(
+                        model = model,
+                        id = id,
+                        part = attachment,
+                        attachmentHost = AppMailAttachmentHost,
+                        close = { visible.value = false },
                     )
                 }
             }
+            block()
         }
+    }
+
+    private fun mountChatAttachmentPreview(
+        filename: String,
+        size: Long,
+        contentType: String = "application/octet-stream",
+        file: () -> LocalFileState,
+    ) = mountInteractive {
+        ChatAttachmentFilePreview(filename, contentType, size, file(), close = {})
     }
 
     private fun awaitLaunchedIntent(): Intent {
@@ -834,6 +753,31 @@ internal class PackageOpenConfirmationTest {
         return checkNotNull(launched)
     }
 
+    private fun assertNoLaunch() {
+        assertNull(shadowOf(compose.activity).nextStartedActivity)
+    }
+
+    private fun assertReadOnlyViewIntent(
+        view: Intent,
+        expectedMime: String,
+        expectedLabel: String,
+        expectedScheme: String? = null,
+        expectedAuthority: String? = null,
+    ) {
+        assertEquals(Intent.ACTION_VIEW, view.action)
+        assertEquals(expectedMime, view.type)
+        assertEquals(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            view.flags and
+                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+        )
+        val uri = checkNotNull(view.data)
+        if (expectedScheme != null) assertEquals(expectedScheme, uri.scheme)
+        if (expectedAuthority != null) assertEquals(expectedAuthority, uri.authority)
+        assertEquals(uri, view.clipData?.getItemAt(0)?.uri)
+        assertEquals(expectedLabel, view.clipData?.description?.label)
+    }
+
     private fun mountDraftAttachments(
         model: ChatComposerModel,
         attachments: () -> List<DraftChatAttachment>,
@@ -842,40 +786,25 @@ internal class PackageOpenConfirmationTest {
         openLocalPreview: ((ChatDraftPreviewTarget) -> Unit)? = null,
         previewTarget: ComposerTarget? = null,
     ) {
-        compose.setContent {
-            val providers =
-                listOfNotNull(
-                        LocalDestinationInteractive provides true,
-                        opener?.let { LocalPdfDocumentOpener provides it },
-                    )
-                    .toTypedArray()
-            CompositionLocalProvider(*providers) {
-                OkouTheme {
-                    if (openLocalPreview != null) {
-                        DraftAttachmentPreviewHost(
-                            model = model,
-                            attachments = attachments(),
-                            openUploaded = openUploaded,
-                            previewTarget = previewTarget,
-                            openLocalPreview = openLocalPreview,
-                        )
-                    } else {
-                        DraftAttachmentPreviewHost(
-                            model = model,
-                            attachments = attachments(),
-                            openUploaded = openUploaded,
-                            previewTarget = previewTarget,
-                        )
-                    }
-                }
+        val extras =
+            listOfNotNull(opener?.let { LocalPdfDocumentOpener provides it }).toTypedArray()
+        mountInteractive(*extras) {
+            if (openLocalPreview != null) {
+                DraftAttachmentPreviewHost(
+                    model,
+                    attachments(),
+                    openUploaded = openUploaded,
+                    previewTarget = previewTarget,
+                    openLocalPreview = openLocalPreview,
+                )
+            } else {
+                DraftAttachmentPreviewHost(
+                    model,
+                    attachments(),
+                    openUploaded = openUploaded,
+                    previewTarget = previewTarget,
+                )
             }
-        }
-    }
-
-    private fun withMailDraft(service: MailDraftService, block: (MailDraftModel) -> Unit) {
-        compose.withViewModel("mail switches", { WorkspaceFeatureSwitches({ emptySet() }) }) {
-            switches ->
-            block(MailDraftModel(service, switches, { throw it }, switches.viewModelScope))
         }
     }
 
@@ -904,26 +833,20 @@ internal class PackageOpenConfirmationTest {
         unlockSupported: Boolean = false,
     ) {
         attachRobolectricDisplay(compose.activity)
-        compose.setContent {
-            val providers =
-                listOfNotNull(
-                        LocalDestinationInteractive provides true,
-                        LocalPdfDocumentOpener provides opener,
-                        if (unlockSupported) LocalPdfPasswordUnlockSupported provides true
-                        else null,
-                    )
-                    .toTypedArray()
-            CompositionLocalProvider(*providers) {
-                OkouTheme {
-                    ChatArtifactSequence(
-                        model = model,
-                        visit = visit,
-                        wide = false,
-                        onBack = {},
-                        actions = rememberArtifactPreviewActions(),
-                    )
-                }
-            }
+        val extras =
+            listOfNotNull(
+                    LocalPdfDocumentOpener provides opener,
+                    if (unlockSupported) LocalPdfPasswordUnlockSupported provides true else null,
+                )
+                .toTypedArray()
+        mountInteractive(*extras) {
+            ChatArtifactSequence(
+                model,
+                visit,
+                wide = false,
+                onBack = {},
+                actions = rememberArtifactPreviewActions(),
+            )
         }
     }
 
@@ -947,5 +870,9 @@ internal class PackageOpenConfirmationTest {
         )
     }
 
-    private fun str(id: Int): String = compose.activity.getString(id)
+    private fun waitText(label: String, timeoutMillis: Long = 5_000) =
+        waitExists(hasText(label), timeoutMillis)
+
+    private fun str(@StringRes id: Int, vararg args: Any): String =
+        compose.activity.getString(id, *args)
 }

@@ -77,6 +77,9 @@ class BuiltInToolsPageTest {
             override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
         }
 
+    private val sunburstLabel = "GPT Image 2.6 Sunburst"
+    private val nanoBananaLabel = "Nano Banana 3"
+
     @After
     fun closeOwner() {
         scope.cancel()
@@ -85,19 +88,14 @@ class BuiltInToolsPageTest {
     @Test
     fun cachedCatalogFailureKeepsItsRowAndClearsFeedbackOnExit() {
         val family = DataToolFamily("finance", mapOf("en-US" to "Financial data"))
-        val fixture = ToolFixture()
         var now = 0L
         var fail = false
-        val service =
-            object : BuiltInToolsService by fixture {
-                override suspend fun catalog(): List<DataToolFamily> {
-                    if (fail) throw ApiFailure.Http(400, null, null, null)
-                    return listOf(family)
-                }
-            }
-        val model = render(service, nowMillis = { now })
-        val row = compose.onNodeWithText("Financial data")
-        row.assertIsEnabled()
+        val model =
+            render(
+                ToolFixture(onCatalog = { if (fail) http400() else listOf(family) }),
+                nowMillis = { now },
+            )
+        val row = compose.onNodeWithText("Financial data").assertIsEnabled()
         compose.runOnIdle {
             now += 600_001L
             fail = true
@@ -112,19 +110,20 @@ class BuiltInToolsPageTest {
 
     @Test
     fun refreshingAnEmptyCatalogKeepsTheFollowingSectionInPlaceThroughFinalFailure() {
-        val fixture = ToolFixture()
         val finishRefresh = CompletableDeferred<Unit>()
         var now = 0L
         val service =
-            object : BuiltInToolsService by fixture {
-                override suspend fun catalog(): List<DataToolFamily> {
-                    if (now == 0L) return emptyList()
-                    finishRefresh.await()
-                    throw ApiFailure.Http(400, null, null, null)
-                }
-            }
+            ToolFixture(
+                onCatalog = {
+                    if (now > 0L) {
+                        finishRefresh.await()
+                        http400()
+                    }
+                    emptyList()
+                },
+            )
         val model = render(service, nowMillis = { now })
-        val imageSection = compose.onNodeWithText("Image generation model").assertIsEnabled()
+        val imageSection = modelPicker().assertIsEnabled()
         val position = imageSection.getUnclippedBoundsInRoot()
         val progress =
             compose.onNodeWithContentDescription(
@@ -149,9 +148,9 @@ class BuiltInToolsPageTest {
     fun disablingImageGenerationReturnsKeyboardFocusAndRetainsTheModel() = withKeyboard {
         val service = ToolFixture()
         val model = render(service, keyboard)
-        val picker = compose.onNodeWithText("Image generation model")
-        val generation = compose.onNode(hasText("Image generation") and isToggleable())
-        val saved = selectable("GPT Image 2.6 Sunburst")
+        val picker = modelPicker()
+        val generation = imageToggle()
+        val saved = selectable(sunburstLabel)
         val bounds = picker.assertIsEnabled().getUnclippedBoundsInRoot()
         picker.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         picker.performKeyInput { pressKey(Key.Enter) }
@@ -165,7 +164,7 @@ class BuiltInToolsPageTest {
         saved.assertDoesNotExist()
         generation.assertIsOff().assertIsFocused()
         assertEquals(bounds, picker.assertIsNotEnabled().getUnclippedBoundsInRoot())
-        compose.onNodeWithText("GPT Image 2.6 Sunburst").assertIsDisplayed()
+        compose.onNodeWithText(sunburstLabel).assertIsDisplayed()
 
         generation.performClick()
         saved.assertDoesNotExist()
@@ -178,24 +177,21 @@ class BuiltInToolsPageTest {
         val acknowledge = CompletableDeferred<Unit>()
         val toggleStarted = CompletableDeferred<Unit>()
         val imageChanges = mutableListOf<String>()
-        val fixture = ToolFixture().apply { imageEnabled = false }
-        val service =
-            object : BuiltInToolsService by fixture {
-                override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
-                    assertEquals(imageGenerationTool, id)
-                    toggleStarted.complete(Unit)
-                    acknowledge.await()
-                    return enabled
-                }
-
-                override suspend fun selectImageModel(id: String): String {
-                    imageChanges += id
-                    return id
-                }
-            }
-        val model = render(service)
-        val generation = compose.onNode(hasText("Image generation") and isToggleable())
-        val picker = compose.onNodeWithText("Image generation model")
+        val model =
+            render(
+                ToolFixture(
+                    imageEnabled = false,
+                    onSetEnabled = { id, enabled ->
+                        assertEquals(imageGenerationTool, id)
+                        toggleStarted.complete(Unit)
+                        acknowledge.await()
+                        enabled
+                    },
+                    onSelectImage = { it.also(imageChanges::add) },
+                ),
+            )
+        val generation = imageToggle()
+        val picker = modelPicker()
         val bounds = picker.assertIsNotEnabled().getUnclippedBoundsInRoot()
 
         generation.assertIsOff().performClick().assertIsOn()
@@ -205,8 +201,8 @@ class BuiltInToolsPageTest {
             .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
             .assertDoesNotExist()
         picker.performClick()
-        selectable("Nano Banana 3").performClick()
-        compose.onNodeWithText("Nano Banana 3").assertIsDisplayed()
+        selectable(nanoBananaLabel).performClick()
+        compose.onNodeWithText(nanoBananaLabel).assertIsDisplayed()
         compose.runOnIdle { assertEquals(listOf("google/gemini-nano-banana-3"), imageChanges) }
 
         compose.runOnIdle { acknowledge.complete(Unit) }
@@ -218,44 +214,40 @@ class BuiltInToolsPageTest {
     @Test
     fun keyboardFocusFallsOnTheFirstOptionWhenCurrentModelIsAbsentFromCatalog() = withKeyboard {
         render(ToolFixture("gpt-image-newer-client"), keyboard)
-        compose.onNodeWithText("Image generation model").performClick()
-
-        selectable("GPT Image 2.6 Sunburst").assertIsFocused()
+        modelPicker().performClick()
+        selectable(sunburstLabel).assertIsFocused()
     }
 
     @Test
     fun imageSaveKeepsTheRowInPlaceAndReopensOnTheConfirmedModelAfterFailure() {
         val reject = CompletableDeferred<Unit>()
-        val model =
-            render(failingImageService(reject), onSessionFailure = { check(it is ApiFailure.Http) })
-        val row = compose.onNodeWithText("Image generation model")
+        val model = renderFailingImage(reject)
+        val row = modelPicker()
         val before = row.getUnclippedBoundsInRoot()
         val pending = compose.onNodeWithContentDescription("Saving…")
-        val confirmed = "GPT Image 2.6 Sunburst"
-        val attempted = "Nano Banana 3"
 
         row.performClick()
-        selectable(attempted).performClick()
+        selectable(nanoBananaLabel).performClick()
         pending.assertDoesNotExist()
-        compose.onNodeWithText(attempted).assertIsDisplayed()
+        compose.onNodeWithText(nanoBananaLabel).assertIsDisplayed()
         assertEquals(before, row.assertIsEnabled().getUnclippedBoundsInRoot())
 
         compose.runOnIdle { reject.complete(Unit) }
         compose.waitUntil { compose.runOnIdle { model.state.value.pendingImage == null } }
         pending.assertDoesNotExist()
-        compose.onNodeWithText(confirmed).assertIsDisplayed()
+        compose.onNodeWithText(sunburstLabel).assertIsDisplayed()
         assertEquals(before, row.getUnclippedBoundsInRoot())
         row.performClick()
-        selectable(confirmed).assertIsSelected()
+        selectable(sunburstLabel).assertIsSelected()
     }
 
     @Test
     fun imageSaveFailureIsVisibleInTheReopenedPicker() {
         val reject = CompletableDeferred<Unit>()
-        render(failingImageService(reject), onSessionFailure = { check(it is ApiFailure.Http) })
-        val picker = compose.onNodeWithText("Image generation model")
-        val attempted = selectableMatcher("Nano Banana 3")
-        val confirmed = selectableMatcher("GPT Image 2.6 Sunburst")
+        renderFailingImage(reject)
+        val picker = modelPicker()
+        val attempted = selectableMatcher(nanoBananaLabel)
+        val confirmed = selectableMatcher(sunburstLabel)
         val failure = hasText(compose.activity.getString(R.string.settings_tool_image_save_failed))
         val dialogFailure = failure and hasAnyAncestor(isDialog())
 
@@ -275,18 +267,16 @@ class BuiltInToolsPageTest {
     fun confirmedLegacyModelStaysInThePickerUntilItsReplacementIsSaved() {
         val legacyId = "fal-ai/flux-pro/v1.1"
         val acknowledge = CompletableDeferred<Unit>()
-        val service =
-            object : BuiltInToolsService by ToolFixture(legacyId) {
-                override suspend fun selectImageModel(id: String): String {
-                    acknowledge.await()
-                    return id
-                }
-            }
-        render(service)
-        val picker = compose.onNodeWithText("Image generation model")
+        render(
+            ToolFixture(legacyId) { id ->
+                acknowledge.await()
+                id
+            },
+        )
+        val picker = modelPicker()
         val choices = compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
         val legacy = selectableMatcher("Flux Pro v1.1")
-        val sunburst = selectableMatcher("GPT Image 2.6 Sunburst")
+        val sunburst = selectableMatcher(sunburstLabel)
 
         picker.performClick()
         compose.onNode(legacy).assertIsSelected()
@@ -308,9 +298,15 @@ class BuiltInToolsPageTest {
     fun replacementCatalogKeepsTheHiddenSavedModelInTheValueOnly() {
         render(ToolFixture("fal-ai/flux-2-pro"))
         compose.onNodeWithText("FLUX.2 Pro").assertIsDisplayed()
-        compose.onNodeWithText("Image generation model").performClick()
+        modelPicker().performClick()
         selectable("FLUX.2 Pro").assertDoesNotExist()
     }
+
+    private fun http400(): Nothing = throw ApiFailure.Http(400, null, null, null)
+
+    private fun modelPicker() = compose.onNodeWithText("Image generation model")
+
+    private fun imageToggle() = compose.onNode(hasText("Image generation") and isToggleable())
 
     private fun selectableMatcher(label: String) = hasText(label) and isSelectable()
 
@@ -326,13 +322,14 @@ class BuiltInToolsPageTest {
         }
     }
 
-    private fun failingImageService(reject: CompletableDeferred<Unit>): BuiltInToolsService =
-        object : BuiltInToolsService by ToolFixture() {
-            override suspend fun selectImageModel(id: String): String {
+    private fun renderFailingImage(reject: CompletableDeferred<Unit>) =
+        render(
+            ToolFixture {
                 reject.await()
-                throw ApiFailure.Http(400, null, null, null)
-            }
-        }
+                http400()
+            },
+            onSessionFailure = { check(it is ApiFailure.Http) },
+        )
 
     private fun render(
         service: BuiltInToolsService,
@@ -366,6 +363,8 @@ class BuiltInToolsPageTest {
                 OkouTheme(dark = false) {
                     val snackbar = remember { SnackbarHostState() }
                     val feedbackInOverlay = remember { mutableStateOf(false) }
+                    val refreshFailure =
+                        model.state.collectAsStateWithLifecycle().value.catalog.refreshFailure
                     Column {
                         BuiltInToolsPage("My Space", model, snackbar) {
                             feedbackInOverlay.value = it
@@ -374,23 +373,15 @@ class BuiltInToolsPageTest {
                             listOf(
                                 settingsRefreshError(
                                     snackbar,
-                                    model.state
-                                        .collectAsStateWithLifecycle()
-                                        .value
-                                        .catalog
-                                        .refreshFailure,
+                                    refreshFailure,
                                     R.string.settings_tools_unavailable,
                                     model::dismissCatalogFailure,
                                 ),
                                 imageFailure.value?.let { receipt ->
                                     PaneFeedbackError(receipt.order) {
-                                        PaneFeedbackFailure(
-                                            snackbar,
-                                            receipt,
-                                            stringResource(
-                                                R.string.settings_tool_image_save_failed,
-                                            ),
-                                        ) {
+                                        val msg =
+                                            stringResource(R.string.settings_tool_image_save_failed)
+                                        PaneFeedbackFailure(snackbar, receipt, msg) {
                                             imageFailure.value = null
                                         }
                                     }
@@ -408,23 +399,25 @@ class BuiltInToolsPageTest {
         return model
     }
 
-    private class ToolFixture(private val currentImage: String = "gpt-image-2.5-flare") :
-        BuiltInToolsService {
-        var imageEnabled = true
-
-        override suspend fun catalog(): List<DataToolFamily> = emptyList()
+    private class ToolFixture(
+        private val currentImage: String = "gpt-image-2.5-flare",
+        var imageEnabled: Boolean = true,
+        private val onCatalog: suspend () -> List<DataToolFamily> = { emptyList() },
+        private val onSetEnabled: (suspend (String, Boolean) -> Boolean)? = null,
+        private val onSelectImage: suspend (String) -> String = { it },
+    ) : BuiltInToolsService {
+        override suspend fun catalog(): List<DataToolFamily> = onCatalog()
 
         override suspend fun disabledTools(): Set<String> =
             if (imageEnabled) emptySet() else setOf(imageGenerationTool)
 
-        override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
-            if (id == imageGenerationTool) imageEnabled = enabled
-            return enabled
-        }
+        override suspend fun setEnabled(id: String, enabled: Boolean): Boolean =
+            onSetEnabled?.invoke(id, enabled)
+                ?: enabled.also { if (id == imageGenerationTool) imageEnabled = it }
 
         override suspend fun imageModel() = currentImage
 
-        override suspend fun selectImageModel(id: String) = id
+        override suspend fun selectImageModel(id: String) = onSelectImage(id)
 
         override suspend fun paidImageModelsAvailable() = true
     }

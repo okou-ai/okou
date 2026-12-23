@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -25,6 +24,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -48,15 +48,14 @@ class SettingsFeedbackApplication : TestOkouApplication() {
     override fun onCreate() {
         // MainActivity can warm default history and read settings before the test method runs.
         transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
-        val original = transport.commandResponse
-        transport.commandResponse = { request ->
+        transport.interceptCommand { request ->
             if (
                 failAccounts.get() &&
                     request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions"
             )
                 jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Unavailable"}}""")
                     .setResponseCode(400)
-            else original(request)
+            else null
         }
         chatService = transport.service
         recoveryService = transport.service
@@ -70,24 +69,17 @@ class SettingsFeedbackApplication : TestOkouApplication() {
     qualifiers = "en-rUS-w400dp-h800dp",
     application = SettingsFeedbackApplication::class,
 )
-class SettingsFeedbackRootTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+internal class SettingsFeedbackRootTest : MainActivityComposeFixture {
+    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
 
     private val app: SettingsFeedbackApplication
         get() = ApplicationProvider.getApplicationContext()
-
-    private fun text(label: String) = compose.onNodeWithText(label)
-
-    private fun tag(name: String) = compose.onNodeWithTag(name)
 
     private fun shown(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
 
     private fun absent(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
 
-    private fun await(label: String) = compose.waitUntilExactlyOneExists(hasText(label), 10_000)
-
-    private fun awaitNode(matcher: SemanticsMatcher) =
-        compose.waitUntilExactlyOneExists(matcher, 10_000)
+    private fun await(label: String) = waitExists(hasText(label))
 
     private fun awaitShown(vararg labels: String) = labels.forEach {
         await(it)
@@ -99,11 +91,17 @@ class SettingsFeedbackRootTest {
         text(label).performClick()
     }
 
-    private fun awaitIdle(msg: String, p: () -> Boolean) =
-        compose.waitUntil(msg, 10_000) { compose.runOnIdle(p) }
+    private fun awaitMainIdle(msg: String, p: () -> Boolean) =
+        compose.waitUntil(msg, 10_000) {
+            // Cache reads resume on Android's main looper, outside the Compose test clock.
+            shadowOf(Looper.getMainLooper()).idle()
+            p()
+        }
 
-    private fun clickBack(times: Int = 1) =
-        repeat(times) { compose.onNodeWithContentDescription("Back").performClick() }
+    private fun interceptCommands(handler: (RecordedRequest) -> MockResponse?) =
+        app.transport.interceptCommand(handler)
+
+    private fun clickBack(times: Int = 1) = repeat(times) { desc("Back").performClick() }
 
     private fun openSection(title: String) {
         text(title).performScrollTo().performClick()
@@ -137,14 +135,10 @@ class SettingsFeedbackRootTest {
         assertEquals(expectedUrl, intent.dataString)
         assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
         error.assertDoesNotExist()
-        val application = shadowOf(compose.activity.application)
-        compose.runOnIdle { application.checkActivities(true) }
-        try {
+        withCheckedActivities(compose.activity.application) {
             trigger.performClick()
             error.assertIsDisplayed()
             trigger.assertIsEnabled()
-        } finally {
-            compose.runOnIdle { application.checkActivities(false) }
         }
     }
 
@@ -157,21 +151,17 @@ class SettingsFeedbackRootTest {
 
     @Test
     fun backDuringChildEntryRestoresTheOriginatingSettingsRow() = compose.withKeyboardInput {
-        try {
-            openSettings()
-            awaitIdle("Workspace ready before pausing the clock") { sessionReady() != null }
-            val row = text("Account and security").performScrollTo()
-            row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            compose.mainClock.autoAdvance = false
-            row.performKeyInput { pressKey(Key.Enter) }
-            compose.mainClock.advanceTimeBy(128)
+        openSettings()
+        waitIdle("Workspace ready before pausing the clock") { sessionReady() != null }
+        val row = text("Account and security").performScrollTo()
+        row.focus(assertSuccess = false).assertIsFocused()
+        compose.runWithManualClock {
+            row.press(Key.Enter)
+            advance(128)
             text("Close profile").assertExists()
             pressBack()
-            compose.mainClock.autoAdvance = true
-            row.assertIsFocused()
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
+        row.assertIsFocused()
     }
 
     @Test
@@ -201,8 +191,7 @@ class SettingsFeedbackRootTest {
         app.settings.emailDelivery = "no-email"
         openSettings()
         val row = text("Email updates").performScrollTo()
-        row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        row.performKeyInput { pressKey(Key.Enter) }
+        row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
         awaitClick("Check your account email")
         await("Close profile")
         text("Close profile").assertIsDisplayed().performClick()
@@ -226,40 +215,32 @@ class SettingsFeedbackRootTest {
     fun modelAccountPickerReceivesThePendingSettingsSwitchRead() {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val previous = app.transport.commandResponse
         app.settings.enabledFeatureSwitches = listOf("_geminiAntigravity")
-        app.transport.commandResponse = { request ->
+        interceptCommands { request ->
             when (request.requestUrl?.encodedPath) {
                 "/api/feature-switches/enabled" -> {
                     started.countDown()
                     check(release.await(10, TimeUnit.SECONDS))
-                    previous(request)
+                    null
                 }
                 "/api/me/3rd-party-subscriptions" -> jsonResponse("""{"subscriptions":[]}""")
-                else -> previous(request)
+                else -> null
             }
         }
-        try {
+        releaseLatches(release) {
             openSettings()
             val model = settingsModel()
-            compose.waitUntil("Settings starts the switch read", 10_000) {
-                // The cache restore resumes on the Android main looper before the network read.
-                shadowOf(Looper.getMainLooper()).idle()
-                started.count == 0L
-            }
+            awaitMainIdle("Settings starts the switch read") { started.count == 0L }
             openSection("Model accounts")
             awaitClick("Connect account")
             awaitShown("ChatGPT", "Claude")
             absent("Google AI")
             release.countDown()
-            compose.waitUntil("Settings receives Google AI eligibility", 10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            awaitMainIdle("Settings receives Google AI eligibility") {
                 model.uiState.value.conversationOptions.value?.googleAi == true
             }
             awaitShown("Google AI")
             assertEquals(1, app.settings.featureSwitchReads.get())
-        } finally {
-            release.countDown()
         }
     }
 
@@ -268,14 +249,14 @@ class SettingsFeedbackRootTest {
         openSettings()
         openSection("Model accounts")
         val more = hasContentDescription("More actions for ChatGPT, work@example.com")
-        awaitNode(more)
-        compose.onNode(more).performScrollTo().performClick()
+        waitExists(more)
+        node(more).performScrollTo().performClick()
         awaitClick("Disconnect")
         val title = "Disconnect ChatGPT account?"
         awaitShown(title)
 
         app.settings.onlyGoogleAi = true
-        compose.activityRule.scenario.recreate()
+        recreate()
         await("google-personal@example.com")
         absent(title, "work@example.com")
     }
@@ -285,7 +266,6 @@ class SettingsFeedbackRootTest {
         val linked = AtomicBoolean(false)
         val rejected = AtomicBoolean(false)
         val failNextCatalog = AtomicBoolean(false)
-        val previous = app.transport.commandResponse
         val route = "/api/model-providers/claude-code/device-auth/sessions"
         fun authUrl(token: String) = "https://claude.example/approve?state=$token"
         val id = SettingsApiFixture.claudeAccount
@@ -293,7 +273,7 @@ class SettingsFeedbackRootTest {
         val auto = modelCatalog("auto", "Okou", "built-in")
         val item =
             """{"id":"$id","type":"claude-code-oauth-token","framework":"claude-code","isActive":true,"accountEmail":"claude@example.com","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null}"""
-        app.transport.commandResponse = { request ->
+        interceptCommands { request ->
             when (request.requestUrl?.encodedPath) {
                 "/api/v2/models" ->
                     if (failNextCatalog.getAndSet(false)) {
@@ -329,7 +309,7 @@ class SettingsFeedbackRootTest {
                     failNextCatalog.set(true)
                     MockResponse().setResponseCode(204)
                 }
-                else -> previous(request)
+                else -> null
             }
         }
         openSettings()
@@ -341,10 +321,10 @@ class SettingsFeedbackRootTest {
         awaitShown("Open Claude")
         assertCustomTabAndBrowserError(text("Open Claude"), authUrl("original"))
         text("Connect").assertIsNotEnabled()
-        compose.onNode(hasSetTextAction()).performTextInput("spent-code")
+        node(hasSetTextAction()).performTextInput("spent-code")
         text("Connect").performClick()
         await("Restart sign-in")
-        compose.onNode(hasSetTextAction()).assertIsFocused()
+        node(hasSetTextAction()).assertIsFocused()
         text("Connect").assertIsEnabled()
         text("Restart sign-in").performScrollTo().performClick()
         awaitClick("Open Claude")
@@ -353,27 +333,27 @@ class SettingsFeedbackRootTest {
             shadowOf(compose.activity).nextStartedActivity?.dataString,
         )
         text("Connect").assertIsNotEnabled()
-        compose.onNode(hasSetTextAction()).performTextInput("pasted-code")
+        node(hasSetTextAction()).performTextInput("pasted-code")
         text("Connect").assertIsEnabled().performClick()
         await("claude@example.com")
         val models = settingsModel().defaultModel
-        awaitIdle("Connected subscription updates the workspace model") {
+        waitIdle("Connected subscription updates the workspace model") {
             models.state.value.selectedModel == "claude-test"
         }
         val more = hasContentDescription("More actions for Claude, claude@example.com")
-        compose.onNode(more).performScrollTo().performClick()
+        node(more).performScrollTo().performClick()
         awaitClick("Disconnect")
         awaitShown("Disconnect Claude account?")
         assertTrue(linked.get())
-        compose.onNode(hasText("Disconnect") and hasAnyAncestor(isDialog())).performClick()
+        node(hasText("Disconnect") and hasAnyAncestor(isDialog())).performClick()
         await("No model accounts connected")
         assertFalse(linked.get())
-        awaitIdle("The failed catalog refresh keeps the last confirmed model") {
+        waitIdle("The failed catalog refresh keeps the last confirmed model") {
             val current = models.state.value
             current.catalogUnavailable && current.selectedModel == "claude-test"
         }
         clickBack()
-        awaitIdle("Returning to Settings recovers the server selection after disconnect") {
+        waitIdle("Returning to Settings recovers the server selection after disconnect") {
             val current = models.state.value
             !current.catalogUnavailable &&
                 isAutoDefaultModel(current.selectedModel) &&
@@ -397,11 +377,9 @@ class SettingsFeedbackRootTest {
         openRecoveryFailure("context_window_exceeded")
         await("This chat is too long")
         tag("message_input").performTextInput("Source draft")
-        compose
-            .onNode(hasText("New chat") and hasAnyAncestor(hasTestTag("conversation")))
-            .performClick()
+        node(hasText("New chat") and hasAnyAncestor(hasTestTag("conversation"))).performClick()
         absent("This chat is too long")
-        compose.activityRule.scenario.recreate()
+        recreate()
         val back = PredictiveBackGesture(compose)
         back.assertSlides(tag("message_input"))
         back.commit()
@@ -413,9 +391,8 @@ class SettingsFeedbackRootTest {
     fun unavailableModelOpensTheSharedPickerAndWaitsForAnEligibleSave() {
         val saving = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val previous = app.transport.commandResponse
         val catalog = modelCatalog("recovery-replacement", "Replacement model", "codex")
-        app.transport.commandResponse = { request ->
+        interceptCommands { request ->
             when (request.requestUrl?.encodedPath) {
                 "/api/v2/models" -> jsonResponse(catalog)
                 "/api/chat-threads/$CHAT_PERSONAL/model-selection" -> {
@@ -423,36 +400,31 @@ class SettingsFeedbackRootTest {
                     check(release.await(10, TimeUnit.SECONDS))
                     MockResponse().setResponseCode(204)
                 }
-                else -> previous(request)
+                else -> null
             }
         }
         val retry = hasText("Retry", ignoreCase = false)
-        try {
+        releaseLatches(release) {
             openRecoveryFailure("unsupported_model", selectedModel = "auto")
             await("Change model")
-            compose.onNode(retry).assertDoesNotExist()
+            node(retry).assertDoesNotExist()
             text("Change model").performClick()
             tag("model-picker").assertIsDisplayed()
             awaitClick("Replacement model")
             compose.waitUntil("Model selection request started", 10_000) { saving.count == 0L }
-            compose
-                .onNode(
-                    hasContentDescription("Back") and hasAnyAncestor(hasTestTag("model-picker")),
-                )
+            node(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("model-picker")))
                 .performClick()
             tag("model-picker").assertDoesNotExist()
-            compose.onNode(retry).assertDoesNotExist()
+            node(retry).assertDoesNotExist()
             release.countDown()
-            awaitNode(retry)
-            compose.onNode(retry).assertIsEnabled()
-        } finally {
-            release.countDown()
+            waitExists(retry)
+            node(retry).assertIsEnabled()
         }
     }
 
     private fun openSettings() {
         app.fixtureReady.countDown()
-        awaitNode(hasContentDescription("Settings"))
+        waitDesc("Settings")
         compose.openChatListSettings()
     }
 
@@ -485,19 +457,19 @@ class SettingsFeedbackRootTest {
         app.settings.activationStatus = 400
         app.failAccounts.set(true)
         text(account).assertIsEnabled().performClick()
-        awaitIdle("Account switch failure reaches the pane") {
+        waitIdle("Account switch failure reaches the pane") {
             settings.uiState.value.actionFailures.isNotEmpty()
         }
-        val rejected = app.getString(SettingsR.string.settings_account_switch_failed)
-        val refresh = app.getString(SettingsR.string.settings_accounts_update_failed)
+        val rejected = str(SettingsR.string.settings_account_switch_failed)
+        val refresh = str(SettingsR.string.settings_accounts_update_failed)
         shown(rejected)
         absent(refresh)
-        compose.mainClock.advanceTimeBy(5_000)
+        advance(5_000)
         absent(rejected, refresh)
         clickBack()
         openSection("Model accounts")
         awaitShown(refresh)
-        compose.mainClock.advanceTimeBy(5_000)
+        advance(5_000)
         absent(refresh)
         shown(account)
         clickBack()
@@ -507,7 +479,6 @@ class SettingsFeedbackRootTest {
         absent(refresh)
     }
 
-    @OptIn(ExperimentalTestApi::class)
     @Test
     fun openModelAccountsFromReconnectFailureCardReturnsDirectlyWithDraftIntact() {
         app.settings.onlyGoogleAi = true
@@ -515,8 +486,7 @@ class SettingsFeedbackRootTest {
             openRecoveryFailure("reconnect_required")
             await("Open Model accounts")
             val settingsModel = settingsModel()
-            compose.waitUntil("Conversation debug switch read settles", 10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            awaitMainIdle("Conversation debug switch read settles") {
                 app.settings.featureSwitchReads.get() > 0 &&
                     settingsModel.uiState.value.conversationOptions.value?.debug == false
             }
@@ -531,23 +501,22 @@ class SettingsFeedbackRootTest {
             val openAction = text("Open Model accounts").assertIsDisplayed().assertIsNotFocused()
             shown("Draft to preserve")
             absent("Default model")
-            openAction.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            openAction.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            openAction.focus().assertIsFocused().press(Key.Enter)
             await("google-personal@example.com")
             pressBack()
-            awaitNode(hasText("Open Model accounts") and isFocused())
+            waitExists(hasText("Open Model accounts") and isFocused())
             shown("Draft to preserve")
             clickBack()
-            awaitNode(hasContentDescription("Settings"))
+            waitDesc("Settings")
             compose.openChatListSettings()
             openSection("Model accounts")
             await("google-personal@example.com")
             clickBack()
             shown("Default model")
+            absent(str(SettingsR.string.settings_developer_options))
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     @Test
     @Config(qualifiers = "en-rUS-w960dp-h800dp")
     fun switchingModelAccountInSettingsRefreshesUsageLimitCardOnBack() {
@@ -573,11 +542,10 @@ class SettingsFeedbackRootTest {
                 else -> jsonResponse("""{"events":[],"hasMore":false}""")
             }
         }
-        val previousCommand = app.transport.commandResponse
         val neonCatalog = modelCatalog("gemini-4-neon", "Gemini 4 Neon", "antigravity")
-        app.transport.commandResponse = { request ->
+        interceptCommands { request ->
             if (request.requestUrl?.encodedPath == "/api/v2/models") jsonResponse(neonCatalog)
-            else previousCommand(request)
+            else null
         }
         app.transport.setHistoryEvents(
             CHAT_PERSONAL,
@@ -589,7 +557,7 @@ class SettingsFeedbackRootTest {
             val chats = sessionReady()?.chats
             if (chats != null) chats.refresh()
         }
-        awaitIdle("Selected model synced on Personal chat") {
+        waitIdle("Selected model synced on Personal chat") {
             sessionReady()
                 ?.chats
                 ?.uiState
@@ -605,7 +573,7 @@ class SettingsFeedbackRootTest {
         openSection("Model accounts")
         await("google-work@example.com")
         text("google-work@example.com").assertIsEnabled().performClick()
-        awaitIdle("Google AI account switch confirmed") {
+        waitIdle("Google AI account switch confirmed") {
             app.settings.activeGoogleAiAccount == SettingsApiFixture.alternateGoogleAiAccount
         }
         clickBack(2)
@@ -614,22 +582,6 @@ class SettingsFeedbackRootTest {
     }
 
     @Test
-    fun debugSwitchDisabledHidesDeveloperOptionsInSettings() {
-        app.settings.enabledFeatureSwitches = emptyList()
-        openSettings()
-        val model = settingsModel()
-        compose.waitUntil("Feature switch read settles as disabled", 10_000) {
-            // The cache read resumes on Android's main looper, outside the Compose test clock.
-            shadowOf(Looper.getMainLooper()).idle()
-            app.settings.featureSwitchReads.get() > 0 &&
-                model.uiState.value.conversationOptions.value?.debug == false
-        }
-        compose.waitForIdle()
-        text(app.getString(SettingsR.string.settings_developer_options)).assertDoesNotExist()
-    }
-
-    @OptIn(ExperimentalTestApi::class)
-    @Test
     fun debugSwitchEnabledOpensDeveloperOptionsRestoresFocusAndExitsWhenRevoked() {
         val commitSha =
             app.assets.open("build_commit_sha.txt").bufferedReader().use { it.readLine() }
@@ -637,27 +589,24 @@ class SettingsFeedbackRootTest {
         compose.withKeyboardInput {
             openSettings()
             val model = settingsModel()
-            compose.waitUntil("Debug option read enables Developer options", 10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            awaitMainIdle("Debug option read enables Developer options") {
                 model.uiState.value.conversationOptions.value?.debug == true
             }
-            val developerRow = hasText(app.getString(SettingsR.string.settings_developer_options))
-            awaitNode(developerRow)
+            val developerRow = hasText(str(SettingsR.string.settings_developer_options))
+            waitExists(developerRow)
 
-            val entry = compose.onNode(developerRow).performScrollTo()
-            entry.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            entry.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            node(developerRow).performScrollTo().focus().assertIsFocused().press(Key.Enter)
 
-            await(app.getString(SettingsR.string.settings_developer_build_commit))
+            await(str(SettingsR.string.settings_developer_build_commit))
             shown(commitSha)
             text("Push diagnostics").performScrollTo().assertIsDisplayed()
             text("Registration result").performScrollTo().assertIsDisplayed()
             text("Push handling").performScrollTo().assertIsDisplayed()
 
             clickBack()
-            awaitNode(developerRow and isFocused())
+            waitExists(developerRow and isFocused())
 
-            compose.onNode(developerRow).assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            node(developerRow).assertIsFocused().press(Key.Enter)
             await(commitSha)
 
             app.settings.enabledFeatureSwitches = emptyList()
@@ -665,13 +614,12 @@ class SettingsFeedbackRootTest {
                 model.visible(null)
                 model.visible(SettingsDestination.DeveloperOptions)
             }
-            compose.waitUntil("Revoked debug switch refreshes to disabled", 10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            awaitMainIdle("Revoked debug switch refreshes to disabled") {
                 model.uiState.value.conversationOptions.value?.debug == false
             }
 
-            await(app.getString(SettingsR.string.settings_default_model))
-            compose.onNode(developerRow).assertDoesNotExist()
+            await(str(SettingsR.string.settings_default_model))
+            node(developerRow).assertDoesNotExist()
             absent(commitSha)
         }
     }
@@ -681,19 +629,17 @@ class SettingsFeedbackRootTest {
         app.settings.enabledFeatureSwitches = listOf("_debug", "remoteDevices")
         compose.withKeyboardInput {
             openFeatureSwitches(keyboard = true)
-            compose
-                .onNodeWithContentDescription("Search feature switches")
-                .performTextInput("future")
+            desc("Search feature switches").performTextInput("future")
             text("futureFeature").assertExists()
             absent("_debug")
-            compose.onNodeWithContentDescription("Clear search").performClick()
-            compose.onNodeWithContentDescription("Search feature switches").assertIsFocused()
+            desc("Clear search").performClick()
+            desc("Search feature switches").assertIsFocused()
             text("_debug").assertExists()
             text("Maintainer: All maintainers").performScrollTo().performClick()
             text("liangyou@okou.ai").performClick()
             absent("_debug")
             text("futureFeature").assertExists()
-            compose.onNodeWithContentDescription("More actions").performClick()
+            desc("More actions").performClick()
             text("Reset all").performClick()
             shown("Reset all feature switches?")
             text("Cancel").performClick()
@@ -701,9 +647,9 @@ class SettingsFeedbackRootTest {
             clickBack()
             text("Build commit").assertExists()
             text("Push diagnostics").assertExists()
-            awaitNode(hasText("Feature switches") and isFocused())
+            waitExists(hasText("Feature switches") and isFocused())
             clickBack()
-            awaitNode(hasText("Developer options") and isFocused())
+            waitExists(hasText("Developer options") and isFocused())
         }
     }
 
@@ -717,7 +663,7 @@ class SettingsFeedbackRootTest {
         await("Couldn’t confirm the feature switch changes.")
         row.assertIsOff().assertIsEnabled()
 
-        compose.onNodeWithContentDescription("More actions").performClick()
+        desc("More actions").performClick()
         text("Reset all").assertIsEnabled()
         assertEquals(listOf(mapOf("futureFeature" to true)), app.settings.featureWrites.toList())
     }
@@ -734,7 +680,7 @@ class SettingsFeedbackRootTest {
         text("Cancel").performClick()
         assertEquals(emptyList<Map<String, Boolean>>(), app.settings.featureWrites.toList())
         text("_debug").performScrollTo().performClick()
-        compose.onNodeWithText("Turn off", substring = false).performClick()
+        text("Turn off").performClick()
         await("Default model")
         absent("Developer options")
         assertEquals(listOf(mapOf("_debug" to false)), app.settings.featureWrites.toList())
@@ -743,12 +689,7 @@ class SettingsFeedbackRootTest {
     private fun openFeatureSwitches(keyboard: Boolean = false) {
         fun activate(label: String) {
             val row = text(label).performScrollTo()
-            if (keyboard) {
-                row.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-                row.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-            } else {
-                row.performClick()
-            }
+            if (keyboard) row.focus().assertIsFocused().press(Key.Enter) else row.performClick()
         }
         openSettings()
         await("Developer options")
