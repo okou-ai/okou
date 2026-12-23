@@ -11,6 +11,7 @@ import {
   userModelIconType,
   userModels$,
 } from "../../signals/external/user-models.ts";
+import { CHAT_THREAD_RESPONSE_LINE_HEIGHT_CLASS } from "./chat-message-surface.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 
 function ModelAvatar({
@@ -28,9 +29,13 @@ function ModelAvatar({
     <span
       role="img"
       aria-label={userModelDisplayName(models, model)}
-      className={cn("flex", className)}
+      className={cn(
+        "flex items-center justify-center",
+        CHAT_THREAD_RESPONSE_LINE_HEIGHT_CLASS,
+        className,
+      )}
     >
-      <ProviderIcon type={type} className="size-full" />
+      <ProviderIcon type={type} className="size-[1lh]" />
     </span>
   ) : (
     children
