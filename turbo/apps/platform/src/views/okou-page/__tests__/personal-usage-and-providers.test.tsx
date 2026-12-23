@@ -759,6 +759,39 @@ test("Models opens the full account from a narrow identity and keeps reset detai
   expect(dialog.queryByText("member2@example.test")).toBeNull();
 });
 
+test("Models uses the sorted account's reset balance in the menu confirmation", async () => {
+  const active = personalAccount("ChatGPT", 1, {
+    subscriptionCredits: { unlimited: false, balance: 0 },
+    subscriptionResetCredits: 0,
+  });
+  const other = personalAccount("ChatGPT", 2, {
+    subscriptionCredits: { unlimited: false, balance: 20 },
+    subscriptionResetCredits: 2,
+  });
+  context.mocks.data.personalModelProviders([active, other]);
+  await models();
+  const group = await providerGroup("ChatGPT (Codex)");
+  await group.findByText("member2@example.test");
+  click(group.button("Sort accounts"));
+  click(await within(await screen.findByRole("menu")).findByText("Credits"));
+  await waitFor(() => {
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+  const [first, second] = within(group.getByRole("rowgroup")).getAllByRole(
+    "row",
+  );
+  expect(first).toHaveTextContent("member2@example.test");
+  expect(second).toHaveTextContent("member1@example.test");
+  click(within(first!).getByLabelText("More options", { selector: "button" }));
+  click(
+    await within(await screen.findByRole("menu")).findByText("Reset usage"),
+  );
+  const confirmation = await screen.findByRole("dialog", {
+    name: "Reset Codex usage?",
+  });
+  expect(confirmation).toHaveTextContent("You have 2 resets left.");
+});
+
 test("Models distinguishes an older quota with unknown resets from an account with no resets", async () => {
   mockNow(new Date(march), context.signal);
   const unknown = personalAccount("ChatGPT", 1, {
@@ -956,10 +989,20 @@ test("Models sorts sparse quotas by model without switching accounts or treating
   const header = group.getByLabelText("Fable remaining", {
     selector: "button",
   });
+  const remaining = queryAllByRoleFast(
+    "columnheader",
+    group.getByRole("table"),
+  ).find((column) => {
+    return column.contains(header);
+  });
+  expect(header).toHaveAttribute("aria-pressed", "true");
+  expect(remaining).toHaveAttribute("aria-sort", "descending");
   click(header);
   expect(rows()).toStrictEqual([first, third, second]);
+  expect(remaining).toHaveAttribute("aria-sort", "ascending");
   click(header);
   expect(rows()).toStrictEqual([first, second, third]);
+  expect(remaining).not.toHaveAttribute("aria-sort");
 });
 
 test("Exhausted overall Claude weekly quota clamps both 5h and model-scoped meters to zero in Models settings", async () => {

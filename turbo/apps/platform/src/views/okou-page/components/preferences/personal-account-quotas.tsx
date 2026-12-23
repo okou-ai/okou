@@ -184,6 +184,16 @@ export function AccountSortMenu({
               <DropdownMenuRadioItem
                 key={choice.key}
                 value={choice.key}
+                aria-description={
+                  selected?.key === choice.key &&
+                  selected.direction === "ascending"
+                    ? t(($) => {
+                        return $.artifacts.library.sortAscending;
+                      })
+                    : t(($) => {
+                        return $.artifacts.library.sortDescending;
+                      })
+                }
                 closeOnClick
                 className="h-auto min-h-8 py-1.5"
               >
@@ -226,7 +236,7 @@ export function AccountQuotaHeadings({
   readonly sortable: boolean;
 }) {
   return (
-    <span role="columnheader" className={quotaGrid(quotas.length)}>
+    <span className={quotaGrid(quotas.length)}>
       {quotas.map(({ key, heading, label }) => {
         const direction =
           selected?.key === key ? selected.direction : undefined;
@@ -236,6 +246,7 @@ export function AccountQuotaHeadings({
             size="xs"
             variant="quiet"
             aria-label={label}
+            aria-pressed={direction !== undefined}
             className="-mx-1 h-auto min-h-7 min-w-0 justify-start gap-1 rounded-md px-1 text-left text-xs font-normal whitespace-normal wrap-anywhere [&_svg]:size-3"
             onClick={() => {
               onSort(

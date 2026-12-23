@@ -131,7 +131,6 @@ function OAuthAccountGroupsSection() {
   const canAddAntigravity =
     antigravityEnabled.state === "hasData" && antigravityEnabled.data;
   const setDisconnectDialog = useSet(setPersonalAccountDisconnectDialog$);
-  const setResetDialog = useSet(setSettingsCodexResetDialog$);
   const pageSignal = useGet(pageSignal$);
 
   const providers =
@@ -204,13 +203,6 @@ function OAuthAccountGroupsSection() {
           onReconnect={openAccountAuth}
           onDisconnect={(account, fallbackIndex) => {
             setDisconnectDialog({ account, fallbackIndex });
-          }}
-          onReset={(account) => {
-            setResetDialog({
-              open: true,
-              resetCredits: account.subscriptionResetCredits ?? null,
-              accountId: account.id,
-            });
           }}
         />
       </TooltipProvider>
@@ -290,7 +282,6 @@ function PersonalProviderAccountsTable({
   onConnect,
   onReconnect,
   onDisconnect,
-  onReset,
 }: {
   readonly accountGroups: readonly PersonalProviderAccountGroup[];
   readonly onConnect: (type: PersonalSubscriptionProviderType) => void;
@@ -302,7 +293,6 @@ function PersonalProviderAccountsTable({
     account: ModelProviderResponse,
     fallbackIndex: number,
   ) => void;
-  readonly onReset: (account: ModelProviderResponse) => void;
 }) {
   return (
     <div className="flex flex-col gap-5">
@@ -314,7 +304,6 @@ function PersonalProviderAccountsTable({
             onConnect={onConnect}
             onReconnect={onReconnect}
             onDisconnect={onDisconnect}
-            onReset={onReset}
           />
         );
       })}
@@ -375,7 +364,6 @@ function PersonalProviderAccountTable({
   onConnect,
   onReconnect,
   onDisconnect,
-  onReset,
 }: {
   readonly group: PersonalProviderAccountGroup;
   readonly onConnect: (type: PersonalSubscriptionProviderType) => void;
@@ -387,7 +375,6 @@ function PersonalProviderAccountTable({
     account: ModelProviderResponse,
     fallbackIndex: number,
   ) => void;
-  readonly onReset: (account: ModelProviderResponse) => void;
 }) {
   const headingId = `personal-provider-accounts-${group.type}`;
   // A provider without accounts is a single row: the status sits under its
@@ -396,6 +383,7 @@ function PersonalProviderAccountTable({
 
   const sort = useGet(personalAccountSort$)[group.type];
   const setSort = useSet(setPersonalAccountSort$);
+  const setResetDialog = useSet(setSettingsCodexResetDialog$);
   const onSort = (next: PersonalAccountSort | undefined) => {
     setSort(group.type, next);
   };
@@ -451,6 +439,22 @@ function PersonalProviderAccountTable({
             <div role="rowgroup">
               {rows.map((row) => {
                 const { account, fallbackIndex } = row;
+                const resetCredits = account.subscriptionResetCredits;
+                // Null means the count is unknown. Only zero or an absent
+                // entitlement removes the Codex reset action.
+                const reset =
+                  codex && resetCredits !== undefined && resetCredits !== 0
+                    ? {
+                        credits: resetCredits,
+                        open: () => {
+                          setResetDialog({
+                            open: true,
+                            resetCredits,
+                            accountId: account.id,
+                          });
+                        },
+                      }
+                    : undefined;
                 return (
                   <OAuthAccountTableRow
                     key={account.id}
@@ -464,9 +468,7 @@ function PersonalProviderAccountTable({
                     onDisconnect={() => {
                       onDisconnect(account, fallbackIndex);
                     }}
-                    onReset={() => {
-                      onReset(account);
-                    }}
+                    reset={reset}
                   />
                 );
               })}
@@ -505,7 +507,10 @@ function AccountColumnHeaders({
         shared ? "@max-3xl:hidden" : "sr-only",
       )}
     >
-      <span role="columnheader">
+      <span
+        role="columnheader"
+        aria-sort={selected?.key === "credits" ? selected.direction : undefined}
+      >
         {t(($) => {
           return $.settings.models.personal.columns.account;
         })}
@@ -515,20 +520,26 @@ function AccountColumnHeaders({
           return $.settings.models.personal.columns.plan;
         })}
       </span>
-      {shared ? (
-        <AccountQuotaHeadings
-          quotas={quotas}
-          selected={selected}
-          onSort={onSort}
-          sortable={sortable}
-        />
-      ) : (
-        <span role="columnheader">
-          {t(($) => {
+      <span
+        role="columnheader"
+        className="min-w-0"
+        aria-sort={
+          selected?.key === "credits" ? undefined : selected?.direction
+        }
+      >
+        {shared ? (
+          <AccountQuotaHeadings
+            quotas={quotas}
+            selected={selected}
+            onSort={onSort}
+            sortable={sortable}
+          />
+        ) : (
+          t(($) => {
             return $.settings.models.personal.columns.remaining;
-          })}
-        </span>
-      )}
+          })
+        )}
+      </span>
       {codex && (
         <span role="columnheader">
           {t(($) => {
@@ -590,7 +601,7 @@ function OAuthAccountTableRow({
   shared,
   onReconnect,
   onDisconnect,
-  onReset,
+  reset,
 }: {
   readonly row: PersonalAccountRow;
   readonly grid: string;
@@ -598,7 +609,8 @@ function OAuthAccountTableRow({
   readonly shared: boolean;
   readonly onReconnect: () => void;
   readonly onDisconnect: () => void;
-  readonly onReset: () => void;
+  readonly reset:
+    { readonly credits: number | null; readonly open: () => void } | undefined;
 }) {
   const { t } = useTranslation();
   const { account, fallbackIndex } = row;
@@ -620,7 +632,6 @@ function OAuthAccountTableRow({
       },
       { number: fallbackIndex },
     );
-  const plan = formatSubscriptionPlan(account);
   const detail = visibleWorkspace === visibleIdentity ? null : visibleWorkspace;
   const canSwitch = !account.needsReconnect && !account.isActive;
 
@@ -651,15 +662,7 @@ function OAuthAccountTableRow({
           }
         />
       </div>
-      <div role="cell" className="min-w-0 max-w-24 wrap-anywhere">
-        {plan ? (
-          <Badge className="max-w-full text-xs font-medium whitespace-normal text-muted-foreground">
-            {plan}
-          </Badge>
-        ) : (
-          <span className="text-xs text-muted-foreground">—</span>
-        )}
-      </div>
+      <AccountPlan account={account} />
       <div role="cell" className="col-span-full min-w-0 @3xl:col-span-1">
         {account.needsReconnect ? (
           <Button
@@ -687,22 +690,42 @@ function OAuthAccountTableRow({
           role="cell"
           className="col-span-full min-w-0 empty:hidden @3xl:col-span-1 @3xl:justify-self-center @3xl:empty:block"
         >
-          <OAuthAccountResetControl
-            account={account}
-            resetPending={actionPending}
-            onReset={onReset}
-          />
+          {reset && (
+            <CodexResetCreditsButton
+              resetCredits={reset.credits}
+              resetCreditsNextExpiresAt={
+                account.subscriptionResetCreditsNextExpiresAt
+              }
+              resetPending={actionPending}
+              onReset={reset.open}
+            />
+          )}
         </div>
       )}
       <div role="cell" className={ACCOUNT_MENU_CLASS}>
         <OAuthAccountMenu
           actionPending={actionPending}
           onActivate={canSwitch ? onActivate : undefined}
-          onReset={canResetAccount(account) ? onReset : undefined}
+          onReset={reset?.open}
           onReconnect={onReconnect}
           onDisconnect={onDisconnect}
         />
       </div>
+    </div>
+  );
+}
+
+function AccountPlan({ account }: { readonly account: ModelProviderResponse }) {
+  const plan = formatSubscriptionPlan(account);
+  return (
+    <div role="cell" className="min-w-0 max-w-24 wrap-anywhere">
+      {plan ? (
+        <Badge className="max-w-full text-xs font-medium whitespace-normal text-muted-foreground">
+          {plan}
+        </Badge>
+      ) : (
+        <span className="text-xs text-muted-foreground">—</span>
+      )}
     </div>
   );
 }
@@ -784,36 +807,6 @@ function AccountUsageDetails({
       ) : null}
       <SubscriptionResetCreditExpiry account={account} />
     </div>
-  );
-}
-
-function canResetAccount(account: ModelProviderResponse) {
-  return (
-    account.type === "codex-oauth-token" &&
-    account.subscriptionResetCredits !== undefined &&
-    account.subscriptionResetCredits !== 0
-  );
-}
-
-function OAuthAccountResetControl({
-  account,
-  resetPending,
-  onReset,
-}: {
-  readonly account: ModelProviderResponse;
-  readonly resetPending: boolean;
-  readonly onReset: () => void;
-}) {
-  if (!canResetAccount(account)) {
-    return null;
-  }
-  return (
-    <CodexResetCreditsButton
-      resetCredits={account.subscriptionResetCredits ?? null}
-      resetCreditsNextExpiresAt={account.subscriptionResetCreditsNextExpiresAt}
-      resetPending={resetPending}
-      onReset={onReset}
-    />
   );
 }
 

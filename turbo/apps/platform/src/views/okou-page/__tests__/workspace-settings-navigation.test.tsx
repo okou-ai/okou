@@ -282,9 +282,7 @@ test("Returning to model settings presents account setup while the updated balan
       within(dialog).getByRole("heading", { name: "Use more models" }),
     ).toBeInTheDocument();
     for (const name of ["Claude", "ChatGPT (Codex)"]) {
-      const provider = within(dialog).getByRole("heading", {
-        name,
-      }).parentElement!;
+      const provider = within(dialog).getByRole("region", { name });
       expect(
         within(provider).getByText("No accounts connected."),
       ).toBeInTheDocument();
