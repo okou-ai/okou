@@ -3,6 +3,7 @@ import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboard
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/realtime";
 import { command, computed, state } from "ccstate";
+import { queueDeveloperGuide$ } from "./onboarding-computer.ts";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { resolvePlatformEnvironment } from "../../lib/platform-host.ts";
@@ -103,7 +104,7 @@ export const completeOnboarding$ = command(
     );
     signal.throwIfAborted();
     if (get(pathname$) === ROUTES.onboardingReady) {
-      set(captureSourceOnboardingCompleted$, "ready");
+      set(captureSourceOnboardingCompleted$);
     }
     // Completion provisions organization state these routes read. Snapshots
     // prefetched into the onboarding page's HTML predate them.
@@ -150,9 +151,10 @@ const completeAutomaticOnboarding$ = command(
       if (
         params.get("flow") === "developer" &&
         draft.flow === "developer" &&
-        draft.skillImportOutcome
+        draft.provider !== null
       ) {
-        set(captureSourceOnboardingCompleted$, "skills");
+        set(captureSourceOnboardingCompleted$);
+        set(queueDeveloperGuide$);
       }
       set(clearSourcesFirstDraft$);
     }

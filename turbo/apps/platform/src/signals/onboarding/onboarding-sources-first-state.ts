@@ -330,7 +330,7 @@ export const selectStartingPromptOutput$ = command(
 export const sourcesFirstSteps$ = computed(
   (get): readonly SourcesFirstStep[] => {
     if (get(sourcesFirstFlow$).developer) {
-      return ["experience", "skills"];
+      return ["experience", "ready"];
     }
     const { provider } = get(sourcesFirstDraft$);
     const plan: SourcesFirstStep[] =

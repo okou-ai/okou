@@ -4476,6 +4476,14 @@
         "continue": "Lanjutkan",
         "notNow": "Nanti saja"
       },
+      "computer": {
+        "copy": "Instal Okou di Mac atau komputer Linux dan masuk dengan akun ini untuk mengerjakan file lokal. Anda bisa melakukannya nanti.",
+        "hint": "Setelah terhubung, buat proyek dari folder lokal atau ketik @ untuk memilih komputer Anda.",
+        "mention": "Sebut komputer Anda",
+        "project": "Buat proyek lokal",
+        "registered": "{{name}} tertaut ke akun Anda",
+        "title": "Hubungkan komputer Anda"
+      },
       "documentTitles": {
         "experience": "Pilih cara memulai",
         "industry": "Pilih bidang Anda",
@@ -4485,7 +4493,7 @@
       },
       "experience": {
         "copy": "Langsung mulai dengan Okou, atau hubungkan paket Codex atau Claude Code yang sudah Anda miliki.",
-        "developerCopy": "Hubungkan langganan Anda dan impor keterampilan ke Okou. Anda bisa melewati kedua langkah ini untuk saat ini.",
+        "developerCopy": "Hubungkan langganan Anda untuk menjalankan tugas dengan paket yang ada. Anda juga bisa melakukannya nanti.",
         "developerTitle": "Agen pemrograman apa yang Anda gunakan?",
         "no": "Mulai dengan Okou",
         "noCopy": "Dapatkan bantuan untuk tugas pertama Anda.",

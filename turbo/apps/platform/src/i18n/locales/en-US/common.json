@@ -4501,6 +4501,14 @@
         "continue": "Continue",
         "notNow": "Not now"
       },
+      "computer": {
+        "copy": "Install Okou on your Mac or Linux computer and sign in with this account to work with local files. You can finish setup later.",
+        "hint": "Once connected, create a project from a local folder or type @ to choose your computer.",
+        "mention": "Mention your computer",
+        "project": "Create a local project",
+        "registered": "{{name}} is linked to your account",
+        "title": "Connect your computer"
+      },
       "documentTitles": {
         "experience": "Choose how to start",
         "industry": "Choose your field",
@@ -4510,7 +4518,7 @@
       },
       "experience": {
         "copy": "Start with Okou right away, or connect a Codex or Claude Code plan you already have.",
-        "developerCopy": "Connect your existing subscription and bring your skills into Okou. You can skip both for now.",
+        "developerCopy": "Connect your existing subscription to run tasks with your plan. You can also connect it later.",
         "developerTitle": "Which coding agent do you use?",
         "no": "Start with Okou",
         "noCopy": "Get help with your first task.",

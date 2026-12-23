@@ -55,7 +55,7 @@ export function useSourcesFirstFlow(
     const next = steps[index + 1];
     if (next) {
       goTo(next);
-    } else if (developer && step === "skills") {
+    } else if (developer && step === "ready") {
       // Finish through the existing completion and retry page, without a task.
       navigate(ROUTES.onboarding, {
         searchParams: new URLSearchParams({

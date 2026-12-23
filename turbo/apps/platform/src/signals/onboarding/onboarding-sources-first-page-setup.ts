@@ -7,6 +7,7 @@ import { command, computed, type Command } from "ccstate";
 import { createElement, type ComponentType } from "react";
 import { OnboardingSkillsPage } from "../../views/onboarding-sources-first/onboarding-import-pages.tsx";
 import { OnboardingSlackPage } from "../../views/onboarding-sources-first/onboarding-chat-channels-page.tsx";
+import { OnboardingComputerPage } from "../../views/onboarding-sources-first/onboarding-computer-page.tsx";
 import { OnboardingReadyPage } from "../../views/onboarding-sources-first/onboarding-ready-page.tsx";
 import {
   OnboardingExperiencePage,
@@ -98,6 +99,36 @@ const developerOnboarding$ = computed(async (get) => {
   );
 });
 
+function resolveStep({
+  step,
+  steps,
+  developer,
+  resume,
+  hasProvider,
+}: {
+  readonly step: SourcesFirstStep;
+  readonly steps: readonly SourcesFirstStep[];
+  readonly developer: boolean;
+  readonly resume: SourcesFirstStep | null;
+  readonly hasProvider: boolean;
+}): SourcesFirstStep {
+  // Only the entry route resumes. Old developer drafts and bookmarks used
+  // Skills as the final step, which is now computer setup.
+  const requested = step === "industry" && resume ? resume : step;
+  if (developer) {
+    if (!hasProvider) {
+      return "experience";
+    }
+    if (requested === "skills") {
+      return "ready";
+    }
+  }
+  if (steps.includes(requested)) {
+    return requested;
+  }
+  return steps.includes(step) ? step : "experience";
+}
+
 function createSourcesFirstPageSetup(
   config: SourcesFirstPageConfig,
 ): Command<Promise<void>, [AbortSignal]> {
@@ -134,24 +165,15 @@ function createSourcesFirstPageSetup(
       set(redirectTo$, ROUTES.onboarding);
       return;
     }
-    // The developer plan always includes import, but it needs a selected tool
-    // before either a saved draft or a direct link can open that screen.
-    const steps = new Set(get(sourcesFirstSteps$));
-    if (get(sourcesFirstDraft$).provider === null) {
-      steps.delete("skills");
-    }
-    if (
-      config.step === "industry" &&
-      savedDeveloper === developer &&
-      resumeStep !== null &&
-      resumeStep !== "industry" &&
-      steps.has(resumeStep)
-    ) {
-      set(redirectTo$, SOURCES_FIRST_STEP_ROUTES[resumeStep], developer);
-      return;
-    }
-    if (!steps.has(config.step)) {
-      set(redirectTo$, ROUTES.onboardingExperience, developer);
+    const target = resolveStep({
+      step: config.step,
+      steps: get(sourcesFirstSteps$),
+      developer,
+      resume: savedDeveloper === developer ? resumeStep : null,
+      hasProvider: get(sourcesFirstDraft$).provider !== null,
+    });
+    if (target !== config.step) {
+      set(redirectTo$, SOURCES_FIRST_STEP_ROUTES[target], developer);
       return;
     }
     // The run started, whichever step this setup ended up on: a guard redirect
@@ -167,21 +189,25 @@ function createSourcesFirstPageSetup(
     if (config.step === "capabilities") {
       set(startOnboardingCapabilitiesDiscovery$, signal);
     }
+    // The two plans share the final route, but only the standard plan
+    // recommends a task and subscribes to its generation job.
+    const page =
+      developer && config.step === "ready" ? developerReadyPage() : config;
     set(saveSourcesFirstStep$, config.step);
-    set(updatePage$, createElement(config.Page), "none");
-    set(updateDocumentTitle$, config.title());
+    set(updatePage$, createElement(page.Page), "none");
+    set(updateDocumentTitle$, page.title());
     // One integration's status decides what a step offers, never whether the
     // step opens: a daemon keeps a failing integration out of the flow's way,
     // and the step says what it could not reach.
-    for (const watch$ of config.watch ?? []) {
+    for (const watch$ of page.watch ?? []) {
       detach(set(watch$, signal), Reason.Daemon, "onboarding step status");
     }
     await set(hideAppSkeleton$, signal);
     set(captureSourceOnboardingStepViewed$, config.step);
     // The step is on screen first, so its own work is something the person
     // watches happen rather than something they wait through.
-    if (config.enter) {
-      await set(config.enter, signal);
+    if (page.enter) {
+      await set(page.enter, signal);
     }
   });
 }
@@ -300,6 +326,18 @@ export const setupOnboardingSlackPage$ = createSourcesFirstPageSetup({
   ],
   enter: enterOnboardingPhoneCode$,
 });
+
+function developerReadyPage(): SourcesFirstPageConfig {
+  return {
+    step: "ready",
+    title: () => {
+      return i18n.t(($) => {
+        return $.onboarding.sourcesFirst.computer.title;
+      });
+    },
+    Page: OnboardingComputerPage,
+  };
+}
 
 export const setupOnboardingReadyPage$ = createSourcesFirstPageSetup({
   step: "ready",

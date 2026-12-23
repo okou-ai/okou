@@ -4476,6 +4476,14 @@
         "continue": "繼續",
         "notNow": "暫不"
       },
+      "computer": {
+        "copy": "在 Mac 或 Linux 電腦上安裝 Okou，並用目前的帳號登入，即可處理本機檔案。也可以稍後再設定。",
+        "hint": "連接後，你可以用本機資料夾建立專案，或輸入 @ 選擇電腦。",
+        "mention": "提及你的電腦",
+        "project": "建立本機專案",
+        "registered": "{{name}} 已連結至你的帳號",
+        "title": "連接你的電腦"
+      },
       "documentTitles": {
         "experience": "選擇開始方式",
         "industry": "選擇你的領域",
@@ -4485,7 +4493,7 @@
       },
       "experience": {
         "copy": "你可以直接使用 Okou，也可以連接現有的 Codex 或 Claude Code 訂閱。",
-        "developerCopy": "你可以連接現有的訂閱，將技能匯入 Okou。這兩步都可以先跳過。",
+        "developerCopy": "連結現有訂閱，即可使用方案額度執行任務。也可以稍後再連結。",
         "developerTitle": "你使用哪個程式設計助手？",
         "no": "直接使用 Okou",
         "noCopy": "讓 Okou 幫你完成第一個任務。",

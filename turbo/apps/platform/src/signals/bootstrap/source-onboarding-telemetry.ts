@@ -53,12 +53,14 @@ export const captureSourceOnboardingStepViewed$ = command(
 
 /** Only a successful completion counts. A copied prompt is not an import. */
 export const captureSourceOnboardingCompleted$ = command(
-  ({ get, set }, step: "skills" | "ready"): void => {
+  ({ get, set }): void => {
     const { provider, skillImportOutcome } = get(sourcesFirstDraft$);
-    set(captureStepEvent$, step, "Completed", {
+    set(captureStepEvent$, "ready", "Completed", {
       provider: provider ?? "none",
       skill_import:
-        skillImportOutcome ?? (provider ? "unknown" : "not_offered"),
+        get(sourcesFirstFlow$).developer || !provider
+          ? "not_offered"
+          : (skillImportOutcome ?? "unknown"),
     });
   },
 );
@@ -171,6 +173,17 @@ export const captureSourceOnboardingStartClicked$ = command(
     set(captureStepEvent$, "ready", "StartClicked", {
       prompt_edited: get(internalPromptEdited$),
       prompt_length: promptLength,
+    });
+  },
+);
+
+// A click on a download or copy control cannot establish registration.
+export const captureDeveloperSetup$ = command(
+  ({ get, set }, subscription: string, registered: boolean | "unknown") => {
+    set(captureStepEvent$, "ready", "DeveloperSetup", {
+      provider: get(sourcesFirstDraft$).provider ?? "none",
+      subscription_status: subscription,
+      computer_registered: registered,
     });
   },
 );

@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -43,7 +44,7 @@ test.each(["Codex", "Claude Code"])(
     await screen.findByRole("heading", { name: developerTitle });
     expect(
       screen.getByText(
-        "Connect your existing subscription and bring your skills into Okou. You can skip both for now.",
+        "Connect your existing subscription to run tasks with your plan. You can also connect it later.",
       ),
     ).toBeVisible();
     expect(screen.queryByText(/Okou credits/)).not.toBeInTheDocument();
@@ -83,8 +84,8 @@ test("developer onboarding requires a provider even with a saved beginner choice
   );
   click(screen.getByRole("radio", { name: /Codex/ }));
   click(await findAction("button", "Continue"));
-  await screen.findByLabelText("Skill import prompt");
-  click(await findAction("button", "Not now"));
+  await screen.findByRole("heading", { name: "Connect your computer" });
+  click(await findAction("button", "Continue"));
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");
 });
@@ -105,14 +106,14 @@ test("a mobile developer skills link without a provider returns to the two tools
   expect(location.search).toBe("?flow=developer");
 });
 
-test("developer onboarding keeps the optional Claude Code import through Back and refresh", async () => {
+test("developer onboarding keeps computer setup through Back and refresh", async () => {
   newcomer();
   const saved = mockOnboardingDraft(context);
   const events = context.mocks.posthog().events;
   await setupPage({ context, path });
   click(await screen.findByText("Claude Code"));
   click(await findAction("button", "Continue"));
-  await screen.findByLabelText("Skill import prompt");
+  await screen.findByRole("heading", { name: "Connect your computer" });
   expect(screen.queryAllByRole("progressbar", { hidden: true })).toHaveLength(
     0,
   );
@@ -121,7 +122,7 @@ test("developer onboarding keeps the optional Claude Code import through Back an
       name: "Onboarding: StepViewed",
       properties: expect.objectContaining({
         flow: "developer",
-        step_key: "skills",
+        step_key: "ready",
         step_index: 1,
         step_count: 2,
       }),
@@ -132,22 +133,36 @@ test("developer onboarding keeps the optional Claude Code import through Back an
     screen.findByRole("radio", { name: /Claude Code/ }),
   ).resolves.toBeChecked();
   click(await findAction("button", "Continue"));
-  await screen.findByLabelText("Skill import prompt");
+  await screen.findByRole("heading", { name: "Connect your computer" });
   await waitFor(() => {
-    return expect(saved()?.step).toBe("skills");
+    return expect(saved()?.step).toBe("ready");
   });
   const url = location.pathname + location.search;
   cleanup();
   await setupPage({ context: createTestRuntime(context), path: url });
   await expect(
-    screen.findByLabelText("Skill import prompt"),
-  ).resolves.toHaveTextContent("~/.claude/skills/");
-  click(await findAction("button", "Not now"));
+    findAction("link", "Download for macOS"),
+  ).resolves.toHaveAttribute(
+    "href",
+    expect.stringContaining("/api/desktop/updates/stable/darwin/arm64/dmg"),
+  );
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  click(await findAction("button", "Copy command"));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([
+      "curl -fsSL https://node.okou.ai | sh",
+    ]);
+  });
+  expect(
+    screen.queryByLabelText("Skill import prompt"),
+  ).not.toBeInTheDocument();
+  expect(context.mocks.ably.hasSubscription("skillImportChanged")).toBeFalsy();
+  click(await findAction("button", "Continue"));
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");
 });
 
-test("restarting at Home resumes the developer plan and counts only a successful skip", async () => {
+test("restarting at Home resumes the developer plan and counts only a successful completion", async () => {
   newcomer();
   const saved = mockOnboardingDraft(context);
   const events = context.mocks.posthog().events;
@@ -175,32 +190,33 @@ test("restarting at Home resumes the developer plan and counts only a successful
   await setupPage({ context, path });
   click(await screen.findByText("Codex"));
   click(await findAction("button", "Continue"));
-  await screen.findByLabelText("Skill import prompt");
+  await screen.findByRole("heading", { name: "Connect your computer" });
   await waitFor(() => {
-    expect(saved()?.step).toBe("skills");
+    expect(saved()?.step).toBe("ready");
   });
   cleanup();
   await setupPage({ context: createTestRuntime(context), path: "/" });
-  await screen.findByLabelText("Skill import prompt");
+  await screen.findByRole("heading", { name: "Connect your computer" });
   expect(location.pathname + location.search).toBe(
-    "/onboarding/skills?flow=developer",
+    "/onboarding/ready?flow=developer",
   );
   expect(screen.queryAllByRole("progressbar", { hidden: true })).toHaveLength(
     0,
   );
-  click(await findAction("button", "Not now"));
+  click(await findAction("button", "Continue"));
   const retry = await findAction("button", "Retry");
   expect(completions()).toHaveLength(0);
   available = true;
   click(retry);
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");
+  await expect(findAction("button", "Connect device")).resolves.toBeVisible();
   expect(completions()).toMatchObject([
     {
       properties: {
         flow: "developer",
         provider: "codex",
-        skill_import: "skipped",
+        skill_import: "not_offered",
         step_count: 2,
       },
     },
@@ -213,9 +229,9 @@ test("a disabled developer switch cannot resume halfway through standard onboard
   await setupPage({ context, path });
   click(await screen.findByText("Codex"));
   click(await findAction("button", "Continue"));
-  await screen.findByLabelText("Skill import prompt");
+  await screen.findByRole("heading", { name: "Connect your computer" });
   await waitFor(() => {
-    expect(saved()?.step).toBe("skills");
+    expect(saved()?.step).toBe("ready");
   });
   cleanup();
   await setupPage({
@@ -248,4 +264,105 @@ test("the disabled developer switch keeps the standard onboarding entry", async 
     screen.findByRole("heading", { name: "What kind of work do you do?" }),
   ).resolves.toBeInTheDocument();
   expect(screen.getAllByLabelText("Step 1 of 6").length).toBeGreaterThan(0);
+});
+
+function serveComputer() {
+  const id = crypto.randomUUID();
+  const displayName = "Studio Mac";
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id,
+          displayName,
+          sharedWithMe: false,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id,
+              displayName,
+              kind: "desktop",
+              sshDependencyIds: [],
+              lastSeenAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+}
+
+async function finishWithComputer() {
+  newcomer();
+  const events = context.mocks.posthog().events;
+  serveComputer();
+  await setupPage({ context, path });
+  click(await screen.findByText("Codex"));
+  click(await findAction("button", "Continue"));
+  await screen.findByText("Studio Mac is linked to your account");
+  click(await findAction("button", "Continue"));
+  const composer = await screen.findByRole("textbox", { name: "Message" });
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      name: "Onboarding: DeveloperSetup",
+      properties: expect.objectContaining({
+        computer_registered: true,
+        provider: "codex",
+      }),
+    }),
+  );
+  expect(JSON.stringify(events)).not.toContain("Studio Mac");
+  return composer;
+}
+
+test("a local project starts with the computer picker", async () => {
+  await finishWithComputer();
+  click(await findAction("button", "Create a local project"));
+  const dialog = await screen.findByRole("dialog", { name: "Choose computer" });
+  await expect(
+    within(dialog).findByText("Studio Mac"),
+  ).resolves.toBeInTheDocument();
+});
+
+test("the computer shortcut opens the mention menu in the first composer", async () => {
+  const composer = await finishWithComputer();
+  click(await findAction("button", "Mention your computer"));
+  expect(composer).toHaveTextContent("@");
+  const menu = await screen.findByTestId("chat-thread-suggestion-menu");
+  await expect(
+    within(menu).findByText("Studio Mac"),
+  ).resolves.toBeInTheDocument();
+});
+
+test("an older Skills draft resumes at computer setup and opens the mobile composer", async () => {
+  newcomer();
+  context.mocks.browser.matchMedia((q) => {
+    return q === "(width < 640px)";
+  });
+  mockOnboardingDraft(context, {
+    step: "skills",
+    answers: {
+      flow: "developer",
+      industry: null,
+      experienced: true,
+      provider: "claudeCode",
+      skillImportOutcome: "imported",
+      startingPromptDraft: "",
+      startingPromptKey: "",
+      startingPromptOutput: null,
+      recommendationJobId: null,
+      recommendationStartedAt: null,
+    },
+  });
+  await setupPage({ context, path: "/" });
+  await screen.findByRole("heading", { name: "Connect your computer" });
+  expect(location.pathname).toBe("/onboarding/ready");
+  expect(
+    screen.queryByLabelText("Skill import prompt"),
+  ).not.toBeInTheDocument();
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("textbox", { name: "Message" });
+  click(await findAction("button", "Connect device"));
+  await screen.findByRole("dialog", { name: "Add node" });
 });

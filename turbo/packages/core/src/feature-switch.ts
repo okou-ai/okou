@@ -51,7 +51,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.DeveloperOnboarding]: {
     maintainer: "ming@okou.ai",
     description:
-      "Offer plan selection and optional skill import on the developer onboarding link.",
+      "Offer subscription and local computer setup on the developer onboarding link.",
     enabled: true,
   },
   [FeatureSwitchKey.ForYouReflection]: {

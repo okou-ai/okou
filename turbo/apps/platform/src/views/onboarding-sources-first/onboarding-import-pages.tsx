@@ -50,7 +50,6 @@ export function OnboardingSkillsPage() {
     <OnboardingStepLayout
       currentStep={flow.currentStep}
       totalSteps={flow.totalSteps}
-      showProgress={!flow.developer}
       title={
         imported
           ? t(($) => {

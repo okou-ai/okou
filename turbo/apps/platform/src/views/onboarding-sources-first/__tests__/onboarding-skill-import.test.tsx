@@ -68,9 +68,8 @@ async function chooseCodex() {
   click(await screen.findByRole("radio", { name: /Codex/i }));
   click(await findAction("button", "Continue"));
 }
-test("a developer can refresh after importing, see the skill and continue to Home", async () => {
+test("standard onboarding restores imported skills after refresh and continues to channels", async () => {
   newcomer();
-  const events = context.mocks.posthog().events;
   const saved = mockOnboardingDraft(context);
   const sessionId = crypto.randomUUID();
   let firstKey: string | undefined;
@@ -88,9 +87,7 @@ test("a developer can refresh after importing, see the skill and continue to Hom
     });
   });
   const arrive = arrivingSkill(sessionId);
-  await setupPage({ context, path: "/onboarding?flow=developer" });
-  click(await screen.findByText("Codex"));
-  click(await findAction("button", "Continue"));
+  await chooseCodex();
   const firstPrompt = (await screen.findByLabelText(label)).textContent;
   await waitFor(() => {
     return expect(
@@ -111,19 +108,9 @@ test("a developer can refresh after importing, see the skill and continue to Hom
   expect(prompt.textContent).not.toBe(firstPrompt);
   expect(prompt).toHaveTextContent('select "Not now"');
   click(await findAction("button", "Continue"));
-  await screen.findByRole("textbox", { name: "Message" });
-  expect(location.pathname).toBe("/");
-  expect(events).toContainEqual(
-    expect.objectContaining({
-      name: "Onboarding: Completed",
-      properties: expect.objectContaining({
-        flow: "developer",
-        skill_import: "imported",
-        provider: "codex",
-      }),
-    }),
-  );
-  expect(JSON.stringify(events)).not.toContain("vm0_skillimport_");
+  await screen.findByRole("heading", { name: "Keep Okou a message away" });
+  expect(location.pathname).toBe("/onboarding/slack");
+  expect(saved()?.answers.skillImportOutcome).toBe("imported");
 });
 
 test("onboarding-skill-import-001 copying the mobile import session and receiving a skill unlocks chat-app choice", async () => {

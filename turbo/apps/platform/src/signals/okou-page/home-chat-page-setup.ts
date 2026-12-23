@@ -1,4 +1,5 @@
 import { setupAmbientClips$ } from "./website-motion-preview.ts";
+import { claimDeveloperGuide$ } from "../onboarding/onboarding-computer.ts";
 import { resetProjectUi$ } from "../projects/project-ui.ts";
 import { discardRetiredTaskLink$ } from "../prompt-page/retired-task-link.ts";
 import { command } from "ccstate";
@@ -35,7 +36,11 @@ export const setupHomeChatPage$ = command(
     const workspaceDraft: WorkspaceDraftEntry = await set(ensureDraft$, signal);
     set(setupAmbientClips$, signal);
     set(resetProjectUi$);
-    set(setPwaComposeRequested$, isPwaComposeRequested(get(searchParams$)));
+    const developer = set(claimDeveloperGuide$);
+    set(
+      setPwaComposeRequested$,
+      developer || isPwaComposeRequested(get(searchParams$)),
+    );
     set(setWorkspaceComposerContext$, { workspaceDraft });
     set(get(workspaceChatComposerSignals$).setup$, signal);
     set(setTalkDraft$, workspaceDraft.draft);
