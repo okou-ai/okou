@@ -408,6 +408,84 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun suggestionKeepsBothCopiesOfAFileBesideAResourceUntilOneIsRemoved() =
+        check { service, _, create ->
+            val file = attachmentRef()
+            val other = attachmentRef(id = CHAT_PROJECT, filename = "notes.md")
+            val files = listOf(file, other, file)
+            val item = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
+            val binding = ComposerInlineMention(0, item.title.length, item)
+            service.drafts[serverTarget] =
+                plainDraftDocument(item.title, files, mentions = listOf(binding))
+            val model = openIdle(create)
+            val copies = model.attachments()
+            val context = """{"type":"additional_info","text":"Suggested action"}"""
+            val lead = textDraftPart("Try")
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, draftDoc("$context,$lead"))
+            advanceUntilIdle()
+
+            model.open(existing)
+            advanceUntilIdle()
+            assertEquals(copies, model.attachments())
+            assertEquals(files, service.drafts.getValue(serverTarget).attachmentReferences())
+            model.removeAttachment(copies.first().key)
+            advanceUntilIdle()
+            assertEquals(copies.drop(1), model.attachments())
+            val expected =
+                listOf(
+                    Json.parseToJsonElement(context).jsonObject,
+                    lead,
+                    textDraftPart("\n\n"),
+                    item.messagePart(),
+                    other.draftPart(),
+                    file.draftPart(),
+                )
+            assertEquals(expected, service.drafts.getValue(serverTarget).messageParts())
+            model.send(existing)
+            advanceUntilIdle()
+            assertEquals(wireMessage(expected), service.requests.single().userMessage)
+        }
+
+    @Test
+    fun refreshDuringSendClearsOnlyTheSubmittedSuggestionAfterAcceptance() =
+        check { service, _, create ->
+            val model = openIdle(create)
+            val context = """{"type":"additional_info","text":"Suggested action"}"""
+            fun suggestion(id: String) =
+                draftDoc(
+                    """$context,{"type":"artifact","artifactId":"$id","titleSnapshot":"Plan"}""",
+                )
+            val empty = plainDraftDocument("")
+            for (replaced in listOf(false, true)) {
+                val response = service.gate()
+                service.write = {
+                    response.await()
+                    AcceptedInput(CHAT_PERSONAL)
+                }
+                model.prependSuggestion(
+                    "card-$replaced",
+                    "preset",
+                    CHAT_PERSONAL,
+                    suggestion(CHAT_EVENT),
+                )
+                advanceUntilIdle()
+                model.send(existing)
+                runCurrent()
+                assertNotNull(model.entry().pending)
+                val remote = suggestion(if (replaced) CHAT_PROJECT else CHAT_EVENT)
+                service.drafts[serverTarget] = remote
+                model.open(existing)
+                runCurrent()
+                assertEquals(remote, service.drafts[serverTarget])
+                response.complete(Unit)
+                advanceUntilIdle()
+
+                assertEquals(if (replaced) remote else empty, service.drafts[serverTarget])
+                assertFalse(model.draft().hasContent)
+            }
+        }
+
+    @Test
     fun suggestionHandoffOmitsRetiredTemplatesFromQuoteNotesOnSaveAndSend() =
         check { service, _, create ->
             val context = """{"type":"additional_info","text":"Suggested action"}"""

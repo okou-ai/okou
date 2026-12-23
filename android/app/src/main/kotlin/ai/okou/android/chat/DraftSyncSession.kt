@@ -60,10 +60,9 @@ internal class DraftSyncSession {
 
     fun read(
         current: EditableComposerDraft,
-        remote: EditableDraftContent,
         document: ComposerDraft,
         pendingEventId: String?,
-    ): EditableComposerDraft {
+    ): EditableComposerDraft? {
         val snapshot = document["sync"] as? JsonObject
         // A read can confirm a PATCH whose response was lost, even after a second send.
         val confirmed = unconfirmedPatch?.takeIf {
@@ -73,6 +72,13 @@ internal class DraftSyncSession {
         val sameBase =
             if (snapshot != null) local.sync == snapshot
             else confirmed != null || patchBase?.matches(document) == true
+        // Sending frees the editor, including its handoff layout. A refresh can still
+        // recognize that submission, but must not adopt a different hidden document.
+        val submitted = sameBase && (submission != null || local.resetAfterSend)
+        val remote =
+            if (local.structuredParts != null || submitted) document.structuredContent()
+            else document.editableContent()
+        if (remote == null) return null
         loaded(document)
         if (!sameBase) submission = null
         if (local.dirty) {

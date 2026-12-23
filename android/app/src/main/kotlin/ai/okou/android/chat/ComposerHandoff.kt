@@ -15,16 +15,8 @@ internal fun handoffDraftContent(
     hydrateEditableDraftParts(parts, ordinaryFiles)?.let {
         return it
     }
-    if (
-        parts.isEmpty() ||
-            ordinaryFiles.map { it.id }.toSet() !=
-                parts
-                    .mapNotNull {
-                        it.stringField("fileId").takeIf { _ -> it.stringField("type") == "file" }
-                    }
-                    .toSet()
-    )
-        return null
+    // A read must never add, drop or rename an upload to make a handoff editable.
+    if (parts.isEmpty() || parts.withDraftFiles(ordinaryFiles) != parts) return null
     // A handoff can keep references that the plain editor cannot represent. Ensure they can
     // still be sent through the canonical serializer before installing the draft.
     try {
@@ -116,19 +108,35 @@ internal fun List<JsonObject>.replaceDraftRange(change: ComposerTextChange): Lis
     }
 }
 
+// Remove the selected occurrence while the editor still knows its row key. Once the
+// attachment list is shortened, two identical uploads on either side of a part look alike.
+internal fun EditableComposerDraft.withoutFilePart(key: String): EditableComposerDraft {
+    val layout = structuredParts ?: return this
+    val row = attachments.first { it.key == key }
+    val part = row.reference?.takeUnless { it.voice }?.draftPart() ?: return this
+    val copies =
+        attachments.filterTo(ArrayDeque()) { !it.voice && it.reference?.draftPart() == part }
+    return copy(
+        structuredParts = layout.filterNot { it == part && copies.removeFirstOrNull()?.key == key },
+    )
+}
+
 internal fun List<JsonObject>.withDraftFiles(
     files: List<ChatAttachmentReference>,
 ): List<JsonObject> {
-    val remaining = files.filterNot { it.voice }.associateBy { it.id }.toMutableMap()
+    val uploads = files.filterNot { it.voice }.map { it.draftPart() }
+    val positions =
+        uploads.indices.groupBy { uploads[it] }.mapValues { (_, rows) -> ArrayDeque(rows) }
+    val matched = BooleanArray(uploads.size)
     return buildList {
         for (part in this@withDraftFiles) {
-            if (
-                part.stringField("type") != "file" ||
-                    remaining.remove(part.stringField("fileId")) != null
-            )
-                add(part)
+            if (part.stringField("type") == "file") {
+                val row = positions[part]?.removeFirstOrNull() ?: continue
+                matched[row] = true
+            }
+            add(part)
         }
-        remaining.values.forEach { add(it.draftPart()) }
+        uploads.forEachIndexed { index, part -> if (!matched[index]) add(part) }
     }
 }
 

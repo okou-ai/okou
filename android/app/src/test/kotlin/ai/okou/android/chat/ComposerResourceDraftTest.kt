@@ -334,6 +334,19 @@ internal class ComposerResourceDraftTest {
     }
 
     @Test
+    fun suggestionContextCannotHideMissingOrMismatchedUploads() {
+        val context =
+            Json.parseToJsonElement("""{"type":"additional_info","text":"Try"}""").jsonObject
+        val upload = ChatAttachmentReference("f", "Notes", "text/plain", 8, "/notes")
+        val parts = listOf(context, Json.parseToJsonElement(skill).jsonObject, upload.draftPart())
+        val files = listOf(upload)
+        assertNull(handoffDraftContent(parts + upload.draftPart(), files))
+        assertNull(handoffDraftContent(parts, files + upload))
+        assertNull(handoffDraftContent(parts, listOf(upload.copy(filename = "Other"))))
+        assertNull(handoffDraftContent(parts, listOf(upload.copy(contentType = "text/html"))))
+    }
+
+    @Test
     fun invalidOrUnrecognizedPartsKeepTheEntireRemoteDraftProtected() {
         val context = """{"type":"additional_info","text":"Suggestion"}"""
         for (part in

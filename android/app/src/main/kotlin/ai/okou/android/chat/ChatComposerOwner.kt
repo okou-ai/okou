@@ -601,16 +601,12 @@ internal class ChatComposerOwner(
                     if (keepRemote) remote.restoreAttachments(local.attachments) else emptyList()
                 val retainedFiles = if (localOwnsDraft) local.attachments else emptyList()
                 val suggestedFiles = preset.attachments.map { it.restoredAttachment() }
-                val files =
-                    (retainedFiles + existingFiles + suggestedFiles)
-                        .filterNot { it.voice }
-                        .distinctBy { it.reference?.id ?: it.key }
-                // A remote row can also be in the retained local draft. Only collapse that row,
-                // never distinct occurrences of the same recording or an ordinary file.
-                val clips =
+                // Follow the message order. Only the same row restored locally and remotely
+                // shares a key. Separate occurrences of one upload or recording must survive.
+                val (clips, files) =
                     (suggestedFiles + existingFiles + retainedFiles)
-                        .filter { it.voice }
                         .distinctBy { it.key }
+                        .partition { it.voice }
                 if (clips.size > MaxVoiceClips) throw ApiFailure.IncompatibleResponse()
                 val references = files.mapNotNull { it.reference }
                 val existingParts = buildList {
@@ -1306,7 +1302,12 @@ internal class ChatComposerOwner(
         val (draftKey, draft) = attachmentDraft(key) ?: return
         if (draftKey == "new:" && source != null)
             mutable.value.journal?.followUp?.editedFrom(source)
-        putAttachments(connection, draftKey, draft, draft.attachments.filterNot { it.key == key })
+        putAttachments(
+            connection,
+            draftKey,
+            draft.withoutFilePart(key),
+            draft.attachments.filterNot { it.key == key },
+        )
         attachmentUploads.discard(key)
     }
 

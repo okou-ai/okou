@@ -70,15 +70,15 @@ internal class ServerDraftSynchronizer(
     private fun ComposerJournal.pendingFor(target: ServerDraftTarget) =
         if (target.threadId == null) workspaceSend else entries[target.key]?.pending
 
-    private fun applyRead(
-        target: ServerDraftTarget,
-        remote: EditableDraftContent,
-        document: ComposerDraft,
-    ) {
-        val journal = state.value.journal ?: return
+    private fun applyRead(target: ServerDraftTarget, document: ComposerDraft): Boolean {
+        val journal = state.value.journal ?: return false
         val local = journal.drafts[target.key] ?: EditableComposerDraft()
         val pending = journal.pendingFor(target)
-        val updated = session(target.key).read(local, remote, document, pending?.eventId)
+        val updated = session(target.key).read(local, document, pending?.eventId)
+        if (updated == null) {
+            syncStatus(target.key, ComposerSync.Unsupported)
+            return false
+        }
         if (updated != local) {
             replace(journal.copy(drafts = journal.drafts + (target.key to updated)))
             (local.attachments - updated.attachments.toSet()).forEach { discardAttachment(it.key) }
@@ -88,12 +88,13 @@ internal class ServerDraftSynchronizer(
             opened != null &&
                 !updated.needsSave &&
                 pending == null &&
-                remote.text.isEmpty() &&
-                !remote.hasContent &&
+                updated.text.isEmpty() &&
+                !updated.hasContent &&
                 state.value.draftKey(opened) == target.key &&
                 target.key !in state.value.readingAttachmentKeys.values
         )
             restoreCompatibleDraft(opened)
+        return true
     }
 
     fun retire(connection: ChatComposerOwner.Connection): List<ServerDraftTarget> =
@@ -106,7 +107,6 @@ internal class ServerDraftSynchronizer(
             }
 
     private suspend fun DraftWork.read(): Boolean {
-        val before = state.value.journal?.drafts?.get(target.key)
         session(target.key).readable = false
         syncStatus(target.key, ComposerSync.Loading)
         val document =
@@ -115,15 +115,7 @@ internal class ServerDraftSynchronizer(
             }
         currentCoroutineContext().ensureActive()
         if (!current() || refresh) return false
-        val remote =
-            if (before?.structuredParts != null) document.structuredContent()
-            else document.editableContent()
-        if (remote == null) {
-            syncStatus(target.key, ComposerSync.Unsupported)
-            return false
-        }
-        applyRead(target, remote, document)
-        return true
+        return applyRead(target, document)
     }
 
     private suspend fun DraftWork.save(
