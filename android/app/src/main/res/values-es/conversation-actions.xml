@@ -22,6 +22,7 @@
     <string name="gmail_run_attachment_review">Okou descargará estos archivos de Gmail y continuará en este chat. Solo la siguiente ejecución tendrá acceso a las copias privadas, durante un máximo de 24 horas.</string>
     <string name="gmail_run_attachment_submitted">Archivos enviados para una sola ejecución.</string>
     <string name="gmail_run_attachment_title">¿Leer los adjuntos de Gmail?</string>
+    <string name="gmail_run_attachment_scope">Solo para esta ejecución</string>
     <string name="gmail_run_attachment_unavailable">No se pudieron obtener los archivos. Comprueba la cuenta de Gmail, el remitente, los nombres y el tamaño (25 MB en total).</string>
     <string name="gmail_run_attachment_from">De: %1$s</string>
 </resources>

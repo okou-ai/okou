@@ -76,15 +76,18 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+internal fun testAnimatedGifBytes(): ByteArray =
+    Base64.decode(
+        "R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAIfkEAAoAAAAsAAAAAAEAAQAAAgJMAQA7",
+        Base64.DEFAULT,
+    )
+
 @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class AnimatedImageBadgeTest : ActivityFileFixture() {
     private fun b64(value: String): ByteArray = Base64.decode(value, Base64.DEFAULT)
 
-    private val animatedGif =
-        b64(
-            "R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAIfkEAAoAAAAsAAAAAAEAAQAAAgJMAQA7",
-        )
+    private val animatedGif = testAnimatedGifBytes()
     private val staticGif = b64("R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAOw==")
     private val animatedWebP =
         b64(

@@ -38,11 +38,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -100,14 +102,9 @@ internal fun ChatMessageAttachments(
     actions: ChatArtifactActions?,
     localFiles: Map<String, File>,
 ) {
-    val visuals =
-        attachments.withIndex().filter {
-            val kind = it.value.artifactKind()
-            kind == ArtifactKind.Image || kind == ArtifactKind.Video
-        }
-    val files =
-        attachments.withIndex().filterNot {
-            val kind = it.value.artifactKind()
+    val (visuals, files) =
+        attachments.withIndex().partition { (_, file) ->
+            val kind = file.artifactKind()
             kind == ArtifactKind.Image || kind == ArtifactKind.Video
         }
     val openPreview = actions?.openPreview
@@ -146,25 +143,36 @@ internal fun ChatMessageAttachments(
     }
     val shape = RoundedCornerShape(8.dp)
     val colors = MaterialTheme.colorScheme
-    Column(
-        Modifier.fillMaxWidth().testTag("chat-message-attachments"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (visuals.size == 1) {
-            val (index, visual) = visuals.single()
+
+    @Composable
+    fun Visual(item: IndexedValue<ChatAttachmentReference>, modifier: Modifier) {
+        val (index, visual) = item
+        key(actions?.threadId, visual.id) {
             ChatAttachmentImage(
                 visual,
                 actions?.images,
                 actions?.threadId.orEmpty(),
                 localFiles[visual.id],
-                Modifier.align(Alignment.CenterHorizontally)
-                    .widthIn(max = 180.dp * AttachmentImageAspectRatio)
-                    .fillMaxWidth()
-                    .aspectRatio(AttachmentImageAspectRatio),
+                modifier,
                 interaction =
                     Modifier.attachmentAction(messageId, index, visual, actions, shape) {
                         openAttachment(index, it)
                     },
+            )
+        }
+    }
+
+    Column(
+        Modifier.fillMaxWidth().testTag("chat-message-attachments"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (visuals.size == 1) {
+            Visual(
+                visuals.single(),
+                Modifier.align(Alignment.CenterHorizontally)
+                    .widthIn(max = 180.dp * AttachmentImageAspectRatio)
+                    .fillMaxWidth()
+                    .aspectRatio(AttachmentImageAspectRatio),
             )
         } else {
             visuals.chunked(2).forEach { row ->
@@ -172,25 +180,12 @@ internal fun ChatMessageAttachments(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    row.forEach { (index, visual) ->
-                        ChatAttachmentImage(
-                            visual,
-                            actions?.images,
-                            actions?.threadId.orEmpty(),
-                            localFiles[visual.id],
+                    row.forEach { item ->
+                        Visual(
+                            item,
                             Modifier.weight(1f)
                                 .heightIn(max = 160.dp)
                                 .aspectRatio(AttachmentImageAspectRatio),
-                            interaction =
-                                Modifier.attachmentAction(
-                                    messageId,
-                                    index,
-                                    visual,
-                                    actions,
-                                    shape,
-                                ) {
-                                    openAttachment(index, it)
-                                },
                         )
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -239,13 +234,37 @@ internal fun ChatMessageAttachments(
 }
 
 @Composable
+internal fun ChatAttachmentLabel(block: HistoryBlock) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(8.dp)
+    Column(
+        Modifier.fillMaxWidth()
+            .semantics(mergeDescendants = true) {}
+            .background(colors.surface, shape)
+            .border(1.dp, colors.outlineVariant, shape)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(
+            block.title ?: stringResource(R.string.history_reference),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        if (block.runOnly)
+            Text(
+                stringResource(R.string.gmail_run_attachment_scope),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+    }
+}
+
+@Composable
 private fun Modifier.attachmentAction(
     messageId: String,
     index: Int,
     attachment: ChatAttachmentReference,
     actions: ChatArtifactActions?,
     shape: Shape,
-    open: ((String) -> Unit)? = null,
+    open: (String) -> Unit,
 ): Modifier {
     if (actions == null) return this
     val inputMode = LocalInputModeManager.current
@@ -271,8 +290,7 @@ private fun Modifier.attachmentAction(
             indication = ripple(focusRingShape = shape),
             role = Role.Button,
         ) {
-            if (!latestInteractive) return@clickable
-            if (open == null) actions.open(attachment.attachmentPreviewId(), key) else open(key)
+            if (latestInteractive) open(key)
         }
 }
 
@@ -284,28 +302,31 @@ internal fun ChatAttachmentImage(
     localFile: File?,
     modifier: Modifier,
     describe: Boolean = true,
-    interaction: Modifier = Modifier,
+    interaction: Modifier? = null,
 ) {
     val isVideo = file.artifactKind() == ArtifactKind.Video
     val shape = RoundedCornerShape(8.dp)
     val colors = MaterialTheme.colorScheme
     var localFailed by remember(localFile) { mutableStateOf(false) }
     BoxWithConstraints(modifier) {
-        val hasLocal = localFile != null && !localFailed
-        val remoteState =
+        val source = remember(file) { file.attachmentPreviewId() }
+        val hasLocal =
+            localFile != null &&
+                !localFailed &&
+                (isVideo || images == null || images.canUseUploadedVisual(source))
+        val request =
             if (images == null) null
             else {
                 val width = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtLeast(1)
-                val source = remember(file) { file.attachmentPreviewId() }
-                val request =
-                    remember(threadId, source, width) {
-                        InlineImageRequest(threadId, source, width)
-                    }
-                images.visibleImageState(request, fetch = !hasLocal)
+                remember(threadId, source, width) { InlineImageRequest(threadId, source, width) }
             }
+        val remoteState = request?.let { images?.visibleImageState(it, fetch = !hasLocal) }
         val unavailable = remoteState?.status == InlineImageStatus.Unavailable
         val image = remoteState?.bitmap?.takeUnless { unavailable }
         val showLocal = !unavailable && image == null && hasLocal
+        val failed =
+            interaction != null && !isVideo && !showLocal && remoteState?.status?.failed == true
+        val retryTarget = if (failed) remember { FocusRequester() } else null
         val localAnimated = rememberLocalAnimatedImage(localFile.takeIf { showLocal && !isVideo })
         val isAnimated =
             when {
@@ -314,9 +335,13 @@ internal fun ChatAttachmentImage(
                 showLocal -> localAnimated
                 else -> false
             }
-        val animatedState =
-            if (isAnimated && describe) stringResource(MediaR.string.artifact_image_animated_state)
-            else null
+        val imageState =
+            when {
+                failed -> stringResource(MediaR.string.artifact_image_load_failed)
+                isAnimated && describe ->
+                    stringResource(MediaR.string.artifact_image_animated_state)
+                else -> null
+            }
         Box(
             Modifier.fillMaxSize()
                 .clip(shape)
@@ -326,12 +351,13 @@ internal fun ChatAttachmentImage(
                             .border(1.dp, colors.outlineVariant, shape)
                     else Modifier,
                 )
-                .then(interaction)
+                .then(if (retryTarget != null) Modifier.focusRequester(retryTarget) else Modifier)
+                .then(interaction ?: Modifier)
                 .then(
                     if (describe) {
                         Modifier.semantics {
                             contentDescription = file.filename
-                            if (animatedState != null) stateDescription = animatedState
+                            if (imageState != null) stateDescription = imageState
                         }
                     } else Modifier,
                 ),
@@ -375,6 +401,21 @@ internal fun ChatAttachmentImage(
                             Modifier.align(Alignment.BottomStart)
                                 .padding(8.dp)
                                 .testTag("chat_attachment_animated_badge"),
+                    )
+                }
+            } else if (retryTarget != null && images != null) {
+                val inputMode = LocalInputModeManager.current
+                IconButton(
+                    onClick = {
+                        retryTarget.restoreFocusIfKeyboard(inputMode)
+                        images.retryFailedThumbnails(source)
+                    },
+                    enabled = LocalDestinationInteractive.current,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_refresh),
+                        stringResource(UiR.string.okou_retry),
+                        tint = colors.onSurfaceVariant,
                     )
                 }
             } else if (isVideo) {

@@ -138,16 +138,18 @@ internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscr
         id !in history.pendingInputIds &&
         when (role) {
             HistoryRole.User ->
-                blocks.any {
-                    when (it.kind) {
-                        HistoryBlockKind.Attachment,
-                        HistoryBlockKind.Reference,
-                        HistoryBlockKind.Feedback -> true
-                        HistoryBlockKind.Text,
-                        HistoryBlockKind.QuestionAnswer -> it.text.isNotBlank()
-                        else -> false
+                // A share selects an entire event, including all of its files.
+                blocks.none { it.isFilenameOnly } &&
+                    blocks.any {
+                        when (it.kind) {
+                            HistoryBlockKind.Attachment,
+                            HistoryBlockKind.Reference,
+                            HistoryBlockKind.Feedback -> true
+                            HistoryBlockKind.Text,
+                            HistoryBlockKind.QuestionAnswer -> it.text.isNotBlank()
+                            else -> false
+                        }
                     }
-                }
             HistoryRole.Assistant -> hasCopyableReplyText()
             HistoryRole.System -> false
         }

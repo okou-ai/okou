@@ -44,11 +44,11 @@ data class InlineImageGrant(
         get() = version?.substringBefore('/')
 }
 
-enum class InlineImageStatus {
+enum class InlineImageStatus(val failed: Boolean = false) {
     Loading,
     Ready,
-    MissingThumbnail,
-    Unavailable,
+    MissingThumbnail(true),
+    Unavailable(true),
 }
 
 data class InlineImageState(
@@ -76,6 +76,11 @@ class InlineArtifactImages(
     private val denied = MutableStateFlow<Set<String>>(emptySet())
     private val unavailableEntry = Entry(InlineImageState(InlineImageStatus.Unavailable), null)
     private val reads = mutableMapOf<InlineImageRequest, Job>()
+
+    // Revocation drops the upload from this session. Clearing a failure to retry must
+    // not make a still-pending message's staged file readable again.
+    fun canUseUploadedVisual(source: String): Boolean =
+        source !in denied.value && service.uploadedPreviewMemoryKey(source) != null
 
     private fun uploadedPreviewEntry(source: String): Pair<InlineImageState, MemoryCache.Key>? {
         if (source in denied.value) return null
@@ -150,10 +155,7 @@ class InlineArtifactImages(
                             }
                         if (localBitmap != null && localKey != null) {
                             currentCoroutineContext().ensureActive()
-                            if (
-                                request.source !in denied.value &&
-                                    service.uploadedPreviewMemoryKey(request.source) != null
-                            ) {
+                            if (canUseUploadedVisual(request.source)) {
                                 val localState =
                                     InlineImageState(
                                         InlineImageStatus.Loading,
@@ -431,6 +433,19 @@ class InlineArtifactImages(
             entries.filterValues { it.value?.state?.grant?.originalVersion == version }.keys,
             discard = true,
         )
+    }
+
+    // A successful preview can follow a failed thumbnail even without a tap on that tile
+    // (e.g. paging from another image). Back does not trigger a thread revisit.
+    fun retryFailedThumbnails(source: String) {
+        if (!source.startsWith(ChatAttachmentPreviewPrefix)) return
+        val failed = entries.filter { (request, slot) ->
+            request.source == source &&
+                slot.value?.state?.status?.failed == true &&
+                reads[request]?.isActive != true
+        }
+        denied.value -= source
+        refresh(failed.keys, discard = true)
     }
 
     fun revisit(threadId: String) {

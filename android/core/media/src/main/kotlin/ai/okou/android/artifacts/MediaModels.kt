@@ -171,6 +171,7 @@ data class ViewerPageChrome(
     val startupLoading: Boolean? = null,
     val edgeOverlay: (@Composable BoxScope.() -> Unit)? = null,
     val onFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
+    val onRetryImage: (() -> Unit)? = null,
 )
 
 @Immutable

@@ -154,6 +154,36 @@ creates no transcript notice.
   references. Shift borders, headings, and text to `OnSecondaryContainer` under
   Find highlights.
 
+## Sent attachments
+
+- For an annotated image, show only the marked PNG from the first frame.
+  Use the rendered file as received. For older messages with two IDs,
+  use the copy ID and replace the last extension with `.annotated.png`
+  (keep a leading dot).
+  Use this copy in the [attachment grid](composer.md#attachments), phone
+  and detail-pane viewers, image details, sharing and permitted file actions.
+  Show the same filename in summaries.
+- If a file carries marks without a distinct copy ID, show only its filename
+  in the message. Omit the image and file actions and exclude
+  the message from link sharing.
+- For any failed sent image thumbnail, keep the tile in place with a
+  centered `refresh` icon button labeled `Try again`. The rest of the tile
+  still opens the [image viewer](media-viewers.md#image-viewer). Retry the
+  same file regardless of its name. After the viewer loads that image,
+  restore its failed thumbnail on Back, including when the user swiped
+  from a neighboring image. Keep healthy thumbnails and pending reads.
+  If access is revoked while sending, hide the staged image in both the
+  bubble and viewer. Wait for fresh access before showing it again.
+  Never show the unmarked original while loading or recovering.
+- With a keyboard or D-pad, move focus to the image tile when retrying its
+  thumbnail. If the attachment is no longer actionable on return from the
+  viewer, focus its message until the user moves on. Touch returns only
+  restore the reading position.
+- For [one-run Gmail attachments](conversation-cards.md#one-run-gmail-attachments),
+  show the wrapping filename in `bodyMedium` with `This run only` in
+  `bodySmall` `OnSurfaceVariant`. Read them together as static text. Omit
+  thumbnails, paging and file actions. The approval card stays independent.
+
 ## Reading and live history
 
 - **Saved reading positions:** Remember the last message ID and viewport offset
@@ -546,6 +576,13 @@ the full-page empty state when no rules deliver here.
 
 - Verify explicit Report and chart-only messages after reload, including
   mixed languages, wrapped labels, light/dark themes and large text.
+
+- Reopen an annotated message with its original cached. Check loading,
+  failure, retry, restored preview, keyboard focus and export. Swipe to
+  a file with a failed thumbnail, then return to the restored tile. Also
+  verify recovery after opening an animated image and an SVG. Beside a
+  one-run Gmail file, open a same-name upload and verify paging skips the
+  restricted file.
 
 - Compare ordinary and referenced lines, repeated names, mixed scripts,
   long paths and notes under selection and Find across workspace palettes

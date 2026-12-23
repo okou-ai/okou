@@ -5,7 +5,9 @@ import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberPendingInteraction
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberEarlierRepliesExpanded
+import ai.okou.android.updateFocusOutline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -151,7 +153,6 @@ internal fun ConversationMessageRow(
                 Modifier.fillMaxWidth().testTag("message_${message.id}"),
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                val attachments = message.blocks.mapNotNull { it.attachment }
                 Column(
                     Modifier.fillMaxWidth(.85f),
                     horizontalAlignment = Alignment.End,
@@ -161,7 +162,6 @@ internal fun ConversationMessageRow(
                     if (message.trigger != null && message.blocks.isEmpty()) return@Column
                     OutgoingMessageBubble(
                         entry,
-                        attachments,
                         artifactActions,
                         findHighlight,
                         retryRejectedSend,
@@ -283,12 +283,14 @@ internal fun ConversationMessageRow(
 @Composable
 private fun OutgoingMessageBubble(
     entry: ConversationMessage,
-    attachments: List<ChatAttachmentReference>,
     artifactActions: ChatArtifactActions?,
     findHighlight: ConversationFindHighlight?,
     retryRejectedSend: (() -> Unit)?,
 ) {
     val message = entry.message
+    val attachments = message.blocks.mapNotNull { it.attachment }
+    val labels = message.blocks.filter { it.isFilenameOnly }
+    val hasAttachments = attachments.isNotEmpty() || labels.isNotEmpty()
     val colors = MaterialTheme.colorScheme
     Box(Modifier.wrapContentWidth(Alignment.End)) {
         val status =
@@ -303,25 +305,31 @@ private fun OutgoingMessageBubble(
                 attachments.withIndex().none { (index, attachment) ->
                     attachment.matchesAttachmentFocus(returnKey, entry.key, index)
                 }
-        val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-        val messageFocus = remember { FocusRequester() }
+        val shape = RoundedCornerShape(16.dp)
+        var restoredMessageFocus by remember(entry.key) { mutableStateOf(false) }
+        val fallback =
+            if (missingAttachment || restoredMessageFocus) {
+                val inputMode = LocalInputModeManager.current
+                val messageFocus = remember { FocusRequester() }
+                Modifier.focusRequester(messageFocus)
+                    .onFocusChanged { restoredMessageFocus = it.isFocused }
+                    .updateFocusOutline(shape, colors.onSurface)
+                    .focusable()
+                    .onGloballyPositioned {
+                        if (missingAttachment && messageFocus.restoreFocusIfKeyboard(inputMode))
+                            artifactActions?.restored?.invoke()
+                    }
+            } else Modifier
         Surface(
             modifier =
-                (if (attachments.isEmpty()) Modifier else Modifier.widthIn(max = 292.dp))
+                (if (hasAttachments) Modifier.widthIn(max = 292.dp) else Modifier)
                     .testTag("message_body_${message.id}")
                     .then(
                         if (status == null) Modifier
                         else Modifier.semantics { stateDescription = status },
                     )
-                    .then(
-                        if (missingAttachment)
-                            Modifier.focusRequester(messageFocus).focusable().onGloballyPositioned {
-                                if (!keyboardMode || messageFocus.requestFocus())
-                                    artifactActions?.restored?.invoke()
-                            }
-                        else Modifier,
-                    ),
-            shape = RoundedCornerShape(16.dp),
+                    .then(fallback),
+            shape = shape,
             color = colors.surfaceContainerHigh,
             contentColor = colors.onSurface,
         ) {
@@ -336,7 +344,7 @@ private fun OutgoingMessageBubble(
                     MessageBody(
                         message,
                         findHighlight = findHighlight,
-                        fillBubbleWidth = attachments.isNotEmpty(),
+                        fillBubbleWidth = hasAttachments,
                     )
                 if (attachments.isNotEmpty())
                     ChatMessageAttachments(
@@ -345,6 +353,7 @@ private fun OutgoingMessageBubble(
                         artifactActions,
                         entry.preview?.attachmentFiles.orEmpty(),
                     )
+                for (label in labels) ChatAttachmentLabel(label)
                 message.visualization?.let {
                     Text(
                         it.summary(),

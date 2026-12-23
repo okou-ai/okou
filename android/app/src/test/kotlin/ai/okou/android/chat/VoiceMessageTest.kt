@@ -104,7 +104,7 @@ class VoiceMessageTest {
                 JsonObject(mapOf("version" to JsonPrimitive(1), "parts" to JsonArray(listOf(part))))
             val draft = JsonObject(mapOf("draftAttachments" to JsonNull, "draftUserMessage" to doc))
             assertNull(draft.editableContent())
-            val block = projectUserMessageBlocks(doc, emptyList()).single()
+            val block = projectUserMessageBlocks(doc).single()
             assertEquals(HistoryBlockKind.Unsupported, block.kind)
             assertTrue(block.text.isEmpty())
         }

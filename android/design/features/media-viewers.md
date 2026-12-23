@@ -23,6 +23,9 @@ access revocation) and the
   `Couldn’t load image` pill (or shared failure illustration without thumbnail).
   Confirmed expiry/deletion/revocation shows `Image unavailable` and removes
   original-dependent actions while retaining Back and paging.
+  For a failed [sent image attachment](conversation.md#sent-attachments),
+  offer `Try again` on the settled page, including after process restoration.
+  Recheck access to the same file before restoring the image and actions.
 - **Animated images:** OS-supported animated images (multi-frame GIF, Animated
   WebP, Animated HEIF, and other platform-supported animated formats) decode
   and play automatically on the active page using their encoded loop count,

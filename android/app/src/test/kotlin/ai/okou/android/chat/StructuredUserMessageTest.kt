@@ -359,6 +359,74 @@ class StructuredUserMessageTest {
     }
 
     @Test
+    fun renderedPngMatchesOlderHistoryAndKeepsItsIdentityThroughJournalReplay() {
+        val file = filePart("marked", "review.annotated.png", "image/png")
+        val document = """{"version":1,"parts":[$file]}"""
+        val pending = pendingText("", "input", "sort", Json.decodeFromString(document))
+        val restored =
+            Json.decodeFromString(
+                PendingText.serializer(),
+                Json.encodeToString(PendingText.serializer(), pending),
+            )
+        val sent = message(event(document))
+        val projected = optimisticMessage(restored.preview(sending = true))
+        assertEquals(sent.blocks, projected.blocks)
+        val older =
+            """{"type":"file","fileId":"original","filenameSnapshot":"review","contentType":"image/jpeg","annotatedFileId":"marked"}"""
+        val stored = Json.parseToJsonElement("""{"version":1,"parts":[$older]}""")
+        assertEquals(sent.blocks, projectUserMessageBlocks(stored))
+        val block = sent.blocks.single()
+        assertEquals("review.annotated.png", sent.blocks.userSummaryText())
+        assertEquals(
+            ChatAttachmentReference("marked", "review.annotated.png", "image/png"),
+            block.attachment,
+        )
+        assertEquals(block.attachment?.filename, block.sharedFilename())
+    }
+
+    @Test
+    fun structuredPendingBubbleUsesOnlyTheFilesInTheSend() {
+        val parts = """${wsSkill("review")},${filePart("marked", "review.png", "image/png")}"""
+        val document = """{"version":1,"parts":[$parts]}"""
+        val original = ChatAttachmentReference("original", "review.jpg", "image/jpeg")
+        val pending =
+            pendingText("Review", "input", "sort", Json.decodeFromString(document))
+                .copy(attachmentReferences = listOf(original))
+        val blocks = optimisticMessage(pending.preview(sending = true)).blocks
+        assertEquals(message(event(document)).blocks.userSummaryText(), blocks.userSummaryText())
+        assertEquals(
+            listOf(ChatAttachmentReference("marked", "review.png", "image/png")),
+            blocks.mapNotNull { it.attachment },
+        )
+    }
+
+    @Test
+    fun redactionWithoutACopyLeavesOnlyTheFilename() {
+        val marks =
+            """{"marks":[{"id":"cover","shape":"redact","rect":{"x":0.1,"y":0.2,"width":0.6,"height":0.3}}]}"""
+        val file =
+            """{"type":"file","fileId":"original","filenameSnapshot":"plan.jpg","contentType":"image/jpeg","annotations":$marks}"""
+        val document = """{"version":1,"parts":[$file]}"""
+        val projected = projectUserMessageBlocks(Json.parseToJsonElement(document))
+        val input = event(document)
+        val history =
+            projectHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(input),
+                    HistoryCursor(input.id, input.seqId),
+                ),
+            )
+        for (blocks in listOf(projected, history.messages.single().blocks)) {
+            val block = blocks.single()
+            assertEquals("plan.jpg", block.title)
+            assertNull(block.attachment)
+            assertEquals("", block.text)
+        }
+        assertTrue(conversationShareRows(history).isEmpty())
+    }
+
+    @Test
     fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
         val original = filePart("photo", "first.png", "image/png")
         val first = message(eventParts(original, id = "first", seq = 1))

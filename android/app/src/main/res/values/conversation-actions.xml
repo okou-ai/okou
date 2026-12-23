@@ -22,6 +22,7 @@
     <string name="gmail_run_attachment_review">Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours.</string>
     <string name="gmail_run_attachment_submitted">Files submitted for one run.</string>
     <string name="gmail_run_attachment_title">Read Gmail attachments?</string>
+    <string name="gmail_run_attachment_scope">This run only</string>
     <string name="gmail_run_attachment_unavailable">Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total).</string>
     <string name="gmail_run_attachment_from">From: %1$s</string>
 </resources>
