@@ -71,7 +71,9 @@ choice among `Only me`, workspace viewers and workspace editors. Explain
 that unsharing removes other members’ access. Keep the selection when the
 role refreshes and disable Save until the current role is known and the
 selection differs. Confirmed sharing updates the detail and catalog together.
-A role read cannot overwrite a newer title, command or purpose.
+A successful role read keeps the workflow visible if an earlier catalog
+omitted it. It cannot restore an absent chat command or overwrite a newer
+title, command or purpose.
 
 Viewers may read instructions and files, run the workflow and maintain their
 own automations. Editors may also change workflow content. Confirm this

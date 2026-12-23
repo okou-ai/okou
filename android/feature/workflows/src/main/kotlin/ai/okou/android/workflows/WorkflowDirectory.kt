@@ -1,8 +1,5 @@
 package ai.okou.android.workflows
 
-import ai.okou.android.api.generated.workflows.WorkflowAccess
-import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
-
 /**
  * Membership comes from the full catalog and individual reads by ID. A displaced name can mean a
  * rename or a deletion. Keep the authorized metadata until an ID read settles that question,
@@ -22,8 +19,8 @@ internal data class WorkflowMembership(
         return WorkflowMembership(updated, unresolved - byId.keys)
     }
 
-    fun withAccess(access: WorkflowAccess, id: String) =
-        copy(rows = rows?.map { if (it.id == id) it.withAccess(access) else it })
+    fun withAccess(item: WorkflowCatalogItem) =
+        copy(rows = rows?.map { if (it.id == item.id) it.withAccess(item) else it })
 
     fun without(id: String) = WorkflowMembership(rows?.filterNot { it.id == id }, unresolved - id)
 }
@@ -35,14 +32,13 @@ internal data class WorkflowMembership(
  */
 internal class WorkflowDirectoryChanges {
     private val details = mutableMapOf<String, WorkflowCatalogItem>()
-    private val sharing = mutableMapOf<String, WorkflowAccess>()
+    private val sharing = mutableMapOf<String, WorkflowCatalogItem>()
     private val denied = mutableSetOf<String>()
     private val claims = mutableMapOf<String, WorkflowCatalogItem>()
     private val overrides = mutableMapOf<String, WorkflowShadow>()
 
-    // Access does not confirm a title or command from a concurrent catalog request.
-    fun confirmAccess(access: WorkflowAccess, id: String) {
-        sharing[id] = access
+    fun confirmAccess(item: WorkflowCatalogItem) {
+        sharing[item.id] = item
     }
 
     fun confirmSummary(item: WorkflowCatalogItem) {
@@ -92,9 +88,12 @@ internal class WorkflowDirectoryChanges {
         val byId = rows.associateByTo(linkedMapOf(), WorkflowCatalogItem::id)
         for (id in denied) byId.remove(id)
         byId.putAll(details)
-        return byId.values.map { row ->
-            summary(sharing[row.id]?.let(row::withAccess) ?: row, unresolved)
+        // A later role read confirms membership even if the older catalog omitted the ID.
+        // It cannot claim a command or replace labels supplied by the catalog.
+        for ((id, item) in sharing) {
+            byId[id] = byId[id]?.withAccess(item) ?: item
         }
+        return byId.values.map { summary(it, unresolved) }
     }
 
     // Only the public row can keep this name under a private override. Any other conflict
@@ -119,13 +118,8 @@ internal class WorkflowDirectoryChanges {
     }
 }
 
-private fun WorkflowCatalogItem.withAccess(access: WorkflowAccess) =
-    copy(
-        visibility =
-            if (access.visibility == WorkflowAccessVisibility.PRIVATE) WorkflowVisibility.Private
-            else WorkflowVisibility.Public,
-        canManage = access.canManage,
-    )
+private fun WorkflowCatalogItem.withAccess(item: WorkflowCatalogItem) =
+    copy(visibility = item.visibility, canManage = item.canManage)
 
 private fun WorkflowShadow.command(description: String?) =
     ComposerWorkflow(id, name, displayName, description)

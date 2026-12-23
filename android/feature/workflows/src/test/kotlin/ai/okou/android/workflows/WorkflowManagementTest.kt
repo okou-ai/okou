@@ -263,6 +263,43 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertEquals("Renamed", ui.detail?.displayName)
     }
 
+    @Test
+    fun olderCatalogOmissionKeepsTheDraftUntilANewerReadRevokesAccess() = workflowTest {
+        val detail = service.holdDetail()
+        val catalog = service.holdCatalog()
+        service.access = {
+            WorkflowAccess(
+                WorkflowAccessVisibility.ORGANIZATION,
+                WorkflowAccessOrganizationRole.EDITOR,
+                true,
+                false,
+            )
+        }
+        openWorkflow()
+        // The role request starts after the catalog and confirms this member can still edit.
+        completeAndRun(
+            detail,
+            service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC, canManage = false),
+        )
+        val draft = editableInstructions().withInstruction("Local changes")
+        model.edit(draft)
+        assertTrue(ui.hasUnsavedEdits)
+        completeAndRun(catalog, emptyList())
+        assertEquals(draft, ui.editor)
+        assertTrue(ui.contentEditable)
+        assertEquals(workflowId, ui.catalog?.single()?.id)
+        assertTrue(commands.orEmpty().isEmpty())
+
+        val _ = service.holdDetail()
+        service.catalogRead = { emptyList() }
+        reforeground()
+        assertEquals(WorkflowReadFailure.Unavailable, ui.detailFailure)
+        assertNull(ui.detail)
+        assertNull(ui.editor)
+        assertNull(ui.access)
+        assertTrue(ui.catalog.orEmpty().isEmpty())
+    }
+
     private fun WorkflowTestScope.openSharedEditor() {
         service.detail =
             service.detail.copy(

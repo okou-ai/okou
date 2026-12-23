@@ -1181,15 +1181,13 @@ class WorkflowModel(
         val id = detail.id
         val current = mutable.value
         val updated = detail.withAccess(access)
-        // An access receipt confirms only sharing. Preserve unrelated fields from a
-        // pending catalog, and don't refresh the age of cached files or rules.
+        val item = updated.toCatalogItem()
         val pending = catalogRead.pending
-        if (pending != null && pending.sequence < sequence)
-            pending.changes.confirmAccess(access, id)
+        if (pending != null && pending.sequence < sequence) pending.changes.confirmAccess(item)
         details.updateValues { key, cached ->
             if (key == id) cached.withAccess(access) else cached
         }
-        val membership = current.membership.withAccess(access, id)
+        val membership = current.membership.withAccess(item)
         publishRules(
             if (selected == id)
                 current.copy(detail = updated, access = access, membership = membership)
