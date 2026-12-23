@@ -126,7 +126,7 @@ describe("Captured personal Instructions in direct Runs", () => {
         return bdd.updatePersonalInstructions(actor, admissionText);
       });
 
-      const sent = await owner.run(() => {
+      const sending = owner.run(() => {
         return fixture.chat.requestSendEvent(
           actor,
           {
@@ -136,7 +136,6 @@ describe("Captured personal Instructions in direct Runs", () => {
           [201],
         );
       });
-      expect(sent.status).toBe(201);
 
       const runId = await dispatchArrived.promise;
       await owner.run(() => {
@@ -146,6 +145,8 @@ describe("Captured personal Instructions in direct Runs", () => {
         );
       });
       release();
+      const sent = await sending;
+      expect(sent.status).toBe(201);
 
       const execution = await owner.executionInput(runId);
       const instructionsRef =
