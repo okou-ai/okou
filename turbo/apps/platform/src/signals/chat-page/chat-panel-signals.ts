@@ -6,11 +6,10 @@ import type { ThinkingMessage } from "@okouai/api-contracts/contracts/chat-threa
 import type { Command, Computed } from "ccstate";
 import type { ChatClipboardPayload } from "../okou-page/clipboard.ts";
 import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
-import type { HeaderAutomationSignals } from "./header-automation-menu.ts";
-import type { ThreadSidebarSignals } from "./thread-sidebar.ts";
+
+import type { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
 import type { ThreadImageNavigationSignals } from "./event-image-navigation.ts";
-import type { BrowserSessionSignals } from "./browser-session-block.ts";
-import type { BrowserPresenceSignals } from "./browser-presence.ts";
+
 import type {
   createChatThreadScrollSignals,
   ThreadScrollPosition,
@@ -23,8 +22,7 @@ import type { ChatThreadSharingSignals } from "./chat-thread-sharing.ts";
 import type { ChatThreadPinSignals } from "./chat-thread-pin.ts";
 import type { ChatConversationLocatorSignals } from "./chat-conversation-locator.ts";
 import type { ChatResourceSignals } from "./chat-resources.ts";
-import type { ThreadMailSignals } from "./thread-mail.ts";
-import type { MailDraftBatchCardSignalsRegistry } from "./mail-draft-batch.ts";
+
 import type { ChatThreadRowSignals } from "./chat-thread-rows.ts";
 
 /**
@@ -53,7 +51,7 @@ export interface MessageListSignals {
   readonly setup$: Command<Promise<void>, [AbortSignal]>;
   readonly catchUp$: Command<Promise<void>, [AbortSignal]>;
   readonly scroll: ReturnType<typeof createChatThreadScrollSignals>;
-  readonly sidebar: ThreadSidebarSignals;
+  readonly resourceCatalog: ChatResourceSignals["catalog"];
   readonly latestRunId$: Computed<string | null>;
   readonly liveRunId$: Computed<string | null>;
   readonly agentActivity: AgentActivitySignals;
@@ -73,7 +71,7 @@ export interface MessageListSignals {
     [AbortSignal]
   >;
   readonly imageNavigation: ThreadImageNavigationSignals;
-  readonly browserSessionSignals: BrowserSessionSignals;
+  readonly cardArtifactDetails: ReturnType<typeof createMessageArtifactDetails>;
   readonly subscribeBrowserSessions$: Command<void, [AbortSignal]>;
   readonly hasEvents$: Computed<Promise<boolean>>;
   readonly thinkingIndicatorsShown$: Computed<Promise<boolean>>;
@@ -87,8 +85,6 @@ export interface MessageListSignals {
 }
 
 export interface ChatPanelSignals {
-  readonly mail: ThreadMailSignals;
-  readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
   readonly threadId: string;
   // -- Data signals ----------------------------------------------------------
   readonly threadMeta$: Computed<ThreadMeta | null>;
@@ -151,10 +147,6 @@ export interface ChatPanelSignals {
   readonly locator: ChatConversationLocatorSignals;
   readonly resources: ChatResourceSignals;
   readonly relations: ChatRelationSignals;
-  // -- Thread-owned automation resources -----------------------------------
-  readonly headerAutomations: HeaderAutomationSignals;
-  // -- Thread-owned utility sidebar -----------------------------------------
-  readonly sidebar: ThreadSidebarSignals;
   // -- Clipboard ------------------------------------------------------------
   readonly copyEvent$: Command<
     Promise<boolean>,
@@ -169,8 +161,8 @@ export interface ChatPanelSignals {
   readonly visibleRows$: Computed<readonly ChatThreadRowSignals[]>;
   readonly visibleRunUsageSignals$: Computed<readonly ChatRunUsageSignals[]>;
   readonly imageNavigation: ThreadImageNavigationSignals;
-  readonly browserSessionSignals: BrowserSessionSignals;
-  readonly browserPresence: BrowserPresenceSignals;
+  readonly cardArtifactDetails: ReturnType<typeof createMessageArtifactDetails>;
+
   readonly hasEvents$: Computed<Promise<boolean>>;
   readonly thinkingIndicatorsShown$: Computed<Promise<boolean>>;
   readonly runFinished$: Computed<Promise<boolean>>;

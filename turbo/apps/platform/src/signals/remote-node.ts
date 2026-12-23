@@ -1,25 +1,53 @@
+import { panelSearchParams$, replacePanelParams$ } from "./route.ts";
 import { command, computed, state } from "ccstate";
+import { projects$ } from "./projects/projects.ts";
 import { uuid } from "zod";
 import { createResourceMonitor } from "./node-resources.ts";
 import { createDesktopSignals } from "./remote-desktop.ts";
 import { createTerminalSignals } from "./remote-terminal.ts";
-import { searchParams$ } from "./route.ts";
-import { onRef } from "./utils.ts";
+import { rootVersion$ } from "./root-signal.ts";
 
-export const dashboardConnection$ = computed((get) => {
-  return uuid().safeParse(get(searchParams$).get("node")).data;
+export const remotePanel$ = computed((get): RemotePanelTarget | null => {
+  const params = get(panelSearchParams$);
+  const type = params.get("pnl_type");
+  const connectionId = uuid().safeParse(params.get("pnl_connectionId")).data;
+  return connectionId &&
+    (type === "dashboard" || type === "desktop" || type === "terminal")
+    ? { type, connectionId }
+    : null;
 });
 export type NodeTab = "dashboard" | "terminal" | "desktop";
 
-interface SidebarTarget {
+interface RemotePanelTarget {
   readonly connectionId: string;
-  readonly initial: NodeTab;
+  readonly type: NodeTab;
 }
 
-function createNodePanel({ connectionId, initial }: SidebarTarget) {
-  const tab$ = state<NodeTab>(initial);
-  const terminalOpen$ = state(initial === "terminal");
-  const desktopOpen$ = state(initial === "desktop");
+function createNodePanel(connectionId: string) {
+  const tab$ = computed((get) => {
+    const target = get(remotePanel$);
+    return target?.connectionId === connectionId ? target.type : null;
+  });
+  const switchTab$ = command(({ get, set }, tab: NodeTab) => {
+    if (!get(tab$) || tab === get(tab$)) {
+      return;
+    }
+    const params = new URLSearchParams(get(panelSearchParams$));
+    params.set("pnl_type", tab);
+    set(replacePanelParams$, params);
+  });
+  const terminalOpen$ = state(false);
+  const desktopOpen$ = state(false);
+  const cwd$ = computed((get) => {
+    const id = get(panelSearchParams$).get("pnl_projectId");
+    if (!id) {
+      return undefined;
+    }
+    const project = get(projects$).find((item) => {
+      return item.id === id && item.connectionId === connectionId;
+    });
+    return project?.path ?? undefined;
+  });
   const dashboard = createResourceMonitor();
   const desktop = createDesktopSignals();
   const terminal = createTerminalSignals({
@@ -29,32 +57,34 @@ function createNodePanel({ connectionId, initial }: SidebarTarget) {
     }),
     empty$: command(({ get, set }) => {
       if (get(tab$) === "terminal") {
-        set(tab$, "dashboard");
+        set(switchTab$, "dashboard");
       }
     }),
   });
   const select$ = command(({ get, set }, next: NodeTab) => {
-    if (next === "desktop") {
+    const previous = get(tab$);
+    if (previous === "terminal" || next === "terminal") {
+      set(terminalOpen$, true);
+    }
+    if (next === "desktop" || previous === "desktop") {
       set(desktopOpen$, true);
-    } else if (get(desktop.phase$) === "controlling") {
+    }
+    if (next !== "desktop" && get(desktop.phase$) === "controlling") {
       set(desktop.toggle$);
     }
-    set(tab$, next);
+    set(switchTab$, next);
     if (next === "terminal") {
-      set(terminalOpen$, true);
       set(terminal.ensureSession$);
     }
   });
   return {
     connectionId,
-    initial,
     dashboard,
     terminal,
     desktop,
     select$,
-    tab$: computed((get) => {
-      return get(tab$);
-    }),
+    cwd$,
+    tab$,
     terminalOpen$: computed((get) => {
       return get(terminalOpen$);
     }),
@@ -63,45 +93,19 @@ function createNodePanel({ connectionId, initial }: SidebarTarget) {
     }),
     disconnect$: command(({ set }) => {
       set(desktopOpen$, false);
-      set(tab$, "dashboard");
+      set(switchTab$, "dashboard");
     }),
   };
 }
 
 export type NodeSidebarSignals = ReturnType<typeof createNodePanel>;
 
-// A slot can outlive many visits to the same computer. Each mounted sidebar
-// owns one panel graph, including all three tabs and their session preferences.
-export function createNodeSidebar() {
-  const target$ = state<SidebarTarget | null>(null);
-  const panel$ = computed((get) => {
-    const target = get(target$);
-    return target && createNodePanel(target);
-  });
-  const mount$ = onRef(
-    command(({ get, set }, host: HTMLElement, signal: AbortSignal) => {
-      const { connectionId, tab } = host.dataset;
-      if (
-        !connectionId ||
-        (tab !== "terminal" && tab !== "desktop" && tab !== "dashboard")
-      ) {
-        return;
-      }
-      set(target$, { connectionId, initial: tab });
-      signal.addEventListener(
-        "abort",
-        () => {
-          set(target$, null);
-          // Drop the cached graph even if React already unsubscribed.
-          get(panel$);
-        },
-        { once: true },
-      );
-    }),
-  );
-  return { panel$, mount$ };
-}
-
-export type NodeSidebarSlot = ReturnType<typeof createNodeSidebar>;
-export const directoryNode = createNodeSidebar();
-export const workspaceNode = createNodeSidebar();
+// The three device tabs share one connection for the selected computer.
+const selectedConnectionId$ = computed((get) => {
+  return get(remotePanel$)?.connectionId;
+});
+export const nodePanel$ = computed((get) => {
+  get(rootVersion$);
+  const id = get(selectedConnectionId$);
+  return id ? createNodePanel(id) : null;
+});

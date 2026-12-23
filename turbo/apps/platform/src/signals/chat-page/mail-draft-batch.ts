@@ -7,7 +7,6 @@ import {
   type Computed,
   type State,
 } from "ccstate";
-import { mailContract } from "@okouai/api-contracts/client/mail";
 import type {
   MailDraftBatchMember,
   MailDraftStatus,
@@ -17,7 +16,6 @@ import type {
 import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import { mailDraftBatchRefUrl } from "@okouai/core/mail-draft-batch";
 
-import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { rootVersion$ } from "../root-signal.ts";
@@ -35,6 +33,7 @@ import {
   parseMailDraftChangedId,
   type MailDraftCardSignalsRegistry,
   type MailDraftOutcome,
+  type MailReads,
   type MailDraftSignals,
 } from "./mail-draft.ts";
 import {
@@ -49,20 +48,15 @@ import {
 
 const MAIL_DRAFT_BATCH_PAGE_SIZE = 20;
 
-// Cards and panels share reads across routes. Bind only the app lifetime at
-// bootstrap so the current session's client is picked up on each lazy read.
+// Shared previews outlive their route. The panel registry can bind a shorter
+// selection lifetime. Neither owner should capture a particular session's client.
 function createBatchReader(signal: AbortSignal) {
-  return async (client: ApiClientFactory, batchId: string) => {
-    signal.throwIfAborted();
-    const response = await accept(
-      client(mailContract).getBatch({
-        params: { batchId },
-        fetchOptions: { signal },
-      }),
-      [200, 404],
-      signal,
-    );
-    signal.throwIfAborted();
+  return async (
+    reads: MailReads,
+    client: ApiClientFactory,
+    batchId: string,
+  ) => {
+    const response = await reads.batch(client, batchId, signal);
     return response.status === 200 ? response.body : null;
   };
 }
@@ -382,7 +376,10 @@ function createBatchPreviewRef(
   );
 }
 
-function createBatchSummarySignals(batchId: string) {
+function createBatchSummarySignals(
+  batchId: string,
+  registry: MailDraftCardSignalsRegistry,
+) {
   const batchReloadVersion$ = state(0);
   const members$ = computed((get) => {
     get(authenticatedSessionKey$);
@@ -396,7 +393,7 @@ function createBatchSummarySignals(batchId: string) {
     if (!read) {
       throw new Error("Mail batch reads require application bootstrap");
     }
-    return read(get(apiClient$), batchId);
+    return read(get(registry.reads$), get(apiClient$), batchId);
   });
   const cardSummary$ = computed(async (get) => {
     const batch = await get(storedBatch$);
@@ -588,7 +585,7 @@ function createBatchReviewSignals(
 
   const startReview$ = command(({ get, set }, ownerSignal: AbortSignal) => {
     const drafts = get(memberDrafts$);
-    if (drafts.length === 0) {
+    if (ownerSignal.aborted || drafts.length === 0) {
       return;
     }
     const reviewSignal = set(resetReviewSignal$, ownerSignal);
@@ -813,7 +810,7 @@ export function createMailDraftBatchSignals(
   const originalUrl = url.href;
   const href = `${url.pathname}${url.search}`;
 
-  const summary = createBatchSummarySignals(batchId);
+  const summary = createBatchSummarySignals(batchId, registry);
   const { rememberRows$, ...review } = createBatchReviewSignals(
     batchId,
     registry,

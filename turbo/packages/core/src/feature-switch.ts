@@ -100,6 +100,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ProjectGitStatus]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show Git status under local projects and a shortcut to review changes in the chat header.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ChatMediaGallery]: {
     maintainer: "yuma@okou.ai",
     description:

@@ -1,3 +1,4 @@
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { MailDraftTimeout } from "./mail-draft-timeout.tsx";
 import { GmailSendReview } from "./gmail-send-review.tsx";
 import { useGoogleRemediation } from "./google-approval.tsx";
@@ -35,7 +36,7 @@ import {
   type MailInlineImagePreview,
 } from "../../signals/chat-page/mail-draft.ts";
 import { classifyChatAttachment } from "../../signals/chat-page/parse-body-blocks.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -552,7 +553,7 @@ function MailMediaAttachmentPreview({
   readonly kind: "image" | "video";
   readonly url: string;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { t } = useTranslation();
   const openPreview = useSet(openAttachmentLightbox$);
   const onPreview = () => {
@@ -566,7 +567,7 @@ function MailMediaAttachmentPreview({
       kind === "image"
         ? { ...media, kind: "image" }
         : { ...media, kind: "video" },
-      pageSignal,
+      viewSignal,
     );
   };
   return (
@@ -1347,7 +1348,7 @@ function GmailPreviewAttachments({
   readonly signals: MailDraftSignals["gmailAttachments"];
 }) {
   const { t } = useTranslation();
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const mount = useSet(signals.mount$);
   const listed = useGet(signals.files$);
   const previews = useGet(signals.previews$);
@@ -1546,31 +1547,29 @@ function MailDraftActions({
   readonly deleteDraft$: DeleteMailDraftCommand | undefined;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const [deleteLoadable, deleteDraft] = useLoadableSet(
-    deleteDraft$ ?? deleteStandaloneMailDraft$,
-  );
+  const rootSignal = useGet(rootSignal$);
+  const deleteDraft = useSet(deleteDraft$ ?? deleteStandaloneMailDraft$);
   const approval = useGet(signals.approval$);
-  const [sendLoadable, send] = useLoadableSet(signals.send$);
+  const send = useSet(signals.send$);
   const google = useGoogleRemediation() && draft.provider === "gmail";
   const active = draft.status === "draft";
   const outcome = useGet(signals.outcome$);
   const ready = useLoadable(signals.ready$);
   const unresolved = outcome === "unknown" && draft.status !== "sent";
-  const pending =
-    deleteLoadable.state === "loading" || sendLoadable.state === "loading";
+  const writing = useGet(signals.writing$);
+  const pending = writing !== null;
   const reloadDraft = useSet(signals.reloadDraft$);
   const providerName = draft.provider === "gmail" ? "Gmail" : "Outlook";
   const openInProvider = getMailDraftProviderUrl(draft);
 
   const onDelete = () => {
     detach(
-      deleteDraft(signals, gmailReviewId(draft), pageSignal),
+      deleteDraft(signals, gmailReviewId(draft), rootSignal),
       Reason.DomCallback,
     );
   };
   const onSend = () => {
-    detach(send(gmailReviewId(draft), pageSignal), Reason.DomCallback);
+    detach(send(gmailReviewId(draft), rootSignal), Reason.DomCallback);
   };
   if (approval) {
     return (
@@ -1594,7 +1593,7 @@ function MailDraftActions({
           className="text-destructive hover:text-destructive"
           onClick={onDelete}
         >
-          {deleteLoadable.state === "loading" ? (
+          {writing === "delete" ? (
             <Loader2 size={15} className="animate-spin" />
           ) : (
             <Trash size={15} />
@@ -1649,7 +1648,7 @@ function MailDraftActions({
             disabled={pending || ready.state !== "hasData" || !ready.data}
             onClick={onSend}
           >
-            {sendLoadable.state === "loading" ? (
+            {writing === "send" ? (
               <Loader2 size={15} className="animate-spin" />
             ) : (
               <Send size={15} />
@@ -1670,7 +1669,7 @@ export function GmailReadApproval({
   readonly signals: MailDraftSignals;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const approval = useGet(signals.approval$);
   const [read, request] = useLoadableSet(signals.readGmail$);
   if (approval) {

@@ -22,7 +22,7 @@ import type { PermissionSignals } from "../../signals/chat-page/permission-card-
 import { PermissionBatchContent } from "../permission-allow/permission-batch-content.tsx";
 import type { PlanUpgradeSignals } from "../../signals/chat-page/plan-upgrade-block.ts";
 import type { PlatformConnectorPermissionMetadata } from "../../signals/connector-domain.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   applyPermissionAndResumeChat$,
   findPermissionInMetadata,
@@ -453,13 +453,13 @@ function ArtifactCardView({
   threadId: string;
   label?: string;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openArtifact = useSet(openMarkdownArtifact$);
   const openPreview = () => {
     detach(
       openArtifact(
         { kind: "artifact", eventId, threadId, signals },
-        pageSignal,
+        viewSignal,
       ),
       Reason.DomCallback,
     );
@@ -539,7 +539,7 @@ function CatalogConnectorActionCard({
 }: {
   signals: CatalogConnectorSignals;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const catalogItemLoadable = useLastLoadable(signals.catalogItem$);
   const catalogItem =
     catalogItemLoadable.state === "hasData" ? catalogItemLoadable.data : null;
@@ -577,7 +577,7 @@ function CatalogConnectorActionCard({
       }
       busy={loading}
       onActivate={() => {
-        detach(activate(pageSignal), Reason.DomCallback);
+        detach(activate(viewSignal), Reason.DomCallback);
       }}
     />
   );
@@ -590,7 +590,7 @@ function ExactReconnectConnectorActionCard({
 }) {
   const receipt = useCardReceipt(signals);
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const status$: Computed<Promise<ReconnectConnectorStatus>> = signals.status$;
   const statusLoadable = useLoadable(status$);
   const status = useLastResolved(status$);
@@ -661,7 +661,7 @@ function ExactReconnectConnectorActionCard({
       reconnectRequired
       busy={activateLoadable.state === "loading"}
       onActivate={() => {
-        detach(activate(pageSignal), Reason.DomCallback);
+        detach(activate(viewSignal), Reason.DomCallback);
       }}
     />
   );
@@ -672,7 +672,7 @@ function CustomConnectorActionCard({
 }: {
   signals: CustomConnectorSignals;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const connectorLoadable = useLastLoadable(signals.connector$);
   const connector =
     connectorLoadable.state === "hasData" ? connectorLoadable.data : null;
@@ -711,7 +711,7 @@ function CustomConnectorActionCard({
       reconnectRequired={false}
       busy={loading}
       onActivate={() => {
-        detach(activate(pageSignal), Reason.DomCallback);
+        detach(activate(viewSignal), Reason.DomCallback);
       }}
     />
   );
@@ -737,12 +737,12 @@ function ConnectorActionCard({ signals }: { signals: ConnectorSignals }) {
 
 export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const open = useSet(signals.open$);
   const billing = useLastLoadable(billingStatusAsync$);
 
   const handleClick = () => {
-    detach(open("chat_upgrade_card", pageSignal), Reason.DomCallback);
+    detach(open("chat_upgrade_card", viewSignal), Reason.DomCallback);
   };
 
   const pending = billing.state === "loading";
@@ -986,7 +986,7 @@ function PermissionActionEditor({
   applyGrant: ReturnType<typeof usePermissionActionState>["applyGrant"];
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const expirationAvailable = signals.action === "allow";
   const durationScope =
     signals.callbackIds?.clientEventId ??
@@ -1012,7 +1012,7 @@ function PermissionActionEditor({
           ...(expirationAvailable ? { expiresIn } : {}),
         },
         signals,
-        pageSignal,
+        viewSignal,
       ),
       Reason.DomCallback,
     );

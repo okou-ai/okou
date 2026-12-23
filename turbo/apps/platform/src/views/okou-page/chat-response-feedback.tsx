@@ -18,7 +18,7 @@ import {
 } from "@okouai/ui";
 import type { ChatResponseFeedbackReason } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import type { ChatResponseFeedbackSignals } from "../../signals/chat-page/chat-response-feedback.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 
 type FeedbackProps = {
@@ -108,7 +108,7 @@ function FeedbackReasons({ signals, pending }: FeedbackProps) {
 
 function FeedbackForm({ signals, pending }: FeedbackProps) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const draft = useGet(signals.draft$);
   const mutation = useLoadable(signals.mutation$);
   const changeComment = useSet(signals.changeComment$);
@@ -119,7 +119,7 @@ function FeedbackForm({ signals, pending }: FeedbackProps) {
       className="space-y-5"
       onSubmit={(event) => {
         event.preventDefault();
-        detach(submit(pageSignal), Reason.DomCallback);
+        detach(submit(viewSignal), Reason.DomCallback);
       }}
     >
       <FeedbackReasons signals={signals} pending={pending} />
@@ -299,7 +299,7 @@ export function ChatResponseFeedbackActions({
   readonly runId: string;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const isNewRun = useGet(signals.newResponseRunIds$).has(runId);
   const localFeedback = useGet(signals.localFeedback$);
   const restoredFeedback = useLastResolved(
@@ -334,7 +334,7 @@ export function ChatResponseFeedbackActions({
       className="group/feedback text-muted-foreground/60"
       onClick={() => {
         if (disliked) {
-          detach(remove(runId, pageSignal), Reason.DomCallback);
+          detach(remove(runId, viewSignal), Reason.DomCallback);
         } else {
           open(runId);
         }
@@ -363,7 +363,7 @@ export function ChatResponseFeedbackActions({
         celebrating={liked && celebrating}
         disabled={feedback === undefined || (pending && !pendingLike)}
         onClick={() => {
-          detach(like(runId, !liked, pageSignal), Reason.DomCallback);
+          detach(like(runId, !liked, viewSignal), Reason.DomCallback);
         }}
       />
       {/* Keep the trigger mounted through pending states so dialog focus can return. */}

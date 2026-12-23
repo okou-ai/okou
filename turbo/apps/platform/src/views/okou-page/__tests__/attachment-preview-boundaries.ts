@@ -7,6 +7,7 @@ import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-t
 import { setupPage } from "../../../__tests__/page-helper.ts";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
+  artifactFile,
   mockAttachmentChat,
   ATTACHMENT_THREAD_ID,
   type AttachmentChatEvent,
@@ -100,11 +101,40 @@ export function serveReference(
     },
   );
 }
+export function uploadedArtifact(
+  file: Pick<PreviewFile, "id" | "filename" | "contentType">,
+) {
+  return artifactFile(file.filename, {
+    id: file.id,
+    url:
+      "https://api.okou.ai/api/web/file-url?file_id=" +
+      encodeURIComponent(file.id),
+    contentType: file.contentType,
+  });
+}
+
 export async function conversation(
   context: TestContext,
   options: NonNullable<Parameters<typeof mockAttachmentChat>[1]>,
 ) {
-  mockAttachmentChat(context, options);
+  const uploads = (options.chatEvents ?? [])
+    .flatMap((event) => {
+      return event.userMessage?.parts ?? [];
+    })
+    .filter((part) => {
+      return part.type === "file";
+    })
+    .map((part) => {
+      return uploadedArtifact({
+        id: part.fileId,
+        filename: part.filenameSnapshot,
+        contentType: part.contentType,
+      });
+    });
+  mockAttachmentChat(context, {
+    ...options,
+    artifacts: [...(options.artifacts ?? []), ...uploads],
+  });
   await setupPage({
     context,
     path: "/chats/" + ATTACHMENT_THREAD_ID,

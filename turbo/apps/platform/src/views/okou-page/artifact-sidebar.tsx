@@ -1,5 +1,5 @@
+import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
-import { useArtifactImageNavigation } from "./artifact-image-navigation-region.tsx";
 import type { ArtifactDeletionOrigin } from "../../signals/artifact-deletion-origin.ts";
 import { ArtifactDeleteButton } from "./artifact-deletion.tsx";
 import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx";
@@ -7,13 +7,7 @@ import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox
 import type { ReactNode } from "react";
 import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
 import { ArrowLeft, ExternalLink, X } from "lucide-react";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useLoadable,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import {
   currentHostedSiteUrl,
   hostedSiteUrlChanges$,
@@ -25,18 +19,17 @@ import {
   useMediaQuery,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
-import type { ArtifactRef } from "../../signals/chat-page/thread-sidebar.ts";
+import type { ArtifactRef } from "../../signals/chat-page/thread-panel.ts";
 import {
   emptyPreviewItem$,
   type ChatArtifactPreviewItem,
 } from "../../signals/chat-page/chat-artifact-preview.ts";
 import { publicAttachmentUrl } from "./attachment-url.ts";
 import type { ArtifactMarkdownSelection } from "../components/artifact-markdown-document.tsx";
-import { THREAD_SIDEBAR_SPLIT_MEDIA_QUERY } from "../../signals/chat-page/chat-layout.ts";
+import { THREAD_PANEL_SPLIT_MEDIA_QUERY } from "../../signals/chat-page/chat-layout.ts";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
 import type { MarkdownPreviewTreeComputed } from "../../signals/markdown-preview-tree.ts";
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
-import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   ArtifactActionSeparator,
@@ -66,7 +59,7 @@ type ArtifactSidebarProps = {
   readonly readOwner$: NonNullable<ArtifactDownloadSyncTarget["readOwner$"]>;
   readonly fullscreenState: ArtifactSidebarFullscreenState;
   readonly onClose: () => void;
-  readonly thread: ChatPanelSignals;
+  readonly thread: ToolPanel;
 };
 
 type ArtifactSidebarContentProps = {
@@ -104,9 +97,7 @@ export function ArtifactSidebar({
   const item = detail.state === "hasData" ? detail.data : undefined;
 
   const setArtifactSourceRef = useSet(thread.feedback.setArtifactSourceRef$);
-  const imageNavigation = useArtifactImageNavigation(
-    thread.imageNavigation.sidebar,
-  );
+
   return (
     <>
       <ArtifactSidebarContent
@@ -114,8 +105,7 @@ export function ArtifactSidebar({
         artifactRef={artifactRef}
         readOwner$={readOwner$}
         fullscreenState={fullscreenState}
-        imageCanvasSignals={thread.sidebar.imageCanvas}
-        imageNavigation={imageNavigation}
+        imageCanvasSignals={thread.panel.imageCanvas}
         item={item}
         markdownTree$={artifactRef.markdownTree$}
         markdownSelection={
@@ -139,7 +129,7 @@ export function ArtifactSidebar({
         text$={artifactRef.text$}
         threadId={thread.threadId}
       />
-      <ArtifactDiagramLightbox signals={thread.sidebar.diagram} />
+      <ArtifactDiagramLightbox signals={thread.panel.diagram} />
     </>
   );
 }
@@ -148,7 +138,7 @@ function useMarkdownArtifactSelection(
   selection: ArtifactMarkdownSelection | undefined,
   fullscreen: boolean,
 ): ArtifactMarkdownSelection | undefined {
-  const splitView = useMediaQuery(THREAD_SIDEBAR_SPLIT_MEDIA_QUERY);
+  const splitView = useMediaQuery(THREAD_PANEL_SPLIT_MEDIA_QUERY);
   return splitView && !fullscreen ? selection : undefined;
 }
 
@@ -175,14 +165,16 @@ export function ArtifactSidebarContent({
   const fullscreen = fullscreenState.active;
   const selection = useMarkdownArtifactSelection(markdownSelection, fullscreen);
   const toggleFullscreen = fullscreenState.toggle;
-  const resource = useLastLoadable(
+  // A new selection can resolve its name before its media and download URL.
+  // Never pair that name with a previous document's resolved URLs.
+  const resource = useLoadable(
     artifactRef.kind === "image"
       ? artifactRef.imageUrl$
       : artifactRef.resourceUrl$,
   );
 
   const share = useLoadable(artifactRef.shareUrl$);
-  const shareUrl = useLastResolved(artifactRef.shareUrl$);
+  const shareUrl = share.state === "hasData" ? share.data : undefined;
   const { url, kind } = artifactRef;
   const file = item?.file;
   const filename = file ? file.filename : artifactRef.filename;

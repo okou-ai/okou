@@ -1,6 +1,6 @@
 import type { ArtifactDetail } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { command, computed, type Command } from "ccstate";
-import type { ArtifactCatalogViewSignals } from "./create-artifact-catalog-signals.ts";
+import type { ArtifactCatalogSelection } from "./create-artifact-catalog-signals.ts";
 import type { MermaidDiagramPreviewCommand } from "../mermaid-diagram.ts";
 import { createMarkdownPreviewTree } from "../markdown-preview-tree.ts";
 import {
@@ -26,7 +26,7 @@ interface ArtifactDetailPreview {
 
 /** Opening and publication notifications select the same preview-owned session. */
 export function createCatalogPreviewSessionsRefresh$(
-  catalog: ArtifactCatalogViewSignals,
+  catalog: ArtifactCatalogSelection,
   readOwner$: Command<AbortSignal | undefined, []>,
 ) {
   return command(async ({ get, set }, signal: AbortSignal) => {
@@ -40,23 +40,6 @@ export function createCatalogPreviewSessionsRefresh$(
       return;
     }
     const url = artifactDetailPreview(detail).url;
-    const entries = await get(catalog.artifacts$);
-    signal.throwIfAborted();
-    const entry = entries.find(({ id }) => {
-      return id === detail.id;
-    });
-    // Reuse a settled card status. The preview's own resolver handles a
-    // pending or failed card request without delaying the preview session.
-    const [status] = await Promise.allSettled([
-      entry
-        ? Promise.race([get(entry.favorited$), Promise.resolve(undefined)])
-        : Promise.resolve(undefined),
-    ]);
-    signal.throwIfAborted();
-    if (ownerSignal.aborted || set(readOwner$) !== ownerSignal) {
-      return;
-    }
-    const favorited = status.status === "fulfilled" ? status.value : undefined;
     set(
       selectArtifactPreviewSessions$,
       "sidebar",
@@ -68,9 +51,7 @@ export function createCatalogPreviewSessionsRefresh$(
           detail.accessRole !== "editor" &&
           (!("isOwner" in detail) || detail.isOwner !== false),
         favoriteTarget:
-          favorited === undefined
-            ? undefined
-            : { artifactId: detail.id, favorited },
+          "isOwner" in detail ? { artifactId: detail.id } : undefined,
         fileId: "file" in detail ? detail.file.id : undefined,
       },
       ownerSignal,
@@ -80,7 +61,7 @@ export function createCatalogPreviewSessionsRefresh$(
 
 /** Resource and text graphs shared by the page and thread catalog sidebars. */
 export function createCatalogArtifactPreviewSignals(
-  artifactCatalog: ArtifactCatalogViewSignals,
+  artifactCatalog: ArtifactCatalogSelection,
   openDiagram$: MermaidDiagramPreviewCommand,
   threadId?: string,
 ) {

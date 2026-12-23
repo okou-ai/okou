@@ -1301,6 +1301,10 @@ test.each(["project", "chat"])(
     }
     await waitFor(() => {
       expect(requests).toStrictEqual([{ type: "create", cwd: local.path }]);
+      const params = new URLSearchParams(location.search);
+      expect(params.get("pnl_type")).toBe("terminal");
+      expect(params.get("pnl_connectionId")).toBe(connectionId);
+      expect(params.get("pnl_projectId")).toBe(local.id);
     });
   },
 );
@@ -1321,13 +1325,20 @@ test.each([true, false])(
     });
     await expect(findFastControl("link", "Terminal")).resolves.toHaveAttribute(
       "href",
-      "/computers?scope=remote-control&terminal=" + connectionId + "&sidebar=1",
+      "/computers?scope=remote-control&pnl_type=terminal&pnl_connectionId=" +
+        connectionId,
     );
     click(await findFastControl("link", /Build Mac/));
     const tab = await findFastControl("tab", "Terminal");
     expect(tab).not.toHaveAttribute("aria-haspopup");
     expect(requests).toStrictEqual([]);
     click(tab);
+    expect(new URLSearchParams(location.search).get("pnl_type")).toBe(
+      "terminal",
+    );
+    expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
+      connectionId,
+    );
     await waitFor(() => {
       expect(requests).toStrictEqual([
         existing ? { type: "attach", id: ids[0] } : { type: "create" },
@@ -1348,6 +1359,12 @@ test.each([true, false])(
       "true",
     );
     click(await findFastControl("tab", "Dashboard"));
+    expect(new URLSearchParams(location.search).get("pnl_type")).toBe(
+      "dashboard",
+    );
+    expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
+      connectionId,
+    );
     click(await findFastControl("tab", "Logs"));
     click(await findFastControl("tab", "Logs"));
     click(await findFastControl("menuitem", "New terminal"));

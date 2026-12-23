@@ -1,3 +1,4 @@
+import { syncVisibleGitFolders$ } from "./project-git.ts";
 import { sameMetadataEvents } from "../chat-database/same-metadata-events.ts";
 import { rememberProjectHome$ } from "./project-path.ts";
 import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
@@ -258,6 +259,7 @@ export const syncProjects$ = command(
     signal.throwIfAborted();
     if (!sameMetadataEvents(get(owner.events$), result)) {
       set(owner.events$, result);
+      set(syncVisibleGitFolders$);
     }
     set(owner.initialSyncSettled$, true);
     if (result.events.length === 0) {
@@ -291,6 +293,7 @@ const hydrateProjectCache$ = command(
       signal.throwIfAborted();
       if (get(owner.events$) === null) {
         set(owner.events$, cached);
+        set(syncVisibleGitFolders$);
       }
     }
   },
@@ -502,6 +505,7 @@ export const reorderProject$ = command(
     set(owner.moves.edits$, (moves) => {
       return [...moves, { id: eventId, updates, confirmation }];
     });
+    set(syncVisibleGitFolders$);
     // Failure or cancellation does not establish whether the server committed.
     // Only matching persistent events settle these page-local moves.
     await confirmation;
@@ -564,6 +568,7 @@ export const setProjectArchived$ = command(
         },
       ];
     });
+    set(syncVisibleGitFolders$);
     await set(waitForProjectCreation$, id, signal);
     await accept(
       get(apiClient$)(projectsContract).update({
@@ -583,6 +588,7 @@ export const markProjectDeletedOptimistically$ = command(
     set(owner.deletes.edits$, (events) => {
       return [...events, { id: eventId, projectId }];
     });
+    set(syncVisibleGitFolders$);
   },
 );
 export const deleteProjectWithEventId$ = command(

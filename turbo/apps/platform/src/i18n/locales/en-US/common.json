@@ -1180,12 +1180,10 @@
       "starting": "Starting…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} is working",
       "handBack": "Hand back",
       "handBackMessage": "I'm done in the browser. Please continue.",
       "memberInControl": "You're in control",
-      "takeOver": "Take over",
-      "takeOverMessage": "I've taken over the browser. Don't use it until I hand it back."
+      "takeOver": "Take over"
     },
     "reclaimHint_one": "Kept while open; reclaimed after {{formattedCount}} idle minute.",
     "reclaimHint_other": "Kept while open; reclaimed after {{formattedCount}} idle minutes.",
@@ -5210,6 +5208,25 @@
         "title": "Let’s start your first task"
       }
     }
+  },
+  "projectGit": {
+    "clean": "No changes",
+    "count": "Files · {{n}}",
+    "diff": "Diff",
+    "empty": "No text changes",
+    "failed": "Could not read changes",
+    "file": "File",
+    "noPreview": "File unavailable, binary or too large",
+    "notRepository": "Not a Git repository",
+    "offline": "Computer unavailable",
+    "resize": "Resize changed files list",
+    "review": "Review changes in {{name}}",
+    "staged": "Staged",
+    "title": "{{name}} changes",
+    "tooLarge": "Too many changes to preview",
+    "unstaged": "Unstaged",
+    "unsupported": "Update Okou Node to view changes",
+    "untracked": "Untracked"
   },
   "projects": {
     "back": "Back",

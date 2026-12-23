@@ -1,3 +1,8 @@
+import {
+  syncVisibleGitFolders$,
+  reloadThreadGit$,
+  hasGitConsumers$,
+} from "../projects/project-git.ts";
 import { command, computed, state } from "ccstate";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 
@@ -39,11 +44,30 @@ const reloadChatThreadIndicators$ = command(({ set }) => {
 const refreshChatThreadIndicators$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
-    const before = get(optimisticReadMarks$);
+    const marks = get(optimisticReadMarks$);
+    const previous = get(hasGitConsumers$)
+      ? get(sidebarActiveThreadIds$)
+      : undefined;
     set(reloadChatThreadIndicators$);
-    const indicators = await get(chatThreadIndicators$);
+    const [indicators, before, after] = await Promise.all([
+      get(chatThreadIndicators$),
+      previous,
+      get(sidebarActiveThreadIds$),
+    ]);
     signal.throwIfAborted();
-    set(reconcileReadMarks$, before, indicators.unreadAt);
+    set(reconcileReadMarks$, marks, indicators.unreadAt);
+    set(syncVisibleGitFolders$);
+    if (before) {
+      const changed = new Set(before);
+      for (const id of after) {
+        if (!changed.delete(id)) {
+          changed.add(id);
+        }
+      }
+      if (changed.size) {
+        await set(reloadThreadGit$, changed, signal);
+      }
+    }
   },
 );
 
