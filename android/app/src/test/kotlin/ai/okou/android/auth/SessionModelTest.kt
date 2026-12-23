@@ -406,7 +406,7 @@ abstract class SessionModelTestFixture {
     protected fun SessionModel.readyWorkspace() = requireNotNull(uiState.value.ready)
 }
 
-class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
+class SessionWorkspaceSendTest : SessionModelTestFixture() {
     private fun failingComposerService(
         onSend: (SendRequestVariant4) -> Unit = {},
         onObserve: (String, String) -> TextDisposition? = { _, _ -> null },
@@ -543,6 +543,71 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         }
     }
 
+    @Test
+    fun sendingToTheSelectedChatRefreshesItsHistoryAndSwitchingCancelsItsDetail() {
+        val refreshing = gate()
+        val cancelled = gate()
+        var accepted: HistoryEvent? = null
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
+                    Unit
+
+                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                    val eventId = checkNotNull(request.clientEventId)
+                    accepted = HistoryEvent.decode(promptEventWire(eventId, 1, "Hello"))
+                    return AcceptedInput(checkNotNull(request.threadId))
+                }
+            }
+        val factory = WorkspaceSessionFactory { identity, tokens ->
+            object : WorkspaceSession by Resource(identity, tokens, composer) {
+                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                    throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
+
+                override suspend fun historyRows(
+                    threadId: String,
+                    cursor: HistoryCursor,
+                ): HistoryPage {
+                    val event =
+                        accepted?.takeIf { it.seqId > cursor.seqId }
+                            ?: return HistoryPage(emptyList(), cursor, false)
+                    return HistoryPage(listOf(event), HistoryCursor(event.id, event.seqId), false)
+                }
+
+                override suspend fun threadDetail(threadId: String): ThreadDetail {
+                    if (accepted == null) return ThreadDetail(null)
+                    refreshing.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled.complete(Unit)
+                    }
+                }
+            }
+        }
+        check(workspaceFactory = factory) { session, _ ->
+            runCurrent()
+            val history = session.readyWorkspace().history
+            history.open(testConfirmedChat(id = CHAT_PERSONAL))
+            history.uiState.first {
+                it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
+            }
+            openAndSend(session, ComposerTarget(threadId = CHAT_PERSONAL), "Hello")
+            refreshing.await()
+            val event = checkNotNull(accepted)
+            history.uiState.first { event.id in it.transcript?.persistedIds.orEmpty() }
+
+            step { session.chooseWorkspace("org-b") }
+            assertTrue(cancelled.isCompleted)
+            assertNull(history.uiState.value.thread)
+            assertNull(history.uiState.value.transcript)
+            assertEquals("org-b", session.readyWorkspaceId)
+            assertNull(session.readyWorkspace().history.uiState.value.thread)
+        }
+    }
+}
+
+class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     private val codexResetRequest =
         ConversationWorkspaceRequest.Reset(
             "22222222-2222-4222-8222-222222222222",
@@ -1068,69 +1133,6 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertEquals(setOf(thread, workspace), reads.toSet())
             assertEquals("Reply", composer.uiState.value.entry(chat).text)
             assertEquals("Explicit update", composer.uiState.value.entry(project).text)
-        }
-    }
-
-    @Test
-    fun sendingToTheSelectedChatRefreshesItsHistoryAndSwitchingCancelsItsDetail() {
-        val refreshing = gate()
-        val cancelled = gate()
-        var accepted: HistoryEvent? = null
-        val composer =
-            object : ChatComposerService by TestChatComposerService() {
-                override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
-                    Unit
-
-                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                    val eventId = checkNotNull(request.clientEventId)
-                    accepted = HistoryEvent.decode(promptEventWire(eventId, 1, "Hello"))
-                    return AcceptedInput(checkNotNull(request.threadId))
-                }
-            }
-        val factory = WorkspaceSessionFactory { identity, tokens ->
-            object : WorkspaceSession by Resource(identity, tokens, composer) {
-                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-                    throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
-
-                override suspend fun historyRows(
-                    threadId: String,
-                    cursor: HistoryCursor,
-                ): HistoryPage {
-                    val event =
-                        accepted?.takeIf { it.seqId > cursor.seqId }
-                            ?: return HistoryPage(emptyList(), cursor, false)
-                    return HistoryPage(listOf(event), HistoryCursor(event.id, event.seqId), false)
-                }
-
-                override suspend fun threadDetail(threadId: String): ThreadDetail {
-                    if (accepted == null) return ThreadDetail(null)
-                    refreshing.complete(Unit)
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        cancelled.complete(Unit)
-                    }
-                }
-            }
-        }
-        check(workspaceFactory = factory) { session, _ ->
-            runCurrent()
-            val history = session.readyWorkspace().history
-            history.open(testConfirmedChat(id = CHAT_PERSONAL))
-            history.uiState.first {
-                it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
-            }
-            openAndSend(session, ComposerTarget(threadId = CHAT_PERSONAL), "Hello")
-            refreshing.await()
-            val event = checkNotNull(accepted)
-            history.uiState.first { event.id in it.transcript?.persistedIds.orEmpty() }
-
-            step { session.chooseWorkspace("org-b") }
-            assertTrue(cancelled.isCompleted)
-            assertNull(history.uiState.value.thread)
-            assertNull(history.uiState.value.transcript)
-            assertEquals("org-b", session.readyWorkspaceId)
-            assertNull(session.readyWorkspace().history.uiState.value.thread)
         }
     }
 
