@@ -392,6 +392,7 @@ async function startConnectMitmProxy(tlsMaterial, signal, respond) {
       res.writeHead(reply.status, {
         "content-type": reply.contentType ?? "application/json",
         "content-length": Buffer.byteLength(payload, "utf8"),
+        ...reply.headers,
       });
       res.end(payload);
     });

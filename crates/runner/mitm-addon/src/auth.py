@@ -230,7 +230,7 @@ def _is_antigravity_request(flow: http.HTTPFlow) -> bool:
     )
 
 
-def _is_antigravity_inference(flow: http.HTTPFlow) -> bool:
+def is_antigravity_inference(flow: http.HTTPFlow) -> bool:
     meta = flow.metadata
     return (
         _is_antigravity_request(flow)
@@ -1441,7 +1441,7 @@ def _set_firewall_auth_resolution_failure(
             exc, flow_metadata.firewall_name(flow.metadata)
         )
         status = exc.status
-        if reconnect_diagnostic is not None and _is_antigravity_inference(flow):
+        if reconnect_diagnostic is not None and is_antigravity_inference(flow):
             # AGY retries 502. A confirmed reconnect cannot succeed on another attempt.
             flow.metadata[metadata_keys.FIREWALL_ORIGINAL_STATUS] = status
             status = 424

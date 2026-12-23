@@ -101,6 +101,7 @@ from auth import (
     FirewallHeaderPhaseAuthResult,
     handle_firewall_request,
     handle_response_auth_failure,
+    is_antigravity_inference,
     is_billable_firewall,
     mark_auth_base_forwarding_saturated,
     mark_auth_base_request_length_required,
@@ -2019,10 +2020,14 @@ def responseheaders(flow: http.HTTPFlow) -> None:
     # stream downstream so an immediate client retry (or aborted error body)
     # observes the cleared cache and force-refresh marker.
     if flow_metadata.run_id(flow.metadata) and handle_response_auth_failure(flow, at_headers=True):
-        # AGY's own OAuth flow is blocked, so even a 401 from a background poll
-        # signs it out and it abandons inference. It tolerates a 503 there and
-        # starts a fresh inference attempt without replaying the POST here.
-        response_streaming.replace_with_empty_error(flow, 503)
+        # AGY's own OAuth flow is blocked, so any 401 signs it out. A 503 makes it
+        # start a new inference attempt with its own deadline. It never retries
+        # other requests, and without listExperiments it ignores the tool policy.
+        # Redirect those to themselves so that its HTTP client resends them.
+        if is_antigravity_inference(flow):
+            response_streaming.replace_with_empty_response(flow, 503)
+        else:
+            response_streaming.replace_with_empty_response(flow, 307, location=flow.request.path)
         return
     codex_model_catalog_cache.observe_authenticated_models_etag(flow)
     catalog = codex_model_catalog_cache.handle_response_headers(flow)
@@ -2287,7 +2292,7 @@ def _finish_response_handling(
     handle_response_auth_failure(flow, at_headers=False)
 
     # Log HTTP error responses to the per-job proxy JSONL log.
-    if flow.response and flow.response.status_code >= _HTTP_STATUS_ERROR_MIN:
+    if status_code >= _HTTP_STATUS_ERROR_MIN:
         url_projection = project_url_for_proxy_log(original_url)
         log_proxy_entry(
             proxy_log_path,

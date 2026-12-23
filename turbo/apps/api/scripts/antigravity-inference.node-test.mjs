@@ -29,17 +29,30 @@ const availableModels = {
   },
 };
 
-const experiments = { status: 200, body: { experiments: [] } };
+const inferencePath = "/v1internal:streamGenerateContent";
 const emptyUnavailable = {
   status: 503,
   contentType: "text/plain",
   rawBody: "",
 };
 
-async function prompt(signal, firstResponse, pollResponse = experiments) {
+async function prompt(signal, firstResponse, redirectFirst = false) {
   const attempts = [];
-  let polls = 0;
+  const redirected = new Set();
   function respond({ host, pathname, rawBody }) {
+    if (
+      redirectFirst &&
+      pathname !== inferencePath &&
+      !redirected.has(host + pathname)
+    ) {
+      redirected.add(host + pathname);
+      return {
+        status: 307,
+        headers: { location: pathname },
+        contentType: "text/plain",
+        rawBody: "",
+      };
+    }
     if (host !== cloudCode) {
       return;
     }
@@ -47,13 +60,12 @@ async function prompt(signal, firstResponse, pollResponse = experiments) {
       return { status: 200, body: availableModels };
     }
     if (pathname === "/v1internal:listExperiments") {
-      polls += 1;
-      return pollResponse;
+      return { status: 200, body: { experiments: [] } };
     }
     if (pathname === "/v1internal:fetchAdminControls") {
       return { status: 200, body: {} };
     }
-    if (pathname !== "/v1internal:streamGenerateContent") {
+    if (pathname !== inferencePath) {
       return;
     }
     const request = JSON.parse(rawBody);
@@ -86,26 +98,39 @@ async function prompt(signal, firstResponse, pollResponse = experiments) {
   );
   for (const request of result.requests) {
     assert.notEqual(request.host, "oauth2.googleapis.com");
-    if (
-      request.host === cloudCode &&
-      request.pathname === "/v1internal:streamGenerateContent"
-    ) {
+    if (request.host === cloudCode && request.pathname === inferencePath) {
       assert.equal(
         request.headers.authorization,
         `Bearer ${DUMMY_AGY_ACCESS_TOKEN}`,
       );
     }
   }
-  return { ...result, attempts, polls };
+  return { ...result, attempts };
 }
 
 test(
-  "AGY stays signed in and retries the same prompt on empty 503s",
+  "AGY resends redirected requests and retries inference on an empty 503",
   { timeout: 30_000 },
   async ({ signal }) => {
-    // AGY polls experiments every minute. A 401 there would sign it out.
-    const result = await prompt(signal, emptyUnavailable, emptyUnavailable);
-    assert.ok(result.polls > 0);
+    const result = await prompt(signal, emptyUnavailable, true);
+    // AGY needs both answers at startup: it has no model without the first and
+    // ignores the tool policy without the second.
+    for (const path of [
+      "/v1internal:loadCodeAssist",
+      "/v1internal:listExperiments",
+    ]) {
+      const [redirected, resent] = result.requests.filter(({ pathname }) => {
+        return pathname === path;
+      });
+      assert.ok(redirected && resent, `${path} was not resent`);
+      assert.equal(resent.method, "POST");
+      assert.equal(resent.url, redirected.url);
+      assert.equal(resent.rawBody, redirected.rawBody);
+      assert.equal(
+        resent.headers.authorization,
+        redirected.headers.authorization,
+      );
+    }
     assert.equal(result.answer.trim(), answer);
     assert.equal(result.stopReason, "end_turn");
     assert.equal(result.attempts.length, 2);

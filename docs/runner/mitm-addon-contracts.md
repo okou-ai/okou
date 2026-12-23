@@ -993,15 +993,20 @@ with a host-injected credential, a provider HTTP 401 at response headers can
 trigger one recovery per active Run, API and auth identity. The addon
 invalidates the consumed entry if it is still current and requests a forced
 refresh on the next auth fetch. An expiry renewal already in flight satisfies
-that request if it returns a different credential. An empty 503 lets AGY start a
-new inference attempt with its own deadline. AGY tolerates it on background
-requests, but it does not retry account discovery at startup, so a rejection
-there can still end the Run. The addon never retains a request for replay or
-interprets an error inside an already-started stream as a retry signal.
+that request if it returns a different credential.
+
+AGY sends the request again itself. An empty 503 makes it start a new inference
+attempt with its own deadline. It does not retry other requests: without
+`loadCodeAssist` it has no model, and until `listExperiments` succeeds it ignores
+`.agents/hooks.json`, the Guest's tool policy. Those requests get an empty 307 to
+their own path instead. AGY's HTTP client resends them within the original
+deadline, so AGY sees only the final answer. The addon never retains a request
+for replay or interprets an error inside an already-started stream as a retry
+signal.
 
 Concurrent rejections of the same entry share that decision and the existing
 auth fetch. They cannot invalidate its replacement. Switching a connector
-account changes the auth identity of the whole Run. A late rejection from the
+account can change the auth identity of the whole Run. A late rejection from the
 previous identity is still hidden and does not consume the new identity's
 retry. A rejected replacement passes through even after the refresh cooldown.
 The next auth fetch can then refresh it again, but AGY gets no second retry.
@@ -1012,7 +1017,7 @@ The network log preserves the provider 401 with `antigravity_oauth_retry` or
 the resolver 502 with `antigravity_oauth_reconnect_required` for host diagnosis.
 The proxy error log also records the translated `client_status`, and the
 subscription usage record keeps the provider 401. Opt-in network capture shows
-the empty 503, not the provider's headers or body. An interruption after
+the empty 503 or 307, not the provider's headers or body. An interruption after
 translation preserves the original status alongside the connection error.
 The Runner treats a marked retry as an intermediate event, so a late log row
 cannot erase the next attempt's reconnect diagnosis. An ordinary 401 remains

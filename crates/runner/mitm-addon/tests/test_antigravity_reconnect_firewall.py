@@ -235,7 +235,10 @@ async def _upload(flow):
 def _reject(flow):
     flow.response = http.Response.make(401, b"", {"WWW-Authenticate": "Bearer"})
     mitm_addon.responseheaders(flow)
-    assert flow.response.status_code == 503
+    # AGY retries only inference itself. Its HTTP client resends the rest.
+    retried = "enerateContent" in flow.request.path
+    assert flow.response.status_code == (503 if retried else 307)
+    assert flow.response.headers.get("Location") == (None if retried else flow.request.path)
     assert "WWW-Authenticate" not in flow.response.headers
     assert callable(flow.response.stream)
     assert flow.response.stream(b"upstream error") == b""
@@ -290,9 +293,9 @@ async def test_streamed_rejections_share_one_refresh_before_body_completion(
     assert "new-credential" not in json.dumps([network, proxy])
 
 
-@pytest.mark.parametrize("refresh_complete", [False, True])
-async def test_rejected_background_poll_leaves_inference_recoverable(
-    tmp_path, auth_endpoint, inference, usage_records, refresh_complete
+@pytest.mark.parametrize("resent_first", [False, True])
+async def test_rejected_background_poll_is_resent_and_leaves_inference_recoverable(
+    tmp_path, auth_endpoint, inference, usage_records, resent_first
 ):
     auth_endpoint.queue_json_response(_grant("old"))
     auth_endpoint.queue_json_response(_grant("new", refreshed=True))
@@ -302,20 +305,18 @@ async def test_rejected_background_poll_leaves_inference_recoverable(
     # A 401 here would sign AGY out, and it would never retry the inference.
     _reject(poll)
     mitm_addon.response(poll)
-    if refresh_complete:
-        models = inference("/v1internal:fetchAvailableModels")
-        assert await _upload(models) == "Bearer new"
-        models.response = http.Response.make(200)
-        mitm_addon.response(models)
-
-    _reject(first)
-    mitm_addon.response(first)
-    retry, next_poll = inference(), inference(_POLL)
-    for flow in (retry, next_poll):
-        assert await _upload(flow) == "Bearer new"
+    resent, retry = inference(_POLL), inference()
+    for flow in (resent, first) if resent_first else (first, resent):
+        if flow is first:
+            _reject(first)
+            mitm_addon.response(first)
+        else:
+            assert await _upload(resent) == "Bearer new"
+    assert await _upload(retry) == "Bearer new"
     retry.response = http.Response.make(200)
     mitm_addon.response(retry)
-    _pass_401(next_poll)
+    # A rejected replacement is not redirected again.
+    _pass_401(resent)
     assert [r.json_body().get("forceRefresh", False) for r in auth_endpoint.requests] == [
         False,
         True,
@@ -324,6 +325,13 @@ async def test_rejected_background_poll_leaves_inference_recoverable(
     polls = [row for row in network if row["url"].endswith(_POLL)]
     assert [(row["status"], row.get("firewall_error")) for row in polls] == [
         (401, "antigravity_oauth_retry"),
+        (401, None),
+    ]
+    proxy = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
+    errors = [row for row in proxy if row.get("type") == "http_error"]
+    assert [(row["status"], row.get("client_status")) for row in errors] == [
+        (401, 307),
+        (401, 503),
         (401, None),
     ]
     assert [row["status_code"] for row in usage_records] == [401, 200]
