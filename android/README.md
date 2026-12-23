@@ -12,7 +12,7 @@ Signed-out launches open the native Clerk login page. A restored active session
 with a selected workspace opens the native conversation list while access is
 checked. The toolbar uses the bundled workspace logo and shows filter and
 Settings as soon as the selected workspace is identified. The tool shortcuts
-stay in place in the same shell, and a known optional update uses the toolbar.
+stay in place. A dot on Settings indicates a known optional update.
 A restored active session with known permissions for its selected workspace can
 show matching cached conversations and Projects while Clerk verifies access.
 Local filters and Settings are usable during verification. Online confirmation
@@ -1369,15 +1369,15 @@ release; only its exact GET recovery path bypasses installed-client exclusion.
 The release and `minimumSupportedVersion` use stable `x.y.z` versions, comparing
 each numeric component. APK `versionCode` is internal build/installation metadata
 and is absent from both the public response and the R2 manifest.
-Optional releases appear in the chat-list toolbar and app update settings.
+The App updates row in Settings shows the installed version and update status.
 Required updates own the full-screen recovery flow. Automatic checks run on
 foreground without holding the first native frame and reuse successful discovery
 for 10 minutes, including across process restarts.
 Recoverable checks and downloads get two automatic retries. Each uses the
-delay supplied by `Retry-After`, or three seconds when no delay is supplied. Opening
-details can start a new check after failure when no compatible update is known
-and the server's wait has passed. The retry actions in details and the required
-update screen can advance a scheduled attempt without starting a second job.
+delay supplied by `Retry-After`, or three seconds when no delay is supplied.
+Reopening the panel shows the last result. Users can retry a failed check or
+download in the panel or on the required update screen. Retrying during
+backoff advances the scheduled attempt without starting a second job.
 
 Startup retains and revalidates an eligible pending APK for the current
 installed version. It removes other updater-owned APKs, including the package
@@ -1391,7 +1391,10 @@ during preparation is not queued against a later version or recovery result.
 
 Users initiate credential-free APK downloads inside Okou. The app streams into
 private files and validates byte count, SHA-256, package/version and signer.
-After installation-source authorization, the app stages the verified APK in a
+For an optional update, the user chooses when to continue installation. For a
+required update, the app starts the handoff when the verified package is ready
+and the activity is in the foreground. After installation-source authorization,
+the app stages the verified APK in a
 `PackageInstaller.Session`. A resumed Activity triggers the commit on the I/O
 dispatcher. The app closes the session handle as soon as commit returns and
 listens for the result across Activity lifetimes. Android 12

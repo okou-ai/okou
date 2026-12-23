@@ -580,9 +580,8 @@ internal class OkouAppTest : ActivityComposeFixture() {
     fun chatFilterSurvivesSettingsAndBack() {
         render()
         desc("Chats").assertExists()
-        desc("More actions").assertDoesNotExist()
-        desc("Settings").assertIsDisplayed()
-        desc("Filter").performClick()
+        desc("Settings").assertIsDisplayed().assertIsEnabled()
+        desc("Filter").assertIsDisplayed().performClick()
         text("Chats").assertIsSelected().assertHeightIsEqualTo(48.dp)
         assertProjectFilterMenu()
         text("Archived").performClick()
@@ -608,8 +607,9 @@ internal class OkouAppTest : ActivityComposeFixture() {
     fun availableUpdatePreservesTheFilterMenuAndProjectFocus() = compose.withKeyboardInput {
         var update by mutableStateOf<UpdateUiState?>(null)
         render(updateState = { update }, namePresentation = WorkspaceNamePresentation())
-        val filter = compose.onNodeWithContentDescription("Filter")
-        filter.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        desc("Settings").assertIsDisplayed().assertIsEnabled()
+        val filter = desc("Filter").assertIsDisplayed()
+        filter.focus(assertSuccess = false).assertIsFocused()
         filter.performClick()
         compose.runOnIdle { update = availableUpdate }
         text("Mark all as read").assertIsDisplayed()

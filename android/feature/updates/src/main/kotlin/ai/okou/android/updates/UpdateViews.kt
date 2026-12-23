@@ -59,6 +59,14 @@ private val UpdateTransfer.progress: UpdateProgress?
 private val UpdateUiState.interrupted
     get() = transfer is UpdateTransfer.Failed || transfer is UpdateTransfer.Interrupted
 
+private val UpdateUiState.checkingRelease
+    get() =
+        check == UpdateCheck.Checking &&
+            transfer !is UpdateTransfer.Downloading &&
+            transfer !is UpdateTransfer.Waiting &&
+            !canInstall &&
+            !canDownload
+
 private val UpdateUiState.requiresNewerAndroid
     get() = offeredRelease?.let { it.minimumSdk > sdk } == true
 
@@ -129,7 +137,7 @@ fun AppUpdateSettings(
                     ?: stringResource(UiR.string.updates_preparing)
             installFailed -> stringResource(UiR.string.updates_install_failed)
             state.canInstall -> stringResource(installProgress ?: UiR.string.updates_downloaded)
-            state.interrupted || transfer is UpdateTransfer.Waiting ->
+            transfer is UpdateTransfer.Waiting || (state.interrupted && !state.checkingRelease) ->
                 stringResource(UiR.string.updates_download_failed)
             else ->
                 when (state.check) {
@@ -354,12 +362,7 @@ private fun UpdateAction(
 ) {
     val transfer = state.transfer
 
-    val checking =
-        state.check == UpdateCheck.Checking &&
-            transfer !is UpdateTransfer.Downloading &&
-            transfer !is UpdateTransfer.Waiting &&
-            !state.canInstall &&
-            !state.canDownload
+    val checking = state.checkingRelease
     val downloadPercent = transfer.progress?.percent
     val progress =
         when {

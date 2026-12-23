@@ -5,6 +5,7 @@ import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.completeOnExit
 import android.content.pm.PackageInstaller
 import android.os.Build
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -114,6 +115,34 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         assertTrue(installer.mySessions.isEmpty())
         assertTrue(app.cachedFile.isFile)
         assertTrue(app.fixture.downloadedReleases.isEmpty())
+    }
+
+    @Test
+    fun rejectedPackageRequiresACheckBeforeDownloadingItsReplacement() {
+        app.fixture.downloaded = null
+        app.fixture.heldRecovery!!.complete(Unit)
+        compose.waitUntil(10_000) { app.updates.state.value.canDownload }
+        text("Download update").performClick()
+        compose.runOnIdle {
+            app.fixture.transfer.completeExceptionally(UpdateException(UpdateProblem.Identity))
+        }
+        text("This package can’t update this installation of Okou.").assertIsDisplayed()
+        assertFalse(app.updates.state.value.canDownload)
+
+        val check = CompletableDeferred<Unit>()
+        completeOnExit(check) {
+            compose.runOnIdle {
+                app.fixture.heldCheck = check
+                app.fixture.response = UpdateInfo(null, updateRelease("99.2.0"))
+            }
+            text("Retry check").assertIsEnabled().performClick()
+            text("Checking…").assertIsDisplayed().assertHasNoClickAction()
+            check.complete(Unit)
+            compose.waitUntil(10_000) { app.updates.state.value.canDownload }
+            text("New version: 99.2.0").assertIsDisplayed()
+            text("Download update").assertIsEnabled()
+            assertEquals(listOf(app.latest), app.fixture.downloadedReleases)
+        }
     }
 
     @Test

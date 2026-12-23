@@ -98,8 +98,10 @@ Keep background retries for transient network errors. `Retry check` and
 `Retry download` take over pending backoff immediately. Preserve the last
 confirmed release. Report saving failures without assuming storage is full.
 Discard incomplete or corrupt downloads and download again. Never install
-a mismatched package. Recheck releases after an identity mismatch or if
-this device needs a newer Android version.
+a mismatched package. After an identity mismatch, show `Retry check` and
+keep the rejected package unavailable for download. Show checking progress
+until the request finishes. If this device needs a newer Android version,
+offer a check for compatible releases.
 
 Keep verified packages for `Continue installation`. For a required
 download, begin the handoff when in the foreground. Explain missing
