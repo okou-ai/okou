@@ -1,7 +1,6 @@
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { voiceIoTranscribeContract } from "@okouai/api-contracts/contracts/voice-io-transcribe";
 import { act, screen, waitFor } from "@testing-library/react";
-import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { mockClerkSessionTransitioning } from "../../../__tests__/mock-auth.ts";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -80,11 +79,10 @@ test("A workspace switch hides the saved recording and ignores the previous work
   });
   context.mocks.browser.voiceInput({ rms: 0.25 });
   const unavailable = "Transcription unavailable. Your recording is kept.";
-  context.mocks.http.post(`*${voiceIoTranscribeContract.segment.path}`, () => {
-    return HttpResponse.json(
-      { error: { code: "PROVIDER_UNAVAILABLE", message: unavailable } },
-      { status: 503 },
-    );
+  context.mocks.api(voiceIoTranscribeContract.segment, ({ respond }) => {
+    return respond(503, {
+      error: { code: "PROVIDER_UNAVAILABLE", message: unavailable },
+    });
   });
   await setupPage({ context, path: RUN_PATH });
   await started.promise;
