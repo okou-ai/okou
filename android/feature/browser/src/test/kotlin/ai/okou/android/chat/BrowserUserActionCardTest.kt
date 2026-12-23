@@ -148,7 +148,9 @@ class BrowserUserActionCardTest {
                 browserInputField("name", label = "Display name") {
                     it.copy(minLength = 3)
                 },
-            ) + optionalNotes(0 until 7, "extra") + checkboxField("agreement", "I agree")
+                *optionalNotes(0 until 7, "extra"),
+                checkboxField("agreement", "I agree"),
+            )
         renderCard(api)
         openSheet("Display name (required)")
         val name = compose.onAllNodes(hasSetTextAction())[0]
@@ -532,9 +534,11 @@ class BrowserUserActionCardTest {
     @Test
     fun recreatedSheetScrollsToNextStillInvalidFieldAfterFirstIsFixed() = withApi { api ->
         api.response =
-            browserInputResponse(browserInputField("field-0", label = "First field")) +
-                optionalNotes(1..10, "filler-") +
-                browserInputField("field-last", label = "Final required field")
+            browserInputResponse(
+                browserInputField("field-0", label = "First field"),
+                *optionalNotes(1..10, "filler-"),
+                browserInputField("field-last", label = "Final required field"),
+            )
         val showOverlay = mutableStateOf(true)
         renderCard(api, showOverlay = { showOverlay.value })
         openSheet("First field (required)")
@@ -808,9 +812,10 @@ class BrowserUserActionCardTest {
             )
         }
 
-    private fun optionalNotes(range: IntRange, prefix: String) = range.map {
-        browserInputField("$prefix$it", required = false, label = "Optional note $it")
-    }
+    private fun optionalNotes(range: IntRange, prefix: String) =
+        range
+            .map { browserInputField("$prefix$it", required = false, label = "Optional note $it") }
+            .toTypedArray()
 
     private fun assertFollowupRevoked() {
         waitText("Follow-up revoked")
