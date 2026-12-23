@@ -38,7 +38,7 @@ const LOG: &str = concat!(
 
 #[tokio::test]
 async fn deferred_network_upload_keeps_attribution_and_excludes_dns_from_summary() {
-    let server = RawHttpTestServer::spawn(vec![accepted(3), accepted(2)]).await;
+    let server = RawHttpTestServer::spawn(vec![accepted(5), accepted(3)]).await;
     let context = context();
     let direct = Sink::new(&server.url(), "host-only", "dev", "session".into())
         .unwrap()
@@ -53,10 +53,12 @@ async fn deferred_network_upload_keeps_attribution_and_excludes_dns_from_summary
     let logs = rows(network, "sandbox-telemetry-network");
     assert!(!network.contains("private"));
     assert!(!network.contains("spoofed"));
-    assert_eq!(logs.len(), 3);
+    let [_, http, _, interrupted_http, timeout] = logs.as_slice() else {
+        panic!("expected DNS, HTTP, TCP, interrupted HTTP and timeout records")
+    };
     assert_eq!(
-        logs.get(1),
-        Some(&json!({
+        http,
+        &json!({
             "_time": "2026-12-10T01:02:04Z",
             "type": "http",
             "runId": context.run_id,
@@ -70,11 +72,17 @@ async fn deferred_network_upload_keeps_attribution_and_excludes_dns_from_summary
                 "model": "test",
                 "attempts": [{"model": "test", "status": 200, "provider": "test"}],
             },
-        }))
+        })
     );
+    assert_eq!(
+        interrupted_http.get("error"),
+        Some(&json!("connection error"))
+    );
+    assert_eq!(timeout.get("error"), Some(&json!("timed out")));
+    assert!(!operations.contains("private"));
     let ops = rows(operations, "sandbox-op-log");
-    let [request, summary] = ops.as_slice() else {
-        panic!("expected two derived operations")
+    let [request, interrupted, summary] = ops.as_slice() else {
+        panic!("expected two model requests and a traffic summary")
     };
     assert_eq!(
         request.get("op_type"),
@@ -82,6 +90,8 @@ async fn deferred_network_upload_keeps_attribution_and_excludes_dns_from_summary
     );
     assert_eq!(request.get("duration_ms"), Some(&json!(24.5)));
     assert_eq!(request.get("success"), Some(&json!(true)));
+    assert_eq!(interrupted.get("http_status"), Some(&json!(200)));
+    assert_eq!(interrupted.get("success"), Some(&json!(false)));
     assert_eq!(
         request.get("subscription_provider_type"),
         Some(&json!("codex-oauth-token"))
@@ -90,15 +100,15 @@ async fn deferred_network_upload_keeps_attribution_and_excludes_dns_from_summary
         summary.get("op_type"),
         Some(&json!("sandbox_network_summary"))
     );
-    assert_eq!(summary.get("conn_count"), Some(&json!(2)));
-    assert_eq!(summary.get("net_tx_bytes"), Some(&json!(5.0)));
-    assert_eq!(summary.get("net_rx_bytes"), Some(&json!(18.0)));
+    assert_eq!(summary.get("conn_count"), Some(&json!(4)));
+    assert_eq!(summary.get("net_tx_bytes"), Some(&json!(14.0)));
+    assert_eq!(summary.get("net_rx_bytes"), Some(&json!(22.0)));
     assert_eq!(summary.get("max_conn_duration_ms"), Some(&json!(30.0)));
 }
 
 #[tokio::test]
 async fn incomplete_network_receipt_cannot_confirm_a_batch() {
-    let server = RawHttpTestServer::spawn(vec![accepted(2)]).await;
+    let server = RawHttpTestServer::spawn(vec![accepted(4)]).await;
     let context = context();
     let direct = Sink::new(&server.url(), "host-only", "dev", "session".into())
         .unwrap()
@@ -112,7 +122,7 @@ async fn incomplete_network_receipt_cannot_confirm_a_batch() {
     let [network] = requests.as_slice() else {
         panic!("expected a single network upload without derived operations")
     };
-    assert_eq!(rows(network, "sandbox-telemetry-network").len(), 3);
+    assert_eq!(rows(network, "sandbox-telemetry-network").len(), 5);
 }
 
 #[tokio::test]

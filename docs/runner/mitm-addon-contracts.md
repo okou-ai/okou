@@ -774,6 +774,12 @@ adds request or response headers, body content, encodings or truncation markers
 to these rows. The Runner enforces the same exclusions during upload.
 Billing and usage parsers can still inspect content within their own limits.
 
+HTTP protocol errors can quote headers or body chunks. Network and proxy logs
+keep only fixed connection reasons and record the message length for other
+errors. The uploader replaces unrecognized HTTP error text with `connection error`.
+An interrupted model request still counts as failed even when its headers
+reported a successful status.
+
 Production zstd decoding uses `compression.zstd` on the pinned standalone's
 Python 3.15.1 interpreter, which is also used by tests and static checks. Every
 `decompress` call supplies a positive `max_length`, bounded by both the remaining

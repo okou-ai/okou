@@ -1,4 +1,4 @@
-"""Bound connection-error logging before interpolation and JSON encoding."""
+"""Keep HTTP payloads out of connection diagnostics and preserve native errors."""
 
 from collections import deque
 from pathlib import Path
@@ -24,29 +24,30 @@ from tests.request_handler_helpers import _sandbox_without_firewalls, _write_reg
 
 
 class _UnprocessedError(str):
-    """Oversized native text must only be measured, never traversed for logging."""
+    """Untrusted native errors must not be interpolated or scanned for logging."""
+
+    def __hash__(self):
+        raise AssertionError("native error hashed")
 
     def __str__(self):
-        raise AssertionError("oversized original converted to string")
+        raise AssertionError("native error converted to string")
 
     def __format__(self, format_spec):
-        raise AssertionError("oversized original interpolated")
+        raise AssertionError("native error interpolated")
 
     def __getitem__(self, key):
-        raise AssertionError("oversized original sliced")
+        raise AssertionError("native error sliced")
 
     def encode(self, encoding="utf-8", errors="strict"):
-        raise AssertionError("oversized original encoded")
+        raise AssertionError("native error encoded")
 
 
 @pytest.mark.parametrize(
     "error_text",
     [
-        pytest.param("connection reset by peer", id="ordinary"),
-        pytest.param("x" * 4096, id="ascii-limit"),
-        pytest.param("\U0001f600" * 4096, id="non-bmp-limit"),
-        pytest.param('"\\\x00' * 1365 + "x", id="json-escaping-limit"),
-        pytest.param("x" * 4097, id="one-over-limit"),
+        pytest.param("HTTP/1 protocol error: illegal chunk header: b'private-body'", id="chunk"),
+        pytest.param("timed out: private-message", id="known-prefix"),
+        pytest.param('"\\\x00' * 1365 + "x", id="escaped"),
         pytest.param("\U0001f600" * 1_048_576, id="large-unicode"),
     ],
 )
@@ -60,16 +61,14 @@ async def test_connection_error_is_projected_before_log_processing(
         host="example.com",
         path="/path?token=secret#fragment",
     )
-    oversized = len(error_text) > 4096
-    original = _UnprocessedError(error_text) if oversized else error_text
-    expected = f"[connection error omitted: {len(original)} characters]" if oversized else original
+    original = _UnprocessedError(error_text)
+    expected = f"[connection error omitted: {len(original)} characters]"
     encoded_logs = []
     encode = logging_utils._encode_jsonl_entry
 
     def check_before_encoding(entry, log_name):
         assert entry["error"] == expected
-        if oversized:
-            assert entry["error"] is not original
+        assert entry["error"] is not original
         if log_name == "proxy":
             assert entry["message"] == f"Error: {expected}: https://example.com/path"
         encoded_logs.append(log_name)
@@ -97,8 +96,7 @@ async def test_connection_error_is_projected_before_log_processing(
     assert metadata_keys.HTTP_REQUEST_START_MONOTONIC not in flow.metadata
     assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
     for name in ("net.jsonl", "proxy.jsonl"):
-        # Includes worst-case JSON escaping at the exact verbatim boundary.
-        assert (tmp_path / name).stat().st_size < 100_000
+        assert (tmp_path / name).stat().st_size < 2_000
 
 
 @pytest.mark.parametrize(
@@ -163,13 +161,13 @@ async def _drive_http_event(
 @pytest.mark.parametrize(
     "payload",
     [
-        pytest.param(b"x" * 512, id="ordinary-native-error"),
+        pytest.param(b"private-response-header", id="short-header"),
         pytest.param(b"x" * 65_536, id="64k-native-error"),
         pytest.param(b"x" * 1_048_576, id="1m-native-error"),
         pytest.param(b'"\\\x00\xff' * 16_384, id="escaped-native-error"),
     ],
 )
-async def test_incomplete_response_head_eof_logs_bounded_native_error(
+async def test_incomplete_response_head_eof_keeps_headers_out_of_logs(
     tmp_path: Path, payload: bytes
 ) -> None:
     registry_path = _write_registry(tmp_path, sandbox_info=_sandbox_without_firewalls(tmp_path))
@@ -216,11 +214,7 @@ async def test_incomplete_response_head_eof_logs_bounded_native_error(
     assert flow.error is not None
     native_text = f"unexpected server response: {incomplete_head!r}"
     assert flow.error.msg == native_text
-    expected = (
-        f"[connection error omitted: {len(native_text)} characters]"
-        if len(native_text) > 4096
-        else native_text
-    )
+    expected = f"[connection error omitted: {len(native_text)} characters]"
     [network] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     [proxy] = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
     assert network["error"] == proxy["error"] == expected
@@ -234,4 +228,5 @@ async def test_incomplete_response_head_eof_logs_bounded_native_error(
     assert metadata_keys.HTTP_REQUEST_START_MONOTONIC not in flow.metadata
     assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
     for name in ("net.jsonl", "proxy.jsonl"):
+        assert b"X-Probe" not in (tmp_path / name).read_bytes()
         assert (tmp_path / name).stat().st_size < 2_000

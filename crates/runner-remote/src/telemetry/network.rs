@@ -94,6 +94,23 @@ fn network_row(entry: Value, job: &Job) -> Option<Value> {
         return None;
     };
     fields.retain(|key, value| allowed(key, value));
+    // Native HTTP errors may include wire data. Keep the failure signal for
+    // interrupted 2xx responses even when the message cannot be exported.
+    if fields.get("type").and_then(Value::as_str) == Some("http")
+        && let Some(Value::String(error)) = fields.get_mut("error")
+        && !matches!(
+            error.as_str(),
+            "Connection killed."
+                | "Client disconnected."
+                | "client disconnected"
+                | "connection reset by peer"
+                | "peer closed connection"
+                | "server closed connection"
+                | "timed out"
+        )
+    {
+        *error = "connection error".into();
+    }
     fields.insert("_time".into(), time.into());
     fields.insert("runId".into(), json!(job.run));
     fields.insert("userId".into(), json!(job.user));
