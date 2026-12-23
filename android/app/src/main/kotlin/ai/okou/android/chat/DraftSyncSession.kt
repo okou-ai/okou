@@ -72,11 +72,10 @@ internal class DraftSyncSession {
         val sameBase =
             if (snapshot != null) local.sync == snapshot
             else confirmed != null || patchBase?.matches(document) == true
-        // Sending frees the editor, including its handoff layout. A refresh can still
-        // recognize that submission, but must not adopt a different hidden document.
-        val submitted = sameBase && (submission != null || local.resetAfterSend)
+        // Sending frees the editor. Even after rejection, a refresh of the same baseline
+        // can read the handoff we already loaded, without adopting unrelated hidden parts.
         val remote =
-            if (local.structuredParts != null || submitted) document.structuredContent()
+            if (local.structuredParts != null || sameBase) document.structuredContent()
             else document.editableContent()
         if (remote == null) return null
         loaded(document)

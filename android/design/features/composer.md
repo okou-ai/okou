@@ -373,9 +373,9 @@ rejected, access-lost, or process exit.
   If the save response is lost, check which draft is on the server before
   retrying or clearing it.
   If a newer refresh is pending, check it before clearing or saving.
-  A refresh during a For You send can still recognize and clear the same
-  suggestion draft after acceptance. Leave a replacement with hidden context
-  untouched.
+  When sending a draft prepared by For You, a refresh of that draft still
+  allows clearing it after acceptance or saving follow-up edits after
+  rejection. Leave a replacement with hidden context untouched.
   A failed or unfinished attachment on the next message delays saving that
   message while the previous signed draft can still be cleared.
 - **Acceptance:** Remove spinner immediately and merge seamlessly when history

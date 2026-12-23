@@ -1228,6 +1228,39 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
     @Test
+    fun refreshAfterRejectedSuggestionStillSavesEditsMadeDuringSend() =
+        checkOpened { service, _, model ->
+            val suggestion =
+                Json.parseToJsonElement(
+                    """{"draftUserMessage":{"version":1,"parts":[
+                        {"type":"additional_info","text":"Suggested action"},
+                        {"type":"artifact","artifactId":"$CHAT_EVENT","titleSnapshot":"Plan"}
+                    ]},"draftAttachments":null}""",
+                ) as JsonObject
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, suggestion)
+            advanceUntilIdle()
+            assertEquals(suggestion, service.drafts[existingRemote])
+
+            val response = service.gate()
+            service.write = {
+                response.await()
+                throw httpError(422)
+            }
+            model.send(existing)
+            runCurrent()
+            model.edit(existing, "Next")
+            response.complete(Unit)
+            runCurrent()
+            assertEquals(Disposition.Rejected, model.entry().receipt?.disposition)
+            model.open(existing)
+            advanceUntilIdle()
+
+            assertEquals(ComposerSync.Saved, model.sync())
+            assertEquals("Next", service.draftText())
+            assertEquals(1, service.requests.size)
+        }
+
+    @Test
     fun replacingTheSavingConnectionDoesNotRestoreAnAcceptedMessage() =
         check { service, _, create ->
             val remaining = openModel(create)
