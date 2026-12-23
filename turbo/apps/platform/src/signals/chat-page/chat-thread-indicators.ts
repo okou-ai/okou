@@ -1,12 +1,14 @@
 import { command, computed, state } from "ccstate";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 
+import type { Indicators } from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { readEndedWithExpiredSession } from "../api-client-base.ts";
 import { clerkResourceVersion$ } from "../auth.ts";
+import { catchUpChatEventsInDatabase$ } from "../chat-database/signals.ts";
 import { rootSignal$, rootVersion$ } from "../root-signal.ts";
-import { detach, Reason, throttleCommand } from "../utils.ts";
+import { debounceCommand, detach, Reason, throttleCommand } from "../utils.ts";
 import {
   clearOptimisticReadMark$,
   optimisticReadMarks$,
@@ -36,6 +38,39 @@ const reloadChatThreadIndicators$ = command(({ set }) => {
   });
 });
 
+const activeBaseline$ = computed((get) => {
+  get(rootVersion$);
+  return state<ReadonlySet<string> | null>(null);
+});
+
+function activeIds(threads: Indicators["threads"]) {
+  return new Set(
+    Object.keys(threads).filter((id) => {
+      return threads[id] === "active";
+    }),
+  );
+}
+
+// A slow startup read must not overwrite a newer realtime observation.
+export const seedActiveThreadIds$ = command(
+  ({ get, set }, threads: Indicators["threads"]) => {
+    const baseline$ = get(activeBaseline$);
+    if (get(baseline$) === null) {
+      set(baseline$, activeIds(threads));
+    }
+  },
+);
+
+const warmThread$ = debounceCommand(
+  command(async ({ set }, threadId: string, signal: AbortSignal) => {
+    await set(catchUpChatEventsInDatabase$, [threadId], signal);
+  }),
+  300,
+  (threadId) => {
+    return threadId;
+  },
+);
+
 const refreshChatThreadIndicators$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
@@ -44,6 +79,23 @@ const refreshChatThreadIndicators$ = command(
     const indicators = await get(chatThreadIndicators$);
     signal.throwIfAborted();
     set(reconcileReadMarks$, before, indicators.unreadAt);
+
+    const baseline$ = get(activeBaseline$);
+    const previous = get(baseline$);
+    const current = activeIds(indicators.threads);
+    set(baseline$, current);
+    if (!previous) {
+      return;
+    }
+    for (const threadId of current) {
+      if (!previous.has(threadId)) {
+        detach(
+          set(warmThread$, threadId, signal),
+          Reason.Daemon,
+          "warm newly active chat",
+        );
+      }
+    }
   },
 );
 
@@ -97,10 +149,6 @@ export const handleChatThreadReadCursorUpdated$ = command(
 export const sidebarActiveThreadIds$ = computed(
   async (get): Promise<ReadonlySet<string>> => {
     const indicators = await get(chatThreadIndicators$);
-    return new Set(
-      Object.entries(indicators.threads).flatMap(([threadId, indicator]) => {
-        return indicator === "active" ? [threadId] : [];
-      }),
-    );
+    return activeIds(indicators.threads);
   },
 );
