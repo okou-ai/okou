@@ -51,6 +51,28 @@ final class ScreenInputTests: XCTestCase {
       }.map(\.type), [.keyDown, .keyUp, .keyDown, .keyUp])
   }
 
+  func testControlArrowShortcutsKeepNativeArrowFlagsOnPressAndRelease() {
+    var events: [CGEvent] = []
+    let input = Input(
+      bounds: CGRect(x: 0, y: 0, width: 800, height: 600), width: 800, height: 600,
+      doubleClickInterval: 0.4, deliver: { events.append($0) })
+    let arrows: [(Int, Int64)] = [(0xff51, 123), (0xff52, 126), (0xff53, 124), (0xff54, 125)]
+    let arrowFlags: CGEventFlags = [.maskControl, .maskSecondaryFn, .maskNumericPad]
+    for (symbol, code) in arrows {
+      events.removeAll()
+      input.apply("K 1 \(0xffe3)")
+      input.apply("K 1 \(symbol)")
+      input.apply("K 0 \(symbol)")
+      input.apply("K 0 \(0xffe3)")
+      input.apply("K 1 32")
+      input.apply("K 0 32")
+
+      XCTAssertEqual(events.map { $0.getIntegerValueField(.keyboardEventKeycode) },
+        [59, code, code, 59, 49, 49])
+      XCTAssertEqual(events.map(\.flags), [.maskControl, arrowFlags, arrowFlags, [], [], []])
+    }
+  }
+
   func testRepeatedPointerClicksSetAppKitClickCountOnBothEdges() {
     var events: [CGEvent] = []
     let input = Input(
