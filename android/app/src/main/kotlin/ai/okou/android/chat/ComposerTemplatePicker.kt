@@ -41,6 +41,7 @@ internal fun ComposerTemplatePicker(
     catalog: ComposerTemplateCatalog,
     search: ComposerSuggestionPickerState,
     returnId: String?,
+    onFocusRestored: () -> Unit,
     select: (ComposerTemplate) -> Unit,
 ) {
     val builtins = catalog.builtins
@@ -103,7 +104,10 @@ internal fun ComposerTemplatePicker(
                         if (item.configurable && returnId == item.id) {
                             val input = LocalInputModeManager.current
                             val focus = remember { FocusRequester() }
-                            LaunchedWhenInteractive(focus) { focus.restoreFocusIfKeyboard(input) }
+                            LaunchedWhenInteractive(focus) {
+                                focus.restoreFocusIfKeyboard(input)
+                                onFocusRestored()
+                            }
                             Modifier.focusRequester(focus)
                         } else Modifier
                     OkouValueRow(

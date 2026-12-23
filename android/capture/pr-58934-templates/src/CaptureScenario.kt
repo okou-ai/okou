@@ -28,8 +28,11 @@ class CaptureScenario {
             preserveAppState(clearPreferences = true)
             val fixture = autoClose(ComposerApiFixture())
             ComposerTemplateFixture.install(fixture)
+            DefaultModelApiFixture(fixture.chats)
             replace(app::chatService, fixture.service)
+            replace(app::recoveryService, fixture.service)
             replace(app::composerService, fixture.service)
+            replace(app::workflows, fixture.service.workflowService)
             replace(app::journalStore, createJournal("templates-$name-"))
             auth.state.value = testAuthenticationState()
             val locales = checkNotNull(app.getSystemService(LocaleManager::class.java))
@@ -72,7 +75,10 @@ class CaptureScenario {
                     fun row(value: String) =
                         nav.reveal(
                             app.pkgSelector().scrollable(true),
-                            app.pkgSelector().textContains(value).clickable(true).enabled(true),
+                            app.pkgSelector()
+                                .clickable(true)
+                                .enabled(true)
+                                .hasDescendant(app.pkgText(value)),
                             requireFullAction = true,
                         )
                     text(R.string.chat_new_message).click()
@@ -86,8 +92,8 @@ class CaptureScenario {
                     row(templates)
                     snap("options")
                     row(templates).click()
-                    nav.await(app.pkgSelector().textContains("周报").clickable(true))
-                    nav.await(app.pkgSelector().textContains("Weekly Review").clickable(true))
+                    nav.await(app.pkgText("周报"))
+                    nav.await(app.pkgText("Weekly Review"))
                     snap("picker")
                     row("Weekly Review").click()
                     nav.await(app.pkgText("PPTX"))

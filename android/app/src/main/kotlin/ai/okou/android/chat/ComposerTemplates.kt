@@ -4,6 +4,7 @@ import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.generated.BuiltinTemplates
 import ai.okou.android.api.generated.UserTemplates
 import ai.okou.android.api.generated.UserTemplatesItemKind
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -35,6 +36,7 @@ internal data class ComposerTemplate(
     val owner: String? = null,
     val previewUrl: String? = null,
     val themes: List<String> = emptyList(),
+    val requiresImageCategories: Boolean = false,
 ) {
     val configurable
         get() = !custom && kind == TemplateKind.Presentation
@@ -80,13 +82,22 @@ internal fun BuiltinTemplates.choices(): List<ComposerTemplate> = buildList {
         )
     }
     documents.forEach { add(ComposerTemplate(TemplateKind.Document, it.id, it.title)) }
-    fun image(style: String, title: String) {
-        add(ComposerTemplate(TemplateKind.Illustration, style, title))
+    illustrations.forEach {
+        add(ComposerTemplate(TemplateKind.Illustration, it.illustrationStyleId, it.title))
     }
-    illustrations.forEach { image(it.illustrationStyleId, it.title) }
-    posters.forEach { image(it.illustrationStyleId, it.title) }
-    technicalImages.forEach { image(it.illustrationStyleId, it.title) }
-    productMaterialImages.forEach { image(it.illustrationStyleId, it.title) }
+    fun extraImage(style: String, title: String) {
+        add(
+            ComposerTemplate(
+                TemplateKind.Illustration,
+                style,
+                title,
+                requiresImageCategories = true,
+            ),
+        )
+    }
+    posters.forEach { extraImage(it.illustrationStyleId, it.title) }
+    technicalImages.forEach { extraImage(it.illustrationStyleId, it.title) }
+    productMaterialImages.forEach { extraImage(it.illustrationStyleId, it.title) }
     websites.forEach { add(ComposerTemplate(TemplateKind.Website, it.id, it.title)) }
     workflows.forEach { add(ComposerTemplate(TemplateKind.Workflow, it.id, it.title)) }
 }
@@ -116,34 +127,44 @@ internal class ComposerTemplateCatalog(
     private val scope: CoroutineScope,
     private val current: () -> Boolean,
     private val onSessionFailure: (Exception) -> Unit,
+    readImageCategories: suspend () -> Boolean,
 ) {
     private var open = false
-    var builtins by mutableStateOf(TemplateList())
-        private set
+    private var imageCategories by mutableStateOf(false)
+    private var allBuiltins by mutableStateOf(TemplateList())
+    val builtins by derivedStateOf {
+        if (imageCategories) allBuiltins
+        else allBuiltins.copy(items = allBuiltins.items.filterNot { it.requiresImageCategories })
+    }
 
     var workspace by mutableStateOf(TemplateList())
         private set
 
-    private fun source(
-        read: suspend () -> List<ComposerTemplate>,
-        publish: (TemplateList) -> Unit,
+    private fun <T : Any> source(
+        read: suspend () -> T,
+        publish: (T?) -> Unit,
     ) =
-        CoalescedRead(
+        CoalescedRead<T>(
             scope = scope,
             canRead = { open && current() },
             read = read,
-            onSuccess = { publish(TemplateList(it, loading = false)) },
-            onFailure = { _, _ -> publish(TemplateList(loading = false, failed = true)) },
+            onSuccess = publish,
+            onFailure = { _, _ -> publish(null) },
             onSessionFailure = onSessionFailure,
         )
 
-    private val builtinRead = source({ service.builtins().choices() }) { builtins = it }
-    private val workspaceRead = source({ service.workspace().choices() }) { workspace = it }
+    private fun result(items: List<ComposerTemplate>?) =
+        TemplateList(items.orEmpty(), loading = false, failed = items == null)
+
+    private val builtinRead = source({ service.builtins().choices() }) { allBuiltins = result(it) }
+    private val workspaceRead = source({ service.workspace().choices() }) { workspace = result(it) }
+    private val categoryRead = source(readImageCategories) { imageCategories = it == true }
 
     fun show() {
         open = true
         builtinRead.join()
         workspaceRead.join()
+        categoryRead.join()
     }
 
     fun refreshWorkspace() {
@@ -156,7 +177,9 @@ internal class ComposerTemplateCatalog(
         open = false
         builtinRead.cancel()
         workspaceRead.cancel()
-        builtins = TemplateList()
+        categoryRead.cancel()
+        imageCategories = false
+        allBuiltins = TemplateList()
         workspace = TemplateList()
     }
 

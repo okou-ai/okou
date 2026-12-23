@@ -318,7 +318,11 @@ internal fun ChatConnectorOptionsButton(
                     ComposerTemplatePicker(
                         templates,
                         templateSearch,
-                        presentation.presentationId,
+                        presentation.presentationId.takeUnless { configuring },
+                        onFocusRestored = {
+                            if (presentation.page == ComposerOptionsPage.Templates)
+                                presentation = presentation.copy(presentationId = null)
+                        },
                     ) { item ->
                         if (!item.configurable) insertTemplate(item)
                         else if (

@@ -67,6 +67,7 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
         var current = true
         var visible = custom
         var denied = false
+        var categories = false
         val catalog =
             ComposerTemplateCatalog(
                 ComposerTemplateService(
@@ -79,11 +80,15 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
                 this,
                 { current },
                 {},
+                { categories },
             )
         catalog.show()
         advanceUntilIdle()
         val previous = catalog.workspace.items.single()
         val deck = catalog.builtins.items.first()
+        val poster = builtins.choices().single { it.title == "Poster" }
+        assertFalse(catalog.available(poster))
+        assertTrue(catalog.builtins.items.any { it.title == "Watercolor" })
         assertTrue(catalog.available(previous))
         visible = listOf(custom.single().copy(id = "94275ba7-29a4-41c4-8248-b623171b1302"))
         catalog.refreshWorkspace()
@@ -99,10 +104,15 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
         assertTrue(catalog.workspace.failed)
         assertFalse(catalog.available(replacement))
         assertTrue(catalog.available(deck))
+        catalog.close()
+        assertTrue(catalog.builtins.items.isEmpty())
+        categories = true
+        catalog.show()
+        advanceUntilIdle()
+        assertTrue(catalog.available(poster))
         current = false
         assertFalse(catalog.available(deck))
         catalog.close()
-        assertTrue(catalog.builtins.items.isEmpty())
     }
 
     @Test

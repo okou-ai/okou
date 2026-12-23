@@ -319,7 +319,9 @@ Snackbars over the open panel without shifting content.
 In New Message, replies and forks, `Templates` opens a searchable
 grouped list. Load built-in and accessible workspace templates on entry. Show the
 template name, kind and source. Include the owner when available for workspace
-items. Keep the other source usable if one fails. Preserve the query and
+items. Offer posters, technical images and product materials only when
+the workspace enables the additional image categories. Ordinary illustration
+styles remain available. Keep the other source usable if one fails. Preserve the query and
 reading position when returning from configuration. Use `Search templates`,
 `No templates available` and `No matching templates` for search and empty states.
 
