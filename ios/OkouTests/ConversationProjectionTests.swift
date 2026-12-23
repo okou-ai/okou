@@ -180,6 +180,7 @@ final class ConversationProjectionTests: XCTestCase {
 
   func testRejectedInterruptRestoresStopWithoutReplayingAnUnconfirmedRecall() async throws {
     let rejectInterrupt = Mutex(true)
+    let attempts = Mutex<[[String: String]]>([])
     let fixture = ConversationHistoryFixture(
       rows: [
         try row(1, type: "input.prompt", text: "Running"),
@@ -188,6 +189,8 @@ final class ConversationProjectionTests: XCTestCase {
       send: { request in
         try requireChatEventTarget(request, threadID: ConversationHistoryFixture.threadID)
         let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
+        // The shared response hook cannot observe a request that times out.
+        attempts.withLock { $0.append(body) }
         if body["revokesEventId"] != nil {
           throw URLError(.timedOut)
         }
@@ -202,7 +205,7 @@ final class ConversationProjectionTests: XCTestCase {
     await conversation.refresh()
     await conversation.stop()
 
-    let writes = try stopWrites(fixture)
+    let writes = attempts.withLock { $0 }
     XCTAssertEqual(writes.count, 2)
     XCTAssertEqual(writes.first?["revokesEventId"], ConversationHistoryFixture.id(2))
     let interrupt = try XCTUnwrap(writes.last)
@@ -212,7 +215,7 @@ final class ConversationProjectionTests: XCTestCase {
 
     rejectInterrupt.withLock { $0 = false }
     await conversation.stop(retrying: true)
-    XCTAssertEqual(try stopWrites(fixture), writes + [interrupt])
+    XCTAssertEqual(attempts.withLock { $0 }, writes + [interrupt])
     XCTAssertEqual(conversation.currentTranscript.history?.canStop, false)
     XCTAssertFalse(conversation.currentTranscript.canRetryStop)
     XCTAssertNotNil(conversation.stopIssue)
@@ -224,7 +227,7 @@ final class ConversationProjectionTests: XCTestCase {
         revokesEventID: ConversationHistoryFixture.id(2)))
     await conversation.refresh()
     XCTAssertNil(conversation.stopIssue)
-    XCTAssertEqual(try stopWrites(fixture), writes + [interrupt])
+    XCTAssertEqual(attempts.withLock { $0 }, writes + [interrupt])
   }
 
   func testExpiredSessionDefersUnsentWorkUntilManualRetry() async throws {
