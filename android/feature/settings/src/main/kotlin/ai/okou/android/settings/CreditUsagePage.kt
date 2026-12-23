@@ -410,7 +410,7 @@ private fun MyCreditUsageBody(
                                 }
                             }
                         CreditUsageRow(
-                            modifier = positions?.modifier ?: Modifier,
+                            positions = positions,
                             title = displayTitle,
                             subtitle = timestamp,
                             unavailable = row.threadId == null,
@@ -629,7 +629,7 @@ private fun CreditUsageRow(
     maxCredits: Double,
     segments: List<CreditUsageDisplaySegment>,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    positions: UsageRowPositions? = null,
     memberId: String? = null,
     unavailable: Boolean = false,
 ) {
@@ -640,12 +640,13 @@ private fun CreditUsageRow(
 
     Row(
         modifier =
-            modifier
-                .fillMaxWidth()
+            Modifier.fillMaxWidth()
                 .heightIn(min = 72.dp)
                 .settingsRowClickable(enabled = true, onClick = onClick)
                 .semantics(mergeDescendants = true) {}
-                .padding(16.dp),
+                .padding(16.dp)
+                // A moved row can skip placing its layout modifiers when its size is unchanged.
+                .then(positions?.modifier ?: Modifier),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
