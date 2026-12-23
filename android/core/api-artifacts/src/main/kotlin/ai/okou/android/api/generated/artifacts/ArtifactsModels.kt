@@ -216,6 +216,37 @@ data class ArtifactCatalog(
     val `projectId`: String? = null,
 )
 
+@Serializable
+enum class ArtifactMentionCandidatesArtifactsItemKind {
+    @SerialName("file") FILE,
+    @SerialName("hosted-site") HOSTED_SITE,
+    @SerialName("image") IMAGE,
+    @SerialName("avatar") AVATAR,
+    @SerialName("presentation") PRESENTATION,
+    @SerialName("shared-thread") SHARED_THREAD,
+}
+
+@Serializable
+data class ArtifactMentionCandidatesArtifactsItemSourceChatThread(
+    val `id`: String,
+    val `title`: String?,
+)
+
+@Serializable
+data class ArtifactMentionCandidatesArtifactsItem(
+    val `id`: String,
+    val `title`: String,
+    val `kind`: ArtifactMentionCandidatesArtifactsItemKind,
+    val `sourceChatThread`: ArtifactMentionCandidatesArtifactsItemSourceChatThread,
+)
+
+@Serializable
+data class ArtifactMentionCandidates(
+    val `projectId`: String?,
+    val `artifacts`: List<ArtifactMentionCandidatesArtifactsItem>,
+    val `nextCursor`: String?,
+)
+
 @Serializable(with = ArtifactDetailSerializer::class) sealed interface ArtifactDetail
 
 @Serializable

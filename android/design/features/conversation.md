@@ -123,6 +123,10 @@ no transcript notice.
   failed and confirmed messages, including notes. Keep a typed path plain.
   Reading a file or folder reference never contacts the computer.
   Match the editor’s `PrimaryContainer` fill and `OnPrimaryContainer` symbol and text.
+  Keep the selected computer name or whole artifact title from the message
+  through sending, retry and reload, including when a quote note contains the
+  reference. A whole artifact stays distinct from a file attachment and a
+  quoted passage, even with the same name.
   Leave line spacing and adjacent prose clear when a long label wraps. Keep
   the editor’s normal line breaking so a short label can move with its symbol.
   A reference can stand alone. In the message and the user's note, tap a

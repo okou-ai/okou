@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="composer_mention_title">Sebutkan chat atau proyek</string>
-    <string name="composer_mention_search">Cari chat dan proyek</string>
-    <string name="composer_mention_empty">Tidak ada chat atau proyek yang tersedia</string>
-    <string name="composer_mention_no_match">Tidak ada chat atau proyek yang cocok</string>
+    <string name="composer_mention_title">Sisipkan referensi</string>
+    <string name="composer_mention_search">Cari referensi</string>
+    <string name="composer_mention_empty">Tidak ada referensi yang tersedia</string>
+    <string name="composer_mention_no_match">Tidak ada referensi yang cocok</string>
+    <string name="composer_mention_loading">Memuat referensi…</string>
+    <string name="composer_mention_unavailable">Beberapa referensi tidak tersedia</string>
+    <string name="composer_mention_resource_item">%1$s, %2$s</string>
     <string name="composer_mention_chat_item">%1$s, chat</string>
     <string name="composer_mention_project_item">%1$s, proyek</string>
     <string name="inline_reference_chat">Chat</string>

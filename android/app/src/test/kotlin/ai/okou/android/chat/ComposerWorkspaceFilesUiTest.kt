@@ -111,7 +111,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 waitExists(hasText("Searching…"))
                 input.performTextReplacement("Read @docs")
                 assertDisplayed("Searching…")
-                assertMissing("No chats or Projects available", "No matching files or folders")
+                assertMissing("No references available", "No matching files or folders")
                 ready.complete(Unit)
                 waitDesc("Folder, ${folder.path}")
                 desc("File, ${file.path}").assertDoesNotExist()
@@ -141,7 +141,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
 
             compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingRegion(1, 5)) }
             desc("Folder, ${folder.path}").assertIsDisplayed()
-            assertMissing("Searching…", "No chats or Projects available")
+            assertMissing("Searching…", "No references available")
 
             compose.runOnIdle {
                 assertTrue(checkNotNull(ime.connection).setComposingText("src", 1))
@@ -238,7 +238,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 host = null
                 assertTrue(changes.tryEmit(ChatChanges(resync = true)))
             }
-            waitExists(hasText("No chats or Projects available"))
+            waitExists(hasText("No references available"))
             input.assertIsFocused().assertTextContains("Keep @docs")
         }
     }
