@@ -2401,6 +2401,7 @@
       "keepGoingAt": "続ける · {{timestamp}}",
       "modelChangedTo": "モデルを{{model}}に変更しました",
       "modelWorkedFor": "{{model}} の作業時間は {{duration}}",
+      "modelWorkingFor": "{{model}} が {{duration}}作業中",
       "relatedArtifactCount_one": "{{formattedCount}} 個のアーティファクト",
       "relatedArtifactCount_other": "{{formattedCount}} 個のアーティファクト",
       "relatedArtifacts": "関連するアーティファクト",

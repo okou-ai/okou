@@ -127,11 +127,56 @@ test("A reply without model attribution keeps its portrait beside an attributed 
   expect(screen.getByText("5.6 Luna worked for 2 sec")).toBeVisible();
 });
 
-test("Auto uses the built-in mark even when the composer now selects GPT", async () => {
+test("Okou keeps its portrait when model logos are enabled", async () => {
   await openReplies(true, [{ model: "auto" }]);
   const avatar = await replyAvatar("Answer 0");
-  expect(avatar.querySelector("img")?.src).toContain("/okou-logo-mark-");
+  expect(avatar.querySelector("img")?.src).toContain("/okou-avatar/");
+  expect(screen.getByText("Okou worked for 2 sec")).toBeVisible();
 });
+
+test.each([
+  {
+    enabled: true,
+    active: /^Sonnet 5 working for \d/u,
+    done: /^Sonnet 5 worked for \d/u,
+  },
+  { enabled: false, active: /^Working for \d/u, done: /^Worked for \d/u },
+])(
+  "The timer follows the run model through completion with model logos enabled=$enabled",
+  async ({ enabled, active, done }) => {
+    const threadId = crypto.randomUUID();
+    const runId = crypto.randomUUID();
+    accountModels(context, [claude, gpt], gpt);
+    const service = mockChatLifecycle(context, {
+      threadId,
+      selectedModel: gpt,
+      activeRunIds: [runId],
+      chatEvents: [
+        promptEvent({
+          id: crypto.randomUUID(),
+          runId,
+          seqId: 1,
+          text: "Check the totals",
+          model: claude,
+        }),
+        assistantEvent({
+          id: crypto.randomUUID(),
+          runId,
+          seqId: 2,
+          text: "Reading entries",
+        }),
+      ],
+    });
+    await setupPage({
+      context,
+      path: `/chats/${threadId}`,
+      featureSwitches: { [FeatureSwitchKey.ChatReplyModelAvatar]: enabled },
+    });
+    await expect(screen.findByText(active)).resolves.toBeVisible();
+    service.completeRun("Totals checked");
+    await expect(screen.findByText(done)).resolves.toBeVisible();
+  },
+);
 
 test("The short model name and duration stay together when expanding work history", async () => {
   await openReplies(true, [

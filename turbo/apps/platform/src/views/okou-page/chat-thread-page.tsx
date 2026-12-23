@@ -2728,18 +2728,20 @@ function modelChangeLabel(
         });
 }
 
-function ModelWorkedFor({
+function ModelWorkDuration({
   model,
   duration,
+  working,
 }: {
   model: string;
   duration: string;
+  working: boolean;
 }) {
   const { t } = useTranslation();
   const models = useLastResolved(userModels$);
   return t(
     ($) => {
-      return $.chat.run.modelWorkedFor;
+      return working ? $.chat.run.modelWorkingFor : $.chat.run.modelWorkedFor;
     },
     { model: userModelShortName(models, model), duration },
   );
@@ -2756,7 +2758,7 @@ function RunWorkSectionRow({
   model: string | undefined;
 }) {
   const collapsible = stepCount > 0;
-  const showModel = model !== undefined && endTime !== undefined;
+  const showModel = model !== undefined;
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const content = (
@@ -2782,20 +2784,19 @@ function RunWorkSectionRow({
             const duration = formatCompactDuration(
               Math.max(1, Math.round(elapsedTime / 1000)),
             );
-            if (endTime === undefined) {
-              return t(
-                ($) => {
-                  return $.chat.run.workingFor;
-                },
-                { duration },
-              );
-            }
+            const working = endTime === undefined;
             if (showModel) {
-              return <ModelWorkedFor model={model} duration={duration} />;
+              return (
+                <ModelWorkDuration
+                  model={model}
+                  duration={duration}
+                  working={working}
+                />
+              );
             }
             return t(
               ($) => {
-                return $.chat.run.workedFor;
+                return working ? $.chat.run.workingFor : $.chat.run.workedFor;
               },
               { duration },
             );
