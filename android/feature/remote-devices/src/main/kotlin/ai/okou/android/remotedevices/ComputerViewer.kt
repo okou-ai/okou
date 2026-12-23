@@ -7,6 +7,7 @@ import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.SettingsModal
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.rememberDestinationResumed
 import androidx.annotation.DrawableRes
@@ -64,7 +65,7 @@ private val ComputerMode.icon: Int
     @DrawableRes
     get() =
         if (this == ComputerMode.Desktop) R.drawable.okou_ic_desktop_windows
-        else R.drawable.okou_ic_terminal
+        else UiR.drawable.okou_ic_terminal
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

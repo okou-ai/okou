@@ -390,6 +390,27 @@ class NativeUpdateTest {
                 }
                 assertNotNull("Expected keyboard focus on $reader", find(focused))
             }
+            fun pageTo(
+                description: String,
+                key: Int = KeyEvent.KEYCODE_PAGE_DOWN,
+                visible: () -> Boolean,
+            ) {
+                val target =
+                    Condition<UiDevice, Boolean> {
+                        try {
+                            check(automation.clearCache())
+                            visible()
+                        } catch (_: StaleObjectException) {
+                            false
+                        }
+                    }
+                repeat(6) {
+                    if (target.apply(device)) return
+                    assertTrue(device.pressKeyCode(key))
+                    if (device.wait(target, 1_000)) return
+                }
+                assertTrue("Paging did not reveal $description", target.apply(device))
+            }
             fun withShortWindowAndLargeText(
                 width: Int,
                 height: Int = 850,
@@ -493,8 +514,6 @@ class NativeUpdateTest {
             assertFalse(device.hasObject(moreAction))
             captureState("toolbar-current")
             val updateTarget = "99.0.0"
-            val installedVersion =
-                app.getString(UiR.string.updates_installed, app.installedVersion.name)
             val close = app.pkgText(UiR.string.updates_close)
             // The sheet stands on its actions: facts that arrive grow it upwards.
             fun detailsBounds() = button(close).visibleBounds
@@ -821,42 +840,26 @@ class NativeUpdateTest {
             assertDetailsUnchanged()
             val retry = app.pkgText(UpdatesR.string.updates_retry_download)
             withShortWindowAndLargeText(width = 780, detailsOpen = true) {
-                awaitFocusedWindowShowing(retry)
+                // With three-button navigation the actions follow the facts instead of being
+                // pinned.
+                focusReadingRegion(back)
+                pageTo("the retry action") { device.hasObject(retry) }
                 captureState("details-short-retry-waiting")
             }
             withShortWindowAndLargeText(width = 1000, height = 620, detailsOpen = true) {
-                val installed = app.pkgText(installedVersion)
-                val dialog = awaitFocusedWindowShowing(installed)
-                checkNotNull(dialog.findObject(back))
+                val installed = app.pkgText(UpdatesR.string.updates_fact_installed)
+                val dialog = awaitFocusedWindowShowing(back)
                 val headerBounds = checkNotNull(dialog.findObject(updateTitle)).visibleBounds
                 val minimumHeight = (48 * density).roundToInt() - 1
 
-                fun pageDownTo(description: String, visible: () -> Boolean) {
-                    val target =
-                        Condition<UiDevice, Boolean> {
-                            try {
-                                check(automation.clearCache())
-                                visible()
-                            } catch (_: StaleObjectException) {
-                                false
-                            }
-                        }
-                    repeat(6) {
-                        if (target.apply(device)) return
-                        assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_DOWN))
-                        if (device.wait(target, 1_000)) return
-                    }
-                    assertTrue("Page Down did not reveal $description", target.apply(device))
-                }
-
-                focusReadingRegion(installed)
-                assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_UP))
-                assertNotNull(text(installedVersion))
+                focusReadingRegion(back)
+                pageTo("the first fact", KeyEvent.KEYCODE_PAGE_UP) { device.hasObject(installed) }
                 captureState("details-extreme-short")
-                pageDownTo("the download error") { device.hasObject(downloadError) }
+                pageTo("the download error") { device.hasObject(downloadError) }
                 // Insets and large text leave too little space for a body line and a pinned footer.
-                pageDownTo("both actions with a usable touch target") {
-                    listOf(close, retry).all { label ->
+                // They stack at this size, so each one is reached in turn.
+                for (label in listOf(close, retry)) {
+                    pageTo("$label with a usable touch target") {
                         generateSequence(device.findObject(label)) { it.parent }
                             .any {
                                 it.isClickable &&
