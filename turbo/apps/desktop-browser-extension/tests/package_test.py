@@ -1,4 +1,4 @@
-"""Exercise the release archive and the unpacked build used by Desktop."""
+"""Exercise the release archives and the unpacked build used by Desktop."""
 
 import json
 import shutil
@@ -43,6 +43,24 @@ class PackageTests(unittest.TestCase):
         manifest = json.loads(expected["manifest.json"])
         self.assertEqual(manifest["version"], version)
         self.assertEqual(manifest["name"], "Okou Chrome Extension")
+        first = archive.read_bytes()
+        self.build()
+        self.assertEqual(archive.read_bytes(), first)
+
+    def test_web_store_archive_only_removes_the_bundled_key(self):
+        version = json.loads((self.root / "package.json").read_text())["version"]
+        self.build()
+        dist = self.root / "dist"
+        archive = dist / f"okou-chrome-webstore-{version}.zip"
+        with ZipFile(archive) as store, ZipFile(dist / f"desktop-browser-extension-{version}.zip") as desktop:
+            self.assertCountEqual(store.namelist(), desktop.namelist())
+            for name in desktop.namelist():
+                if name == "manifest.json":
+                    expected = json.loads(desktop.read(name))
+                    self.assertTrue(expected.pop("key"))
+                    self.assertEqual(json.loads(store.read(name)), expected)
+                else:
+                    self.assertEqual(store.read(name), desktop.read(name))
         first = archive.read_bytes()
         self.build()
         self.assertEqual(archive.read_bytes(), first)

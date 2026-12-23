@@ -36,16 +36,30 @@ fn socket_path(home: &Path, id: &str) -> io::Result<PathBuf> {
     Ok(home.join(".okou").join("chrome").join(id))
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn connect_extension(home: &Path, origin: &str) -> io::Result<std::os::unix::net::UnixStream> {
+    const BUNDLED: &str = "poamihhgpdaecnbkadnjdbnnbbcjbjbc";
+    const STORE: &str = "bmognlenmkabmphpncckgpgihdapkief";
+    const DEV: &str = "hhgdkphkgelbkkpkmhipademihjdgfcd";
+
+    // Desktop owns one listener per build. Store installs use the production
+    // listener and share its permission checks, profile limits and lifetime.
+    let listener = match origin
+        .strip_prefix("chrome-extension://")
+        .and_then(|s| s.strip_suffix('/'))
+    {
+        Some(BUNDLED | STORE) => BUNDLED,
+        Some(DEV) => DEV,
+        _ => return Err(invalid()),
+    };
+    std::os::unix::net::UnixStream::connect(socket_path(home, listener)?)
+}
+
 /// Chrome starts the signed, bundled executable with the calling extension's
 /// origin as argv[1]. This mode has no network listener and no account token.
 #[cfg(target_os = "macos")]
 pub fn relay(origin: &str) -> io::Result<()> {
-    use std::os::unix::net::UnixStream;
-    let id = origin
-        .strip_prefix("chrome-extension://")
-        .and_then(|s| s.strip_suffix('/'))
-        .ok_or_else(invalid)?;
-    let mut peer = UnixStream::connect(socket_path(&crate::config::home_dir()?, id)?)?;
+    let mut peer = connect_extension(&crate::config::home_dir()?, origin)?;
     let mut writer = peer.try_clone()?;
     std::thread::spawn(move || {
         let _ = io::copy(&mut io::stdin().lock(), &mut writer);
