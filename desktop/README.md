@@ -20,7 +20,11 @@ workspaces. After changing the switch, bring Desktop back to the foreground
 to refresh it. Turning it off closes the viewer and hides the tab and its
 menu shortcut. Hosting on this Mac is independent of the switch.
 
-After signing in and selecting a workspace, open **Computers** (⌘4) and
+The View menu numbers shortcuts in toolbar order. With Computers visible,
+⌘1–⌘4 open Status, Computers, Logs and Settings. With Computers hidden,
+⌘2 opens Logs and ⌘3 opens Settings.
+
+After signing in and selecting a workspace, open **Computers** (⌘2) and
 select an owned or shared computer. You can connect without going online
 as a host or enabling Screen Recording on this Mac. **View only**
 starts the live preview without sending input. **Take control** enables the
