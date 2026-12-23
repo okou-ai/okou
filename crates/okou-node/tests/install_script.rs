@@ -547,3 +547,55 @@ async fn install_script_replaces_existing_binary_atomically_without_leaving_temp
         "leftover staging files: {leftover_temps:?}"
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn piped_install_hands_setup_the_terminal_unless_install_only() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let server = MockServer::start();
+    let asset = current_asset_name();
+    let binary = r#"#!/bin/sh
+if [ "$*" = "setup --help" ]; then exit 0; fi
+[ "$1" = setup ] && [ -t 0 ] && read -r answer && echo "$answer" > "$HOME/answer"
+"#;
+    let checksums = format!("{}  {asset}\n", hex::encode(Sha256::digest(binary)));
+    server.mock(|when, then| {
+        when.path("/SHA256SUMS");
+        then.body(&checksums);
+    });
+    server.mock(|when, then| {
+        when.path(format!("/{asset}"));
+        then.body(binary);
+    });
+    for (args, guided) in [("", true), ("--install-only", false)] {
+        let home = tempfile::tempdir().unwrap();
+        let tty = nix::pty::openpty(None, None).unwrap();
+        let mut input = fs::File::from(tty.master);
+        writeln!(input, "ready").unwrap();
+        let install = Command::new("setsid")
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", home.path())
+            .env("OKOU_NODE_VERSION", "1.0.0")
+            .env("OKOU_NODE_BASE_URL", server.base_url())
+            .env("INSTALLER", script_path())
+            .args([
+                "-c",
+                "sh",
+                "-c",
+                &format!(r#"cat "$INSTALLER" | sh -s -- {args}"#),
+            ])
+            .stdin(Stdio::from(tty.slave.try_clone().unwrap()))
+            .stderr(Stdio::from(tty.slave.try_clone().unwrap()))
+            .stdout(Stdio::from(tty.slave))
+            .status()
+            .unwrap();
+        assert!(install.success());
+        let answer = home.path().join("answer");
+        assert_eq!(answer.exists(), guided);
+        if guided {
+            assert_eq!(fs::read_to_string(answer).unwrap(), "ready\n");
+        }
+    }
+}

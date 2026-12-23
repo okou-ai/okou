@@ -432,8 +432,8 @@ esac"#,
         );
         assert!(output.status.success(), "{output:?}");
         let stdout = String::from_utf8(output.stdout).unwrap();
-        assert!(stdout.contains("Device enrolled: test-box"));
-        assert!(stdout.contains("Connected to Okou"));
+        assert!(stdout.contains("test-box is online"));
+        assert!(stdout.contains("You can close this terminal now."));
         assert!(String::from_utf8_lossy(&output.stderr).contains("loginctl enable-linger"));
         let calls = fs::read_to_string(home.join("calls")).unwrap();
         assert!(calls.contains("--user daemon-reload\n--user enable okou-node.service\n--user restart okou-node.service"));
@@ -447,6 +447,7 @@ esac"#,
         use std::process::Stdio;
 
         for (session, answer, sudo, enabled) in [
+            ("default", "yes", Some(0), false),
             ("greeter", "yes", Some(0), true),
             ("user", "y", Some(0), true),
             ("greeter", "", Some(0), false),
@@ -488,9 +489,19 @@ esac"#,
             let mut terminal = fs::File::from(tty.master);
             writeln!(terminal, "{answer}").unwrap();
             let mut install = cli(home);
+            install.arg("install");
+            if session != "default" {
+                install.arg("--login-screen");
+            }
             install
-                .arg("install")
-                .env("CLASS", if session == "user" { "user" } else { "greeter" })
+                .env(
+                    "CLASS",
+                    if matches!(session, "user" | "default") {
+                        "user"
+                    } else {
+                        "greeter"
+                    },
+                )
                 .env(
                     "DISPLAY_TYPE",
                     if session == "wayland-greeter" {
@@ -505,7 +516,7 @@ esac"#,
             }
             let out = reinstall(home, &mut install, node);
             assert!(out.status.success(), "{out:?}");
-            assert!(String::from_utf8_lossy(&out.stdout).contains("Connected to Okou"));
+            assert!(String::from_utf8_lossy(&out.stdout).contains("is online"));
             let bundle = home.join("bundle");
             assert_eq!(bundle.exists(), enabled || sudo == Some(1), "{session}");
             let calls = fs::read_to_string(home.join("calls")).unwrap();
@@ -571,7 +582,7 @@ esac"#,
         assert!(!out.status.success());
         let message = String::from_utf8_lossy(&out.stderr);
         assert!(message.contains("Unit masked") && message.contains("journalctl"));
-        assert!(!String::from_utf8_lossy(&out.stdout).contains("Connected to Okou"));
+        assert!(!String::from_utf8_lossy(&out.stdout).contains("is online"));
     }
 }
 

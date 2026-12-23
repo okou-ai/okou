@@ -1,0 +1,56 @@
+use std::env;
+use std::io::{self, IsTerminal, Write};
+
+pub fn tr<'a>(en: &'a str, zh: &'a str) -> &'a str {
+    if ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(|key| env::var(key).ok())
+        .find(|value| !value.is_empty())
+        .is_some_and(|locale| locale.starts_with("zh"))
+    {
+        zh
+    } else {
+        en
+    }
+}
+
+pub fn interactive() -> bool {
+    io::stdin().is_terminal() && io::stdout().is_terminal()
+}
+
+pub fn ask(question: &str, default: bool) -> io::Result<bool> {
+    if !interactive() {
+        return Ok(false);
+    }
+    print!("{question} {} ", if default { "[Y/n]" } else { "[y/N]" });
+    io::stdout().flush()?;
+    let mut answer = String::new();
+    if io::stdin().read_line(&mut answer)? == 0 {
+        return Ok(false);
+    }
+    Ok(match answer.trim().to_ascii_lowercase().as_str() {
+        "" => default,
+        "y" | "yes" | "是" => true,
+        _ => false,
+    })
+}
+
+pub fn remote_session() -> bool {
+    ["SSH_CLIENT", "SSH_TTY", "SSH_CONNECTION"]
+        .iter()
+        .any(|key| env::var_os(key).is_some())
+}
+
+pub fn local_desktop() -> bool {
+    if !interactive() || remote_session() {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        crate::doctor::linux::session().is_some()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}

@@ -15,6 +15,14 @@ set -eu
 
 REPO="okou-ai/okou"
 VERSION="${OKOU_NODE_VERSION:-}"
+INSTALL_ONLY=0
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
+  zh*) CHINESE=1 ;;
+  *) CHINESE=0 ;;
+esac
+say() {
+  if [ "$CHINESE" = 1 ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi
+}
 EXPLICIT_VERSION=0
 if [ -n "$VERSION" ]; then
   EXPLICIT_VERSION=1
@@ -27,6 +35,7 @@ VERIFY_ATTESTATION="${OKOU_NODE_VERIFY_ATTESTATION:-0}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --install-only) INSTALL_ONLY=1; shift ;;
     --version)
       [ "$#" -ge 2 ] || { echo "install.sh: --version requires a value" >&2; exit 2; }
       VERSION="$2"
@@ -48,6 +57,7 @@ Install okou-node for Linux (x86_64, aarch64) or macOS (arm64, x86_64).
 
 Usage:
   curl -fsSL https://node.okou.ai | sh
+  curl -fsSL https://node.okou.ai | sh -s -- --install-only
 
 Environment overrides:
   OKOU_NODE_VERSION            Pin a specific release version
@@ -85,7 +95,7 @@ case "$OS_RAW" in
       x86_64|amd64) ARCH="x86_64" ;;
       aarch64|arm64) ARCH="aarch64" ;;
       *)
-        echo "install.sh: unsupported Linux architecture: ${ARCH_RAW}" >&2
+        say "Unsupported processor: $ARCH_RAW. Use ARM64 or x86_64." "暂不支持 $ARCH_RAW 处理器，请使用 ARM64 或 x86_64。" >&2
         exit 1
         ;;
     esac
@@ -96,13 +106,13 @@ case "$OS_RAW" in
       arm64|aarch64) ARCH="arm64" ;;
       x86_64|amd64) ARCH="x86_64" ;;
       *)
-        echo "install.sh: unsupported macOS architecture: ${ARCH_RAW}" >&2
+        say "Unsupported processor: $ARCH_RAW. Use ARM64 or x86_64." "暂不支持 $ARCH_RAW 处理器，请使用 ARM64 或 x86_64。" >&2
         exit 1
         ;;
     esac
     ;;
   *)
-    echo "install.sh: unsupported operating system: ${OS_RAW}" >&2
+    say "Okou Node requires macOS or Linux." "Okou Node 仅支持 macOS 或 Linux。" >&2
     exit 1
     ;;
 esac
@@ -116,7 +126,7 @@ parse_manifest_version() {
 }
 if [ "$EXPLICIT_VERSION" = "0" ]; then
   manifest_body=$(curl -fsSL --retry 3 "$MANIFEST_URL") || {
-    echo "install.sh: failed to fetch release manifest from ${MANIFEST_URL}" >&2
+    say "Could not check for updates. Check your connection and try again." "无法获取最新版本，请检查网络后重试。" >&2
     exit 1
   }
   VERSION=$(parse_manifest_version "$manifest_body" || true)
@@ -163,12 +173,12 @@ download_file() {
   _dl_code=$(curl -sSL --retry 3 -o "$_dl_dest" -w '%{http_code}' "$_dl_url") || _dl_rc=$?
   if [ "$_dl_rc" -ne 0 ]; then
     rm -f "$_dl_dest"
-    echo "install.sh: failed to download ${_dl_url} (curl exit ${_dl_rc})" >&2
+    say "Download failed (curl $_dl_rc). Check your connection and try again." "下载失败（curl $_dl_rc），请检查网络后重试。" >&2
     return 1
   fi
   if [ "$_dl_code" != "200" ]; then
     rm -f "$_dl_dest"
-    echo "install.sh: failed to download ${_dl_url} (HTTP ${_dl_code})" >&2
+    say "Download failed (HTTP $_dl_code). Please try again." "下载失败（HTTP $_dl_code），请重试。" >&2
     return 1
   fi
   return 0
@@ -187,7 +197,7 @@ extract_expected_sha() {
   ' "$2"
 }
 
-echo "Downloading okou-node v${VERSION} (${OS}/${ARCH})..."
+say "Downloading Okou Node $VERSION…" "正在下载 Okou Node $VERSION…"
 download_file "${RELEASE_BASE_URL}/SHA256SUMS" "${TMP_DIR}/SHA256SUMS"
 EXPECTED_SHA=$(extract_expected_sha "$ASSET" "${TMP_DIR}/SHA256SUMS")
 if [ -z "$EXPECTED_SHA" ]; then
@@ -206,7 +216,7 @@ else
 fi
 
 if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
-  echo "install.sh: checksum mismatch for ${ASSET}" >&2
+  say "Verification failed (checksum mismatch). Installation stopped. Download again." "文件校验失败，安装已停止。请重新下载。" >&2
   echo "  expected: ${EXPECTED_SHA}" >&2
   echo "  actual:   ${ACTUAL_SHA}" >&2
   exit 1
@@ -225,20 +235,20 @@ chmod 755 "$STAGED_BIN"
 mv -f "$STAGED_BIN" "${INSTALL_DIR}/okou-node"
 STAGED_BIN=""
 
-echo "Installed okou-node to ${INSTALL_DIR}/okou-node"
-"${INSTALL_DIR}/okou-node" --version 2>/dev/null || true
+node="$INSTALL_DIR/okou-node"
+say "✓ Installed Okou Node $VERSION" "✓ Okou Node $VERSION 安装成功"
 
-case ":${PATH}:" in
-  *":${INSTALL_DIR}:"*) ;;
-  *)
-    echo ""
-    echo "Add ${INSTALL_DIR} to your PATH to run okou-node directly:"
-    echo "  export PATH=\"${INSTALL_DIR}:\$PATH\""
-    ;;
-esac
-
-echo ""
-echo "Next steps:"
-echo "  \"${INSTALL_DIR}/okou-node\" login    # authorize this host in your browser"
-echo "  \"${INSTALL_DIR}/okou-node\" install  # start the user service and verify connectivity"
-echo "For foreground use instead of install: \"${INSTALL_DIR}/okou-node\" run"
+# The script and binary ship independently. Pinned and older binaries may
+# only support the original two-step flow. Keep stdin for sh until EOF.
+if [ "$INSTALL_ONLY" = 0 ] && [ -z "${CI:-}" ] && [ -t 1 ] && [ -t 2 ] &&
+   ( : </dev/tty ) 2>/dev/null && "$node" setup --help >/dev/null 2>&1; then
+  "$node" setup </dev/tty
+else
+  if [ "$(command -v okou-node || true)" = "$node" ]; then
+    command_name=okou-node
+  else
+    command_name=$(printf "'%s'" "$(printf '%s' "$node" | sed "s/'/'\\\\''/g")")
+  fi
+  say "To connect this computer, run:" "连接这台电脑，请依次运行："
+  printf '  %s login\n  %s install\n' "$command_name" "$command_name"
+fi

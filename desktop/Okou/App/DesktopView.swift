@@ -6,6 +6,7 @@ struct DesktopView: View {
   static let titlebarExtension: CGFloat = 4
   @Environment(\.displayScale) private var displayScale
   @ObservedObject var model: DesktopModel
+  @State private var showConnectionGuide = false
   @State private var selectedLogId: String?
   @State private var selectedThreadFilter: LogsThreadFilter = .all
   @State private var logSearchQuery = ""
@@ -38,7 +39,7 @@ struct DesktopView: View {
               Text(notice).multilineTextAlignment(.center).frame(maxWidth: 320)
               Button("Details") { model.showDiagnostics = true }
             } else {
-              Text("Preparing").font(.system(size: 18, weight: .semibold))
+              Text("Connecting to Okou…").font(.system(size: 18, weight: .semibold))
             }
           }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.windowMode == .computers && model.canShow(.computers) {
@@ -59,7 +60,7 @@ struct DesktopView: View {
                   hero(height: geometry.size.height - 20).frame(minHeight: 460)
                 } else {
                   accountCard
-                  permissionCard
+                  if model.signedIn && model.organization != nil { permissionCard }
                 }
                 if let error = model.connectionNotice ?? model.error ?? model.runtime.lastError {
                   HStack(spacing: 8) {
@@ -91,7 +92,7 @@ struct DesktopView: View {
       VStack(spacing: 10) {
         Text("Update Okou to continue").font(.system(size: 28, weight: .semibold))
         Text(
-          "Computer Use is paused on this version. Okou will finish any current command, then install the update and restart automatically."
+          "Okou will finish any running command, then update and restart automatically."
         )
         .foregroundStyle(.secondary).multilineTextAlignment(.center).lineSpacing(4)
         if let minimum = model.compatibility.minimumSupportedVersion {
@@ -134,7 +135,7 @@ struct DesktopView: View {
         }
       } else if model.signedIn {
         Text("Select a workspace").font(.system(size: 24, weight: .semibold))
-        Text("Choose the workspace that should receive this Mac as a Computer Use runtime.")
+        Text("Where would you like this Mac to appear?")
           .foregroundStyle(.secondary).font(.system(size: 14)).lineSpacing(3)
         if !model.email.isEmpty {
           Text(model.email)
@@ -153,9 +154,14 @@ struct DesktopView: View {
             .disabled(model.busy)
         }
       } else {
-        Text(model.busy ? "Finish signing in" : "Sign in to Okou")
+        Text(
+          model.signingIn
+            ? String(localized: "Finish signing in") : String(localized: "Connect your Mac to Okou")
+        )
           .font(.system(size: 24, weight: .semibold))
-        Text("Connect this Mac to an Okou account before Computer Use can register a runtime.")
+        Text(model.signingIn
+          ? String(localized: "Complete sign-in in the window that opened. We’ll continue automatically.")
+          : String(localized: "Sign in to use this Mac from your phone or another computer."))
           .foregroundStyle(.secondary).font(.system(size: 14)).lineSpacing(3)
         Button {
           model.signIn()
@@ -168,21 +174,23 @@ struct DesktopView: View {
   private var permissionCard: some View {
     VStack(alignment: .leading, spacing: 12) {
       kicker(2, "Permissions", ready: model.permissionsReady)
-      Text("Allow Computer Use on this Mac").font(.system(size: 24, weight: .semibold))
-      Text("Grant Accessibility and Screen Recording so Okou can inspect and control app windows.")
+      Text("Allow Okou to see and control your Mac").font(.system(size: 24, weight: .semibold))
+      Text("This Mac will go online automatically. While online, Okou and people you grant desktop access can see and control it.")
         .foregroundStyle(.secondary)
       permissionRow(
-        title: "Accessibility", subtitle: "Read and interact with app controls.",
+        title: "Accessibility", subtitle: "Click, type, and interact with apps.",
         granted: model.permissions["accessibility"].bool == true, screen: false)
       permissionRow(
-        title: "Screen Recording", subtitle: "Capture app window screenshots for Computer Use.",
+        title: "Screen Recording", subtitle: "See what’s on your screen.",
         granted: model.permissions["screenRecording"].bool == true, screen: true)
+      Text("In Privacy & Security, turn on Okou for both permissions. If asked, quit and reopen Okou.")
+        .font(.callout).foregroundStyle(.secondary)
     }.padding(18).frame(maxWidth: .infinity, alignment: .leading).card()
       .disabled(!model.signedIn || model.organization == nil || model.busy)
   }
-  private func permissionRow(title: String, subtitle: String, granted: Bool, screen: Bool)
-    -> some View
-  {
+  private func permissionRow(
+    title: LocalizedStringKey, subtitle: LocalizedStringKey, granted: Bool, screen: Bool
+  ) -> some View {
     HStack {
       VStack(alignment: .leading, spacing: 3) {
         Text(title).fontWeight(.semibold)
@@ -190,14 +198,14 @@ struct DesktopView: View {
       }
       Spacer()
       Label(
-        granted ? "Granted" : "Required",
+        granted ? String(localized: "Enabled") : String(localized: "Not enabled"),
         systemImage: granted ? "checkmark" : "exclamationmark.circle"
       )
       .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 9).padding(.vertical, 5)
       .foregroundStyle(granted ? Color.green : Color.orange)
       .background(granted ? Color.green.opacity(0.08) : Color.orange.opacity(0.08), in: Capsule())
-      if !granted { Button("Allow") { model.requestPermission(screenRecording: screen) } }
-      Button("Open settings") {
+      if !granted { Button("Enable") { model.requestPermission(screenRecording: screen) } }
+      Button("Open System Settings") {
         model.openPermissionSettings(screen ? "ScreenCapture" : "Accessibility")
       }
     }.permissionRow()
@@ -205,7 +213,11 @@ struct DesktopView: View {
   private func hero(height: CGFloat) -> some View {
     VStack(spacing: 0) {
       VStack(spacing: 0) {
-        if model.online {
+        if showConnectionGuide && model.runtime.status == "online" {
+          Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 54)).foregroundStyle(.green)
+          Text("Your Mac is connected").font(.title).padding(.top, 14)
+        } else if model.online {
           Radar().frame(width: 240, height: 240)
         } else {
           BrandImage(name: "symbol").frame(width: 108, height: 108)
@@ -217,7 +229,8 @@ struct DesktopView: View {
             }
             .opacity(0.62).padding(.bottom, 24)
         }
-        Text(model.online ? model.deviceName : "Offline").font(.system(size: 17, weight: .semibold))
+        Text(model.online ? model.deviceName : String(localized: "Offline"))
+          .font(.system(size: 17, weight: .semibold))
           .padding(.top, model.online ? 24 : 0)
           .foregroundStyle(model.online ? Color.primary : Color.secondary)
         if model.online {
@@ -228,6 +241,18 @@ struct DesktopView: View {
           }
           .font(.system(size: 12.5)).foregroundStyle(.secondary)
           .padding(.top, 6)
+          if showConnectionGuide && model.runtime.status == "online" {
+            Text("Open Okou on another device. In a chat, type @ and select this Mac.")
+              .multilineTextAlignment(.center).frame(maxWidth: 360).padding(.vertical, 16)
+            HStack {
+              Button("Open Okou") {
+                if NSWorkspace.shared.open(model.configuration.platformUrl) {
+                  showConnectionGuide = false
+                }
+              }.buttonStyle(.borderedProminent)
+              Button("Done") { showConnectionGuide = false }
+            }
+          }
         } else {
           Button {
             model.goOnline()
@@ -241,6 +266,10 @@ struct DesktopView: View {
         }
       }.frame(maxWidth: .infinity, minHeight: height - 52)
       footerBar
+    }
+    .onChange(of: model.runtime.status, initial: true) { _, status in
+      do { showConnectionGuide = try model.preferences.takeConnectionGuide(status: status) }
+      catch { model.error = error.localizedDescription }
     }
   }
   private func accessMenu(_ access: RemoteDeviceAccessState) -> some View {
@@ -1273,8 +1302,8 @@ struct DesktopView: View {
         }
       } else {
         HStack {
-          Button("Allow") { model.requestPermission(screenRecording: screen) }
-          Button("Open settings") {
+          Button("Enable") { model.requestPermission(screenRecording: screen) }
+          Button("Open System Settings") {
             model.openPermissionSettings(screen ? "ScreenCapture" : "Accessibility")
           }
         }
@@ -1304,7 +1333,7 @@ struct DesktopView: View {
       }
     }.padding(24).frame(width: 640, height: 420)
   }
-  private func kicker(_ number: Int, _ label: String, ready: Bool) -> some View {
+  private func kicker(_ number: Int, _ label: LocalizedStringKey, ready: Bool) -> some View {
     HStack(spacing: 9) {
       Image(systemName: ready ? "checkmark.circle.fill" : "\(number).circle.fill")
         .font(.system(size: 22))
@@ -1358,9 +1387,12 @@ private struct WorkspacePicker: View {
     VStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 20) {
         VStack(alignment: .leading, spacing: 6) {
-          Text(model.organizationID == nil ? "Select a workspace" : "Switch workspace")
+          Text(
+            model.organizationID == nil
+              ? String(localized: "Select a workspace") : String(localized: "Switch workspace")
+          )
             .font(.system(size: 20, weight: .semibold))
-          Text("Choose where this Mac connects to Okou.")
+          Text("Where would you like this Mac to appear?")
             .font(.system(size: 13)).foregroundStyle(.secondary)
           if !model.email.isEmpty {
             Text(model.email)
@@ -1418,7 +1450,13 @@ private struct WorkspacePicker: View {
         } label: {
           HStack(spacing: 6) {
             if model.busy { ProgressView().controlSize(.small) }
-            Text(model.busy ? "Switching…" : model.organizationID == nil ? "Continue" : "Switch")
+            if model.busy {
+              Text("Switching…")
+            } else if model.organizationID == nil {
+              Text("Continue")
+            } else {
+              Text("Switch")
+            }
           }
         }
         .buttonStyle(.borderedProminent)

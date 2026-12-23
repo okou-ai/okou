@@ -282,7 +282,19 @@ impl Host for Device {
                 match request.route {
                     "updateRequested" => update_requested.notify_one(),
                     "v3Ready" | "v3Offline" => {
-                        let _ = self.running.set_connected(request.route == "v3Ready");
+                        let online = request.route == "v3Ready";
+                        let _ = self.running.set_connected(online);
+                        #[cfg(any(target_os = "macos", target_os = "linux"))]
+                        if self.service.is_none()
+                            && std::io::IsTerminal::is_terminal(&std::io::stdout())
+                        {
+                            let state = if online {
+                                crate::terminal::tr("is online", "已上线")
+                            } else {
+                                crate::terminal::tr("is offline", "已离线")
+                            };
+                            println!("{} {state}", self.options.host_name);
+                        }
                     }
                     _ => {
                         let checking = request.route == "v3-access";
