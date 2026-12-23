@@ -7,6 +7,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,8 +16,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -33,6 +36,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -67,8 +71,9 @@ private val HistoryInlineReference.kind: ReferenceKind
 // A break belongs before the whole reference. Figure spaces (GL) stay with the type.
 // The direction mark anchors the icon on the LTR side of a mixed-direction boundary.
 private const val ReferenceStart = "\u200b\u2066\u200e"
-private const val IconGap = "$ReferenceStart\u2007\u2007"
-private const val DividerGap = "\u202f\u202f"
+private const val EdgeSpace = '\u202f'
+private const val IconGap = "$ReferenceStart$EdgeSpace\u2007\u2007"
+private const val DividerGap = "\u00a0\u00a0"
 private const val EndIsolate = '\u2069'
 private const val Decoration = "reference-decoration"
 
@@ -82,7 +87,7 @@ internal class ReferenceMark(val type: String, val painter: Painter) {
         val label =
             if (split < 0) name.keepTogether()
             else name.substring(0, split).keepTogether() + name.substring(split)
-        return prefix + label + EndIsolate
+        return prefix + label + EdgeSpace + EndIsolate
     }
 }
 
@@ -110,49 +115,104 @@ internal fun referenceMarks(kinds: List<ReferenceKind>): Map<ReferenceKind, Refe
         remember(type, icon) { ReferenceMark(type, icon) }
     }
 
-internal fun Modifier.referenceIcons(
+internal val ColorScheme.referenceStyle: SpanStyle
+    get() = SpanStyle(color = onPrimaryContainer, fontWeight = FontWeight.Medium)
+
+internal val ColorScheme.referenceFill: Color
+    get() = surfaceContainerLowest.copy(alpha = .72f)
+
+// Selection paths can fill the rest of a line at a soft break. Use the occupied width of
+// each line in the isolated label, including RTL runs, and leave the line spacing clear.
+private fun TextLayoutResult.referenceBounds(range: TextRange, height: Float): List<Rect> {
+    val boxes = multiParagraph.fillBoundingBoxes(range, FloatArray(range.length * 4), 0)
+    return buildList {
+        for (line in getLineForOffset(range.start)..getLineForOffset(range.end - 1)) {
+            val from = maxOf(range.start, getLineStart(line))
+            val to = minOf(range.end, getLineEnd(line, visibleEnd = true))
+            var left = Float.POSITIVE_INFINITY
+            var right = Float.NEGATIVE_INFINITY
+            for (offset in from until to) {
+                val i = (offset - range.start) * 4
+                if (boxes[i] >= boxes[i + 2]) continue
+                left = minOf(left, boxes[i])
+                right = maxOf(right, boxes[i + 2])
+            }
+            if (left >= right) continue
+            val top = getLineTop(line)
+            val bottom = getLineBottom(line)
+            val inset = ((bottom - top - height) / 2).coerceAtLeast(0f)
+            add(Rect(left, top + inset, right, bottom - inset))
+        }
+    }
+}
+
+private class ReferenceDecoration(
+    val painter: Painter,
+    val lines: List<Rect>,
+    val icon: Rect,
+    val divider: Rect,
+)
+
+internal fun Modifier.referenceDecoration(
     marks: Collection<ReferenceMark>,
-    separator: Color,
+    colors: ColorScheme,
     scroll: ScrollState? = null,
     singleLine: Boolean = false,
     layout: () -> TextLayoutResult?,
 ): Modifier {
     if (marks.isEmpty()) return this
-    return drawWithContent {
-        drawContent()
-        val result = layout() ?: return@drawWithContent
+    return drawWithCache {
+        val result = layout() ?: return@drawWithCache onDrawBehind {}
         val input = result.layoutInput
-        val iconSize = input.style.fontSize.toPx() * 1.125f
-        val offset = scroll?.value?.toFloat() ?: 0f
-        val x =
-            when {
-                !singleLine -> 0f
-                layoutDirection == LayoutDirection.Rtl -> size.width - result.size.width + offset
-                else -> -offset
+        val em = input.style.fontSize.toPx()
+        val iconSize = em * 1.125f
+        val fillHeight = em * (21f / 16f)
+        val corner = CornerRadius(4.dp.toPx())
+        val tint = ColorFilter.tint(colors.onPrimaryContainer)
+        val fill = colors.referenceFill
+        val decorations =
+            input.text.spanStyles.mapNotNull { span ->
+                val mark =
+                    marks.firstOrNull { input.text.text.startsWith(it.prefix, span.start) }
+                        ?: return@mapNotNull null
+                val start = span.start + ReferenceStart.length
+                ReferenceDecoration(
+                    mark.painter,
+                    result.referenceBounds(TextRange(start, span.end - 1), fillHeight),
+                    result.getBoundingBox(start + 1),
+                    result.getBoundingBox(span.start + mark.prefix.length - 1),
+                )
             }
-        clipRect {
-            translate(x, if (singleLine) 0f else -offset) {
-                for (span in input.text.spanStyles) {
-                    val mark =
-                        marks.firstOrNull { input.text.text.startsWith(it.prefix, span.start) }
-                            ?: continue
-                    val icon = result.getBoundingBox(span.start + ReferenceStart.length)
-                    val center = icon.center.y
-                    translate(icon.left, center - iconSize / 2) {
-                        with(mark.painter) {
-                            draw(
-                                Size(iconSize, iconSize),
-                                colorFilter = ColorFilter.tint(span.item.color),
-                            )
+        // Scroll and selection change independently of the measured text. Keep native
+        // selection, cursor and glyphs above the fill, including in the editable field.
+        onDrawBehind {
+            val offset = scroll?.value?.toFloat() ?: 0f
+            val x =
+                when {
+                    !singleLine -> 0f
+                    layoutDirection == LayoutDirection.Rtl ->
+                        size.width - result.size.width + offset
+                    else -> -offset
+                }
+            clipRect {
+                translate(x, if (singleLine) 0f else -offset) {
+                    for (item in decorations) {
+                        for (line in item.lines) {
+                            drawRoundRect(fill, line.topLeft, line.size, corner)
                         }
+                        translate(item.icon.left, item.icon.center.y - iconSize / 2) {
+                            with(item.painter) {
+                                draw(Size(iconSize, iconSize), colorFilter = tint)
+                            }
+                        }
+                        val divider = item.divider
+                        drawLine(
+                            colors.outlineVariant,
+                            Offset(divider.left, divider.center.y - em * .4f),
+                            Offset(divider.left, divider.center.y + em * .4f),
+                            1.dp.toPx(),
+                        )
                     }
-                    val divider = result.getBoundingBox(span.start + mark.prefix.length - 1).left
-                    drawLine(
-                        separator,
-                        Offset(divider, center - iconSize * .4f),
-                        Offset(divider, center + iconSize * .4f),
-                        1.dp.toPx(),
-                    )
                 }
             }
         }
@@ -168,12 +228,7 @@ internal fun InlineUserText(
 ) {
     val colors = MaterialTheme.colorScheme
     val marks = referenceMarks(run.mapNotNull { it.inlineReference?.kind })
-    val emphasis =
-        SpanStyle(
-            color = colors.onSurface,
-            background = colors.surface.copy(alpha = .65f),
-            fontWeight = FontWeight.Medium,
-        )
+    val emphasis = colors.referenceStyle
     val readable =
         remember(run, marks, forShare) {
             buildString {
@@ -217,7 +272,7 @@ internal fun InlineUserText(
         visual,
         modifier =
             Modifier.semantics { text = AnnotatedString(readable) }
-                .referenceIcons(marks.values, colors.outlineVariant) { layout },
+                .referenceDecoration(marks.values, colors) { layout },
         style = style,
         color = foreground,
         onTextLayout = { layout = it },

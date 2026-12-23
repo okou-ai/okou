@@ -347,7 +347,9 @@ Keep the bound `@Title` token in the draft. Show the shared
 [inline reference](../shared/foundations.md#inline-references) in its place,
 including in text between quotes and notes below them. Use the same
 [symbols and types as the sent message](conversation.md#structured-feedback-and-inline-references).
-Typing or pasting the same text leaves it unbound. Copy and cut preserve the
+Use the same low-contrast rounded fill in each editor. Keep the selection and
+caret visible above it as the text scrolls or wraps. Typing or pasting the
+same text leaves it unbound. Copy and cut preserve the
 editable text without the display prefix.
 Arrow keys cross the token in one press, taps snap to boundaries, Backspace at
 end deletes the whole reference, partial IME edits convert safely to plain

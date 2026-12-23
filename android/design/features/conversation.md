@@ -114,7 +114,9 @@ creates no transcript notice.
   selected browser profile names), `Artifact` (`description`), `Template`
   (`slideshow`), workspace `File` (`description`) or `Folder` (`folder_open`)
   with the full path, and `Skill` (`extension`) with its slash name.
-  Keep references read-only and visible on their own. Keep originating turns
+  Match the editor’s colored symbols, text and rounded fill. Leave the line
+  spacing and adjacent prose clear when a long label wraps. Keep references
+  read-only and visible on their own. Keep originating turns
   in the source row. Show unsupported or malformed parts as `bodySmall`
   `OnSurfaceVariant` placeholders.
 - **Voice message parts:** Make a voice-only bubble one play/pause button

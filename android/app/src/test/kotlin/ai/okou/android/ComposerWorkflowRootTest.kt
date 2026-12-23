@@ -8,6 +8,7 @@ import android.view.KeyEvent
 import android.view.View
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -685,8 +686,8 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         assertTrue(text.text.contains("Research"))
         val span = text.spanStyles.single { it.start == 0 && it.end == text.length - 1 }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
-        assertEquals(colors.secondaryContainer.copy(alpha = .75f), span.item.background)
-        assertEquals(colors.onSecondaryContainer, span.item.color)
+        assertEquals(Color.Unspecified, span.item.background)
+        assertEquals(colors.onPrimaryContainer, span.item.color)
         assertEquals(FontWeight.Medium, span.item.fontWeight)
     }
 

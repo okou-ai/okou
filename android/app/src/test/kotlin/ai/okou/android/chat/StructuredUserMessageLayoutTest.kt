@@ -3,11 +3,14 @@ package ai.okou.android.chat
 import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.HISTORY_RUN
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
+import ai.okou.android.assertColorClose
 import ai.okou.android.bounds
 import ai.okou.android.focus
+import ai.okou.android.resolvePalette
 import ai.okou.android.setOkouContent
 import ai.okou.android.testHistoryEvent
 import ai.okou.android.textLayoutResult
@@ -25,6 +28,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -37,6 +42,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isNotFocusable
@@ -282,6 +288,30 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
                 .subSequence(displayed.text.indexOf("Project") + 1, displayed.length)
                 .withoutReferenceDecorations(),
         )
+    }
+
+    @Test
+    fun wrappedReferenceLeavesSpaceBetweenLinesAndBehindSurroundingProse() {
+        val name = "Weekly project status and action items for next week"
+        setMessage(textPart("Ordinary text\n"), artifactPart(name), textPart(" after"))
+        val node = rawText("Ordinary text\nArtifact $name after")
+        val layout = node.textLayoutResult()
+        val text = layout.layoutInput.text.text
+        val label = text.indexOf(name)
+        val line = layout.getLineForOffset(label)
+        assertTrue(line > 0)
+        assertTrue(layout.getLineForOffset(label + name.lastIndex) > line)
+        // Sample the empty space between the divider and the first letter, away from ink.
+        val sample = layout.getBoundingBox(label - 1).center
+        val pixels = node.captureToImage().toPixelMap()
+        val scheme = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val bubble = scheme.surfaceContainerHigh
+        val fill = scheme.referenceFill.compositeOver(bubble)
+        assertColorClose(pixels[sample.x.toInt(), sample.y.toInt()], fill, .01f)
+        val bottom = layout.getLineBottom(line).toInt() - 1
+        assertColorClose(pixels[sample.x.toInt(), bottom], bubble, .01f)
+        val prose = layout.getBoundingBox(text.indexOf(" text")).center
+        assertColorClose(pixels[prose.x.toInt(), prose.y.toInt()], bubble, .01f)
     }
 
     @Test

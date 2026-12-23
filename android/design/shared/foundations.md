@@ -57,9 +57,14 @@ keep the localized type and name on the surrounding baseline in Medium weight.
 Use the surrounding role throughout the sentence, normally `bodyLarge`
 (`16/24sp`), including in comments on quotes. Preserve smaller roles in compact
 previews. Center a decorative outlined symbol at 1.125 times the actual scaled
-local font size (`18dp` at default `16sp`) within the existing line. Separate
-type and name with a subtle vertical rule. Neither decoration increases line
-height or has an accessibility stop.
+local font size (`18dp` at default `16sp`) within the existing line. Leave a
+narrow space inside each end and a nonbreaking space on either side of a
+short `1dp` vertical rule between type and name. Keep these spaces visual only.
+
+Draw a quiet fill behind the occupied text on each line. At default size use
+a `21dp` band within the `24sp` line and `4dp` corners. Scale the band with
+the text and keep the space between lines clear. Draw the native selection
+above it. Decorations never increase line height or add an accessibility stop.
 
 Move short references to a fresh line together when possible. Keep the type
 with the start of a longer name and let the full name or path wrap. Announce
@@ -160,7 +165,7 @@ control not listed here uses its Material 3 default role mapping.
 | [Segmented list rows](components.md#list-rows-and-segmented-lists)                                                  | Resting and disabled `SegmentedListItem` rows and loading skeletons use `SurfaceContainerLow` on `Background`; selected rows use `SecondaryContainer` / `OnSecondaryContainer`.                                                                                                     |
 | [Selected single-choice rows in adaptive panels](components.md#switches-and-single-choices)                         | Full-row `SecondaryContainer` and enabled `OnSecondaryContainer` for check/radio rows in Settings, Workspaces, Models, [Sharing](../features/sharing.md), and [Connectors](../features/connectors.md#authorization). Disabled selected rows keep the container with `38%` `OnSurface`. |
 | Other selected and current rows                                                                                     | Current two-pane chat row and selected composer candidates use `SecondaryContainer` / `OnSecondaryContainer` (`8%` `OnSecondaryContainer` hover layer when enabled).                                                                                                                 |
-| [Inline references](#inline-references) | Use `SecondaryContainer` with `OnSecondaryContainer` in editors. Use `Surface` with `OnSurface` in user bubbles, including on a highlighted paragraph. Tint the symbol like the text and use `OutlineVariant` for the separator. |
+| [Inline references](#inline-references) | Use `OnPrimaryContainer` text and symbol on a neutral `72%` `SurfaceContainerLowest` fill in editors, quote notes and user bubbles. Retain this pairing on a Find highlight. Use `OutlineVariant` for the separator. |
 | [Options preview template variables](../features/conversation-cards.md#options-preview-and-confirmation)            | `TertiaryContainer` highlight with `OnTertiaryContainer` Medium-weight text span on `SurfaceContainerLow`.                                                                                                                                                                           |
 | [Confirmed Options selection](../features/conversation-cards.md#options-preview-and-confirmation)                   | A decorative `16dp` `Primary` check distinguishes the submitted choice from the preview. Its label stays `bodyMedium` in `OnSurfaceVariant`.                                                                                                                                         |
 | [Selected conversation share messages](../features/sharing.md#conversation-sharing)                                 | Selected message row uses `SecondaryContainer` and `OnSecondaryContainer`.                                                                                                                                                                                                           |

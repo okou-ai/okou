@@ -35,10 +35,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.copyText
 import androidx.compose.ui.semantics.cutText
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -93,14 +91,7 @@ internal fun ComposerReferenceField(
                 }
             },
         )
-    val emphasis by
-        rememberUpdatedState(
-            SpanStyle(
-                color = colors.onSecondaryContainer,
-                background = colors.secondaryContainer.copy(alpha = .75f),
-                fontWeight = FontWeight.Medium,
-            ),
-        )
+    val emphasis by rememberUpdatedState(colors.referenceStyle)
     val current by rememberUpdatedState(controller)
     val committed by rememberUpdatedState(mentions)
     // A new transformation identity restarts the platform input session.
@@ -165,12 +156,7 @@ internal fun ComposerReferenceField(
                     )
                 }
                 Box(
-                    Modifier.referenceIcons(
-                        marks.values,
-                        colors.outlineVariant,
-                        scroll,
-                        singleLine,
-                    ) {
+                    Modifier.referenceDecoration(marks.values, colors, scroll, singleLine) {
                         controller.textLayout()
                     },
                 ) {
