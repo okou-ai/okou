@@ -9,6 +9,8 @@ import android.provider.Settings
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.retain.LocalRetainedValuesStoreProvider
+import androidx.compose.runtime.retain.retainManagedRetainedValuesStore
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -17,6 +19,12 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.play.core.appupdate.AppUpdateManager
+import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
+import com.google.android.play.core.install.InstallException
+import com.google.android.play.core.install.model.InstallErrorCode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -102,6 +110,52 @@ class PlayUpdateViewsTest {
             requests,
         )
         assertTrue(launches.isEmpty())
+    }
+
+    @Test
+    fun recreatedWindowKeepsThePendingRestartAndShowsItsFailure() {
+        val play = FakeAppUpdateManager(ApplicationProvider.getApplicationContext())
+        play.setUpdateAvailable(42)
+        val restart = TaskCompletionSource<Void>()
+        val manager =
+            object : AppUpdateManager by play {
+                override fun completeUpdate(): Task<Void> = restart.task
+            }
+        val attached = mutableStateOf(true)
+        compose.setContent {
+            val window = retainManagedRetainedValuesStore()
+            if (attached.value) {
+                LocalRetainedValuesStoreProvider(window) {
+                    PlayUpdateSession(false, { manager }) { current, request ->
+                        PlayUpdateContent("ai.okou.android", "1.0.0", false, current, request) {
+                            settings,
+                            _,
+                            _ ->
+                            settings(snackbar)
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("App updates").performClick()
+        compose.onNodeWithText("Update").performClick()
+        compose.runOnIdle {
+            play.userAcceptsUpdate()
+            play.downloadStarts()
+            play.downloadCompletes()
+        }
+        compose.onNodeWithText("Install and restart").performClick()
+        compose.runOnIdle { attached.value = false }
+        compose.onNodeWithText("App updates").assertDoesNotExist()
+        compose.runOnIdle { attached.value = true }
+        compose.onNodeWithText("Installing…").assertIsDisplayed()
+        compose.runOnIdle {
+            restart.setException(InstallException(InstallErrorCode.ERROR_INTERNAL_ERROR))
+        }
+        compose.onNodeWithText("Install failed").assertIsDisplayed()
+        compose.onNodeWithText("App updates").performClick()
+        compose.onNodeWithText("Retry check").assertIsEnabled().performClick()
+        compose.onNodeWithText("Install and restart").assertIsEnabled()
     }
 
     @Test

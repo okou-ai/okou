@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import kotlinx.coroutines.launch
 
@@ -76,7 +78,20 @@ fun PlayUpdateHost(
         ) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
-    val flow = remember(context) { PlayUpdateFlow(AppUpdateManagerFactory.create(context)) }
+    PlayUpdateSession(required, { AppUpdateManagerFactory.create(context) }) { status, request ->
+        PlayUpdateContent(packageName, installedVersion, required, status, request, content)
+    }
+}
+
+@Composable
+internal fun PlayUpdateSession(
+    required: Boolean,
+    createManager: () -> AppUpdateManager,
+    content: @Composable (PlayUpdateStatus, (PlayRequest) -> Unit) -> Unit,
+) {
+    // A configuration change must not lose a submitted restart or its result.
+    // Only the flow survives. The launcher and listener registration belong to this activity.
+    val flow = retain { PlayUpdateFlow(createManager()) }
     val launcher =
         rememberLauncherForActivityResult(
             ActivityResultContracts.StartIntentSenderForResult(),
@@ -98,14 +113,7 @@ fun PlayUpdateHost(
         } else {
             {}
         }
-    PlayUpdateContent(
-        packageName,
-        installedVersion,
-        required,
-        flow.status,
-        request,
-        content,
-    )
+    content(flow.status, request)
 }
 
 @Composable
