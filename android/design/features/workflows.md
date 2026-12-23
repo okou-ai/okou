@@ -12,9 +12,10 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 
 Search, detail and chat share one command list per authorized workspace.
 Search loads the full catalog. Chat reuses that request and can show cached
-commands while it waits. If search closes before the result arrives, chat
-can fetch just the command fields it needs. Only command fields and confirmed
-recent IDs are cached on disk.
+commands while it waits. When a send is accepted during a search, wait for
+that search before recording recent use, even if chat started loading first.
+If search closes before the result arrives, chat can fetch just the command
+fields it needs. Only command fields and confirmed recent IDs are cached on disk.
 
 A command refresh updates known names, titles and purposes by ID, including
 chat automation headings. It cannot change permissions, remove a shared row

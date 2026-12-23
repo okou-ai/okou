@@ -253,19 +253,21 @@ class WorkflowRepository(
         if (!authorized() || commands.isEmpty()) return
         // A denial retires sends waiting for either a previous write or the command lookup.
         val access = state.value.accessGeneration
+        // Search may already be superseding a composer read. Later visits need not delay this send.
+        val search = catalogRead.job
         fun canRecord() = authorized() && state.value.accessGeneration == access
 
         scope.launch {
             hydrate()
+            if (!canRecord()) return@launch
+            // Share the lookup before queuing writes, even when it confirms an empty list.
+            val lookup =
+                if (state.value.snapshot?.covers(commands) == true)
+                    commandRead?.takeIf { it.isActive }
+                else refreshCatalog()
             recentUpdates.withLock {
-                if (!canRecord()) return@withLock
-                // Missing IDs need the same handoff as a query if a search closes mid-read.
-                val pending = commandRead?.takeIf { it.isActive }
-                when {
-                    pending != null -> pending.join()
-                    mutable.value.snapshot?.covers(commands) != true -> refreshCatalog()?.join()
-                    else -> catalogRead.job?.join()
-                }
+                lookup?.join()
+                search?.join()
                 val snapshot = mutable.value.snapshot ?: return@withLock
                 val ids = snapshot.idsFor(commands)
                 if (!canRecord() || ids.isEmpty()) return@withLock

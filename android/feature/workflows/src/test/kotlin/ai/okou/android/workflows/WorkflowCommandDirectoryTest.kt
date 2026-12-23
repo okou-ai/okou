@@ -594,9 +594,62 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
             }
         }
     }
+
+    @Test
+    fun acceptedSendsWaitForSearchEvenWhenTheComposerStartedReadingFirst() {
+        for (commandsFirst in listOf(true, false)) {
+            workflowTest {
+                val mine = service.summary
+                val earlier = CompletableDeferred<List<ComposerWorkflow>>()
+                service.commandRead = { earlier.await() }
+                model.repository.refresh()
+                runCurrent()
+                val search = service.holdCatalog()
+                openSearch()
+                model.repository.recordUse(setOf(mine.name))
+                runCurrent()
+
+                val previous = listOf(sharedSummary().toCatalogItem().command)
+                if (commandsFirst) completeAndRun(earlier, previous)
+                assertTrue(service.usageWrites.isEmpty())
+                completeAndRun(search, overriddenCatalog())
+                if (!commandsFirst) completeAndRun(earlier, previous)
+
+                assertEquals(listOf(mine.toCatalogItem().command), commands)
+                assertEquals(listOf(listOf(mine.id)), service.usageWrites)
+                assertEquals(1, service.commandReads)
+                assertEquals(1, service.catalogReads)
+                assertEquals(0, service.recentReads)
+            }
+        }
+    }
 }
 
 internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
+    @Test
+    fun aNewerSearchCanRetireQueuedSendsWithoutAnotherLookup() {
+        for (denied in listOf(true, false)) {
+            workflowTest {
+                val earlier = CompletableDeferred<List<ComposerWorkflow>>()
+                service.commandRead = { earlier.await() }
+                model.repository.refresh()
+                runCurrent()
+                val search = service.holdCatalog()
+                openSearch()
+                repeat(2) { model.repository.recordUse(setOf(service.summary.name)) }
+                runCurrent()
+                completeAndRun(earlier, listOf(catalogList.single().command))
+                if (denied) failAndRun(search, httpError(403))
+                else completeAndRun(search, emptyList())
+
+                assertTrue(service.usageWrites.isEmpty())
+                assertEquals(1, service.commandReads)
+                assertEquals(1, service.catalogReads)
+                assertEquals(0, service.recentReads)
+            }
+        }
+    }
+
     @Test
     fun anUnrelatedDetailDoesNotDropAnAcceptedCommandWaitingForItsId() {
         for (fromCatalog in listOf(true, false)) {
