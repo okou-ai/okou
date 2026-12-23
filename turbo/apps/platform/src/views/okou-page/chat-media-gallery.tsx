@@ -399,6 +399,8 @@ function GallerySlides({
           media.kind === "image" &&
           position === previous &&
           outgoing === media.url;
+        // Reveal the incoming slide before its first transform frame. Delaying
+        // visibility even one frame leaves a gap on non-adjacent jumps.
         return (
           <div
             key={media.url}
@@ -416,8 +418,11 @@ function GallerySlides({
             className={cn(
               "absolute inset-0",
               !active && !neighbour && "invisible",
+              !drag && "motion-safe:duration-250 motion-safe:ease-out",
               !drag &&
-                "motion-safe:transition-[transform,visibility] motion-safe:duration-250 motion-safe:ease-out",
+                (active
+                  ? "motion-safe:transition-transform"
+                  : "motion-safe:transition-[transform,visibility]"),
             )}
             style={{
               transform: `translate3d(calc(${direction * 100}% + ${drag}px),0,0)`,
