@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.204.0](https://github.com/okou-ai/okou/compare/android-v0.203.1...android-v0.204.0) (2026-12-23)
+
+
+### Features
+
+* **android:** add the shared design system components ([#58809](https://github.com/okou-ai/okou/issues/58809)) ([02617de](https://github.com/okou-ai/okou/commit/02617deaeb9c239c529e0c85e77960160b077394))
+* **android:** manage workflow sharing, deletion and supporting files ([#58853](https://github.com/okou-ai/okou/issues/58853)) ([7f02b16](https://github.com/okou-ai/okou/commit/7f02b16578b72e98b9126255ff28408e9aac7469))
+* **chat:** show inline images and videos in responsive galleries ([#58781](https://github.com/okou-ai/okou/issues/58781)) ([4eaa644](https://github.com/okou-ai/okou/commit/4eaa6445e343b636a4ead5a5991ceccdb2a2bcb5))
+
+
+### Bug Fixes
+
+* **android:** refresh organization details and visible credits on realtime updates ([#58905](https://github.com/okou-ai/okou/issues/58905)) ([c7b1305](https://github.com/okou-ai/okou/commit/c7b130543d7ddf675e530ccb90d89e0a522a695b))
+* **android:** refresh workflows and chat automations on realtime changes ([#58872](https://github.com/okou-ai/okou/issues/58872)) ([96270d0](https://github.com/okou-ai/okou/commit/96270d059dd59898fb3b23603d14a56e1a72930a))
+
+
+### CI
+
+* **android:** publish to google play internal testing with release please ([#58968](https://github.com/okou-ai/okou/issues/58968)) ([5985703](https://github.com/okou-ai/okou/commit/598570321a35ca00ced40483a1edf37030097b3f))
+
+
+### Refactoring
+
+* **android:** decouple the composer from chat list state and callbacks ([#58956](https://github.com/okou-ai/okou/issues/58956)) ([251063c](https://github.com/okou-ai/okou/commit/251063ca62c7ba05665bec3c1bd0089d829f82cc))
+
 ## [0.203.1](https://github.com/okou-ai/okou/compare/android-v0.203.0...android-v0.203.1) (2026-12-23)
 
 

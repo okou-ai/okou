@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.129.0](https://github.com/okou-ai/okou/compare/ios-v0.128.1...ios-v0.129.0) (2026-12-23)
+
+
+### Features
+
+* **chat:** show inline images and videos in responsive galleries ([#58781](https://github.com/okou-ai/okou/issues/58781)) ([4eaa644](https://github.com/okou-ai/okou/commit/4eaa6445e343b636a4ead5a5991ceccdb2a2bcb5))
+* **ios:** match web composer mentions for projects, artifacts and paths ([#58867](https://github.com/okou-ai/okou/issues/58867)) ([0987d88](https://github.com/okou-ai/okou/commit/0987d88bbf80c63fb9494ddfc953366ea1c30171))
+
+
+### CI
+
+* **ios:** build release archives only for queued ios releases ([#58987](https://github.com/okou-ai/okou/issues/58987)) ([0eea867](https://github.com/okou-ai/okou/commit/0eea867b09fd15e5830bd594e6335f47863d07a6))
+
 ## [0.128.1](https://github.com/okou-ai/okou/compare/ios-v0.128.0...ios-v0.128.1) (2026-12-23)
 
 

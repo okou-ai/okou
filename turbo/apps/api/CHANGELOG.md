@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.111.0](https://github.com/okou-ai/okou/compare/api-v3.110.1...api-v3.111.0) (2026-12-23)
+
+
+### Features
+
+* **website:** list the new website templates first ([#58977](https://github.com/okou-ai/okou/issues/58977)) ([24b508f](https://github.com/okou-ai/okou/commit/24b508f1a90cbb3f0fd8388201c58edc246f3847))
+
+
+### Refactoring
+
+* **api:** run API tasks synchronously and remove Cloudflare Workflows ([#58909](https://github.com/okou-ai/okou/issues/58909)) ([68b73b8](https://github.com/okou-ai/okou/commit/68b73b86360c241f8b7615b62281c05ac72630de))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.104.0
+    * @okouai/core bumped to 8.1028.0
+    * @okouai/db bumped to 3.52.8
+    * @okouai/pi-agent-runtime bumped to 1.59.43
+
 ## [3.110.1](https://github.com/okou-ai/okou/compare/api-v3.110.0...api-v3.110.1) (2026-12-23)
 
 
