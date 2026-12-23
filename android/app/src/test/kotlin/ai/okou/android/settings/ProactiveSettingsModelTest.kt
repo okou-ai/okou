@@ -46,10 +46,8 @@ private suspend fun withGate(
 ) {
     val gate = BlockingGate(startedCount)
     attach(gate)
-    try {
+    releaseLatches(gate.release) {
         block(gate)
-    } finally {
-        gate.release.countDown()
     }
 }
 

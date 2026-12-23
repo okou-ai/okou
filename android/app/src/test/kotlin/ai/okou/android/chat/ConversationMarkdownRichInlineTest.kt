@@ -9,38 +9,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationMarkdownRichInlineTest {
+    private fun assertCopy(expected: String, source: String, format: MarkdownTimeFormat? = null) =
+        assertEquals(
+            source,
+            expected,
+            conversationMarkdownForCopy(source, "Image", timeFormat = format),
+        )
+
     @Test
     fun copyUsesLineBreaksInProseAndSpacesInTableCells() {
         val source =
             "First<br>second<br/>third<BR />fourth.\n\n" +
                 "| Name |\n| --- |\n| Top<br>Bottom |\n\n" +
                 "Code: `<br>`\n\n```html\n<br>\n```"
-        assertEquals(
+        assertCopy(
             "First\nsecond\nthird\nfourth.\n\nName\nTop Bottom\n\nCode: <br>\n\n<br>",
-            conversationMarkdownForCopy(source, "Image"),
+            source,
         )
-        assertEquals("\n", conversationMarkdownForCopy("<br />", "Image"))
-        assertEquals("Trailing\n", conversationMarkdownForCopy("Trailing<br>", "Image"))
-        assertEquals(
-            "One\ntwo\nthree",
-            conversationMarkdownForCopy("One<br>\ntwo\n<br/>\nthree", "Image"),
-        )
+        assertCopy("\n", "<br />")
+        assertCopy("Trailing\n", "Trailing<br>")
+        assertCopy("One\ntwo\nthree", "One<br>\ntwo\n<br/>\nthree")
     }
 
     @Test
     fun leadingBreaksKeepFollowingMarkdownInCopyAndFind() {
         for (padding in listOf("", " ", "  ", "\t", " \t")) {
             val source = "<br>${padding}\n<BR />\r\nHello **world**"
-            assertEquals("\n\nHello world", conversationMarkdownForCopy(source, "Image"))
+            assertCopy("\n\nHello world", source)
             assertEquals(
                 "\n\nHello world",
                 conversationMarkdownFindPassages(source, false, emptyMap()).single().text,
             )
         }
-        assertEquals(
-            "\n\nHello world",
-            conversationMarkdownForCopy("<br>\\\nHello **world**", "Image"),
-        )
+        assertCopy("\n\nHello world", "<br>\\\nHello **world**")
         for ((markdown, expected) in
             listOf(
                 "# Heading\n<br>\nHello **world**" to "\nHello world",
@@ -79,10 +80,7 @@ class ConversationMarkdownRichInlineTest {
         val german = MarkdownTimeFormat(Locale.GERMANY, "Europe/Berlin", "EEEE dd.MM.yyyy HH:mm")
         val american = MarkdownTimeFormat(Locale.US, "America/Los_Angeles", "MMM d, yyyy h:mm a")
 
-        assertEquals(
-            "At Montag 02.02.2026 06:00.",
-            conversationMarkdownForCopy(source, "Image", timeFormat = german),
-        )
+        assertCopy("At Montag 02.02.2026 06:00.", source, german)
         assertEquals(
             "At Feb 1, 2026 9:00 PM.",
             conversationMarkdownFindPassages(source, false, emptyMap(), timeFormat = american)
@@ -102,10 +100,7 @@ class ConversationMarkdownRichInlineTest {
                 "2026-02-02T00:01:02-23:59" to "2026-02-03T00:00:02.000",
             )) {
             val source = """At <time datetime="$value">scheduled</time>."""
-            assertEquals(
-                "At $expected.",
-                conversationMarkdownForCopy(source, "Image", timeFormat = format),
-            )
+            assertCopy("At $expected.", source, format)
         }
     }
 
@@ -126,20 +121,10 @@ class ConversationMarkdownRichInlineTest {
                 """ datetime="2026-02-02T12:15:60Z"""",
                 """ title=' datetime="2026-02-02T12:15:00Z"'""",
             )) {
-            assertEquals(
-                "At fallback.",
-                conversationMarkdownForCopy(
-                    "At <time$attributes>**fallback**</time>.",
-                    "Image",
-                    timeFormat = format,
-                ),
-            )
+            assertCopy("At fallback.", "At <time$attributes>**fallback**</time>.", format)
         }
         val tag = """<time datetime="2026-02-02T12:15:00Z">fallback</time>"""
-        assertEquals(
-            "$tag and $tag",
-            conversationMarkdownForCopy("`$tag` and \\$tag", "Image", timeFormat = format),
-        )
+        assertCopy("$tag and $tag", "`$tag` and \\$tag", format)
     }
 
     @Test
@@ -147,10 +132,7 @@ class ConversationMarkdownRichInlineTest {
         val literal =
             "<b><i>crossed</b></i> <del>unclosed <b id=x>attributed</b> " +
                 "<script>x</script> <OrganizationSwitcher> <a href=\"javascript:x\">link</a>"
-        assertEquals(
-            "Nested x. $literal",
-            conversationMarkdownForCopy("Nested <STRONG><em>x</em></STRONG>. $literal", "Image"),
-        )
+        assertCopy("Nested x. $literal", "Nested <STRONG><em>x</em></STRONG>. $literal")
     }
 
     @Test
@@ -178,7 +160,7 @@ class ConversationMarkdownRichInlineTest {
         assertTrue(isExactHexRgbColor("#aBcDeF"))
         val source = "$prose `#f0f0f0`"
         val expected = "$prose #f0f0f0"
-        assertEquals(expected, conversationMarkdownForCopy(source, "Image"))
+        assertCopy(expected, source)
         assertEquals(
             expected,
             conversationMarkdownFindPassages(source, false, emptyMap()).single().text,
@@ -220,9 +202,9 @@ class ConversationMarkdownRichInlineTest {
             nodes.map { it.raw },
         )
         assertEquals(nodes.map { "https://${it.raw}" }, nodes.map { it.destination })
-        assertEquals(
+        assertCopy(
             "Site WWW.example.org/release; www.under_score.example.org, www.foo, and www.foo.",
-            conversationMarkdownForCopy(source, "Image"),
+            source,
         )
     }
 

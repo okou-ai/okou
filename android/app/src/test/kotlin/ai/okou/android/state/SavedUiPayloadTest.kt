@@ -1,5 +1,6 @@
 package ai.okou.android.state
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
 import ai.okou.android.artifacts.ArtifactFilter
@@ -21,7 +22,6 @@ import ai.okou.android.chat.ProjectCreationEditor
 import ai.okou.android.chat.ProjectNameLimit
 import ai.okou.android.chat.SearchMessageAnchor
 import android.os.Parcel
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
@@ -47,8 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
@@ -61,16 +59,11 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
-class SavedUiPayloadTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class SavedUiPayloadTest : ActivityComposeFixture() {
 
     private inner class ParcelHarness<T : Any>(
         private val restoration: StateRestorationTester,
@@ -566,7 +559,7 @@ class SavedUiPayloadTest {
     }
 
     @Test
-    fun fullConversationAndWorkflowReturnHistoriesFitTheActivityBudget() {
+    fun fullConversationAndWorkflowReturnHistoriesFitTheActivityBudget() =
         withParcel(
             { rememberConversationLinkReturns() to rememberWorkflowChatReturns() },
             throughParcel = false,
@@ -600,10 +593,9 @@ class SavedUiPayloadTest {
                 verifySavedState(compose.activity)
             }
         }
-    }
 
     @Test
-    fun licenseSearchInputRoundTripsWithinLimitAndDropsOversizedQuery() {
+    fun licenseSearchInputRoundTripsWithinLimitAndDropsOversizedQuery() =
         withParcel({ rememberLicenseSearchInput() }) {
             mutate { search ->
                 search.state.edit {
@@ -622,7 +614,6 @@ class SavedUiPayloadTest {
                 assertEquals("", s.committedText)
             }
         }
-    }
 
     @Test
     fun composerDestinationPanelRoundTripsThroughParcelAndDropsOversizedInput() {
@@ -680,7 +671,7 @@ class SavedUiPayloadTest {
     }
 
     @Test
-    fun workflowDraftDetourRestoresPromotesAndDropsInMemoryOnlyLinks() {
+    fun workflowDraftDetourRestoresPromotesAndDropsInMemoryOnlyLinks() =
         withParcel({ rememberHubArtifactNavigation { null } }, throughParcel = false) {
             mutate { navigation ->
                 val original = navigation.active
@@ -715,10 +706,9 @@ class SavedUiPayloadTest {
                 assertNull(navigation.active.page.selectedId)
             }
         }
-    }
 
     @Test
-    fun retainsPreviewTracksActiveAndSuspendedDetourVisits() {
+    fun retainsPreviewTracksActiveAndSuspendedDetourVisits() =
         withParcel({ rememberHubArtifactNavigation { null } }, throughParcel = false) {
             mutate { navigation ->
                 val original = navigation.active
@@ -739,7 +729,6 @@ class SavedUiPayloadTest {
                 assertFalse(navigation.retainsPreview(workflowVisit, "detour-art", null))
             }
         }
-    }
 
     @Test
     fun hubPreviewStateDefersEvictionWhileMountedAndEvictsOnUnretainedDetach() {
@@ -756,14 +745,14 @@ class SavedUiPayloadTest {
                 }
             }
         }
-        compose.onNodeWithText("Preview 0").performClick()
-        compose.onNodeWithText("Preview 1").assertIsDisplayed()
+        text("Preview 0").performClick()
+        text("Preview 1").assertIsDisplayed()
 
         // Removing state while mounted must not orphan the live provider if the visit stays open.
         compose.runOnIdle { navigation.active.previews.removeState("art-1") }
         compose.runOnIdle { mounted = false }
         compose.runOnIdle { mounted = true }
-        compose.onNodeWithText("Preview 1").assertIsDisplayed()
+        text("Preview 1").assertIsDisplayed()
 
         // Detaching once unretained evicts saved state for future visits.
         compose.runOnIdle {
@@ -774,7 +763,7 @@ class SavedUiPayloadTest {
             retained = true
             mounted = true
         }
-        compose.onNodeWithText("Preview 0").assertIsDisplayed()
+        text("Preview 0").assertIsDisplayed()
     }
 
     @Test
@@ -830,7 +819,7 @@ class SavedUiPayloadTest {
                 }
             }
         }
-        compose.onNodeWithText("Save oversized keys").performClick()
+        text("Save oversized keys").performClick()
         compose.runOnIdle { verifySavedState(compose.activity) }
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
@@ -846,7 +835,7 @@ class SavedUiPayloadTest {
     }
 
     @Test
-    fun handOffComposerTracksTargetThreadInRecentPagesForEviction() {
+    fun handOffComposerTracksTargetThreadInRecentPagesForEviction() =
         withParcel({ rememberConversationUiState() }, throughParcel = false) {
             mutate { uiState ->
                 uiState.handOffComposer(source = "new:", threadId = "thread-0")
@@ -861,10 +850,9 @@ class SavedUiPayloadTest {
                 assertEquals("composer:new:", uiState.composerKey("new:"))
             }
         }
-    }
 
     @Test
-    fun localFileSaveTargetRoundTripsBoundedKeyAndDropsOversizedKeyOnSave() {
+    fun localFileSaveTargetRoundTripsBoundedKeyAndDropsOversizedKeyOnSave() =
         withParcel({ rememberLocalFileSaveTarget() }) {
             mutate { target ->
                 target.value = "0:docs/report.pdf"
@@ -877,7 +865,6 @@ class SavedUiPayloadTest {
             }
             restore { assertNull(it.value) }
         }
-    }
 
     @Composable
     private fun ThroughParcel(transform: (Any?) -> Any?, content: @Composable () -> Unit) {

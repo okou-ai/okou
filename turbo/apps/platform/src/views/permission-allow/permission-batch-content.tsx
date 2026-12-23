@@ -44,6 +44,7 @@ function useBatchResources(signals: PermissionBatchSignals) {
   const expiresIn = useGet(signals.expiresIn$);
   const setExpiresIn = useSet(signals.setExpiresIn$);
   const dismiss = useSet(signals.dismiss$);
+  const onDialogOpenChange = useSet(signals.onDialogOpenChange$);
   const [confirmState, confirm] = useLoadableSet(signals.confirm$);
   const descriptor = signals.descriptor;
   const busy = confirmState.state === "loading";
@@ -76,6 +77,7 @@ function useBatchResources(signals: PermissionBatchSignals) {
     dismiss,
     saveFailed: !receipt && confirmState.state === "hasError",
     confirm,
+    onDialogOpenChange,
     descriptor,
     busy,
   };
@@ -420,9 +422,8 @@ function BatchFeedback({ batch }: BatchViewProps) {
 
 function BatchActions({
   batch,
-  standalone,
-  onAllowed,
-}: BatchViewProps & { standalone: boolean; onAllowed?: () => void }) {
+  closeDialog,
+}: BatchViewProps & { closeDialog?: () => void }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const {
@@ -435,11 +436,6 @@ function BatchActions({
     descriptor,
     dismiss,
   } = batch;
-  async function allow() {
-    if (await confirm(batch.metadata, pageSignal)) {
-      onAllowed?.();
-    }
-  }
   return (
     <>
       {!allowed && !batch.receipt && (
@@ -449,7 +445,10 @@ function BatchActions({
             busy || batch.refreshing || loadFailed || !complete || saveFailed
           }
           onClick={() => {
-            detach(allow(), Reason.DomCallback);
+            detach(
+              confirm(batch.metadata, closeDialog, pageSignal),
+              Reason.DomCallback,
+            );
           }}
           className="h-9 w-full rounded-[10px]"
         >
@@ -465,7 +464,7 @@ function BatchActions({
               )}
         </Button>
       )}
-      {standalone && !allowed && (
+      {!closeDialog && !allowed && (
         <Button
           type="button"
           variant="ghost"
@@ -668,7 +667,7 @@ function BatchDialog({ batch, href }: BatchViewProps & { href: string }) {
   const { t } = useTranslation();
   const actionsRef = useDialogActionsRef();
   return (
-    <Dialog actionsRef={actionsRef}>
+    <Dialog actionsRef={actionsRef} onOpenChange={batch.onDialogOpenChange}>
       <BatchCardSummary batch={batch} />
       <PermissionReviewDialogContent
         title={t(($) => {
@@ -680,8 +679,7 @@ function BatchDialog({ batch, href }: BatchViewProps & { href: string }) {
         <BatchFeedback batch={batch} />
         <BatchActions
           batch={batch}
-          standalone={false}
-          onAllowed={() => {
+          closeDialog={() => {
             actionsRef.current?.close();
           }}
         />
@@ -725,7 +723,7 @@ export function PermissionBatchContent({
       <BatchHeader batch={batch} standalone />
       <BatchPermissionDetails batch={batch} />
       <BatchFeedback batch={batch} />
-      <BatchActions batch={batch} standalone />
+      <BatchActions batch={batch} />
     </div>
   );
 }

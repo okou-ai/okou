@@ -62,14 +62,12 @@ class OkouApplicationTest {
     }
 
     @Test
-    fun fileProvidersIsolateCacheDirectoriesAcrossTestsFirst() {
+    fun fileProvidersIsolateCacheDirectoriesAcrossTestsFirst() =
         verifyManifestFileProviders("first")
-    }
 
     @Test
-    fun fileProvidersIsolateCacheDirectoriesAcrossTestsSecond() {
+    fun fileProvidersIsolateCacheDirectoriesAcrossTestsSecond() =
         verifyManifestFileProviders("second")
-    }
 
     @Test
     fun deleteZipExtractDirsRemovesDirectoriesOnApplicationScope() = runTest {

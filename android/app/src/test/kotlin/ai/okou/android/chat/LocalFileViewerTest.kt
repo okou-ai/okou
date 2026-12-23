@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.FakeMediaPlayer
 import ai.okou.android.FakeMediaPlayerRegistry
@@ -25,18 +25,11 @@ import ai.okou.android.assertMissing
 import ai.okou.android.clipboardManager
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.own
 import ai.okou.android.releaseLatches
 import ai.okou.android.runWithCleanups
-import ai.okou.android.tag
 import ai.okou.android.testPngBytes
-import ai.okou.android.text
-import ai.okou.android.waitDesc
-import ai.okou.android.waitExists
-import ai.okou.android.waitIdle
-import ai.okou.android.waitTag
 import ai.okou.android.web.AuthenticatedWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.app.Activity
@@ -44,7 +37,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
-import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -61,7 +53,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollToNode
@@ -81,11 +72,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -200,16 +187,8 @@ internal fun DraftAttachmentPreviewHost(
 }
 
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    application = TestOkouApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
-)
-internal class LocalFileViewerTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
+@Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+internal class LocalFileViewerTest : ActivityFileFixture() {
     @Test
     fun stagedDraftVideoOpensFullScreenPlayerAndReleasesPlayerWhenRemoved() =
         withFakeMediaPlayers { players ->
@@ -1105,8 +1084,7 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
     }
 
     private fun performCustomAction(matcher: SemanticsMatcher, label: String) {
-        val actions =
-            compose.onNode(matcher).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        val actions = node(matcher).fetchSemanticsNode().config[SemanticsActions.CustomActions]
         compose.runOnIdle { assertTrue(actions.single { it.label == label }.action()) }
     }
 

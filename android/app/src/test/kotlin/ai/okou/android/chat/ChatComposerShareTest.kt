@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.CreateThreadRequest
@@ -30,14 +29,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(qualifiers = "en-rUS")
 internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     @Test
     fun emptyDraftPopulatesSharedTextAndResetsStaleDestination() = check { service, _, model ->

@@ -5,9 +5,11 @@ import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.OkouJson
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.remotedevices.NodeHostRealtimeToken
 import ai.okou.android.api.generated.remotedevices.NodeHostV3Access
 import ai.okou.android.api.generated.remotedevices.NodeHostV3AccessMembersItem
+import ai.okou.android.api.httpError
 import ai.okou.android.api.scopeHash
 import java.io.File
 import java.io.IOException
@@ -274,13 +276,31 @@ class AndroidNodeHostControllerTest {
         return Triple(controller, api, engine)
     }
 
+    private fun assertStatus(
+        controller: AndroidNodeHostController,
+        expected: AndroidNodeHostStatus,
+    ) = assertEquals(expected, controller.state.value.status)
+
+    private fun TestScope.awaitStatus(
+        controller: AndroidNodeHostController,
+        expected: AndroidNodeHostStatus,
+    ) {
+        advanceUntilIdle()
+        assertStatus(controller, expected)
+    }
+
+    private suspend fun TestScope.startAndDrain(controller: AndroidNodeHostController) {
+        controller.start()
+        advanceUntilIdle()
+    }
+
     @Test
     fun staysCompletelyIdleWithoutTouchingDiskEngineOrNetworkUntilStarted() = runTest {
         val dir = File(tempDir.root, "lazy-store")
         val (controller, api, engine) = newController(dir = dir)
         advanceUntilIdle()
 
-        assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+        assertStatus(controller, AndroidNodeHostStatus.Idle)
         assertNull(controller.state.value.hostId)
         assertFalse(dir.exists())
         assertTrue(api.registerCalls.isEmpty())
@@ -294,8 +314,7 @@ class AndroidNodeHostControllerTest {
 
         // Pausing while idle must stay Idle instead of fabricating Paused(hostId = null).
         controller.pause()
-        advanceUntilIdle()
-        assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+        awaitStatus(controller, AndroidNodeHostStatus.Idle)
         assertNull(controller.state.value.hostId)
         assertFalse(dir.exists())
         controller.close()
@@ -310,7 +329,7 @@ class AndroidNodeHostControllerTest {
         controller.start(relayOnly = true)
         advanceUntilIdle()
 
-        assertEquals(AndroidNodeHostStatus.Connecting, controller.state.value.status)
+        assertStatus(controller, AndroidNodeHostStatus.Connecting)
         assertEquals("host-1", controller.state.value.hostId)
         assertEquals(1, engine.startedParams.size)
         assertTrue(engine.startedParams.single().relayOnly)
@@ -324,7 +343,7 @@ class AndroidNodeHostControllerTest {
         engine.sendEvent(EmbeddedHostEvent.TicketKeys(replyId = 103L))
         advanceUntilIdle()
 
-        assertEquals(AndroidNodeHostStatus.Online, controller.state.value.status)
+        assertStatus(controller, AndroidNodeHostStatus.Online)
         assertEquals(2, controller.state.value.activeSessions)
         assertEquals(3, engine.replies.size)
         assertEquals(101L, engine.replies[0].second)
@@ -335,12 +354,10 @@ class AndroidNodeHostControllerTest {
         assertTrue(engine.replies[2].third!!.contains("\"kid\":\"k1\""))
 
         engine.sendEvent(EmbeddedHostEvent.Offline)
-        advanceUntilIdle()
-        assertEquals(AndroidNodeHostStatus.Offline, controller.state.value.status)
+        awaitStatus(controller, AndroidNodeHostStatus.Offline)
 
         controller.pause()
-        advanceUntilIdle()
-        assertEquals(AndroidNodeHostStatus.Paused, controller.state.value.status)
+        awaitStatus(controller, AndroidNodeHostStatus.Paused)
         assertEquals("host-1", controller.state.value.hostId)
         assertEquals(0, controller.state.value.activeSessions)
         assertEquals(1, engine.networkWatchersClosed.get())
@@ -348,21 +365,18 @@ class AndroidNodeHostControllerTest {
 
         // Backgrounding while already paused must preserve Paused.
         controller.onAppBackgrounded()
-        advanceUntilIdle()
-        assertEquals(AndroidNodeHostStatus.Paused, controller.state.value.status)
+        awaitStatus(controller, AndroidNodeHostStatus.Paused)
 
         // Restarting after pause reuses the same persisted installationId.
         val firstInstallId = api.registerCalls.single()
-        controller.start()
-        advanceUntilIdle()
+        startAndDrain(controller)
         assertEquals(2, api.registerCalls.size)
         assertEquals(firstInstallId, api.registerCalls[1])
 
         // Network failure during unregister must not prevent local stop.
         api.unregisterHandler = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
         controller.stop()
-        advanceUntilIdle()
-        assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+        awaitStatus(controller, AndroidNodeHostStatus.Idle)
         assertEquals(2, engine.closedHandles.size)
         controller.close()
     }
@@ -374,9 +388,8 @@ class AndroidNodeHostControllerTest {
         api.registerHandler = { _, _ -> withContext(NonCancellable) { registerGate.await() } }
         val (controller, _, engine) = newController(api = api)
 
-        controller.start()
-        advanceUntilIdle()
-        assertEquals(AndroidNodeHostStatus.Starting, controller.state.value.status)
+        startAndDrain(controller)
+        assertStatus(controller, AndroidNodeHostStatus.Starting)
 
         // Stop while register is completing in flight.
         val stopJob = launch { controller.stop() }
@@ -398,7 +411,7 @@ class AndroidNodeHostControllerTest {
 
         assertTrue(engine.startedParams.isEmpty())
         assertEquals(listOf("late-host" to 9L), api.unregisterCalls)
-        assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+        assertStatus(controller, AndroidNodeHostStatus.Idle)
 
         // Also verify a late realtimeToken response from a retired session never calls reply().
         val tokenGate = CompletableDeferred<ByteArray>()
@@ -412,8 +425,7 @@ class AndroidNodeHostControllerTest {
             )
         }
         api.realtimeTokenHandler = { _, _ -> withContext(NonCancellable) { tokenGate.await() } }
-        controller.start()
-        advanceUntilIdle()
+        startAndDrain(controller)
         engine.sendEvent(EmbeddedHostEvent.RealtimeToken(replyId = 55L))
         advanceUntilIdle()
 
@@ -424,7 +436,7 @@ class AndroidNodeHostControllerTest {
         stopSecond.join()
 
         assertTrue(engine.replies.isEmpty())
-        assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+        assertStatus(controller, AndroidNodeHostStatus.Idle)
         controller.close()
     }
 
@@ -434,12 +446,11 @@ class AndroidNodeHostControllerTest {
         run {
             val api = FakeHostApi()
             api.registerHandler = { _, _ ->
-                throw ApiFailure.Http(403, "COMPUTER_LIMIT_REACHED", "Limit reached", null)
+                throw httpError(403, "COMPUTER_LIMIT_REACHED", message = "Limit reached")
             }
             val (controller, _, engine) = newController(api = api)
-            controller.start()
-            advanceUntilIdle()
-            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            startAndDrain(controller)
+            assertStatus(controller, AndroidNodeHostStatus.Error)
             assertEquals(AndroidNodeHostError.QuotaReached, controller.state.value.error)
             assertEquals(1, engine.closedHandles.size)
             controller.close()
@@ -452,9 +463,8 @@ class AndroidNodeHostControllerTest {
                 throw ApiFailure.UpdateRequired(RequiredUpdate("0.200.0"))
             }
             val (controller, _, _) = newController(api = api)
-            controller.start()
-            advanceUntilIdle()
-            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            startAndDrain(controller)
+            assertStatus(controller, AndroidNodeHostStatus.Error)
             assertEquals(
                 AndroidNodeHostError.UpgradeRequired("0.200.0"),
                 controller.state.value.error,
@@ -469,17 +479,15 @@ class AndroidNodeHostControllerTest {
             var failRealtime = true
             api.realtimeTokenHandler = { _, _ ->
                 if (failRealtime) {
-                    throw ApiFailure.Http(401, null, "expired", null)
+                    throw httpError(401, message = "expired")
                 }
                 """{"keyName":"k","timestamp":1700000000000,"capability":"{}","nonce":"n","mac":"m"}"""
                     .encodeToByteArray()
             }
             val (controller, _, engine) = newController(api = api)
-            controller.start()
-            advanceUntilIdle()
+            startAndDrain(controller)
             engine.sendEvent(EmbeddedHostEvent.RealtimeToken(replyId = 77L))
-            advanceUntilIdle()
-            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            awaitStatus(controller, AndroidNodeHostStatus.Error)
             assertEquals(AndroidNodeHostError.Authentication, controller.state.value.error)
             assertEquals(1, engine.closedHandles.size)
             assertEquals(null, engine.replies.single().third)
@@ -487,15 +495,13 @@ class AndroidNodeHostControllerTest {
             // Backgrounding or pausing while already in Error must not wipe the error state.
             controller.onAppBackgrounded()
             controller.pause()
-            advanceUntilIdle()
-            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            awaitStatus(controller, AndroidNodeHostStatus.Error)
             assertEquals(AndroidNodeHostError.Authentication, controller.state.value.error)
 
             // Immediate retry after terminal failure starts a fresh host cleanly.
             failRealtime = false
-            controller.start()
-            advanceUntilIdle()
-            assertEquals(AndroidNodeHostStatus.Connecting, controller.state.value.status)
+            startAndDrain(controller)
+            assertStatus(controller, AndroidNodeHostStatus.Connecting)
             assertEquals(2, engine.startedParams.size)
             controller.close()
         }
@@ -504,14 +510,12 @@ class AndroidNodeHostControllerTest {
         run {
             val api = FakeHostApi()
             api.v3AccessHandler = { _, _ ->
-                throw ApiFailure.Http(409, "HOST_CONNECTION_INVALID", "Superseded", null)
+                throw httpError(409, "HOST_CONNECTION_INVALID", message = "Superseded")
             }
             val (controller, _, engine) = newController(api = api)
-            controller.start()
-            advanceUntilIdle()
+            startAndDrain(controller)
             engine.sendEvent(EmbeddedHostEvent.Access(replyId = 88L))
-            advanceUntilIdle()
-            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            awaitStatus(controller, AndroidNodeHostStatus.Error)
             assertEquals(AndroidNodeHostError.ConnectionInvalid, controller.state.value.error)
             assertEquals(1, engine.closedHandles.size)
             assertEquals(null, engine.replies.single().third)
@@ -524,9 +528,8 @@ class AndroidNodeHostControllerTest {
             val engine = FakeHostEngine()
             engine.watchNetworkChangesError = SecurityException("no network callback")
             val (controller, _, _) = newController(api = api, engine = engine)
-            controller.start()
-            advanceUntilIdle()
-            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            startAndDrain(controller)
+            assertStatus(controller, AndroidNodeHostStatus.Error)
             assertEquals(AndroidNodeHostError.Network, controller.state.value.error)
             assertEquals(1, engine.closedHandles.size)
             assertEquals(listOf("host-1" to 1L), api.unregisterCalls)
@@ -545,11 +548,9 @@ class AndroidNodeHostControllerTest {
                 listOf(AndroidHostTicketKey(kid = "k1", publicKey = "A".repeat(43)))
             }
             val (controller, _, engine) = newController(api = api)
-            controller.start()
-            advanceUntilIdle()
+            startAndDrain(controller)
             engine.sendEvent(EmbeddedHostEvent.TicketKeys(replyId = 99L))
-            advanceUntilIdle()
-            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            awaitStatus(controller, AndroidNodeHostStatus.Error)
             assertEquals(
                 AndroidNodeHostError.UpgradeRequired("0.201.0"),
                 controller.state.value.error,
@@ -566,8 +567,8 @@ class AndroidNodeHostControllerTest {
         // before reply(..., null) wakes Rust and closes the presence stream.
         val cases =
             listOf(
-                ApiFailure.Http(401, null, "expired", null) to AndroidNodeHostError.Authentication,
-                ApiFailure.Http(409, "HOST_CONNECTION_INVALID", "superseded", null) to
+                httpError(401, message = "expired") to AndroidNodeHostError.Authentication,
+                httpError(409, "HOST_CONNECTION_INVALID", message = "superseded") to
                     AndroidNodeHostError.ConnectionInvalid,
                 ApiFailure.UpdateRequired(RequiredUpdate("0.202.0")) to
                     AndroidNodeHostError.UpgradeRequired("0.202.0"),
@@ -582,12 +583,11 @@ class AndroidNodeHostControllerTest {
                     engine = engine,
                     dispatcher = UnconfinedTestDispatcher(testScheduler),
                 )
-            controller.start()
-            advanceUntilIdle()
+            startAndDrain(controller)
             engine.sendEvent(EmbeddedHostEvent.RealtimeToken(replyId = 301L))
             advanceUntilIdle()
 
-            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            assertStatus(controller, AndroidNodeHostStatus.Error)
             assertEquals(expectedError, controller.state.value.error)
             assertEquals(1, engine.closedHandles.size)
             assertEquals(null, engine.replies.single().third)
@@ -617,7 +617,7 @@ class AndroidNodeHostControllerTest {
             api.v3AccessHandler = { _, _ -> accessGate.await() }
             api.realtimeTokenHandler = { _, _ ->
                 holdNextDispatch = true
-                throw ApiFailure.Http(401, null, "expired", null)
+                throw httpError(401, message = "expired")
             }
             val engine =
                 FakeHostEngine().apply {
@@ -626,9 +626,8 @@ class AndroidNodeHostControllerTest {
                 }
             val (controller, _, _) =
                 newController(api = api, engine = engine, dispatcher = latchingDispatcher)
-            controller.start()
-            advanceUntilIdle()
-            assertEquals(AndroidNodeHostStatus.Connecting, controller.state.value.status)
+            startAndDrain(controller)
+            assertStatus(controller, AndroidNodeHostStatus.Connecting)
 
             // Start an in-flight v3Access callback before realtimeToken latches termination.
             engine.sendEvent(EmbeddedHostEvent.Access(replyId = 303L))
@@ -639,7 +638,7 @@ class AndroidNodeHostControllerTest {
             // terminateFromSession(Authentication) is still held while driveEventLoop has already
             // stopped on the latched terminatingGeneration without accepting Ready or Network.
             assertEquals(1, held.size)
-            assertEquals(AndroidNodeHostStatus.Connecting, controller.state.value.status)
+            assertStatus(controller, AndroidNodeHostStatus.Connecting)
             assertNull(controller.state.value.error)
 
             // A 200 v3Access response completing after terminatingGeneration is latched must fail
@@ -657,7 +656,7 @@ class AndroidNodeHostControllerTest {
             }
             advanceUntilIdle()
 
-            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            assertStatus(controller, AndroidNodeHostStatus.Error)
             assertEquals(AndroidNodeHostError.Authentication, controller.state.value.error)
             assertEquals(1, engine.closedHandles.size)
             assertEquals(
@@ -684,8 +683,7 @@ class AndroidNodeHostControllerTest {
                 }
             }
         val (controller, api, _) = newController(identityStore = store)
-        controller.start()
-        advanceUntilIdle()
+        startAndDrain(controller)
         assertEquals("host-1", controller.state.value.hostId)
 
         var unlinkJob: Job? = null
@@ -695,7 +693,7 @@ class AndroidNodeHostControllerTest {
 
         assertEquals(listOf("host-1"), api.deleteCalls)
         assertNull(backing.read())
-        assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+        assertStatus(controller, AndroidNodeHostStatus.Idle)
         assertNull(controller.state.value.hostId)
         controller.close()
     }
@@ -718,9 +716,8 @@ class AndroidNodeHostControllerTest {
                     }
                 }
             val (controller, api, engine) = newController(identityStore = failingStore)
-            controller.start()
-            advanceUntilIdle()
-            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            startAndDrain(controller)
+            assertStatus(controller, AndroidNodeHostStatus.Error)
             assertEquals(AndroidNodeHostError.Network, controller.state.value.error)
             assertEquals(listOf("host-1" to 1L), api.unregisterCalls)
             assertEquals(1, engine.closedHandles.size)
@@ -735,8 +732,7 @@ class AndroidNodeHostControllerTest {
             val (controller, _, engine) =
                 newController(api = api, dir = File(tempDir.root, "unlink-race-store"))
 
-            controller.start()
-            advanceUntilIdle()
+            startAndDrain(controller)
             val unlinkJob = launch { controller.unlink() }
             advanceUntilIdle()
             registerGate.complete(
@@ -754,7 +750,7 @@ class AndroidNodeHostControllerTest {
             assertTrue(engine.startedParams.isEmpty())
             assertEquals(listOf("fresh-host" to 5L), api.unregisterCalls)
             assertEquals(listOf("fresh-host"), api.deleteCalls)
-            assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+            assertStatus(controller, AndroidNodeHostStatus.Idle)
             assertNull(controller.state.value.hostId)
             controller.close()
         }
@@ -764,21 +760,19 @@ class AndroidNodeHostControllerTest {
     fun unlinkDeletesServerHostAndClearsPersistedInstallationId() = runTest {
         val dir = File(tempDir.root, "unlink-store")
         val (controller, api, engine) = newController(dir = dir)
-        controller.start()
-        advanceUntilIdle()
+        startAndDrain(controller)
         val firstInstallId = api.registerCalls.single()
 
         controller.unlink()
         advanceUntilIdle()
 
         assertEquals(listOf("host-1"), api.deleteCalls)
-        assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+        assertStatus(controller, AndroidNodeHostStatus.Idle)
         assertNull(controller.state.value.hostId)
         assertEquals(1, engine.closedHandles.size)
 
         // Starting again after unlink allocates a brand-new installationId.
-        controller.start()
-        advanceUntilIdle()
+        startAndDrain(controller)
         val secondInstallId = api.registerCalls[1]
         assertNotEquals(firstInstallId, secondInstallId)
         UUID.fromString(secondInstallId)
@@ -788,42 +782,21 @@ class AndroidNodeHostControllerTest {
     @Test
     fun workspacesIsolatePersistedIdentityAndColdReopenUnlinkDeletesPersistedHost() = runTest {
         val sharedDir = File(tempDir.root, "multi-workspace-store")
-        val apiA =
+        fun workspaceApi(host: String, suffix: String) =
             FakeHostApi().apply {
                 registerHandler = { _, _ ->
                     AndroidHostRegistered(
-                        hostId = "host-ws-a",
+                        hostId = host,
                         connectionGeneration = 1L,
-                        v3Channel = "ch-a",
+                        v3Channel = "ch-$suffix",
                         relayUrls = listOf("https://relay.example"),
-                        relayToken = "okr1.a",
+                        relayToken = "okr1.$suffix",
                     )
                 }
             }
-        val apiB =
-            FakeHostApi().apply {
-                registerHandler = { _, _ ->
-                    AndroidHostRegistered(
-                        hostId = "host-ws-b",
-                        connectionGeneration = 1L,
-                        v3Channel = "ch-b",
-                        relayUrls = listOf("https://relay.example"),
-                        relayToken = "okr1.b",
-                    )
-                }
-            }
-        val apiOtherUser =
-            FakeHostApi().apply {
-                registerHandler = { _, _ ->
-                    AndroidHostRegistered(
-                        hostId = "host-user-2",
-                        connectionGeneration = 1L,
-                        v3Channel = "ch-u2",
-                        relayUrls = listOf("https://relay.example"),
-                        relayToken = "okr1.u2",
-                    )
-                }
-            }
+        val apiA = workspaceApi("host-ws-a", "a")
+        val apiB = workspaceApi("host-ws-b", "b")
+        val apiOtherUser = workspaceApi("host-user-2", "u2")
         val (controllerA, _, _) =
             newController(api = apiA, dir = sharedDir, userId = "user-1", workspaceId = "org-a")
         val (controllerB, _, _) =
@@ -897,7 +870,7 @@ class AndroidNodeHostControllerTest {
                 if (failRemaining % 2 == 0) {
                     throw ApiFailure.Network(IOException("transient drop"))
                 } else {
-                    throw ApiFailure.Http(503, "UNAVAILABLE", "try again", null)
+                    throw httpError(503, "UNAVAILABLE", message = "try again")
                 }
             }
             AndroidHostStateSyncResult(
@@ -910,8 +883,7 @@ class AndroidNodeHostControllerTest {
         // Fail the very first initial syncState once; retry must recover automatically.
         failRemaining = 1
         val (controller, _, _) = newController(api = api, engine = engine)
-        controller.start()
-        advanceUntilIdle()
+        startAndDrain(controller)
 
         assertEquals(2, api.syncStateCalls.size)
         assertEquals(1, engine.registrationCounter.get())
@@ -919,8 +891,7 @@ class AndroidNodeHostControllerTest {
         // AddressChanged triggers a fresh registration and syncState call.
         engine.sendEvent(EmbeddedHostEvent.Ready)
         engine.sendEvent(EmbeddedHostEvent.AddressChanged)
-        advanceUntilIdle()
-        assertEquals(AndroidNodeHostStatus.Online, controller.state.value.status)
+        awaitStatus(controller, AndroidNodeHostStatus.Online)
         assertEquals(3, api.syncStateCalls.size)
         assertEquals(2, engine.registrationCounter.get())
 
@@ -993,16 +964,13 @@ class AndroidNodeHostControllerTest {
         // 1. Corrupt JSON throws IOException and never fabricates/overwrites a new UUID on start().
         val corruptJson = "{not-valid-json"
         file.writeText(corruptJson, Charsets.UTF_8)
-        assertTrue(runCatching { store.read() }.exceptionOrNull() is IOException)
-        assertTrue(
-            runCatching { store.getOrCreateInstallationId() }.exceptionOrNull() is IOException,
-        )
+        expectFailure<IOException> { store.read() }
+        expectFailure<IOException> { store.getOrCreateInstallationId() }
         assertEquals(corruptJson, file.readText(Charsets.UTF_8))
 
         val (controller, api, engine) = newController(identityStore = store)
-        controller.start()
-        advanceUntilIdle()
-        assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+        startAndDrain(controller)
+        assertStatus(controller, AndroidNodeHostStatus.Error)
         assertEquals(AndroidNodeHostError.Network, controller.state.value.error)
         assertTrue(api.registerCalls.isEmpty())
         assertTrue(engine.createdIdentities.isEmpty())
@@ -1010,15 +978,13 @@ class AndroidNodeHostControllerTest {
 
         // Explicit unlink() clears a corrupt identity file cleanly so the user can recover.
         controller.unlink()
-        advanceUntilIdle()
-        assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+        awaitStatus(controller, AndroidNodeHostStatus.Idle)
         assertNull(controller.state.value.hostId)
         assertFalse(file.exists())
         assertTrue(api.deleteCalls.isEmpty())
 
-        controller.start()
-        advanceUntilIdle()
-        assertEquals(AndroidNodeHostStatus.Connecting, controller.state.value.status)
+        startAndDrain(controller)
+        assertStatus(controller, AndroidNodeHostStatus.Connecting)
         assertEquals(1, api.registerCalls.size)
         UUID.fromString(api.registerCalls.single())
         controller.close()
@@ -1026,7 +992,7 @@ class AndroidNodeHostControllerTest {
         // 2. Non-UUID installationId is also treated as corrupt and never silently replaced.
         val invalidUuidJson = """{"installationId":"not-a-uuid","hostId":"host-1"}"""
         file.writeText(invalidUuidJson, Charsets.UTF_8)
-        assertTrue(runCatching { store.read() }.exceptionOrNull() is IOException)
+        expectFailure<IOException> { store.read() }
         assertEquals(invalidUuidJson, file.readText(Charsets.UTF_8))
 
         // 3. Non-file path (non-empty directory colliding with target path) fails loudly on read()
@@ -1034,8 +1000,8 @@ class AndroidNodeHostControllerTest {
         assertTrue(file.delete())
         assertTrue(file.mkdir())
         File(file, "nested").writeText("keep", Charsets.UTF_8)
-        assertTrue(runCatching { store.read() }.exceptionOrNull() is IOException)
-        assertTrue(runCatching { store.clear() }.exceptionOrNull() is IOException)
+        expectFailure<IOException> { store.read() }
+        expectFailure<IOException> { store.clear() }
         val (blockedUnlinkController, _, _) = newController(identityStore = store)
         blockedUnlinkController.unlink()
         advanceUntilIdle()
@@ -1086,29 +1052,24 @@ class AndroidNodeHostControllerTest {
         val reg = tracker.attach { controller.requestBackgroundStop() }
 
         tracker.windowStarted()
-        controller.start()
-        advanceUntilIdle()
+        startAndDrain(controller)
         engine.sendEvent(EmbeddedHostEvent.Ready)
-        advanceUntilIdle()
-        assertEquals(AndroidNodeHostStatus.Online, controller.state.value.status)
+        awaitStatus(controller, AndroidNodeHostStatus.Online)
 
         // Rotation: onStop(changingConfigurations = true) -> onStart() preserves host.
         tracker.windowStopped(changingConfigurations = true)
         tracker.windowStarted()
-        advanceUntilIdle()
-        assertEquals(AndroidNodeHostStatus.Online, controller.state.value.status)
+        awaitStatus(controller, AndroidNodeHostStatus.Online)
         assertTrue(engine.closedHandles.isEmpty())
 
         // Opening in-app AuthenticatedWebActivity: second window starts before first stops.
         tracker.windowStarted()
         tracker.windowStopped(changingConfigurations = false)
-        advanceUntilIdle()
-        assertEquals(AndroidNodeHostStatus.Online, controller.state.value.status)
+        awaitStatus(controller, AndroidNodeHostStatus.Online)
 
         // Backgrounding / locking screen: last visible window stops without config change.
         tracker.windowStopped(changingConfigurations = false)
-        advanceUntilIdle()
-        assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+        awaitStatus(controller, AndroidNodeHostStatus.Idle)
         assertEquals(1, engine.closedHandles.size)
 
         reg.close()
@@ -1126,14 +1087,13 @@ class AndroidNodeHostControllerTest {
         }
         val (controller, _, engine) = newController(api = api)
 
-        controller.start()
-        advanceUntilIdle()
+        startAndDrain(controller)
         engine.sendEvent(EmbeddedHostEvent.Ready)
         advanceUntilIdle()
 
         val pauseJob = launch { controller.pause() }
         unregisterStarted.await()
-        assertEquals(AndroidNodeHostStatus.Stopping, controller.state.value.status)
+        assertStatus(controller, AndroidNodeHostStatus.Stopping)
         assertEquals(1, engine.closedHandles.size)
 
         // Cancelling the caller while bestEffortUnregister is in flight must still settle on
@@ -1143,7 +1103,7 @@ class AndroidNodeHostControllerTest {
         unregisterGate.complete(Unit)
         advanceUntilIdle()
 
-        assertEquals(AndroidNodeHostStatus.Paused, controller.state.value.status)
+        assertStatus(controller, AndroidNodeHostStatus.Paused)
         assertEquals(listOf("host-1" to 1L), api.unregisterCalls)
         controller.close()
     }
@@ -1151,12 +1111,11 @@ class AndroidNodeHostControllerTest {
     @Test
     fun closeImmediatelyDiscardsActiveHostWithoutBlocking() = runTest {
         val (controller, _, engine) = newController()
-        controller.start()
-        advanceUntilIdle()
+        startAndDrain(controller)
 
         controller.close()
 
-        assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+        assertStatus(controller, AndroidNodeHostStatus.Idle)
         assertEquals(1, engine.discardedHandles.size)
         assertEquals(1, engine.networkWatchersClosed.get())
     }
@@ -1179,8 +1138,7 @@ class AndroidNodeHostControllerTest {
                 }
             val api = FakeHostApi()
             val (controller, _, _) = newController(api = api, identityStore = store)
-            controller.start()
-            advanceUntilIdle()
+            startAndDrain(controller)
 
             val deleteStarted = CompletableDeferred<Unit>()
             val deleteGate = CompletableDeferred<Unit>()
@@ -1202,7 +1160,7 @@ class AndroidNodeHostControllerTest {
 
             assertEquals(0, clearCalls.get())
             assertEquals("host-1", backing.read()?.hostId)
-            assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+            assertStatus(controller, AndroidNodeHostStatus.Idle)
             assertNull(controller.state.value.hostId)
         }
 
@@ -1237,7 +1195,7 @@ class AndroidNodeHostControllerTest {
             assertTrue(api.deleteCalls.isEmpty())
             assertEquals(0, clearCalls.get())
             assertEquals(persisted, backing.read())
-            assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+            assertStatus(controller, AndroidNodeHostStatus.Idle)
         }
     }
 
@@ -1286,10 +1244,9 @@ class AndroidNodeHostControllerTest {
 
             assertTrue(parseConfigureRelaysChanged("""{"changed":true}""".encodeToByteArray()))
             assertFalse(parseConfigureRelaysChanged("""{"changed":false}""".encodeToByteArray()))
-            assertTrue(
-                runCatching { parseConfigureRelaysChanged("not-json".encodeToByteArray()) }
-                    .exceptionOrNull() is IOException,
-            )
+            expectFailure<IOException> {
+                parseConfigureRelaysChanged("not-json".encodeToByteArray())
+            }
 
             // Exercise all CanonicalAndroidNodeHostApi routes against MockWebServer.
             MockWebServer().use { server ->

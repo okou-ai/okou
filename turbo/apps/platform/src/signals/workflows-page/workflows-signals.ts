@@ -441,6 +441,11 @@ export const resetWorkflowMetadataForm$ = command(({ set }) => {
 
 export const resetWorkflowDetailUiState$ = command(({ set }) => {
   set(selectGmailEnable$, null);
+  set(internalWorkflowDemoteConfirmOpen$, false);
+  set(internalWorkflowAutomationPickerOpen$, false);
+  set(internalWorkflowAutomationPickerCategory$, "schedule");
+  set(internalWorkflowWebhookUpgradeDialogSource$, null);
+  set(internalRevealWebhookSecretAutomationId$, null);
   set(internalWorkflowActionDialog$, null);
   set(internalWorkflowFileDraft$, null);
   set(internalWorkflowFileEditorRevision$, 0);
@@ -566,6 +571,21 @@ export const setWorkflowWebhookUpgradeDialogOpen$ = command(
       internalWorkflowWebhookUpgradeDialogSource$,
       open ? { action: "menu" } : null,
     );
+  },
+);
+
+export const chooseWorkflowAutomation$ = command(
+  (
+    { set },
+    kind: Exclude<WorkflowAutomationCreateDialog, null>,
+    webhookTierEligible: boolean,
+  ) => {
+    set(setWorkflowAutomationPickerOpen$, false);
+    if (kind === "webhook" && !webhookTierEligible) {
+      set(setWorkflowWebhookUpgradeDialogOpen$, true);
+      return;
+    }
+    set(setWorkflowAutomationCreateDialog$, kind);
   },
 );
 

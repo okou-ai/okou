@@ -42,10 +42,6 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -67,16 +63,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w800dp-h800dp", application = TestOkouApplication::class)
-internal class ArtifactMediaControlsRootTest : ComposeRuleFixture {
-    @get:Rule override val compose = createComposeRule()
+internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
     private val app: TestOkouApplication
         get() = ApplicationProvider.getApplicationContext()
@@ -219,8 +210,8 @@ internal class ArtifactMediaControlsRootTest : ComposeRuleFixture {
         }
         tag("artifact_media_speed").assertDoesNotExist()
         tag("artifact_media_mute").assertDoesNotExist()
-        compose.onNodeWithText("00:03 / 00:12", useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithTag("artifact_media_mute", useUnmergedTree = true).assertIsEnabled()
+        text("00:03 / 00:12", useUnmergedTree = true).assertDoesNotExist()
+        tag("artifact_media_mute", useUnmergedTree = true).assertIsEnabled()
         compose.runOnIdle { interactive.value = true }
         desc(string(MediaR.string.artifact_play)).assertIsEnabled()
         text("00:03 / 00:12").assertIsDisplayed()
@@ -249,15 +240,11 @@ internal class ArtifactMediaControlsRootTest : ComposeRuleFixture {
         val sliderLabel = string(MediaR.string.artifact_play_media)
         desc(sliderLabel).assertIsEnabled()
         compose.runOnIdle { paging.value = true }
-        desc(sliderLabel).assertDoesNotExist()
-        tag("artifact_media_mute").assertDoesNotExist()
-        compose
-            .onNodeWithTag("artifact_media_mute", useUnmergedTree = true)
-            .assertIsEnabled()
-            .performTouchInput { click() }
-        compose
-            .onNodeWithContentDescription(sliderLabel, useUnmergedTree = true)
-            .performTouchInput { click() }
+        assertMissing(desc(sliderLabel), tag("artifact_media_mute"))
+        tag("artifact_media_mute", useUnmergedTree = true).assertIsEnabled().performTouchInput {
+            click()
+        }
+        desc(sliderLabel, useUnmergedTree = true).performTouchInput { click() }
         compose.runOnIdle {
             assertEquals(3_750L, player.currentPosition)
             assertEquals(1f, player.volume, 0f)
@@ -318,12 +305,12 @@ internal class ArtifactMediaControlsRootTest : ComposeRuleFixture {
         compose.runOnIdle { paging.value = true }
         mute.assertDoesNotExist()
         compose.runOnIdle { player.emitReady() }
-        compose.onNodeWithTag("artifact_media_mute", useUnmergedTree = true).assertIsNotEnabled()
+        tag("artifact_media_mute", useUnmergedTree = true).assertIsNotEnabled()
 
         compose.runOnIdle { paging.value = false }
         desc(string(MediaR.string.artifact_no_audio_track)).assertIsDisplayed().assertIsNotEnabled()
         compose.runOnIdle { active.value = false }
-        val button = compose.onNodeWithTag("artifact_media_mute", useUnmergedTree = true)
+        val button = tag("artifact_media_mute", useUnmergedTree = true)
         button.assertIsNotEnabled()
         compose.runOnIdle {
             assertTrue(player.released)
@@ -652,12 +639,10 @@ internal class ArtifactMediaControlsRootTest : ComposeRuleFixture {
         return players
     }
 
-    private fun setMediaContent(content: @Composable () -> Unit) {
-        compose.setContent {
-            val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
-            CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
-                MaterialTheme { content() }
-            }
+    private fun setMediaContent(content: @Composable () -> Unit) = compose.setContent {
+        val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
+        CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+            MaterialTheme { content() }
         }
     }
 

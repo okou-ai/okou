@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
@@ -14,16 +14,12 @@ import ai.okou.android.connectors.ConnectorRead
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.currentWindowSizeDp
-import ai.okou.android.desc
 import ai.okou.android.resolvePalette
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.settings.DefaultModelRecord
 import ai.okou.android.settings.DefaultModelState
-import ai.okou.android.tag
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -54,7 +50,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
@@ -70,32 +65,25 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h780dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class WorkflowRecapCardTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class WorkflowRecapCardTest : ActivityComposeFixture() {
 
     private fun setThemedContent(
         dark: () -> Boolean = { false },
         fontScale: Float? = null,
         content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            if (fontScale == null) OkouTheme(dark = dark(), content = content)
-            else {
-                CompositionLocalProvider(
-                    LocalDensity provides Density(LocalDensity.current.density, fontScale),
-                ) {
-                    OkouTheme(dark = dark(), content = content)
-                }
+    ) = compose.setContent {
+        if (fontScale == null) OkouTheme(dark = dark(), content = content)
+        else {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, fontScale),
+            ) {
+                OkouTheme(dark = dark(), content = content)
             }
         }
     }
@@ -489,13 +477,12 @@ internal class WorkflowRecapCardTest : ComposeRuleFixture {
 
     private fun subtitleText(value: String) = text(value, useUnmergedTree = true)
 
-    private fun checkSubtitleText(value: String, truncated: Boolean = false) {
+    private fun checkSubtitleText(value: String, truncated: Boolean = false) =
         assertEquals(
             value,
             truncated,
             subtitleText(value).assertIsDisplayed().textLayoutResult().isLineEllipsized(0),
         )
-    }
 
     @Composable
     private fun Header(

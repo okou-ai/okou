@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.50.2](https://github.com/okou-ai/okou/compare/desktop-v1.50.1...desktop-v1.50.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **browser:** confirm chrome clicks across scrolling and navigation ([#58981](https://github.com/okou-ai/okou/issues/58981)) ([6381b2d](https://github.com/okou-ai/okou/commit/6381b2d6e86e553f23fb7d33603bab16dd2ee7e6))
+* **desktop:** show shared and owned dashboards without reverification ([#58920](https://github.com/okou-ai/okou/issues/58920)) ([461cffe](https://github.com/okou-ai/okou/commit/461cffe8987ce74237eea5bc129d8fd0ba4a7ef9))
+
+### Release Dependencies
+
+* Release of `turbo/apps/desktop-browser-extension`
+
 ## [1.50.1](https://github.com/okou-ai/okou/compare/desktop-v1.50.0...desktop-v1.50.1) (2026-12-23)
 
 ### Release Dependencies

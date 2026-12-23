@@ -4,8 +4,8 @@ import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.HISTORY_RUN
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.MaxChatAttachmentBytes
+import ai.okou.android.api.expectFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.testConfirmedChat
 import androidx.lifecycle.ViewModelStore
@@ -24,15 +24,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(qualifiers = "en-rUS")
 internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
     private val sampleJpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
     private val home = ComposerTarget()
@@ -73,16 +69,6 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         runCurrent()
         val capture = model.draftInput(model.uiState.value.draftKey(home), home.key)
         return Triple(model, receipt, id to capture)
-    }
-
-    private inline fun <reified E : Throwable> assertFailsWith(block: () -> Any?) {
-        try {
-            val _ = block()
-        } catch (error: Throwable) {
-            assertTrue("Expected ${E::class.simpleName}, got $error", error is E)
-            return
-        }
-        fail("Expected ${E::class.simpleName}")
     }
 
     private fun assertInvalidPhotoIgnored(
@@ -287,13 +273,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             val composer = openIdle(create, existing)
             val thread = testConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
             val reply =
-                HistoryMessage(
-                    CHAT_EVENT,
-                    HISTORY_RUN,
-                    HistoryRole.Assistant,
-                    listOf(HistoryBlock(HistoryBlockKind.Text, "Original output")),
-                    sourceSeqId = 3,
-                )
+                testReply("Original output", id = CHAT_EVENT, runId = HISTORY_RUN, sourceSeqId = 3)
             assertTrue(composer.startFork(thread, reply))
             val fork = checkNotNull(composer.replyFork)
             composer.open(fork)
@@ -374,14 +354,14 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         assertFalse(source.exists())
 
         val empty = File(root, "empty.jpg").also { assertTrue(it.createNewFile()) }
-        assertFailsWith<AttachmentSourceUnavailable> {
+        expectFailure<AttachmentSourceUnavailable> {
             moveCapturedAttachment(empty, File(root, "staged/item-2"))
         }
-        assertFailsWith<AttachmentSourceUnavailable> {
+        expectFailure<AttachmentSourceUnavailable> {
             moveCapturedAttachment(File(root, "missing.jpg"), File(root, "staged/item-3"))
         }
         val oversized = File(root, "huge.jpg").also(::makeOversized)
-        assertFailsWith<AttachmentTooLarge> {
+        expectFailure<AttachmentTooLarge> {
             moveCapturedAttachment(oversized, File(root, "staged/item-4"))
         }
     }
@@ -431,7 +411,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             service.enableAttachments()
             val composer = openIdle(create, home)
             val tempFile = createCaptureFile(store.cacheDir)
-            assertFailsWith<IllegalArgumentException> {
+            expectFailure<IllegalArgumentException> {
                 composer.addCapturedPhoto(DraftInput(home.key), tempFile, "../escape.jpg")
             }
             assertTrue(composer.attachments(home).isEmpty())

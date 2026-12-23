@@ -3,20 +3,15 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.*
-import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.CountDownLatch
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private const val NET_FAIL = "Couldn’t reach Okou. Check your connection and try again."
@@ -26,27 +21,16 @@ private const val FILTER_TAG = "connector_filter"
 private const val SEARCH_TAG = "chat_search_query"
 private const val SHEET_TAG = "connector-sheet"
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
-class ConnectorAccountFlowTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
 
     private val onSheet = hasAnyAncestor(hasTestTag(SHEET_TAG))
 
-    private fun text(label: String) = compose.onNodeWithText(label)
+    private fun sheet(label: String) = node(hasText(label) and onSheet)
 
-    private fun tag(name: String) = compose.onNodeWithTag(name)
-
-    private fun sheet(label: String) = compose.onNode(hasText(label) and onSheet)
-
-    private fun policyNode(label: String) =
-        compose.onNode(hasText("Access policy") and hasText(label))
+    private fun policyNode(label: String) = node(hasText("Access policy") and hasText(label))
 
     private fun click(vararg labels: String) = labels.forEach { text(it).performClick() }
-
-    private fun shown(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
-
-    private fun absent(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
 
     private fun enabled(vararg labels: String) = labels.forEach { text(it).assertIsEnabled() }
 
@@ -63,19 +47,13 @@ class ConnectorAccountFlowTest {
     }
 
     private fun back() {
-        compose.onNodeWithContentDescription("Back").performClick()
+        desc("Back").performClick()
     }
 
     private fun awaitNode(m: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(m, 10_000)
 
-    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
     private fun SemanticsNodeInteraction.focus() {
         performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-    }
-
-    private fun SemanticsNodeInteraction.assertPolite() {
-        assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
     private fun SemanticsNodeInteraction.assertState(value: String) {
@@ -85,10 +63,8 @@ class ConnectorAccountFlowTest {
     private fun withLatch(attach: (CountDownLatch) -> Unit, block: (CountDownLatch) -> Unit) {
         val latch = CountDownLatch(1)
         attach(latch)
-        try {
+        releaseLatches(latch) {
             block(latch)
-        } finally {
-            latch.countDown()
         }
     }
 
@@ -171,7 +147,7 @@ class ConnectorAccountFlowTest {
             search.performTextReplacement("gmail")
             compose.waitTag(GMAIL_TAG)
             val gmailDetail =
-                compose.onNode(hasText("Gmail") and hasAnyAncestor(hasTestTag("connector-detail")))
+                node(hasText("Gmail") and hasAnyAncestor(hasTestTag("connector-detail")))
             fixture.denyCatalogDetail = true
             withLatch({ fixture.detailReplyGate = it }) {
                 val gmail = tag(GMAIL_TAG)
@@ -217,19 +193,18 @@ class ConnectorAccountFlowTest {
             compose.pauseAndResume(model)
             val feedback = hasText("Couldn’t refresh. Showing the last loaded connectors.")
             awaitNode(feedback)
-            compose
-                .onNode(feedback and !hasAnyAncestor(hasTestTag("connector-directory")))
+            node(feedback and !hasAnyAncestor(hasTestTag("connector-directory")))
                 .assertIsDisplayed()
             assertEquals(directoryBounds, directory.bounds())
             assertEquals(rowBounds, calendar.bounds())
             filter("Connected only")
-            shown(empty)
-            compose.onNode(feedback).assertDoesNotExist()
+            assertDisplayed(empty)
+            node(feedback).assertDoesNotExist()
             fixture.failDiscovery = false
             filter("Email")
             compose.waitText("No connectors in this category")
             click("Clear category filter")
-            shown(empty)
+            assertDisplayed(empty)
         }
 
     @Test
@@ -237,8 +212,8 @@ class ConnectorAccountFlowTest {
         compose.waitText("Gmail")
         withLatch({ fixture.detailReplyGate = it }) {
             tag(GMAIL_TAG).performClick()
-            shown("Gmail")
-            absent("Connect account")
+            assertDisplayed("Gmail")
+            assertMissing("Connect account")
         }
         awaitNode(hasText("Connect account") and isEnabled())
         val accounts = text("Accounts").bounds()
@@ -252,7 +227,7 @@ class ConnectorAccountFlowTest {
         assertEquals(accounts.bottom + 8.dp, with(compose.density) { touch.top.toDp() })
         permissions.performClick()
         compose.waitText("读取邮件")
-        absent(NET_FAIL)
+        assertMissing(NET_FAIL)
     }
 
     @Test
@@ -261,7 +236,7 @@ class ConnectorAccountFlowTest {
         fixture.denyAccountReads = true
         tag(GMAIL_TAG).performClick()
         compose.waitText("Couldn’t load accounts.")
-        text("Couldn’t load accounts.").assertWidthIsAtLeast(300.dp).assertPolite()
+        text("Couldn’t load accounts.").assertWidthIsAtLeast(300.dp).assert(politeLiveRegion)
         back()
         tag(GMAIL_TAG).assertIsDisplayed()
     }
@@ -274,9 +249,9 @@ class ConnectorAccountFlowTest {
         fixture.denyPermissionReads = true
         click("Permissions")
         compose.waitText("Couldn’t load permissions.")
-        text("Couldn’t load permissions.").assertWidthIsAtLeast(300.dp).assertPolite()
+        text("Couldn’t load permissions.").assertWidthIsAtLeast(300.dp).assert(politeLiveRegion)
         back()
-        shown("Permissions")
+        assertDisplayed("Permissions")
     }
 
     @Test
@@ -291,14 +266,14 @@ class ConnectorAccountFlowTest {
             fixture.unavailableCatalogSlugs = setOf("gmail")
             compose.runOnIdle { model.resume() }
             compose.waitText("Couldn’t load permissions.")
-            absent("读取邮件")
+            assertMissing("读取邮件")
             back()
             compose.waitText("Couldn’t load connectors.")
-            absent("Permissions")
+            assertMissing("Permissions")
             back()
             filter("Connected only")
             tag(GMAIL_TAG).performClick()
-            shown("Couldn’t load connectors.")
+            assertDisplayed("Couldn’t load connectors.")
         }
 
     @Test
@@ -314,7 +289,7 @@ class ConnectorAccountFlowTest {
             compose.waitText("Gmail")
             withLatch({ fixture.discoveryGate = it }) {
                 filter("Email")
-                absent("No connectors in this category")
+                assertMissing("No connectors in this category")
             }
             compose.waitText("Gmail")
             tag(SEARCH_TAG).performTextReplacement("gmail@example.com")
@@ -331,7 +306,7 @@ class ConnectorAccountFlowTest {
                 click("Deny")
                 compose.waitUntil(10_000) { fixture.policyWriteReplyStarted.count == 0L }
                 policyNode("Deny").assertIsDisplayed().assertIsEnabled()
-                absent("Submitting…")
+                assertMissing("Submitting…")
                 enabled("Rename", "Disconnect account")
             }
             awaitNode(hasText("Access policy") and hasText("Deny"))
@@ -358,10 +333,10 @@ class ConnectorAccountFlowTest {
                 compose.waitText("Permission update required")
                 tag("connector-account-$CONNECTOR_CALENDAR_SECONDARY").performClick()
                 updatePermissions.performClick()
-                shown("Update permissions · Google Calendar")
+                assertDisplayed("Update permissions · Google Calendar")
                 sheetShown("协作日历")
                 enabled("Cancel")
-                absent("Continue to provider")
+                assertMissing("Continue to provider")
             }
             compose.waitText("Continue to provider")
             click("Cancel")
@@ -386,12 +361,10 @@ class ConnectorAccountFlowTest {
                     val checking = text("Checking…")
                     disabled(checking, reopen, text("Cancel"))
                     assertEquals(checkBounds, checking.bounds())
-                    absent("Checking account…")
+                    assertMissing("Checking account…")
                     sheetShown("协作日历")
                     releaseReceipt.countDown()
-                    compose.waitUntil(10_000) {
-                        compose.runOnIdle { fixture.calendarReadbackStarted.count == 0L }
-                    }
+                    waitIdle { fixture.calendarReadbackStarted.count == 0L }
                     disabled(reopen, checking)
                     assertEquals(checkBounds, checking.bounds())
                     sheetShown("协作日历")
@@ -400,7 +373,7 @@ class ConnectorAccountFlowTest {
             compose.waitText("Rename")
             sheetShown("协作日历", "team@example.com", "Rename")
             sheet("Reconnect").assertIsDisplayed().assertIsFocused()
-            absent("Permission update required")
+            assertMissing("Permission update required")
         }
     }
 
@@ -411,9 +384,9 @@ class ConnectorAccountFlowTest {
             tag(CAL_TAG).performClick()
             compose.waitText("Permission update required")
             click("协作日历", "Update permissions")
-            shown("Update permissions · Google Calendar")
-            sheet("Couldn’t load connectors.").assertIsDisplayed().assertPolite()
-            absent("Continue to provider")
+            assertDisplayed("Update permissions · Google Calendar")
+            sheet("Couldn’t load connectors.").assertIsDisplayed().assert(politeLiveRegion)
+            assertMissing("Continue to provider")
             click("Cancel")
             enabled("Update permissions")
         }
@@ -425,7 +398,7 @@ class ConnectorAccountFlowTest {
         fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
         reenter(Lifecycle.State.STARTED)
         compose.waitText("This account is no longer available.")
-        absent("Continue to provider")
+        assertMissing("Continue to provider")
         click("Close")
         text("工作日历").assertExists()
     }
@@ -433,18 +406,18 @@ class ConnectorAccountFlowTest {
     @Test
     fun renameComparesTrimmedNamesAndExplainsInvalidInput() = withCalendar { _, _ ->
         click("工作日历", "Rename")
-        absent("Enter an account name.")
+        assertMissing("Enter an account name.")
         val input = tag("connector-input").performClick()
         val save = text("Save")
         input.performTextReplacement("  工作日历  ")
         save.assertIsNotEnabled()
         input.performTextReplacement("   ")
         save.assertIsNotEnabled()
-        shown("Enter an account name.")
+        assertDisplayed("Enter an account name.")
         input.assertIsFocused()
         input.performTextReplacement("x".repeat(256))
         save.assertIsNotEnabled()
-        shown("The account name exceeds the character limit of 255.")
+        assertDisplayed("The account name exceeds the character limit of 255.")
         input.performTextReplacement("  Meeting calendar  ")
         save.performClick()
         compose.waitText("Meeting calendar")
@@ -454,13 +427,13 @@ class ConnectorAccountFlowTest {
     fun removingTheAccountWhileRenamingLeavesADismissibleExplanation() =
         withCalendar { fixture, _ ->
             click("工作日历", "Rename")
-            shown("Rename account")
+            assertDisplayed("Rename account")
             fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
             reenter(Lifecycle.State.STARTED)
             compose.waitText("This account is no longer available.")
-            absent("Rename account")
+            assertMissing("Rename account")
             click("Close")
-            shown("协作日历")
+            assertDisplayed("协作日历")
         }
 
     @Test
@@ -468,12 +441,12 @@ class ConnectorAccountFlowTest {
         withCalendar { fixture, _ ->
             val confirmation = "Disconnect this account?"
             click("工作日历", "Disconnect account")
-            shown(confirmation)
+            assertDisplayed(confirmation)
             reenter(Lifecycle.State.CREATED) { fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY) }
             compose.waitText("This account is no longer available.")
             click("Close", "协作日历")
             enabled("Update permissions")
-            absent(confirmation)
+            assertMissing(confirmation)
         }
 
     @Test
@@ -486,7 +459,7 @@ class ConnectorAccountFlowTest {
             click("Save")
             compose.waitText("Couldn’t save. Your changes are kept.")
             text("Cancel").assertIsEnabled().performClick()
-            absent("Rename account")
+            assertMissing("Rename account")
             enabled("Rename")
             compose.waitText("工作日历")
             fixture.failAccountReads = false
@@ -504,7 +477,7 @@ class ConnectorAccountFlowTest {
             val input = tag("connector-input").assertHeightIsAtLeast(56.dp).performClick()
             input.performTextReplacement("Meeting calendar")
             val save = text("Save").assertIsEnabled()
-            absent(NET_FAIL)
+            assertMissing(NET_FAIL)
             fixture.rejectConnection = true
             save.performClick()
             compose.waitText(NET_FAIL)
@@ -524,7 +497,7 @@ class ConnectorAccountFlowTest {
             awaitNode(hasText("Add account") and isEnabled())
             click("工作日历")
             val inConfirm = hasAnyAncestor(isDialog()) and !onSheet
-            fun confirmNode(text: String) = compose.onNode(hasText(text) and inConfirm)
+            fun confirmNode(text: String) = node(hasText(text) and inConfirm)
             val trigger = sheet("Disconnect account")
             val confirm = confirmNode("Disconnect account")
             val cancel = confirmNode("Cancel")
@@ -538,7 +511,7 @@ class ConnectorAccountFlowTest {
             confirmNode(NET_FAIL).assertIsDisplayed()
             cancel.assertIsEnabled().performClick()
             trigger.assertIsEnabled().assertIsFocused()
-            absent(NET_FAIL)
+            assertMissing(NET_FAIL)
             assertEquals(0, fixture.disconnectRequests.get())
             fixture.rejectConnection = false
             trigger.performClick()
@@ -551,8 +524,8 @@ class ConnectorAccountFlowTest {
                 disabled(confirmNode(submitting), cancel)
                 confirmNode("工作日历").assertIsDisplayed()
             }
-            compose.waitUntilDoesNotExist(hasText("工作日历"), 10_000)
-            shown("协作日历")
+            waitGone(hasText("工作日历"))
+            assertDisplayed("协作日历")
             assertEquals(1, fixture.disconnectRequests.get())
         }
     }

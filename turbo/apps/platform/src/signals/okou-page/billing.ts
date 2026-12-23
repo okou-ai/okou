@@ -182,7 +182,10 @@ export interface AutoRechargeDraft {
   readonly amount?: string;
 }
 
-const internalAutoRechargeDraft$ = state<AutoRechargeDraft>({});
+const internalAutoRechargeDraft$ = computed((get) => {
+  get(authenticatedSessionKey$);
+  return state<AutoRechargeDraft>({});
+});
 const internalConcurrencySubscriptionQuantity$ = state<number | null>(null);
 const internalConcurrencyPurchaseDialogOpen$ = state(false);
 
@@ -2039,12 +2042,12 @@ export const autoRechargeConfig$ = computed(async (get) => {
 });
 
 export const autoRechargeDraft$ = computed((get) => {
-  return get(internalAutoRechargeDraft$);
+  return get(get(internalAutoRechargeDraft$));
 });
 
 export const updateAutoRechargeDraft$ = command(
-  ({ set }, patch: Partial<AutoRechargeDraft>) => {
-    set(internalAutoRechargeDraft$, (current) => {
+  ({ get, set }, patch: Partial<AutoRechargeDraft>) => {
+    set(get(internalAutoRechargeDraft$), (current) => {
       return { ...current, ...patch };
     });
   },
@@ -2056,7 +2059,7 @@ export const updateAutoRechargeDraft$ = command(
  */
 export const autoRechargeDirty$ = computed(async (get) => {
   const config = await get(autoRechargeConfig$);
-  const draft = get(internalAutoRechargeDraft$);
+  const draft = get(autoRechargeDraft$);
   return (
     (draft.enabled !== undefined && draft.enabled !== config.enabled) ||
     (draft.threshold !== undefined && draft.threshold !== config.threshold) ||
@@ -2064,8 +2067,8 @@ export const autoRechargeDirty$ = computed(async (get) => {
   );
 });
 
-export const discardAutoRecharge$ = command(({ set }) => {
-  set(internalAutoRechargeDraft$, {});
+export const discardAutoRecharge$ = command(({ get, set }) => {
+  set(get(internalAutoRechargeDraft$), {});
 });
 
 // ---------------------------------------------------------------------------
@@ -2078,6 +2081,8 @@ export const saveAutoRecharge$ = command(
     config: { enabled: boolean; threshold?: number; amount?: number },
     signal: AbortSignal,
   ) => {
+    const draft$ = get(internalAutoRechargeDraft$);
+    const submitted = get(draft$);
     const entry = set(recordBillingEntry$, "billing_auto_recharge");
     const createClient = get(apiClient$);
     const client = createClient(billingAutoRechargeContract);
@@ -2087,8 +2092,12 @@ export const saveAutoRecharge$ = command(
         fetchOptions: { signal },
       }),
       [200],
+      signal,
     );
     signal.throwIfAborted();
+    if (get(internalAutoRechargeDraft$) !== draft$) {
+      return;
+    }
     captureBillingFunnelEvent("billing_change_confirmed", {
       ...entry,
       checkout_kind: "auto_recharge",
@@ -2108,7 +2117,13 @@ export const saveAutoRecharge$ = command(
     // the error; the unsaved form values remain available to edit or discard.
     await get(autoRechargeConfig$);
     signal.throwIfAborted();
-    set(internalAutoRechargeDraft$, {});
+    if (get(internalAutoRechargeDraft$) !== draft$) {
+      return;
+    }
+    // Keep edits made while either the PUT or its read-back was pending.
+    if (get(draft$) === submitted) {
+      set(draft$, {});
+    }
     toast.success(
       i18n.t(($) => {
         return $.billing.toasts.autoRechargeUpdated;

@@ -9,6 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MarkdownFootnotesTest {
+    private fun copyText(source: String) =
+        parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image"))
+
     @Test
     fun referencesInLabelsFollowTheLinkOrImageInReadingOrder() {
         val source =
@@ -79,7 +82,7 @@ class MarkdownFootnotesTest {
         )
         assertEquals(
             "A ] B (https://example.org)[1] and [ report (https://example.org/[^n])[1]\n\n────────\n1. Source",
-            parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image")),
+            copyText(source),
         )
     }
 
@@ -139,10 +142,7 @@ class MarkdownFootnotesTest {
         val expected =
             "Read[1] and site (https://example.org)\n\n────────\n" +
                 "1. Detail\n• See source (https://example.net)"
-        assertEquals(
-            expected,
-            parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image")),
-        )
+        assertEquals(expected, copyText(source))
         val blocks = markdownBlocks(source, interactiveLinks = true)
         assertEquals("Detail See source", blocks.markdownFindPassages().last().text)
         val start = source.indexOf("See")
@@ -162,7 +162,7 @@ class MarkdownFootnotesTest {
             assertEquals("y = 2", (blocks[2] as MarkdownBlock.Math).formula.source)
             assertEquals(
                 "Read[1]\n\nBody once\n\n$opening\ny = 2\n$closing\n\n────────\n1. Formula\n$opening\nx = 1\n$closing",
-                parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image")),
+                copyText(source),
             )
         }
     }
@@ -188,7 +188,7 @@ class MarkdownFootnotesTest {
             val source = "Read[^a] and [site]\n\n$definitions"
             assertEquals(
                 "Read[1] and site (https://example.org)\n\n────────\n1. Detail",
-                parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image")),
+                copyText(source),
             )
             val start = source.indexOf("Detail")
             val path =
@@ -257,7 +257,7 @@ class MarkdownFootnotesTest {
         assertEquals(listOf(2, 1), items.map { it.footnote?.references })
         assertEquals(2, items.last().blocks.size)
         assertEquals("已排除缺失数据。 Second note More detail.", blocks.markdownFindPassages().last().text)
-        val copy = parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image"))
+        val copy = copyText(source)
         assertTrue(copy.contains("甲[1]、乙[2][1]"))
         assertTrue(copy.contains("1. 已排除缺失数据。\n2. Second note\nMore detail."))
         assertFalse(copy.contains("Hidden"))
@@ -278,10 +278,7 @@ class MarkdownFootnotesTest {
             assertEquals("A[^a]", plain.content.text.text)
         }
         val code = "```md\nA[^a]\n[^a]: literal\n```"
-        assertEquals(
-            "A[^a]\n[^a]: literal",
-            parseHistoryMarkdownDocument(code).markdownForCopy(MarkdownCopyHooks("Image")),
-        )
+        assertEquals("A[^a]\n[^a]: literal", copyText(code))
     }
 
     @Test
@@ -361,7 +358,7 @@ class MarkdownFootnotesTest {
         )
         assertEquals(
             "Read[1][2]\n\n1. First\n2. Last\n────────\n1. Alpha\n2. Beta",
-            parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image")),
+            copyText(source),
         )
         val index = source.indexOf("Beta")
         assertEquals(

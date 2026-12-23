@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.MailDraftBounceReason as BounceReason
 import ai.okou.android.resolvePalette
 import android.provider.Settings
@@ -43,17 +44,13 @@ import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = MailTestApplication::class)
 class MailReviewPanelTest : MailReviewPanelFixture() {
 
     @Test
-    fun reviewedDraftDeclineReturnsToEditableDraft() {
+    fun reviewedDraftDeclineReturnsToEditableDraft() =
         withMailFixture(
             draft = mailDraft().copy(gmailMessageId = "revision"),
             standalone = true,
@@ -77,7 +74,6 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             text("Send").assertIsEnabled()
             onIdle { assertTrue(fixture.sends.isEmpty()) }
         }
-    }
 
     private fun withAttachment(
         name: String,
@@ -100,7 +96,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h700dp")
-    fun batchCardOffersOneReviewActionUntilSendingStarts() {
+    fun batchCardOffersOneReviewActionUntilSendingStarts() =
         withMailFixture(configure = { it.includeUnavailable = false }) { fixture ->
             waitDisplayed(campaignCard and hasText("Review 2 drafts"))
             node(campaignCard and hasText("0 of 2 sent")).assertDoesNotExist()
@@ -114,7 +110,6 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             node(campaignCard).performClick()
             waitText("Quarterly follow-up")
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
@@ -474,8 +469,6 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
         }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = MailTestApplication::class)
 class MailReviewBehaviorTest : MailReviewPanelFixture() {
     @Test
     fun anUnavailableInlineBatchOnlyOpensReviewOnTheFirstTap() =
@@ -616,8 +609,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = MailTestApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewBounceTest : MailReviewPanelFixture() {
     @Test
     fun mountedSentCardAndDetailShowBounceAndKeepGmailLink() {

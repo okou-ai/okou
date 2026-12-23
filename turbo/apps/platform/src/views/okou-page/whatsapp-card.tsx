@@ -18,7 +18,7 @@ import {
   whatsappLinkStatus$,
   whatsappConnectDialogOpen$,
   setWhatsappConnectDialogOpen$,
-  createWhatsappLinkCode$,
+  openWhatsappConnection$,
   disconnectWhatsapp$,
 } from "../../signals/okou-page/whatsapp.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
@@ -133,7 +133,7 @@ export function WhatsappCard() {
   const statusLoadable = useLastLoadable(whatsappLinkStatus$);
   const status =
     statusLoadable.state === "hasData" ? statusLoadable.data : null;
-  const [codeLoadable, createCode] = useLoadableSet(createWhatsappLinkCode$);
+  const [codeLoadable, createCode] = useLoadableSet(openWhatsappConnection$);
   const [disconnectLoadable, disconnect] = useLoadableSet(disconnectWhatsapp$);
   const signal = useViewSignal();
   const open = useGet(whatsappConnectDialogOpen$);
@@ -200,10 +200,7 @@ export function WhatsappCard() {
                   aria-label={t(($) => {
                     return $.works.whatsapp.connect;
                   })}
-                  onClick={() => {
-                    setOpen(true);
-                    generateCode();
-                  }}
+                  onClick={generateCode}
                 >
                   <Link2 size={16} aria-hidden="true" />
                 </Button>

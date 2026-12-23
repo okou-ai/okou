@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.resolvePalette
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,14 +26,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = MailTestApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewOverlayStateTest : MailReviewPanelFixture() {
     @Test
     fun pausingMailReviewCancelsInFlightReadWithoutEvictingMountedContent() =
@@ -267,7 +265,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             text("Couldn’t load this draft.").assertTextColor(colors.onSurfaceVariant)
             onIdle {
-                fixture.readFailure = ApiFailure.Http(400, "MAIL_RATE_LIMITED", null, 30)
+                fixture.readFailure = httpError(400, "MAIL_RATE_LIMITED", retryAfter = 30)
                 fixture.replaceFirstDraft(draft)
             }
             text("Your email provider is limiting requests. Try again later.")
@@ -282,7 +280,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
         withMailFixture(
             standalone = true,
             draft = draft,
-            sendFailure = ApiFailure.Http(400, "MAIL_SEND_TEMPORARILY_REJECTED", null, null),
+            sendFailure = httpError(400, "MAIL_SEND_TEMPORARILY_REJECTED"),
             dark = true,
         ) { fixture ->
             waitText(draft.subject)
@@ -307,12 +305,11 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
         }
     }
 
-    private fun waitUnmergedTag(tag: String) {
+    private fun waitUnmergedTag(tag: String) =
         compose.waitUntil(5_000) {
             compose
                 .onAllNodesWithTag(tag, useUnmergedTree = true)
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
-    }
 }

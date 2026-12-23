@@ -114,6 +114,7 @@ class ArtifactStructuredTextTest {
                 "styles.css" to "css",
                 "theme.scss" to "scss",
                 "app.mjs" to "js",
+                "app.ts" to "ts",
                 "App.tsx" to "tsx",
                 "Main.kt" to "kt",
                 "build.gradle" to "gradle",
@@ -131,15 +132,9 @@ class ArtifactStructuredTextTest {
             )
         for ((filename, expectedLang) in extensionCases) {
             for (generic in listOf("text/plain", "application/octet-stream", "")) {
-                assertTrue(
-                    "Expected previewable: $generic / $filename",
-                    isPreviewableDocument(generic, filename),
-                )
-                assertEquals(
-                    "Expected $expectedLang for $generic / $filename",
-                    ArtifactDocumentFormat.Code(expectedLang),
-                    artifactDocumentFormat(generic, filename),
-                )
+                val input = "$generic / $filename"
+                assertTrue(input, isPreviewableDocument(generic, filename))
+                assertEquals(input, code(expectedLang), artifactDocumentFormat(generic, filename))
             }
         }
 
@@ -152,7 +147,6 @@ class ArtifactStructuredTextTest {
         // .ts resolves to text/plain instead of falling through to video/mp2ts, while explicit
         // video/mp2ts stays non-document.
         assertEquals("text/plain", artifactFileType("application/octet-stream", "ts"))
-        assertTrue(isPreviewableDocument("application/octet-stream", "app.ts"))
         assertFalse(isPreviewableDocument("video/mp2ts", "clip.ts"))
 
         // Standalone .html/.htm remains excluded, while text-pipeline text/html or text/plain
@@ -539,7 +533,6 @@ class ArtifactStructuredTextTest {
     fun prepareArtifactDocumentPreviewUnifiesMarkdownCodeAndTruncationHandling() = runTest {
         assertEquals(MAX_ARTIFACT_TEXT_BYTES, MAX_TEXT_BYTES)
         assertTrue(isArchiveDocumentExtension("html"))
-        assertFalse(isPreviewableDocument("application/octet-stream", "index.html"))
 
         var parsedMarkdownCalls = 0
         val md =
@@ -656,12 +649,11 @@ class ArtifactStructuredTextTest {
             dir: TableSortDirection,
             keyCol: Int,
             vararg expected: String,
-        ) {
+        ) =
             assertEquals(
                 expected.toList(),
                 sortCsvTableRows(rows, TableSortState(col, dir)).map { it[keyCol] },
             )
-        }
 
         val dataRows =
             listOf(
@@ -731,14 +723,13 @@ class ArtifactStructuredTextTest {
                 listOf("9007199254740992", "", "[BLOB, 4 B]"),
                 listOf("note", "Alpha", "[BLOB, 8 B]"),
             )
-        fun assertOrder(query: String, sort: TableSortState?, vararg expected: Int) {
+        fun assertOrder(query: String, sort: TableSortState?, vararg expected: Int) =
             assertEquals(
                 expected.toList(),
                 filterAndSortSqliteRows(rawRows, formattedRows, query, sort).map {
                     it.originalIndex
                 },
             )
-        }
 
         // Column 0: exact 64-bit integer ordering, Number < Text, Null always last.
         assertOrder("", TableSortState(0, asc), 2, 0, 3, 1)

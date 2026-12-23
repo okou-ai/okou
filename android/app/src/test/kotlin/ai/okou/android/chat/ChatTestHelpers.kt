@@ -6,9 +6,9 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.historyEventWire
 import ai.okou.android.runWithCleanups
 import ai.okou.android.testConfirmedChat
+import ai.okou.android.testHistoryEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.lifecycle.ViewModel
@@ -206,28 +206,40 @@ internal fun projectEvents(
     threadId: String = CHAT_PERSONAL,
 ): HistoryTranscript = projectEvents(events.toList(), threadId = threadId)
 
+internal fun testReply(
+    text: String,
+    id: String = "reply",
+    runId: String? = null,
+    streaming: Boolean = false,
+    sourceSeqId: Long? = null,
+) =
+    HistoryMessage(
+        id,
+        runId,
+        HistoryRole.Assistant,
+        listOf(HistoryBlock(HistoryBlockKind.Text, text)),
+        streaming = streaming,
+        sourceSeqId = sourceSeqId,
+    )
+
 internal fun promptInputHistoryEvent(id: String, threadId: String, text: String): HistoryEvent =
-    HistoryEvent.decode(
-        historyEventWire(
-            id = id,
-            seq = 1,
-            thread = threadId,
-            type = "input.prompt",
-            run = null,
-            payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
-        ),
+    testHistoryEvent(
+        id = id,
+        seq = 1,
+        thread = threadId,
+        type = "input.prompt",
+        run = null,
+        payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
     )
 
 internal fun revokedInputHistoryEvent(requestId: String, threadId: String): HistoryEvent =
-    HistoryEvent.decode(
-        historyEventWire(
-            seq = 2,
-            thread = threadId,
-            type = "control.revoke",
-            run = null,
-            payload = "null",
-            revoke = requestId,
-        ),
+    testHistoryEvent(
+        seq = 2,
+        thread = threadId,
+        type = "control.revoke",
+        run = null,
+        payload = "null",
+        revoke = requestId,
     )
 
 internal fun interceptingSqliteDriver(

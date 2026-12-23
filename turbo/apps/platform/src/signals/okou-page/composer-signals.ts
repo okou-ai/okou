@@ -22,7 +22,6 @@ import type {
   UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import {
-  checkPaidToolForCreation$,
   disabledPaidTools$,
   templatePaidTool,
   type AvailablePaidToolId,
@@ -1152,10 +1151,6 @@ function createSubmitCurrentInput({
         prompt: visiblePrompt,
         editorDocument,
       };
-      if (!(await set(checkPaidToolForCreation$, mode, signal))) {
-        return false;
-      }
-      signal.throwIfAborted();
       const workflowUse = await set(
         prepareRecentWorkflowUse$,
         visiblePrompt,

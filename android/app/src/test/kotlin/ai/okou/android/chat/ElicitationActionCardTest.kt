@@ -3,27 +3,23 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
+import ai.okou.android.api.httpError
 import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.bounds
 import ai.okou.android.focus
-import ai.okou.android.node
+import ai.okou.android.politeLiveRegion
 import ai.okou.android.press
 import ai.okou.android.resolvePalette
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitGone
 import ai.okou.android.withKeyboardInput
 import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,12 +64,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
     @Test
     fun shortRequiredChoiceCanBeRevisedBeforeSubmittingTheOriginalValue() {
@@ -160,13 +152,10 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         val final = mutableStateOf(false)
         val opened = mutableListOf<ConversationLink>()
         render {
-            HistoryMarkdown(
+            ActionCardMarkdown(
                 source =
                     "| Request |\n| --- |\n| [Open request]($link) |\n| [Other chat]($otherThread) |\n\n$link",
-                style = MaterialTheme.typography.bodyLarge,
-                artifacts = null,
                 messageId = "elicitation-test",
-                artifactTurnKey = "elicitation-test",
                 links = ConversationLinkActions({ clicked, _ -> opened += clicked }, null, {}),
                 actionContext = ConversationActionContext(CHAT_PERSONAL),
                 requireUrlTerminator = !final.value,
@@ -457,7 +446,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         awaitTag("elicitation-action-loading")
         text("Submit").assertDoesNotExist()
 
-        gate.completeExceptionally(ApiFailure.Http(404, null, null, null))
+        gate.completeExceptionally(httpError(404))
         await("Action unavailable")
         text("Action unavailable").assertIsDisplayed()
     }
@@ -467,7 +456,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         val cards = render { ElicitationActionCard(nameForm()) }
         openSheet()
         node(hasSetTextAction()).performTextInput("Ada")
-        resync(cards) { api.observe = { _, _ -> throw ApiFailure.Http(403, null, null, null) } }
+        resync(cards) { api.observe = { _, _ -> throw httpError(403) } }
         await("Action unavailable")
         assertMissing(tag("elicitation-action-sheet"), tag("elicitation-action-card"))
         compose.runOnIdle {
@@ -478,7 +467,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
 
     @Test
     fun nonMemberCardShowsNonErrorReadFailureNoteWhileKeepingSubmitInteractive() {
-        api.observe = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0) }
+        api.observe = { _, _ -> throw httpError(503, retryAfter = 0) }
         render { ElicitationActionCard(envForm()) }
         await("Couldn’t check this request. You can still submit.")
         text("Couldn’t check this request. You can still submit.").assert(politeLiveRegion)
@@ -531,7 +520,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp")
     fun questionAnswerAndReadFailureCardRemainReadableAtCompact320dpAnd200PercentFontScale() {
-        api.observe = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0) }
+        api.observe = { _, _ -> throw httpError(503, retryAfter = 0) }
         val block =
             questionAnswerBlock(
                 HistoryQuestionAnswerItem("deploy", "Deployment region", listOf("us-east-1")),
@@ -605,8 +594,6 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
     private val chatForms = FeatureSwitchSnapshot(full = setOf("chatForms"))
     private val singleWriteIn =
@@ -662,7 +649,7 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
         node(singleWriteIn).performTextInput("Japan")
         text("Submit").assertIsEnabled()
         val observe = api.observe
-        resync(cards) { api.observe = { _, _ -> throw ApiFailure.Http(403, null, null, null) } }
+        resync(cards) { api.observe = { _, _ -> throw httpError(403) } }
         await("Action unavailable")
         node(singleWriteIn).assertDoesNotExist()
 
@@ -796,14 +783,10 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
     }
 
     @Test
-    fun clearingOptionalRadioPreservesLiveNotes() {
-        clearAudienceAndSubmitNotes(dropdown = false)
-    }
+    fun clearingOptionalRadioPreservesLiveNotes() = clearAudienceAndSubmitNotes(dropdown = false)
 
     @Test
-    fun clearingOptionalDropdownPreservesLiveNotes() {
-        clearAudienceAndSubmitNotes(dropdown = true)
-    }
+    fun clearingOptionalDropdownPreservesLiveNotes() = clearAudienceAndSubmitNotes(dropdown = true)
 
     private fun clearAudienceAndSubmitNotes(dropdown: Boolean) {
         val choices = if (dropdown) """["A","B","C","D","E"]""" else """["A","B"]"""

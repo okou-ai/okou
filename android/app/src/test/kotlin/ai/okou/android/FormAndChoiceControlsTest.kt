@@ -42,7 +42,6 @@ import ai.okou.android.settings.ModelAccounts
 import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.settings.SettingsRead
 import ai.okou.android.settings.WorkspaceSettingsState
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -67,8 +66,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -97,7 +94,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -117,27 +113,21 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 private const val COLOR_TOLERANCE = 1.5f / 255f
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h840dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class FormAndChoiceControlsTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
 
     @Test
     fun okouActionButtonsUseMaterialDefaultsGeometryInsideTouchTargets() {
@@ -280,8 +270,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                         WorkspaceHubStandalone(
                             initialType = WorkspaceSearchType.Connectors,
                             connectors = model,
-                            listWidth = null,
-                            onClose = {},
                         )
                     }
 
@@ -519,18 +507,8 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                 .assertIsDisplayed()
                 .assertWidthIsEqualTo(20.dp)
                 .assertHeightIsEqualTo(20.dp)
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.ProgressBarRangeInfo,
-                        ProgressBarRangeInfo.Indeterminate,
-                    ),
-                )
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.LiveRegion,
-                        LiveRegionMode.Polite,
-                    ),
-                )
+                .assert(indeterminateProgress)
+                .assert(politeLiveRegion)
             assertEquals(standbyBoundsBefore.height, standbyRow.bounds().height)
             assertEquals(
                 standbyEmailBefore.width,
@@ -723,8 +701,7 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                     listOf(HistoryBlock(HistoryBlockKind.Text, "Hello")),
                 ),
             )
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        try {
+        withFixtureScope(SupervisorJob() + Dispatchers.Main.immediate) { scope ->
             ChatListApiFixture().use { fixture ->
                 val images = InlineArtifactImages(fixture.service.artifacts, scope) { throw it }
                 val artifacts =
@@ -782,8 +759,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                     tag(tagName).pixels().assertHasColor(containerHigh, tagName)
                 }
             }
-        } finally {
-            scope.cancel()
         }
     }
 
@@ -986,9 +961,8 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
             "$label expected $expected, got ${this[x, y]}",
         )
 
-    private fun PixelMap.assertHasColor(target: Color, label: String = "node") {
+    private fun PixelMap.assertHasColor(target: Color, label: String = "node") =
         assertTrue("Expected $target in $label", containsColor(target, COLOR_TOLERANCE))
-    }
 
     private fun textColor(label: String): Color =
         text(label, useUnmergedTree = true).textLayoutResult().layoutInput.style.color

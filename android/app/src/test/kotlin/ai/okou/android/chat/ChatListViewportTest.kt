@@ -5,15 +5,9 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
-import ai.okou.android.advanceFrame
-import ai.okou.android.desc
 import ai.okou.android.isColorClose
-import ai.okou.android.node
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
-import ai.okou.android.tag
-import ai.okou.android.text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -74,14 +68,12 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         createComposeRule(ComposeUiTestConfig(TestMotionDurationScale(animationScale)))
 
     @Test
-    fun floatingActionKeepsListGeometryStableUnderFeedback() {
+    fun floatingActionKeepsListGeometryStableUnderFeedback() =
         verifyFeedbackOverlay(480.dp, floatingAction = true)
-    }
 
     @Test
-    fun inlineActionKeepsListGeometryStableUnderFeedback() {
+    fun inlineActionKeepsListGeometryStableUnderFeedback() =
         verifyFeedbackOverlay(200.dp, floatingAction = false)
-    }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -419,34 +411,31 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         content: @Composable (LazyListState, Dp, (@Composable () -> Unit)?) -> Unit = { _, _, _ ->
             Box(Modifier.fillMaxWidth())
         },
-    ) {
-        compose.setContent {
-            val body: @Composable () -> Unit = {
-                val listState = rememberLazyListState()
-                val modifier =
-                    Modifier.fillMaxWidth()
-                        .height(height())
-                        .let {
-                            if (background) it.background(MaterialTheme.colorScheme.background)
-                            else it
-                        }
-                        .let { if (tag != null) it.testTag(tag) else it }
-                ChatListViewport(
-                    modifier,
-                    listState,
-                    contentInset = contentInset,
-                    contentChangeKey = contentChangeKey(),
-                    syncing = syncing(),
-                    filter = filter(),
-                    newChatEnabled = newChatEnabled(),
-                    newChat = newChat,
-                    openProjectCreation = openProjectCreation,
-                    feedback = feedback,
-                ) { _, bottomSpace, inline ->
-                    content(listState, bottomSpace, inline)
-                }
+    ) = compose.setContent {
+        val body: @Composable () -> Unit = {
+            val listState = rememberLazyListState()
+            val modifier =
+                Modifier.fillMaxWidth()
+                    .height(height())
+                    .let {
+                        if (background) it.background(MaterialTheme.colorScheme.background) else it
+                    }
+                    .let { if (tag != null) it.testTag(tag) else it }
+            ChatListViewport(
+                modifier,
+                listState,
+                contentInset = contentInset,
+                contentChangeKey = contentChangeKey(),
+                syncing = syncing(),
+                filter = filter(),
+                newChatEnabled = newChatEnabled(),
+                newChat = newChat,
+                openProjectCreation = openProjectCreation,
+                feedback = feedback,
+            ) { _, bottomSpace, inline ->
+                content(listState, bottomSpace, inline)
             }
-            if (dark != null) OkouTheme(dark = dark) { body() } else OkouTheme { body() }
         }
+        if (dark != null) OkouTheme(dark = dark) { body() } else OkouTheme { body() }
     }
 }

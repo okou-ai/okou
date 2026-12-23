@@ -112,17 +112,16 @@ class HtmlPreviewLayoutTest {
     }
 
     @Test
-    fun inlineHidingCanBeOverriddenInDeclarationOrderUnlessImportant() {
+    fun inlineHidingCanBeOverriddenInDeclarationOrderUnlessImportant() =
         assertPreviewCopyAndFind(
             "Sales Final",
             """<p>Sales</p><p style="display:none;display:block">Final</p>
                 <p style="display:none!important;display:block">Draft</p>
                 <p style="display:none;display:invalid">Old</p>""",
         )
-    }
 
     @Test
-    fun malformedOrConditionalRulesDoNotTurnAPreviewBackIntoCode() {
+    fun malformedOrConditionalRulesDoNotTurnAPreviewBackIntoCode() =
         assertPreviewCopyAndFind(
             "Sales",
             """
@@ -135,10 +134,9 @@ class HtmlPreviewLayoutTest {
             """
                 .trimIndent(),
         )
-    }
 
     @Test
-    fun offscreenTextUsesUnconditionalStylesAtEveryWidth() {
+    fun offscreenTextUsesUnconditionalStylesAtEveryWidth() =
         assertPreviewCopyAndFind(
             "Q4",
             """
@@ -151,10 +149,9 @@ class HtmlPreviewLayoutTest {
             """
                 .trimIndent(),
         )
-    }
 
     @Test
-    fun displayNoneSuppressesTheSubtreeButChildrenCanRestoreVisibility() {
+    fun displayNoneSuppressesTheSubtreeButChildrenCanRestoreVisibility() =
         assertPreviewCopyAndFind(
             "Sales",
             """
@@ -165,10 +162,9 @@ class HtmlPreviewLayoutTest {
             """
                 .trimIndent(),
         )
-    }
 
     @Test
-    fun flexGridAndBlockBoundariesSeparateLabelsWithoutBreakingInlineWords() {
+    fun flexGridAndBlockBoundariesSeparateLabelsWithoutBreakingInlineWords() =
         assertPreviewCopyAndFind(
             "Sales 42 Tax 3 Net 39",
             """
@@ -179,10 +175,9 @@ class HtmlPreviewLayoutTest {
             """
                 .trimIndent(),
         )
-    }
 
     @Test
-    fun flexAndGridItemsPassThroughContentsWrappersWithoutSplittingInlineWords() {
+    fun flexAndGridItemsPassThroughContentsWrappersWithoutSplittingInlineWords() =
         assertPreviewCopyAndFind(
             "Sales 42% Tax 3 Net 39",
             """
@@ -195,10 +190,9 @@ class HtmlPreviewLayoutTest {
             """
                 .trimIndent(),
         )
-    }
 
     @Test
-    fun inlineAmountsStayTogetherWithoutChangingOtherBlocksOrGridItems() {
+    fun inlineAmountsStayTogetherWithoutChangingOtherBlocksOrGridItems() =
         assertPreviewCopyAndFind(
             "Sales 1,200.00 Tax 42% Net 39",
             """
@@ -209,10 +203,9 @@ class HtmlPreviewLayoutTest {
             """
                 .trimIndent(),
         )
-    }
 
     @Test
-    fun authorDisplayCanRevealAnOtherwiseHiddenLabel() {
+    fun authorDisplayCanRevealAnOtherwiseHiddenLabel() =
         assertPreviewCopyAndFind(
             "Sales Final",
             """
@@ -223,7 +216,6 @@ class HtmlPreviewLayoutTest {
             """
                 .trimIndent(),
         )
-    }
 
     @Test
     fun chartLabelsStaySeparateAndExcludeHiddenSvgContent() {
@@ -244,7 +236,7 @@ class HtmlPreviewLayoutTest {
     }
 
     @Test
-    fun chartReadsLocalLabelsInUseOrderAndSkipsUnpaintedDefinitions() {
+    fun chartReadsLocalLabelsInUseOrderAndSkipsUnpaintedDefinitions() =
         assertPreviewCopyAndFind(
             "Q4 Sales Tax 42 Sales",
             """
@@ -266,10 +258,9 @@ class HtmlPreviewLayoutTest {
             """
                 .trimIndent(),
         )
-    }
 
     @Test
-    fun visibleChartsUseTheFirstMatchingLabelEvenInAHiddenSheet() {
+    fun visibleChartsUseTheFirstMatchingLabelEvenInAHiddenSheet() =
         assertPreviewCopyAndFind(
             "Sales Tax 2026 2026",
             """
@@ -283,10 +274,9 @@ class HtmlPreviewLayoutTest {
             """
                 .trimIndent(),
         )
-    }
 
     @Test
-    fun chartLabelsInheritVisibilityFromTheUseAndCanOverrideIt() {
+    fun chartLabelsInheritVisibilityFromTheUseAndCanOverrideIt() =
         assertPreviewCopyAndFind(
             "Sales 42% 42%",
             """
@@ -303,7 +293,6 @@ class HtmlPreviewLayoutTest {
             """
                 .trimIndent(),
         )
-    }
 
     @Test
     fun repeatedChartLabelsKeepTheWholeAmountAndCurrency() {
@@ -395,7 +384,7 @@ class HtmlPreviewLayoutTest {
     }
 
     @Test
-    fun hidingTheSummaryDoesNotPromoteFoldedContent() {
+    fun hidingTheSummaryDoesNotPromoteFoldedContent() =
         assertPreviewCopyAndFind(
             "Sales",
             """
@@ -407,7 +396,6 @@ class HtmlPreviewLayoutTest {
             """
                 .trimIndent(),
         )
-    }
 
     private fun assertPreviewCopyAndFind(expected: String, html: String) {
         val markdown = "```html-preview\n$html\n```"

@@ -32,6 +32,28 @@ class GmailReviewedSendTest {
         fixture.onSwitches = { setOf("_googleOAuthRemediation") }
     }
 
+    private suspend fun MailTestScope.sendBatchForReview() {
+        activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
+        idle {
+            model.openBatchConfirmation(
+                mailBatchId,
+                MailDraftModel.Write.Send,
+                fixture.drafts.map { it.key to it.value.toReviewDraft() },
+            )
+            model.confirmAndSendBatch(mailBatchId)
+        }
+    }
+
+    private suspend fun MailTestScope.startGmailReview() {
+        enable()
+        fixture.onReviewed = { _, _, answer ->
+            check(answer == null)
+            gmailPrompt()
+        }
+        activate(firstMailId)
+        sendCurrent(firstMailId)
+    }
+
     @Test
     fun oneTimeReadEnablesReviewAndDecliningTrashKeepsTheDraft() = mailTest {
         enable()
@@ -153,13 +175,7 @@ class GmailReviewedSendTest {
 
     @Test
     fun changedOrExternallySentDraftRetiresThePromptWithoutAnAnswer() = mailTest {
-        enable()
-        fixture.onReviewed = { _, _, answer ->
-            check(answer == null)
-            gmailPrompt()
-        }
-        activate(firstMailId)
-        sendCurrent(firstMailId)
+        startGmailReview()
         val stale = model.gmailReviews.value.getValue(firstMailId)
         fixture[firstMailId] = reviewed.copy(gmailMessageId = "new", subject = "Changed")
         idle { fixture.emitDraftChange(firstMailId) }
@@ -176,13 +192,7 @@ class GmailReviewedSendTest {
 
     @Test
     fun failedRefreshWhileAwaitingApprovalAllowsFreshReviewAfterReadback() = mailTest {
-        enable()
-        fixture.onReviewed = { _, _, answer ->
-            check(answer == null)
-            gmailPrompt()
-        }
-        activate(firstMailId)
-        sendCurrent(firstMailId)
+        startGmailReview()
         val stale = model.gmailReviews.value.getValue(firstMailId)
         fixture.readFailure = ApiFailure.Network(IOException("Interrupted refresh"))
         idle { fixture.emitDraftChange(firstMailId) }
@@ -197,13 +207,7 @@ class GmailReviewedSendTest {
 
     @Test
     fun inFlightReadbackRetiresThePromptAndBlocksFurtherActions() = mailTest {
-        enable()
-        fixture.onReviewed = { _, _, answer ->
-            check(answer == null)
-            gmailPrompt()
-        }
-        activate(firstMailId)
-        sendCurrent(firstMailId)
+        startGmailReview()
         val stale = model.gmailReviews.value.getValue(firstMailId)
         fixture[firstMailId] = reviewed.copy(status = MailDraftStatus.SENDING)
         idle { fixture.emitDraftChange(firstMailId) }
@@ -245,15 +249,7 @@ class GmailReviewedSendTest {
                 GmailSendResult.Declined
             }
         }
-        activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
-        idle {
-            model.openBatchConfirmation(
-                mailBatchId,
-                MailDraftModel.Write.Send,
-                fixture.drafts.map { it.key to it.value.toReviewDraft() },
-            )
-            model.confirmAndSendBatch(mailBatchId)
-        }
+        sendBatchForReview()
         assertTrue(fixture.sends.isEmpty())
         val review = model.gmailReviews.value.getValue(firstMailId)
         idle { model.chooseGmail(review, review.approval.deny) }
@@ -274,15 +270,7 @@ class GmailReviewedSendTest {
                 requests += id
                 gmailPrompt()
             }
-            activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
-            idle {
-                model.openBatchConfirmation(
-                    mailBatchId,
-                    MailDraftModel.Write.Send,
-                    fixture.drafts.map { it.key to it.value.toReviewDraft() },
-                )
-                model.confirmAndSendBatch(mailBatchId)
-            }
+            sendBatchForReview()
             val stale = model.gmailReviews.value.getValue(firstMailId)
             idle { model.closeBatchReview(mailBatchId) }
             idle {
@@ -310,15 +298,7 @@ class GmailReviewedSendTest {
                 GmailSendResult.Updated(sent)
             } else late.await()
         }
-        activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
-        idle {
-            model.openBatchConfirmation(
-                mailBatchId,
-                MailDraftModel.Write.Send,
-                fixture.drafts.map { it.key to it.value.toReviewDraft() },
-            )
-            model.confirmAndSendBatch(mailBatchId)
-        }
+        sendBatchForReview()
         assertEquals(MailDraftStatus.SENT, statusOf(firstMailId))
         idle {
             model.closeBatchReview(mailBatchId)
@@ -341,15 +321,7 @@ class GmailReviewedSendTest {
             if (answer != null) throw ApiFailure.Network(IOException("Lost response"))
             gmailPrompt(id)
         }
-        activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
-        idle {
-            model.openBatchConfirmation(
-                mailBatchId,
-                MailDraftModel.Write.Send,
-                fixture.drafts.map { it.key to it.value.toReviewDraft() },
-            )
-            model.confirmAndSendBatch(mailBatchId)
-        }
+        sendBatchForReview()
         assertTrue(firstMailId in model.gmailReviews.value)
         fixture.onGet = { id ->
             if (id == firstMailId) throw ApiFailure.Network(IOException("Interrupted refresh"))

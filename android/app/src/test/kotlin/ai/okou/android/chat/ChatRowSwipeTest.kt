@@ -1,18 +1,15 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.ContentComposeFixture
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.OkouTypography
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
-import ai.okou.android.advanceFrame
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
-import ai.okou.android.tag
+import ai.okou.android.setOkouContent
 import ai.okou.android.testConfirmedChat
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -42,7 +39,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -53,21 +49,16 @@ import androidx.compose.ui.unit.width
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp-mdpi",
     application = TestOkouApplication::class,
 )
-internal class ChatRowSwipeTest : ComposeRuleFixture {
-    @get:Rule override val compose = createComposeRule()
+internal class ChatRowSwipeTest : ContentComposeFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -181,27 +172,25 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
         val rowHeight = mutableStateOf(56.dp)
         val isSelected = mutableStateOf(false)
         val actions = mutableListOf<ChatRowAction>()
-        compose.setContent {
-            OkouTheme(dark = true) {
-                // This test mounts a clickable ListItem directly in a non-scrollable Box, so
-                // down(center) emits a synchronous Material press ripple whose API 35 native
-                // RenderNodeAnimator advances on host wall-clock time under Robolectric.
-                CompositionLocalProvider(LocalRippleConfiguration provides null) {
-                    val backdrop =
-                        if (isSelected.value) Color.Black else MaterialTheme.colorScheme.surface
-                    Box(Modifier.width(300.dp).background(backdrop).testTag("swipe")) {
-                        ChatRowSwipe(
-                            ChatRowAction.MarkUnread,
-                            ChatRowAction.Archive,
-                            { actions.add(it) },
-                        ) { modifier ->
-                            ListItem(
-                                selected = isSelected.value,
-                                onClick = {},
-                                shapes = chatRowShapes(),
-                                modifier = modifier.fillMaxWidth().height(rowHeight.value),
-                            ) {}
-                        }
+        compose.setOkouContent(dark = true) {
+            // This test mounts a clickable ListItem directly in a non-scrollable Box, so
+            // down(center) emits a synchronous Material press ripple whose API 35 native
+            // RenderNodeAnimator advances on host wall-clock time under Robolectric.
+            CompositionLocalProvider(LocalRippleConfiguration provides null) {
+                val backdrop =
+                    if (isSelected.value) Color.Black else MaterialTheme.colorScheme.surface
+                Box(Modifier.width(300.dp).background(backdrop).testTag("swipe")) {
+                    ChatRowSwipe(
+                        ChatRowAction.MarkUnread,
+                        ChatRowAction.Archive,
+                        { actions.add(it) },
+                    ) { modifier ->
+                        ListItem(
+                            selected = isSelected.value,
+                            onClick = {},
+                            shapes = chatRowShapes(),
+                            modifier = modifier.fillMaxWidth().height(rowHeight.value),
+                        ) {}
                     }
                 }
             }

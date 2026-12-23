@@ -47,14 +47,9 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ImageViewerFirstFrameTest {
     @Test
-    fun firstFrameFitsAndTheOriginalKeepsTheZoomedThumbnailDetail() {
-        checkHandoff(centerX = 120f)
-    }
+    fun firstFrameFitsAndTheOriginalKeepsTheZoomedThumbnailDetail() = checkHandoff(centerX = 120f)
 
-    @Test
-    fun firstOriginalFrameClampsTheZoomedDetailToTheImageEdge() {
-        checkHandoff(centerX = 140f)
-    }
+    @Test fun firstOriginalFrameClampsTheZoomedDetailToTheImageEdge() = checkHandoff(centerX = 140f)
 
     @Test
     fun initialTransformEffectDoesNotResetAZoomStartedBeforeReady() = withTestBitmaps {

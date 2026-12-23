@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ComposeRuleFixture
@@ -11,14 +12,13 @@ import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.api.generated.SendRequest
+import ai.okou.android.assertMissing
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.bounds
 import ai.okou.android.containsColor
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.focus
 import ai.okou.android.historyEventWire
-import ai.okou.android.node
 import ai.okou.android.own
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithCleanups
@@ -27,17 +27,13 @@ import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.ModelAccountType
 import ai.okou.android.showFeedbackFailure
-import ai.okou.android.tag
 import ai.okou.android.testInputModeManager
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
-import ai.okou.android.waitExists
-import ai.okou.android.waitIdle
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.LocaleList
 import android.provider.Settings
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -82,7 +78,6 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -105,18 +100,13 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
 
     private fun setScaledContent(fontScale: () -> Float, content: @Composable () -> Unit) =
         compose.setContent {
@@ -150,13 +140,7 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
         }
     }
 
-    private fun assistantText(id: String, text: String) =
-        HistoryMessage(
-            id,
-            "run",
-            HistoryRole.Assistant,
-            listOf(HistoryBlock(HistoryBlockKind.Text, text)),
-        )
+    private fun assistantText(id: String, text: String) = testReply(text, id = id, runId = "run")
 
     private fun outputErrorWire(
         id: String,
@@ -203,14 +187,13 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
         description: String,
         failureId: String,
         requireComposerLoaded: Boolean = false,
-    ) {
+    ) =
         waitIdle(description) {
             recovery.uiState.value.phase == ChatReadPhase.Ready &&
                 recovery.uiState.value.data?.selection?.failureId == failureId &&
                 (!requireComposerLoaded ||
                     composer.uiState.value.persistence != ComposerPersistence.Loading)
         }
-    }
 
     private fun RecoveryUiHarness.invalidateAndAwait(
         description: String,
@@ -256,8 +239,8 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
         fun failure(reason: String) = history(RecoveryApiFixture.failure(reason))
         val legacy = history(outputErrorWire("legacy", 1, "Legacy error"))
         val displayed = mutableStateOf(listOf(legacy))
-        fun show(vararg messages: HistoryMessage) {
-            compose.runOnIdle { displayed.value = messages.toList() }
+        fun show(vararg messages: HistoryMessage): Unit = compose.runOnIdle {
+            displayed.value = messages.toList()
         }
         compose.setOkouContent { MessageRows(displayed.value) }
         val header = tag("conversation_reply_header")
@@ -443,7 +426,7 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
         val reply = assistantText("latest", "The final checklist")
         val earlier = listOf(reply.copy(id = "first"), reply.copy(id = "second"))
         val entry = mutableStateOf(ConversationMessage(reply))
-        fun show(phase: ReplyPhase, duration: Long? = null, steps: Int = 0) {
+        fun show(phase: ReplyPhase, duration: Long? = null, steps: Int = 0): Unit =
             compose.runOnIdle {
                 entry.value =
                     ConversationMessage(
@@ -452,7 +435,6 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
                         summary = ReplySummary(phase, 0L.takeIf { duration != null }, duration),
                     )
             }
-        }
         compose.setOkouContent {
             CompositionLocalProvider(
                 LocalConfiguration provides configuration,
@@ -536,8 +518,7 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
         val mark = tag("conversation_finish_mark").bounds()
         val footer = tag(ConversationCompletionKey).bounds()
         assertEquals(8.dp, footer.bottom - mark.bottom)
-        tag("conversation_finish_time").assertDoesNotExist()
-        tag("conversation_followup").assertDoesNotExist()
+        assertMissing(tag("conversation_finish_time"), tag("conversation_followup"))
     }
 
     @Test
@@ -1012,14 +993,8 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
 
     @Test
     fun completionTimeRefreshesOnTimeZoneAndHourCycleChanges() {
-        val context = compose.activity.applicationContext
-        val setting = Settings.System.TIME_12_24
-        val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
-        val previousZone = TimeZone.getDefault()
         val completedAt = Instant.parse("2026-02-02T18:30:00Z").toEpochMilli()
-        try {
-            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-            Settings.System.putString(context.contentResolver, setting, "24")
+        checkTimestampRefresh(compose.activity.applicationContext) {
             compose.setOkouContent {
                 ConversationCompletionRow(
                     followup = null,
@@ -1027,19 +1002,30 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
                     onFollowup = null,
                 )
             }
-            text("18:30", substring = true).assertIsDisplayed()
-
-            compose.runOnIdle {
-                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
-                context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
-            }
-            waitExists(hasText("10:30", substring = true), 3_000)
-
-            compose.runOnIdle { Settings.System.putString(context.contentResolver, setting, "12") }
-            waitExists(hasText("AM", substring = true), 3_000)
-        } finally {
-            Settings.System.putString(context.contentResolver, setting, previousHourCycle)
-            TimeZone.setDefault(previousZone)
         }
+    }
+}
+
+internal fun ComposeRuleFixture.checkTimestampRefresh(context: Context, mount: () -> Unit) {
+    val setting = Settings.System.TIME_12_24
+    val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
+    val previousZone = TimeZone.getDefault()
+    try {
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        Settings.System.putString(context.contentResolver, setting, "24")
+        mount()
+        text("18:30", substring = true).assertIsDisplayed()
+
+        compose.runOnIdle {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+            context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
+        }
+        waitExists(hasText("10:30", substring = true), 3_000)
+
+        compose.runOnIdle { Settings.System.putString(context.contentResolver, setting, "12") }
+        waitExists(hasText("AM", substring = true), 3_000)
+    } finally {
+        Settings.System.putString(context.contentResolver, setting, previousHourCycle)
+        TimeZone.setDefault(previousZone)
     }
 }

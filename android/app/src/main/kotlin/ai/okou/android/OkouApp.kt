@@ -296,6 +296,19 @@ private fun WorkspaceContentHost(
     val detailBarMetrics = rememberWorkspaceDetailBarMetrics(state, session)
     val queue = rememberWorkspaceQueueState(state, session)
     val backNavigation = rememberWorkspaceBackNavigation(state, session)
+    LocalWorkspaceFeedbackRequest.current?.Present(
+        conversation = session.conversationSnackbar,
+        workspace = state.models.snackbar,
+    ) { snackbar ->
+        // Both shared hosts can outlive their originating page.
+        when (snackbar) {
+            session.conversationSnackbar ->
+                session.firstSendFeedbackTarget ?: session.visibleConversationId
+            state.models.snackbar ->
+                if (state.showChatList) WorkspaceTarget.List else backNavigation.screen.key
+            else -> snackbar
+        }
+    }
     WorkspaceBackHandlers(state, session, backNavigation)
 
     val fullCodeReader =

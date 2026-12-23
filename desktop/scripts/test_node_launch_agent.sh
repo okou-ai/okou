@@ -21,7 +21,8 @@ PY
 if OKOU_NODE_CONFIG="$HOME/empty.json" "$host" run --service 2>"$HOME/result"; then
   exit 1
 fi
-grep -F 'Not enrolled' "$HOME/result"
+# The prompt is localized and the executable may be a quoted path.
+grep -E "okou-node'? login$" "$HOME/result"
 
 # A different executable beside the signed app must never run as its updater.
 mv "$HOME/okou-node" "$HOME/release-cli"

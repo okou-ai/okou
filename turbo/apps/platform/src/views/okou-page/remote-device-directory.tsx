@@ -111,6 +111,7 @@ import {
   computerAllowance$,
   invalidateRemoteDeviceDirectory$,
   mountRemoteDeviceRename$,
+  mountInlineDeviceRename$,
   mountRemoteHostStatus$,
   openRemoteDeviceRename$,
   remoteDeviceInventory$,
@@ -741,6 +742,7 @@ function InlineDeviceNameForm({
 }) {
   const { t } = useTranslation();
   const signal = useViewSignal();
+  const mount = useSet(mountInlineDeviceRename$);
   const draft = useGet(inlineDeviceRenameDraft$);
   const setDraft = useSet(updateInlineDeviceRename$);
   const [saving, save] = useLoadableSet(renameRemoteDeviceInline$);
@@ -753,6 +755,9 @@ function InlineDeviceNameForm({
     trimmed !== device.displayName;
   return (
     <form
+      ref={mount}
+      data-device-id={device.id}
+      key={device.id}
       className="grid gap-1.5"
       aria-busy={pending}
       onSubmit={onDomEventFn(async (event: FormEvent<HTMLFormElement>) => {
@@ -973,7 +978,7 @@ function RemoteDeviceDetails({
               })}
             </span>
           ) : (
-            <InlineDeviceNameForm key={device.displayName} device={device} />
+            <InlineDeviceNameForm device={device} />
           )}
           <div className="grid gap-1.5">
             <span className="text-sm font-medium text-foreground">

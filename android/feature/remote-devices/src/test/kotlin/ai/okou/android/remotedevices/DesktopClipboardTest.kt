@@ -7,6 +7,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -57,6 +58,11 @@ internal class DesktopClipboardTest {
         }
     }
 
+    private fun TestScope.receiveFrame(stream: Stream, kind: Int, body: ByteArray = byteArrayOf()) {
+        stream.frame(kind, body)
+        runCurrent()
+    }
+
     @Test
     fun helperUsesTheActiveDesktopGrantAndDoesNotRequestAnotherTicket() = runTest {
         val wire = WireFixture()
@@ -77,8 +83,7 @@ internal class DesktopClipboardTest {
         val stream = Stream()
         val phone = Phone()
         val serving = launch { exchange.serve(stream) }
-        stream.frame(9)
-        runCurrent()
+        receiveFrame(stream, 9)
         assertTrue(stream.sent.sent.isEmpty())
         val ready = exchange.state.value
         exchange.request(phone, ready, receive = false)
@@ -87,14 +92,12 @@ internal class DesktopClipboardTest {
         assertEquals(TransferStatus.Busy, exchange.state.value.status)
         val expected = byteArrayOf(1, 0, 0, 0, 5) + "hello".encodeToByteArray()
         assertArrayEquals(expected, stream.sent.sent)
-        stream.frame(6, ByteArray(4))
-        runCurrent()
+        receiveFrame(stream, 6, ByteArray(4))
         assertEquals(TransferStatus.Sent, exchange.state.value.status)
         assertArrayEquals(expected, stream.sent.sent)
         exchange.request(phone, exchange.state.value, receive = false)
         runCurrent()
-        stream.frame(7)
-        runCurrent()
+        receiveFrame(stream, 7)
         assertEquals(TransferStatus.Failed, exchange.state.value.status)
         serving.cancelAndJoin()
     }
@@ -115,17 +118,14 @@ internal class DesktopClipboardTest {
         val expected = byteArrayOf(1, 0, 0, 0, 5) + "hello".encodeToByteArray()
         assertArrayEquals(expected, stream.sent.sent)
         stream.frame(8)
-        stream.frame(1, "new".encodeToByteArray())
-        runCurrent()
+        receiveFrame(stream, 1, "new".encodeToByteArray())
         assertEquals(TransferStatus.Busy, exchange.state.value.status)
-        stream.frame(6, ByteArray(4))
-        runCurrent()
+        receiveFrame(stream, 6, ByteArray(4))
         assertEquals(TransferStatus.Sent, exchange.state.value.status)
         assertNull(exchange.state.value.offer)
         assertNull(phone.received)
         assertArrayEquals(expected, stream.sent.sent)
-        stream.frame(1, "later".encodeToByteArray())
-        runCurrent()
+        receiveFrame(stream, 1, "later".encodeToByteArray())
         assertEquals("later", (exchange.state.value.offer as ClipboardOffer.Text).value)
         serving.cancelAndJoin()
     }
@@ -139,8 +139,7 @@ internal class DesktopClipboardTest {
             assertTrue(failure is SessionException)
             exchange.unavailable()
         }
-        stream.frame(9)
-        runCurrent()
+        receiveFrame(stream, 9)
         exchange.request(Phone(), exchange.state.value, receive = false)
         runCurrent()
         assertEquals(TransferStatus.Busy, exchange.state.value.status)
@@ -157,8 +156,7 @@ internal class DesktopClipboardTest {
         val phone = Phone()
         val serving = launch { exchange.serve(stream) }
         stream.frame(11)
-        stream.frame(1, "private".encodeToByteArray())
-        runCurrent()
+        receiveFrame(stream, 1, "private".encodeToByteArray())
         val stale = exchange.state.value
         stream.frame(8)
         stream.frame(
@@ -175,11 +173,9 @@ internal class DesktopClipboardTest {
         exchange.request(phone, offer, receive = true)
         runCurrent()
         assertArrayEquals(byteArrayOf(4, 0, 0, 0, 4, 0, 0, 0, 7), stream.sent.sent)
-        stream.frame(5, byteArrayOf(1, 2))
-        runCurrent()
+        receiveFrame(stream, 5, byteArrayOf(1, 2))
         assertArrayEquals(byteArrayOf(1, 2), phone.received)
-        stream.frame(10)
-        runCurrent()
+        receiveFrame(stream, 10)
         assertFalse(exchange.state.value.canTransfer)
         assertNull(exchange.state.value.offer)
         serving.cancelAndJoin()
@@ -193,17 +189,14 @@ internal class DesktopClipboardTest {
         val serving = launch { clipboard.run(stream, control) }
         runCurrent()
         assertNull(clipboard.exchange.value)
-        stream.frame(12)
-        runCurrent()
+        receiveFrame(stream, 12)
         assertNull(clipboard.exchange.value)
         assertEquals(1, stream.opens)
         control.value = Any()
-        stream.frame(10)
-        runCurrent()
+        receiveFrame(stream, 10)
         val exchange = checkNotNull(clipboard.exchange.value)
         assertFalse(exchange.state.value.canTransfer)
-        stream.frame(11)
-        runCurrent()
+        receiveFrame(stream, 11)
         assertTrue(exchange.state.value.canTransfer)
         assertEquals(2, stream.opens)
         serving.cancelAndJoin()
@@ -214,14 +207,12 @@ internal class DesktopClipboardTest {
         val clipboard = DesktopClipboard()
         val stream = Stream()
         val serving = launch { clipboard.run(stream, MutableStateFlow(Any())) }
-        stream.frame(8)
-        runCurrent()
+        receiveFrame(stream, 8)
         assertEquals(TransferStatus.Unavailable, clipboard.exchange.value?.state?.value?.status)
         clipboard.reset()
         runCurrent()
         assertEquals(TransferStatus.Waiting, clipboard.exchange.value?.state?.value?.status)
-        stream.frame(9)
-        runCurrent()
+        receiveFrame(stream, 9)
         assertEquals(TransferStatus.Ready, clipboard.exchange.value?.state?.value?.status)
         assertEquals(2, stream.opens)
         serving.cancelAndJoin()
@@ -234,8 +225,7 @@ internal class DesktopClipboardTest {
         val control = MutableStateFlow<Any?>(Any())
         val serving = launch { clipboard.run(stream, control) }
         stream.frame(11)
-        stream.frame(2, PngMagic)
-        runCurrent()
+        receiveFrame(stream, 2, PngMagic)
         val old = checkNotNull(clipboard.exchange.value)
         val offer = old.state.value
         assertTrue(offer.offer is ClipboardOffer.Image)
@@ -243,8 +233,7 @@ internal class DesktopClipboardTest {
         runCurrent()
         assertNull(clipboard.exchange.value)
         control.value = Any()
-        stream.frame(11)
-        runCurrent()
+        receiveFrame(stream, 11)
         val fresh = checkNotNull(clipboard.exchange.value)
         assertEquals(2, stream.opens)
         assertTrue(old !== fresh)

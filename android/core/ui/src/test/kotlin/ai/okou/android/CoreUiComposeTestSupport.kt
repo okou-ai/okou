@@ -49,15 +49,11 @@ internal fun ComposeTestRule.drawFrame() {
     waitForIdle()
 }
 
-internal fun ComposeTestRule.drawFrames(count: Int) {
-    repeat(count) { drawFrame() }
-}
+internal fun ComposeTestRule.drawFrames(count: Int) = repeat(count) { drawFrame() }
 
-internal fun ComposeTestRule.dispatchSystemBack(dialog: Dialog? = null) {
-    runOnIdle {
-        val target = dialog ?: ShadowDialog.getLatestDialog()
-        (target as ComponentDialog).onBackPressedDispatcher.onBackPressed()
-    }
+internal fun ComposeTestRule.dispatchSystemBack(dialog: Dialog? = null): Unit = runOnIdle {
+    val target = dialog ?: ShadowDialog.getLatestDialog()
+    (target as ComponentDialog).onBackPressedDispatcher.onBackPressed()
 }
 
 internal fun ComposeTestRule.dispatchIme(

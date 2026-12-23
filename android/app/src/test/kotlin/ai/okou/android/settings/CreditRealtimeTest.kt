@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination as Dest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -195,7 +196,9 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
         changes.emit(resync)
         runCurrent()
         // A retry of billing would consume the queued resync without another role lookup.
-        service.awaitBilling = { if (service.billingReads == 2) throw http(503, retryAfter = 1) }
+        service.awaitBilling = {
+            if (service.billingReads == 2) throw httpError(503, retryAfter = 1)
+        }
         release.complete(Unit)
         runCurrent()
         advanceTimeBy(1_000L)
@@ -213,7 +216,9 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
         val service = CreditService(api.service)
         val directory = gate()
         service.awaitDirectory = { directory.await() }
-        service.awaitBilling = { if (service.billingReads == 1) throw http(503, retryAfter = 1) }
+        service.awaitBilling = {
+            if (service.billingReads == 1) throw httpError(503, retryAfter = 1)
+        }
         var admin = true
         val model =
             settings(
@@ -255,7 +260,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             )
         val balance = model.creditBalance.state
         showAndRun(model, Dest.MemberCreditBalances)
-        service.awaitDirectory = { throw http(503, retryAfter = 1) }
+        service.awaitDirectory = { throw httpError(503, retryAfter = 1) }
         changes.emit(billing)
         runCurrent()
         assertEquals(2, service.directoryReads)

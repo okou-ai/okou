@@ -165,8 +165,9 @@ visible; Back returns to the batch at the same scroll position and row focus
   [External links](../shared/layout-and-navigation.md#external-links) (routing
   first-party Okou web URLs to the authenticated WebView when supported),
   `mailto:` in email, `tel:` in dialer (keeping embedded-credential or
-  other-scheme links plain text; reporting launch failures in the panel
-  Snackbar).
+  other-scheme links plain text). Give failed launches
+  [error priority](../shared/state-and-feedback.md#snackbar-and-undo) in the
+  panel Snackbar.
 - **Inline CID images & attachments:** Load authenticated inline draft images
   up to `280dp` tall (`250ms` static skeleton `Loading image…`, styled
   `Image unavailable` on failure), caching Outlook inline parts while unchanged

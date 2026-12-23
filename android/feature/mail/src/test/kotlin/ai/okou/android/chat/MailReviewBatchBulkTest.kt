@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.resolvePalette
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -41,44 +42,29 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = MailTestApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewBatchBulkTest : MailReviewPanelFixture() {
     @Test
     fun standardSendDistinguishesRecipientsAndPreservesGoogleValues() =
-        withBatch(
-            draft = mailDraft().copy(gmailMessageId = "revision"),
-            waitFor = hasText("Quarterly follow-up"),
-            configure = { fixture ->
-                fixture.reviewedGmail = true
-                fixture.onReviewed = { _, _, answer ->
-                    if (answer == null) {
-                        val prompt = gmailPrompt()
-                        prompt.copy(
-                            title = "Allow Okou to use send_message for this recipient?",
-                            persistent =
-                                listOf(
-                                    GmailChoice(
-                                        "ALLOW_AUDIENCE_ALWAYS",
-                                        "Always allow for this recipient",
-                                    ),
-                                ) + prompt.persistent,
-                        )
-                    } else {
-                        assertEquals(GmailAnswer("first", "ALLOW_AUDIENCE_ALWAYS"), answer)
-                        GmailSendResult.Declined
-                    }
-                }
-            },
+        withReviewedDraft(
+            expectedChoice = "ALLOW_AUDIENCE_ALWAYS",
+            prompt =
+                gmailPrompt().let { prompt ->
+                    prompt.copy(
+                        title = "Allow Okou to use send_message for this recipient?",
+                        persistent =
+                            listOf(
+                                GmailChoice(
+                                    "ALLOW_AUDIENCE_ALWAYS",
+                                    "Always allow for this recipient",
+                                ),
+                            ) + prompt.persistent,
+                    )
+                },
         ) {
-            checkbox(firstMailId).performClick()
-            panelText("Send 1").performClick()
-            dialogAction("Send 1").performClick()
             waitText("Allow Okou to send this email via Gmail?")
             text("Approve in Google Workspace").assertExists()
             panelText("More actions").performClick()
@@ -89,23 +75,9 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
 
     @Test
     fun draftReadBeforeSendNeverGrantsRecipientAccess() =
-        withBatch(
-            draft = mailDraft().copy(gmailMessageId = "revision"),
-            waitFor = hasText("Quarterly follow-up"),
-            configure = { fixture ->
-                fixture.reviewedGmail = true
-                fixture.onReviewed = { _, _, answer ->
-                    if (answer == null) gmailPrompt().copy(title = "Allow Okou to use get_draft?")
-                    else {
-                        assertEquals(GmailAnswer("first", "ALLOW_TOOL_ALWAYS"), answer)
-                        GmailSendResult.Declined
-                    }
-                }
-            },
+        withReviewedDraft(
+            prompt = gmailPrompt().copy(title = "Allow Okou to use get_draft?"),
         ) { fixture ->
-            checkbox(firstMailId).performClick()
-            panelText("Send 1").performClick()
-            dialogAction("Send 1").performClick()
             waitText("Read an email draft")
             panelText("More actions").performClick()
             assertTextNotShown("Always allow for any recipient")
@@ -117,23 +89,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
 
     @Test
     fun reviewedBatchShowsRecipientsAndOffersOnlyThisChallengeScope() =
-        withBatch(
-            draft = mailDraft().copy(gmailMessageId = "revision"),
-            waitFor = hasText("Quarterly follow-up"),
-            configure = { fixture ->
-                fixture.reviewedGmail = true
-                fixture.onReviewed = { _, _, answer ->
-                    if (answer == null) gmailPrompt()
-                    else {
-                        assertEquals(GmailAnswer("first", "ALLOW_TOOL_ALWAYS"), answer)
-                        GmailSendResult.Declined
-                    }
-                }
-            },
-        ) { fixture ->
-            checkbox(firstMailId).performClick()
-            panelText("Send 1").performClick()
-            dialogAction("Send 1").performClick()
+        withReviewedDraft { fixture ->
             waitText("Send this email?")
             text("sender@example.com → recipient@example.com").assertExists()
             node(batchRow("Quarterly follow-up")).performClick()
@@ -579,6 +535,31 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             waitText("1 discarded")
         }
     }
+
+    private fun withReviewedDraft(
+        expectedChoice: String = "ALLOW_TOOL_ALWAYS",
+        prompt: GmailSendResult.Approval = gmailPrompt(),
+        block: (Fixture) -> Unit,
+    ) =
+        withBatch(
+            draft = mailDraft().copy(gmailMessageId = "revision"),
+            waitFor = hasText("Quarterly follow-up"),
+            configure = { fixture ->
+                fixture.reviewedGmail = true
+                fixture.onReviewed = { _, _, answer ->
+                    if (answer == null) prompt
+                    else {
+                        assertEquals(GmailAnswer("first", expectedChoice), answer)
+                        GmailSendResult.Declined
+                    }
+                }
+            },
+        ) { fixture ->
+            checkbox(firstMailId).performClick()
+            panelText("Send 1").performClick()
+            dialogAction("Send 1").performClick()
+            block(fixture)
+        }
 
     private fun withBatch(
         draft: MailDraft = mailDraft(),

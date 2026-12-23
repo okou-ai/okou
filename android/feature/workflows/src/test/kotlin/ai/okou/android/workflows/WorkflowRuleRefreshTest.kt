@@ -1,10 +1,12 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequest
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2Type
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3Type
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigMatch
+import ai.okou.android.api.httpError
 import ai.okou.android.state.WorkflowTab
 import androidx.compose.ui.text.TextRange
 import java.time.LocalDate
@@ -26,8 +28,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     @Test
     fun savingAChangedTimeIncludesTheWeekdayReceivedWhileAnotherFrequencyWasOpen() = workflowTest {
         val rule = openRule(service.weeklyRule().copy(schedule = cronSchedule("0 9 * * 1")))
-        model.edit(checkNotNull(rule.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(rule)
         editing.editSchedule { it.copy(time = "10:00") }
         editing.selectFrequency(RuleFrequency.Interval)
         service.setSingleRule(rule.copy(schedule = cronSchedule("0 9 * * 2")))
@@ -38,10 +39,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
         assertEquals(setOf(2), editing.draft.value.schedule.weeklyDays)
         assertEquals("10:00", editing.draft.value.schedule.time)
         service.updateRule = { _, request ->
-            assertEquals(
-                Json.encodeToJsonElement(expected),
-                Json.encodeToJsonElement(request).jsonObject["schedule"],
-            )
+            assertSchedule(expected, request)
             rule.copy(schedule = expected)
         }
         saveAndRun(editing.draft)
@@ -51,8 +49,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     @Test
     fun aLocalTimeCanBeRevertedOrConfirmedAlongsideANewWeekday() = workflowTest {
         val rule = openRule(service.weeklyRule().copy(schedule = cronSchedule("0 9 * * 1")))
-        model.edit(checkNotNull(rule.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(rule)
         fun pick(time: String) {
             editing.editSchedule { it.copy(time = time) }
         }
@@ -79,8 +76,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     @Test
     fun selectingAnIntervalDoesNotTurnItsDefaultIntoAnEdit() = workflowTest {
         val rule = openRule(service.weeklyRule().copy(schedule = cronSchedule("0 9 * * *")))
-        model.edit(checkNotNull(rule.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(rule)
         editing.selectFrequency(RuleFrequency.Interval)
         assertEquals("15", editing.interval.text.toString())
         service.setSingleRule(service.intervalRule(41 * 60L))
@@ -99,8 +95,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     @Test
     fun aNewlySelectedWeeklyScheduleAdoptsMissingDaysWithoutLosingItsTime() = workflowTest {
         val rule = openRule(service.weeklyRule().copy(schedule = cronSchedule("0 9 * * *")))
-        model.edit(checkNotNull(rule.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(rule)
         editing.selectFrequency(RuleFrequency.Weekly)
         editing.editSchedule { it.copy(time = "10:00") }
         assertFalse(editing.draft.canSave)
@@ -114,25 +109,20 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     @Test
     fun aLocalSetOfDaysAndAnUpdatedTimeAndZoneStayTogether() = workflowTest {
         val rule = openRule(service.weeklyRule().copy(schedule = cronSchedule("0 9 * * 1")))
-        model.edit(checkNotNull(rule.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(rule)
         editing.editSchedule { it.copy(weeklyDays = setOf(1, 3)) }
         service.setSingleRule(
             rule.copy(schedule = cronSchedule("30 11 * * 2").copy(timezone = "Asia/Shanghai")),
         )
         reforeground()
         val expected = cronSchedule("30 11 * * 1,3").copy(timezone = "Asia/Shanghai")
-        assertEquals(
-            Json.encodeToJsonElement(expected),
-            Json.encodeToJsonElement(editing.draft.value.updateRequest()).jsonObject["schedule"],
-        )
+        assertSchedule(expected, editing.draft.value.updateRequest())
     }
 
     @Test
     fun customCronRetainsTheExpressionAndAdoptsAnUpdatedTimezone() = workflowTest {
         val rule = openRule(service.weeklyRule().copy(schedule = cronSchedule("*/10 * * * *")))
-        model.edit(checkNotNull(rule.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(rule)
         editing.expression.edit {
             replace(0, length, "*/13 * * * *")
             selection = TextRange(3)
@@ -141,17 +131,16 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
         service.setSingleRule(rule.copy(schedule = latest))
         reforeground()
         assertEquals(TextRange(3), editing.expression.selection)
-        assertEquals(
-            Json.encodeToJsonElement(latest.copy(cronExpression = "*/13 * * * *")),
-            Json.encodeToJsonElement(editing.draft.value.updateRequest()).jsonObject["schedule"],
+        assertSchedule(
+            latest.copy(cronExpression = "*/13 * * * *"),
+            editing.draft.value.updateRequest(),
         )
     }
 
     @Test
     fun refreshingDailyKeepsEachOtherFrequencyDraftOutOfTheSubmittedSchedule() = workflowTest {
         val rule = openRule(service.weeklyRule().copy(schedule = cronSchedule("0 9 * * *")))
-        model.edit(checkNotNull(rule.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(rule)
 
         editing.selectFrequency(RuleFrequency.Interval)
         editing.interval.edit {
@@ -190,10 +179,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
                     WorkflowAutomationVariant1ScheduleVariant2Type.LOOP,
                     37 * 3600L,
                 )
-            assertEquals(
-                Json.encodeToJsonElement(schedule),
-                Json.encodeToJsonElement(request).jsonObject["schedule"],
-            )
+            assertSchedule(schedule, request)
             latest.copy(schedule = schedule)
         }
         saveAndRun(editing.draft)
@@ -203,8 +189,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     @Test
     fun visitingAnIntervalDoesNotOverrideANewlyConfirmedDuration() = workflowTest {
         val daily = openRule(service.weeklyRule().copy(schedule = cronSchedule("0 9 * * *")))
-        model.edit(checkNotNull(daily.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(daily)
         editing.selectFrequency(RuleFrequency.Interval)
         assertEquals("15", editing.interval.text.toString())
         editing.selectFrequency(RuleFrequency.Custom)
@@ -232,8 +217,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     @Test
     fun returningToTheConfirmedFrequencyFollowsRefreshUnlessItsInputWasEdited() = workflowTest {
         val initial = openRule(service.intervalRule(3600))
-        model.edit(checkNotNull(initial.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(initial)
         editing.selectFrequency(RuleFrequency.Daily)
         service.setSingleRule(service.intervalRule(7200))
         reforeground()
@@ -264,8 +248,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     @Test
     fun intervalFollowsLaterReadsOnceItsNumberAndUnitMatch() = workflowTest {
         val daily = openRule(service.weeklyRule().copy(schedule = cronSchedule("30 10 * * *")))
-        model.edit(checkNotNull(daily.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(daily)
         editing.selectFrequency(RuleFrequency.Interval)
         editing.interval.edit { replace(0, length, "37") }
         assertTrue(editing.draft.canSave)
@@ -281,8 +264,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     @Test
     fun aPreviousClockTimeDoesNotPinAnAlreadyConfirmedCron() = workflowTest {
         val daily = openRule(service.weeklyRule().copy(schedule = cronSchedule("30 10 * * *")))
-        model.edit(checkNotNull(daily.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(daily)
         editing.selectFrequency(RuleFrequency.Custom)
         editing.expression.edit { replace(0, length, "*/13 * * * *") }
         service.setSingleRule(daily.copy(schedule = cronSchedule("*/13 * * * *")))
@@ -308,8 +290,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
                         ),
                 )
         val initial = openRule(once("09"))
-        model.edit(checkNotNull(initial.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(initial)
         fun pick(time: String) {
             editing.editSchedule { it.copy(time = time) }
         }
@@ -340,8 +321,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     fun equivalentCustomCronKeepsItsInputAndComparesWithTheLatestPreset() = workflowTest {
         val cron = "00 09 * * *"
         val rule = openRule(service.weeklyRule().copy(schedule = cronSchedule("0 8 * * *")))
-        model.edit(checkNotNull(rule.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(rule)
         editing.selectFrequency(RuleFrequency.Custom)
         editing.expression.edit { replace(0, length, cron) }
         assertTrue(editing.draft.canSave)
@@ -366,15 +346,13 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
         val rule = service.mailRule(match)
         service.setSingleRule(rule, setOf("gmail"))
         openWorkflow(tab = WorkflowTab.Automations)
-        model.edit(checkNotNull(rule.editableRule("UTC")))
-        return ui.editing as WorkflowEditSession.Rule
+        return editRule(rule)
     }
 
     @Test
     fun lostUpdateResponseStopsShowingAnErrorWhenTheSavedTimeArrives() = workflowTest {
         val rule = openRule(service.weeklyRule().copy(schedule = cronSchedule("0 9 * * 1")))
-        model.edit(checkNotNull(rule.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(rule)
         editing.editSchedule { it.copy(time = "10:00") }
         service.updateRule = { _, _ -> throw networkError() }
         saveAndRun(editing.draft)
@@ -531,16 +509,11 @@ internal class WorkflowZoneRefreshTest : WorkflowModelTestFixture() {
                     "America/New_York",
                 )
             val rule = openRule(service.weeklyRule().copy(schedule = initial))
-            model.edit(checkNotNull(rule.editableRule("UTC")))
-            val editing = ui.editing as WorkflowEditSession.Rule
+            val editing = editRule(rule)
 
             fun chooseOccurrence(hours: Int, expected: String) {
                 editing.editSchedule { it.copy(offset = ZoneOffset.ofHours(hours)) }
-                assertEquals(
-                    Json.encodeToJsonElement(initial.copy(atTime = expected)),
-                    Json.encodeToJsonElement(editing.draft.value.updateRequest())
-                        .jsonObject["schedule"],
-                )
+                assertSchedule(initial.copy(atTime = expected), editing.draft.value.updateRequest())
                 assertEquals(expected != initial.atTime, editing.draft.canSave)
             }
 
@@ -567,8 +540,7 @@ internal class WorkflowZoneRefreshTest : WorkflowModelTestFixture() {
     fun customCronUsesTheConfirmedZoneEvenWhenItStartedInAnotherZone() = workflowTest {
         val stored = cronSchedule("00 09 * * 1")
         val rule = openRule(service.weeklyRule().copy(schedule = stored))
-        model.edit(checkNotNull(rule.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(rule)
         editing.editSchedule { it.copy(timezone = "Asia/Tokyo") }
         editing.selectFrequency(RuleFrequency.Custom)
         editing.expression.edit { replace(0, length, stored.cronExpression) }
@@ -581,10 +553,7 @@ internal class WorkflowZoneRefreshTest : WorkflowModelTestFixture() {
         val expected = cronSchedule("*/17 * * * *")
         editing.expression.edit { replace(0, length, expected.cronExpression) }
         service.updateRule = { _, request ->
-            assertEquals(
-                Json.encodeToJsonElement(expected),
-                Json.encodeToJsonElement(request).jsonObject["schedule"],
-            )
+            assertSchedule(expected, request)
             rule.copy(schedule = expected)
         }
         saveAndRun(editing.draft)
@@ -596,8 +565,7 @@ internal class WorkflowZoneRefreshTest : WorkflowModelTestFixture() {
         val stored = cronSchedule("0 9 * * *")
         val rule =
             openRule(service.weeklyRule().copy(schedule = stored.copy(timezone = "Asia/Tokyo")))
-        model.edit(checkNotNull(rule.editableRule("UTC")))
-        val editing = ui.editing as WorkflowEditSession.Rule
+        val editing = editRule(rule)
         editing.selectFrequency(RuleFrequency.Custom)
         editing.expression.edit { replace(0, length, stored.cronExpression) }
         editing.editSchedule { it.copy(timezone = "Etc/UTC") }
@@ -610,3 +578,12 @@ internal class WorkflowZoneRefreshTest : WorkflowModelTestFixture() {
         assertTrue(editing.draft.canSave)
     }
 }
+
+internal inline fun <reified T> assertSchedule(
+    expected: T,
+    request: UpdateWorkflowAutomationRequest,
+) =
+    assertEquals(
+        Json.encodeToJsonElement(expected),
+        Json.encodeToJsonElement(request).jsonObject["schedule"],
+    )

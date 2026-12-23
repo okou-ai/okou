@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.expectFailure
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
 import java.io.File
@@ -512,15 +513,4 @@ class MailDraftBindingsTest {
         extra: String,
     ): String =
         """{"from":"sender@example.com","to":["$to"],"cc":[],"bcc":[],"subject":"$subject","body":"$body","status":"$status","detailAvailable":$detailAvailable,"attachments":$attachments,$extra}"""
-
-    private suspend inline fun <reified T : Throwable> expectFailure(
-        block: suspend () -> Unit,
-    ): T {
-        try {
-            block()
-        } catch (error: Throwable) {
-            if (error is T) return error else throw error
-        }
-        throw AssertionError("Expected ${T::class.simpleName}")
-    }
 }

@@ -1,5 +1,6 @@
 package ai.okou.android.api
 
+import ai.okou.android.advanceAndRun
 import ai.okou.android.artifacts.retryArtifactOperation
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -7,7 +8,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -19,14 +19,6 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BoundedReadRetryTest {
-    private fun http(status: Int, retryAfter: Long? = null) =
-        ApiFailure.Http(status, null, null, retryAfter)
-
-    private fun TestScope.step(ms: Long) {
-        advanceTimeBy(ms)
-        runCurrent()
-    }
-
     private suspend fun <T> retryForeground(
         foreground: MutableStateFlow<Boolean>,
         read: suspend () -> T,
@@ -48,18 +40,18 @@ class BoundedReadRetryTest {
                 times += testScheduler.currentTime
                 when (observedRemaining.size) {
                     1 -> throw HttpRejection(429, "1", null)
-                    2 -> throw http(503)
+                    2 -> throw httpError(503)
                     else -> "ok"
                 }
             }
         }
         runCurrent()
         assertEquals(listOf(2), observedRemaining)
-        step(999)
+        advanceAndRun(999)
         assertEquals(listOf(2), observedRemaining)
-        step(1)
+        advanceAndRun(1)
         assertEquals(listOf(2, 1), observedRemaining)
-        step(3_000)
+        advanceAndRun(3_000)
         assertEquals("ok", result.await())
         assertEquals(listOf(2, 1, 0), observedRemaining)
         assertEquals(listOf(0L, 1_000L, 4_000L), times)
@@ -90,8 +82,8 @@ class BoundedReadRetryTest {
                 retryForeground(foreground) {
                     times += testScheduler.currentTime
                     when (times.size) {
-                        1 -> throw http(429, 1)
-                        in 2..8 -> throw http(503)
+                        1 -> throw httpError(429, retryAfter = 1)
+                        in 2..8 -> throw httpError(503)
                         else -> "ready"
                     }
                 }
@@ -102,9 +94,9 @@ class BoundedReadRetryTest {
                 listOf(1_000L, 3_000L, 3_000L, 6_000L, 12_000L, 24_000L, 48_000L, 48_000L)
             var elapsed = 0L
             for ((index, wait) in expectedWaits.withIndex()) {
-                step(wait - 1)
+                advanceAndRun(wait - 1)
                 assertEquals(index + 1, times.size)
-                step(1)
+                advanceAndRun(1)
                 elapsed += wait
                 assertEquals(index + 2, times.size)
                 assertEquals(elapsed, times.last())
@@ -122,16 +114,16 @@ class BoundedReadRetryTest {
                     times += testScheduler.currentTime
                     when (times.size) {
                         1,
-                        2 -> throw http(503)
-                        3 -> throw http(429, 5)
-                        4 -> throw http(503)
+                        2 -> throw httpError(503)
+                        3 -> throw httpError(429, retryAfter = 5)
+                        4 -> throw httpError(503)
                         else -> "done"
                     }
                 }
             }
             runCurrent()
             // Advance exponential backoff past 3s, 3s so the next normal wait would be 6s.
-            step(6_000)
+            advanceAndRun(6_000)
             assertEquals(listOf(0L, 3_000L, 6_000L), times)
 
             // Background during the 5s Retry-After, then return before 5s elapses:
@@ -144,13 +136,13 @@ class BoundedReadRetryTest {
             runCurrent()
             assertEquals(3, times.size)
 
-            step(2_999)
+            advanceAndRun(2_999)
             assertEquals(3, times.size)
-            step(1)
+            advanceAndRun(1)
             assertEquals(listOf(0L, 3_000L, 6_000L, 11_000L), times)
 
             // Backoff was reset to 3s (not 6s).
-            step(3_000)
+            advanceAndRun(3_000)
             assertEquals("done", result.await())
             assertEquals(listOf(0L, 3_000L, 6_000L, 11_000L, 14_000L), times)
         }
@@ -163,7 +155,7 @@ class BoundedReadRetryTest {
             val stopped =
                 retryForeground(foreground) {
                     attempts++
-                    throw http(400)
+                    throw httpError(400)
                 }
             assertNull(stopped)
             assertEquals(1, attempts)
@@ -171,7 +163,7 @@ class BoundedReadRetryTest {
             var bgAttempts = 0
             val resumed = async {
                 retryForeground(foreground) {
-                    if (++bgAttempts == 1) throw http(429, 2)
+                    if (++bgAttempts == 1) throw httpError(429, retryAfter = 2)
                     "resumed"
                 }
             }
@@ -179,7 +171,7 @@ class BoundedReadRetryTest {
             assertEquals(1, bgAttempts)
             foreground.value = false
             runCurrent()
-            step(10_000)
+            advanceAndRun(10_000)
             assertEquals(1, bgAttempts)
             foreground.value = true
             runCurrent()
@@ -202,7 +194,7 @@ class BoundedReadRetryTest {
         runCurrent()
         assertEquals(1, attempts)
         allowRetry = false
-        step(3_000)
+        advanceAndRun(3_000)
         val failure = job.await().exceptionOrNull()
         assertTrue(failure is IOException)
         assertEquals("transient", failure?.message)
@@ -246,19 +238,19 @@ class BoundedReadRetryTest {
             runCatching {
                 readWithBoundedRetry({ canRead }) {
                     attempts += testScheduler.currentTime
-                    throw http(429, 1)
+                    throw httpError(429, retryAfter = 1)
                 }
             }
         }
         runCurrent()
         assertEquals(listOf(0L), attempts)
-        step(999)
+        advanceAndRun(999)
         assertEquals(listOf(0L), attempts)
-        step(1)
+        advanceAndRun(1)
         assertEquals(listOf(0L, 1_000L), attempts)
 
         canRead = false
-        step(1_000)
+        advanceAndRun(1_000)
         assertEquals(listOf(0L, 1_000L), attempts)
         assertTrue(job.await().exceptionOrNull() is CancellationException)
     }
@@ -268,15 +260,15 @@ class BoundedReadRetryTest {
         val cases =
             listOf(
                 Triple(ApiFailure.Unauthenticated(), Triple(true, true, true), "unauthenticated"),
-                Triple(http(401), Triple(true, true, true), "401"),
-                Triple(http(403), Triple(false, true, false), "403"),
+                Triple(httpError(401), Triple(true, true, true), "401"),
+                Triple(httpError(403), Triple(false, true, false), "403"),
                 Triple(
                     ApiFailure.UpdateRequired(RequiredUpdate("2.0.0")),
                     Triple(false, false, true),
                     "426",
                 ),
-                Triple(http(404), Triple(false, false, false), "404"),
-                Triple(http(503), Triple(false, false, false), "503"),
+                Triple(httpError(404), Triple(false, false, false), "404"),
+                Triple(httpError(503), Triple(false, false, false), "503"),
                 Triple(
                     ApiFailure.Network(IOException("offline")),
                     Triple(false, false, false),

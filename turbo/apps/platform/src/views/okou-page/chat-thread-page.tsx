@@ -2271,10 +2271,19 @@ type RunStatusRow = "thinking-indicators" | "finished";
 
 // Only the row holding the status row reads the run's status. A status tail
 // event (such as a run error) leaves no row holding it.
-function runStatusRow(
-  thinkingIndicatorsShown: boolean,
-  runFinished: boolean,
+function useRunStatusRow(
+  thread: ChatPanelSignals | undefined,
 ): RunStatusRow | undefined {
+  // Before the first result, or when the summary request fails, show the
+  // default thinking row. A resolved false means the thread is idle.
+  const thinkingIndicatorsShown =
+    useLastResolved(
+      thread?.thinkingIndicatorsShown$ ?? idleThinkingIndicatorsShown$,
+    ) ?? true;
+  const runFinished = useLastResolved(thread?.runFinished$ ?? idleRunFinished$);
+  if (!thread) {
+    return undefined;
+  }
   if (thinkingIndicatorsShown) {
     return "thinking-indicators";
   }
@@ -2486,9 +2495,8 @@ function createRunWorkSectionControl(
   };
 }
 
-// One transcript row. It renders again only when its own row model, folded
-// work state or run status changes; the list renders for added, removed or
-// reordered rows.
+// The row owns its model and folded work state. The list renders for added,
+// removed or reordered rows.
 function ChatThreadRow({
   row,
   thread,
@@ -2508,20 +2516,6 @@ function ChatThreadRow({
   } = useGet(row.model$);
   const runWorkExpanded = useGet(row.runWorkExpanded$);
   const toggleRunWorkExpanded = useSet(row.toggleRunWorkExpanded$);
-  // Before the first result, or when the summary request fails, show the
-  // default thinking row. A resolved false means the thread is idle.
-  const thinkingIndicatorsShown =
-    useLastResolved(
-      holdsStatusRow
-        ? thread.thinkingIndicatorsShown$
-        : idleThinkingIndicatorsShown$,
-    ) ?? true;
-  const runFinished =
-    useLastResolved(holdsStatusRow ? thread.runFinished$ : idleRunFinished$) ??
-    false;
-  const statusRow = holdsStatusRow
-    ? runStatusRow(thinkingIndicatorsShown, runFinished)
-    : undefined;
   const firstAssistantEvent =
     group.events.find(isRenderableAssistantEvent) ?? group.events[0];
   const assistantDate =
@@ -2544,7 +2538,7 @@ function ChatThreadRow({
           runWorkExpanded,
           toggleRunWorkExpanded,
         )}
-        statusRow={statusRow}
+        holdsStatusRow={holdsStatusRow}
         statusTailEvents={
           statusTailCount ? group.events.slice(-statusTailCount) : undefined
         }
@@ -5214,7 +5208,7 @@ function PagedGroupRow({
   stackFirstOnPrevious = false,
   dateDividers,
   runWorkSection,
-  statusRow,
+  holdsStatusRow,
   statusTailEvents,
 }: {
   group: ChatEventGroup;
@@ -5224,7 +5218,7 @@ function PagedGroupRow({
   stackFirstOnPrevious?: boolean;
   dateDividers: ReadonlyMap<string, ChatDateDivider>;
   runWorkSection?: RunWorkSectionControl;
-  statusRow?: RunStatusRow;
+  holdsStatusRow?: boolean;
   statusTailEvents?: readonly EnrichedChatEvent[];
 }) {
   if (group.role === "user") {
@@ -5244,7 +5238,7 @@ function PagedGroupRow({
       group={group}
       thread={thread}
       runWorkSection={runWorkSection}
-      statusRow={statusRow}
+      holdsStatusRow={holdsStatusRow}
       statusTailEvents={statusTailEvents}
     />
   );
@@ -6681,7 +6675,7 @@ type PagedAssistantGroupProps = {
   readonly group: ChatEventGroup;
   readonly thread: ChatPanelSignals;
   readonly runWorkSection?: RunWorkSectionControl;
-  readonly statusRow?: RunStatusRow;
+  readonly holdsStatusRow?: boolean;
   readonly statusTailEvents?: readonly EnrichedChatEvent[];
 };
 
@@ -6716,21 +6710,22 @@ function useReplyPresentation(group: ChatEventGroup) {
   };
 }
 
-function RunWorkSectionContent({
+type RunWorkSectionProps = {
+  readonly group: ChatEventGroup;
+  readonly thread: ChatPanelSignals;
+  readonly section: RunWorkSectionControl;
+  readonly main: readonly EnrichedChatEvent[];
+};
+
+function RunWorkSectionActions({
   group,
   thread,
   section,
   main,
-}: {
-  group: ChatEventGroup;
-  thread: ChatPanelSignals;
-  section: RunWorkSectionControl;
-  main: readonly EnrichedChatEvent[];
-}) {
+}: RunWorkSectionProps) {
   const runUsage = useGet(thread.visibleRunUsageSignals$).find((run) => {
     return run.runId === section.runId;
   });
-  const { model } = useReplyPresentation(group);
   const resolved = useLastResolved(
     runUsage?.estimate$ ?? emptyChatRunEstimate$,
   );
@@ -6741,6 +6736,38 @@ function RunWorkSectionContent({
       ? resolved
       : undefined;
   const numberFormat = useGet(numberFormat$);
+  return (
+    <PagedGroupActions
+      group={group}
+      content={main
+        .map((event) => {
+          return event.content;
+        })
+        .join("\n\n")}
+      thread={thread}
+      shareEvents={main}
+      estimateAction={
+        estimate && (
+          <RunEstimateChip
+            estimate={estimate}
+            startTime={section.startTime}
+            numberFormat={numberFormat}
+          />
+        )
+      }
+      relatedArtifacts={section.remainingArtifactCards}
+      embedded
+    />
+  );
+}
+
+function RunWorkSectionContent({
+  group,
+  thread,
+  section,
+  main,
+}: RunWorkSectionProps) {
+  const { model } = useReplyPresentation(group);
   const showHistory =
     (section.expanded || section.stepCount === 0) &&
     section.hiddenEvents.length > 0;
@@ -6779,44 +6806,26 @@ function RunWorkSectionContent({
             mediaPreview
           />
         )}
-        <PagedGroupActions
+        <RunWorkSectionActions
           group={group}
-          content={main
-            .map((event) => {
-              return event.content;
-            })
-            .join("\n\n")}
           thread={thread}
-          shareEvents={main}
-          estimateAction={
-            estimate && (
-              <RunEstimateChip
-                estimate={estimate}
-                startTime={section.startTime}
-                numberFormat={numberFormat}
-              />
-            )
-          }
-          relatedArtifacts={section.remainingArtifactCards}
-          embedded
+          section={section}
+          main={main}
         />
       </div>
     </>
   );
 }
 
-function PagedRunWorkAssistantContent({
-  group,
-  thread,
-  runWorkSection: section,
-  statusRow,
-  statusTailEvents,
-}: Omit<PagedAssistantGroupProps, "animateAvatar">) {
+function PagedAssistantGroup(props: PagedAssistantGroupProps) {
+  const { group, thread, runWorkSection: section, statusTailEvents } = props;
   // Folding starts a group at every anchor. Its history contains only visible
   // assistant outputs; model switches belong to the input that opened a phase.
   const main = section ? group.events.slice(0, section.resultCount) : undefined;
+  // Keep the message elements outside the status subscription. The layout
+  // can update its tail without rendering the old Markdown tree again.
   return (
-    <>
+    <AssistantGroupLayout {...props} finalEvent={main?.at(-1)}>
       {section && main ? (
         <RunWorkSectionContent
           group={group}
@@ -6834,46 +6843,24 @@ function PagedRunWorkAssistantContent({
           thread={thread}
         />
       )}
-      {group.question || statusTailEvents?.length || statusRow !== undefined ? (
-        <div
-          data-chat-run-status-tail
-          className={CHAT_THREAD_RESPONSE_STACK_CLASS}
-        >
-          {group.question ? (
-            <ElicitationActionCard
-              signals={group.question}
-              variant="question"
-            />
-          ) : statusTailEvents?.length ? (
-            <AssistantMessages events={statusTailEvents} thread={thread} />
-          ) : statusRow !== undefined ? (
-            <RunStatusRowContent
-              thread={thread}
-              statusRow={statusRow}
-              finalEvent={
-                main?.at(-1) ??
-                group.events
-                  .filter((event) => {
-                    return event.eventType === "output.message";
-                  })
-                  .at(-1)
-              }
-            />
-          ) : null}
-        </div>
-      ) : null}
-    </>
+    </AssistantGroupLayout>
   );
 }
 
-function PagedAssistantGroup({
+function AssistantGroupLayout({
   group,
   thread,
   animateAvatar,
   runWorkSection,
-  statusRow,
+  holdsStatusRow,
   statusTailEvents,
-}: PagedAssistantGroupProps) {
+  finalEvent,
+  children,
+}: PagedAssistantGroupProps & {
+  finalEvent: EnrichedChatEvent | undefined;
+  children: ReactNode;
+}) {
+  const statusRow = useRunStatusRow(holdsStatusRow ? thread : undefined);
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const { nameLine, model } = useReplyPresentation(group);
   const first = group.events.find(isRenderableAssistantEvent);
@@ -6882,11 +6869,24 @@ function PagedAssistantGroup({
   }
   const groupElementId = `chat-event-group-${group.beginEventId}`;
   const runId = firstRunIdForEvents(group.events);
-  const usesRunWorkPresentation =
-    runWorkSection !== undefined ||
-    statusRow !== undefined ||
-    group.question !== undefined ||
-    (statusTailEvents?.length ?? 0) > 0;
+  const statusTail = group.question ? (
+    <ElicitationActionCard signals={group.question} variant="question" />
+  ) : statusTailEvents?.length ? (
+    <AssistantMessages events={statusTailEvents} thread={thread} />
+  ) : statusRow ? (
+    <RunStatusRowContent
+      thread={thread}
+      statusRow={statusRow}
+      finalEvent={
+        finalEvent ??
+        group.events
+          .filter((event) => {
+            return event.eventType === "output.message";
+          })
+          .at(-1)
+      }
+    />
+  ) : null;
 
   return (
     <div
@@ -6925,20 +6925,18 @@ function PagedAssistantGroup({
             !nameLine && CHAT_THREAD_ASSISTANT_RESPONSE_COLUMN_CLASS,
           )}
         >
-          {usesRunWorkPresentation ? (
-            <PagedRunWorkAssistantContent
-              group={group}
-              thread={thread}
-              runWorkSection={runWorkSection}
-              statusRow={statusRow}
-              statusTailEvents={statusTailEvents}
-            />
-          ) : (
-            <AssistantMessages events={group.events} thread={thread} />
-          )}
+          {children}
+          {statusTail ? (
+            <div
+              data-chat-run-status-tail
+              className={CHAT_THREAD_RESPONSE_STACK_CLASS}
+            >
+              {statusTail}
+            </div>
+          ) : null}
         </div>
       </div>
-      {!usesRunWorkPresentation ? (
+      {!runWorkSection && !statusTail ? (
         <PagedGroupActions
           group={group}
           content={group.events

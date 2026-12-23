@@ -20,6 +20,7 @@ import {
 import { TooltipProvider } from "@okouai/ui/components/ui/tooltip";
 import {
   loadMoreUsageRecord$,
+  mountPersonalUsage$,
   myUsageRecordAsync$,
   teamMemberUsageAsync$,
 } from "../../../../signals/okou-page/settings/personal-usage-record.ts";
@@ -445,8 +446,9 @@ function UsageRecordContent({
   range: UsageRecordRange;
 }) {
   const { t } = useTranslation();
+  const mount = useSet(mountPersonalUsage$);
   return (
-    <section className="flex flex-col gap-4">
+    <section ref={mount} className="flex flex-col gap-4">
       {loadable.state === "loading" && <UsageRecordSkeleton />}
       {loadable.state === "hasError" && (
         <p className="text-sm text-muted-foreground" role="alert">

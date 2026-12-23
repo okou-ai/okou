@@ -291,7 +291,6 @@ function PermissionGrantPolicyControl({
   readOnly,
   saving,
   showCurrentExpirationStatus = true,
-  onClearExpiration,
   onAllowDurationChange,
   onPolicyChange,
 }: {
@@ -305,7 +304,6 @@ function PermissionGrantPolicyControl({
   readOnly?: boolean;
   saving: boolean;
   showCurrentExpirationStatus?: boolean;
-  onClearExpiration?: () => void;
   onAllowDurationChange: (expiresIn: UserPermissionGrantExpiresIn) => void;
   onPolicyChange: (policy: PermissionPolicy) => void;
 }) {
@@ -345,9 +343,6 @@ function PermissionGrantPolicyControl({
         }}
         onDeny={() => {
           onPolicyChange("deny");
-          if (!readOnly) {
-            onClearExpiration?.();
-          }
         }}
       />
     </div>
@@ -475,25 +470,6 @@ function PermissionRow({
     draft,
     permissionName: permission.name,
   });
-  const category = context.metadata.categories?.categories[permission.name];
-  const hasGroupExpiration =
-    category !== undefined && draft.groupExpirations[category] !== undefined;
-  const clearExpiration = () => {
-    editDraft(
-      stateKey,
-      hasGroupExpiration
-        ? {
-            kind: "clear-inherited-expiration",
-            permissionName: permission.name,
-          }
-        : {
-            kind: "permission-expiration",
-            permissionName: permission.name,
-            expiresIn: null,
-          },
-    );
-  };
-
   return (
     <div>
       {showSeparator && <div className="mx-3 border-t border-border/40" />}
@@ -520,7 +496,6 @@ function PermissionRow({
           allowAlwaysActive={hasAllowAlwaysPolicy(grant, policy)}
           readOnly={readOnly}
           saving={saving}
-          onClearExpiration={clearExpiration}
           onAllowDurationChange={(expiresIn) => {
             editDraft(stateKey, {
               kind: "permission-expiration",
@@ -789,12 +764,6 @@ function UnknownEndpointsToggle({
             )}
             readOnly={readOnly}
             saving={saving}
-            onClearExpiration={() => {
-              editDraft(stateKey, {
-                kind: "unknown-expiration",
-                expiresIn: null,
-              });
-            }}
             onAllowDurationChange={(expiresIn) => {
               editDraft(stateKey, {
                 kind: "unknown-expiration",

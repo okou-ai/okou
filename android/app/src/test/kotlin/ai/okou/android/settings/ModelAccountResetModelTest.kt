@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination
 import kotlin.time.Duration.Companion.hours
@@ -34,7 +35,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
     private fun WorkspaceSession.withRefreshFailure(shouldFail: () -> Boolean) =
         object : WorkspaceSession by this {
             override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
-                if (shouldFail()) throw http(400)
+                if (shouldFail()) throw httpError(400)
                 return this@withRefreshFailure.recoverySubscriptions()
             }
         }

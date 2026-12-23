@@ -1,5 +1,5 @@
 import { WorksChannelCardContent } from "./components/works-channel-card-content.tsx";
-import { useLastLoadable, useSet } from "ccstate-react";
+import { useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Settings, Link2 } from "lucide-react";
 import { surfaceVariants, Button } from "@okouai/ui";
@@ -18,9 +18,8 @@ import { useTranslation } from "react-i18next";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   agentPhoneLinkStatus$,
-  createAgentPhoneLinkCode$,
+  openAgentPhoneConnection$,
   disconnectAgentPhone$,
-  setAgentPhoneConnectDialogOpen$,
 } from "../../signals/okou-page/agentphone.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
@@ -146,10 +145,9 @@ export function AgentPhoneCard() {
   const { t } = useTranslation();
   const statusLoadable = useLastLoadable(agentPhoneLinkStatus$);
   const [connectionCodeLoadable, createConnectionCode] = useLoadableSet(
-    createAgentPhoneLinkCode$,
+    openAgentPhoneConnection$,
   );
   const viewSignal = useViewSignal();
-  const setConnectOpen = useSet(setAgentPhoneConnectDialogOpen$);
   const status =
     statusLoadable.state === "hasData" ? statusLoadable.data : null;
   const agentPhoneNumber = status?.agentPhoneNumber ?? null;
@@ -164,10 +162,7 @@ export function AgentPhoneCard() {
   const cardActions = (
     <AgentPhoneCardActions
       canConnect={agentPhoneNumber !== null}
-      onConnect={() => {
-        requestConnectionCode();
-        setConnectOpen(true);
-      }}
+      onConnect={requestConnectionCode}
     />
   );
 
