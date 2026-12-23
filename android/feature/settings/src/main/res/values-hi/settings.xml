@@ -220,6 +220,12 @@
     <string name="settings_notifications_unavailable_detail">पुश सूचनाओं के लिए Google Play सेवाएँ ज़रूरी हैं।</string>
     <string name="settings_developer_options">डेवलपर विकल्प</string>
     <string name="settings_developer_build_commit">बिल्ड कमिट</string>
+    <string name="settings_debug_run_title">रन के डीबग लॉग</string>
+    <string name="settings_debug_run_warning">सिर्फ़ Okou के इंजीनियरों के लिए। लॉग चालू करने पर ज़ीरो डेटा रिटेंशन (ZDR) की गारंटी खत्म हो जाती है। तय समय से पहले किसी भी डिवाइस से इस वर्कस्पेस में शुरू किए गए आपके हर रन की पूरी सामग्री दर्ज होगी। डेवलपर विकल्प बंद करने से लॉगिंग नहीं रुकेगी।</string>
+    <string name="settings_debug_run_reset">हर बार टैप करने पर समय फिर से शुरू होगा।</string>
+    <string name="settings_debug_run_no_cutoff">समय सीमा तय नहीं है</string>
+    <string name="settings_debug_run_cutoff">समय सीमा: %1$s</string>
+    <string name="settings_debug_run_save_failed">रन के डीबग लॉग की समय सीमा की पुष्टि नहीं हो सकी।</string>
     <string name="settings_push_diagnostics">पुश निदान</string>
     <string name="settings_push_diagnostics_registration">पंजीकरण परिणाम</string>
     <string name="settings_push_diagnostics_receipt">पुश प्रक्रिया</string>

@@ -222,6 +222,12 @@
     <string name="settings_notifications_unavailable_detail">Le notifiche push richiedono Google Play Services.</string>
     <string name="settings_developer_options">Opzioni sviluppatore</string>
     <string name="settings_developer_build_commit">Commit di build</string>
+    <string name="settings_debug_run_title">Log di debug delle esecuzioni</string>
+    <string name="settings_debug_run_warning">Solo per gli ingegneri di Okou. Attivando i log rinunci alla garanzia di conservazione zero dei dati (ZDR). Verrà registrato l’intero contenuto di ogni esecuzione che avvii in questo spazio di lavoro da qualsiasi dispositivo prima della scadenza. Disattivare le opzioni sviluppatore non interrompe la registrazione.</string>
+    <string name="settings_debug_run_reset">Ogni tocco reimposta la scadenza.</string>
+    <string name="settings_debug_run_no_cutoff">Nessuna scadenza impostata</string>
+    <string name="settings_debug_run_cutoff">Scadenza: %1$s</string>
+    <string name="settings_debug_run_save_failed">Impossibile confermare la scadenza dei log di debug delle esecuzioni.</string>
     <string name="settings_push_diagnostics">Diagnostica push</string>
     <string name="settings_push_diagnostics_registration">Esito della registrazione</string>
     <string name="settings_push_diagnostics_receipt">Elaborazione push</string>

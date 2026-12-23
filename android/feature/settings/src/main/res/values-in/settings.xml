@@ -218,6 +218,12 @@
     <string name="settings_notifications_unavailable_detail">Notifikasi push memerlukan layanan Google Play.</string>
     <string name="settings_developer_options">Opsi pengembang</string>
     <string name="settings_developer_build_commit">Commit build</string>
+    <string name="settings_debug_run_title">Log debug eksekusi</string>
+    <string name="settings_debug_run_warning">Khusus teknisi Okou. Mengaktifkan log berarti melepas jaminan Zero Data Retention (ZDR). Semua eksekusi yang Anda mulai di ruang kerja ini dari perangkat apa pun sebelum batas waktu akan dicatat secara lengkap. Menonaktifkan opsi developer tidak menghentikan pencatatan.</string>
+    <string name="settings_debug_run_reset">Setiap ketukan mengatur ulang batas waktu.</string>
+    <string name="settings_debug_run_no_cutoff">Batas waktu belum ditetapkan</string>
+    <string name="settings_debug_run_cutoff">Batas waktu: %1$s</string>
+    <string name="settings_debug_run_save_failed">Batas waktu log debug eksekusi tidak dapat dikonfirmasi.</string>
     <string name="settings_push_diagnostics">Diagnostik push</string>
     <string name="settings_push_diagnostics_registration">Hasil pendaftaran</string>
     <string name="settings_push_diagnostics_receipt">Pemrosesan push</string>

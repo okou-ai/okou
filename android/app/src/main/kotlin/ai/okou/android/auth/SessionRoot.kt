@@ -833,6 +833,7 @@ private fun WorkspaceSettingsContent(
             if (showDeveloperOptions) {
                 DeveloperOptionsPage(
                     snackbar,
+                    preferences = ready?.preferences,
                     pushDiagnostics = pushDiagnostics,
                     featureSwitches = {
                         SettingsGroup {

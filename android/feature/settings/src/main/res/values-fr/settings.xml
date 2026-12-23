@@ -222,6 +222,12 @@
     <string name="settings_notifications_unavailable_detail">Les notifications push nécessitent les services Google Play.</string>
     <string name="settings_developer_options">Options pour les développeurs</string>
     <string name="settings_developer_build_commit">Commit de build</string>
+    <string name="settings_debug_run_title">Journaux de débogage des exécutions</string>
+    <string name="settings_debug_run_warning">Réservé aux ingénieurs d’Okou. L’activation annule la garantie de non-conservation des données (ZDR). Chaque exécution lancée dans cet espace de travail depuis l’un de vos appareils avant l’échéance sera intégralement consignée. Désactiver les options pour les développeurs n’arrête pas la journalisation.</string>
+    <string name="settings_debug_run_reset">Chaque appui relance le délai.</string>
+    <string name="settings_debug_run_no_cutoff">Aucune échéance définie</string>
+    <string name="settings_debug_run_cutoff">Échéance : %1$s</string>
+    <string name="settings_debug_run_save_failed">Impossible de confirmer l’échéance des journaux de débogage.</string>
     <string name="settings_push_diagnostics">Diagnostic des notifications push</string>
     <string name="settings_push_diagnostics_registration">Résultat de l’inscription</string>
     <string name="settings_push_diagnostics_receipt">Traitement du push</string>

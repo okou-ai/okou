@@ -220,6 +220,12 @@
     <string name="settings_notifications_unavailable_detail">Push-Benachrichtigungen benötigen Google Play-Dienste.</string>
     <string name="settings_developer_options">Entwickleroptionen</string>
     <string name="settings_developer_build_commit">Build-Commit</string>
+    <string name="settings_debug_run_title">Debugprotokolle für Ausführungen</string>
+    <string name="settings_debug_run_warning">Nur für das Okou-Entwicklungsteam. Die Aktivierung hebt die Garantie für Zero Data Retention (ZDR) auf. Alle Ausführungen, die du bis zum Ablauf in diesem Arbeitsbereich auf einem beliebigen Gerät startest, werden vollständig protokolliert. Das Deaktivieren der Entwickleroptionen beendet die Protokollierung nicht.</string>
+    <string name="settings_debug_run_reset">Jedes Tippen startet die Zeit neu.</string>
+    <string name="settings_debug_run_no_cutoff">Keine Endzeit festgelegt</string>
+    <string name="settings_debug_run_cutoff">Endzeit: %1$s</string>
+    <string name="settings_debug_run_save_failed">Die Endzeit für die Debugprotokolle konnte nicht bestätigt werden.</string>
     <string name="settings_push_diagnostics">Push-Diagnose</string>
     <string name="settings_push_diagnostics_registration">Registrierungsergebnis</string>
     <string name="settings_push_diagnostics_receipt">Push-Verarbeitung</string>

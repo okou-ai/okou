@@ -218,6 +218,12 @@
     <string name="settings_notifications_unavailable_detail">推播通知需要 Google Play 服務。</string>
     <string name="settings_developer_options">開發人員選項</string>
     <string name="settings_developer_build_commit">建置提交</string>
+    <string name="settings_debug_run_title">執行偵錯日誌</string>
+    <string name="settings_debug_run_warning">僅限 Okou 工程師使用。啟用即放棄零資料保留（ZDR）保障。截止前，你從任何裝置在此工作區啟動的任務都會被完整記錄。關閉開發人員選項也不會提前停止記錄。</string>
+    <string name="settings_debug_run_reset">每次點選都會重新計時。</string>
+    <string name="settings_debug_run_no_cutoff">尚未設定截止時間</string>
+    <string name="settings_debug_run_cutoff">截止時間為 %1$s</string>
+    <string name="settings_debug_run_save_failed">無法確認執行偵錯日誌的截止時間。</string>
     <string name="settings_push_diagnostics">推播診斷</string>
     <string name="settings_push_diagnostics_registration">註冊結果</string>
     <string name="settings_push_diagnostics_receipt">推播處理</string>

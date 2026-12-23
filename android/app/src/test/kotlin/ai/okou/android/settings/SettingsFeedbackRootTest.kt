@@ -6,6 +6,8 @@ import ai.okou.android.chat.isAutoDefaultModel
 import ai.okou.android.errorResponse
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.inTag
+import ai.okou.android.preferences.DebugRunDuration
+import ai.okou.android.preferences.MemberPreferencesUpdate
 import ai.okou.android.pressSystemBack
 import ai.okou.android.state.SettingsDestination
 import android.content.Intent
@@ -25,6 +27,8 @@ import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.*
@@ -543,6 +547,41 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h680dp")
+    fun developerOptionsShowsPrivacyWarningAndLocksAllDurationsUntilConfirmed() {
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        val gate = CompletableDeferred<Unit>()
+        app.preferenceWrite = { update, save ->
+            assertEquals(
+                MemberPreferencesUpdate(debugRunDuration = DebugRunDuration.FiveMinutes),
+                update,
+            )
+            gate.await()
+            save().copy(debugRunUntil = Instant.parse("2030-01-02T12:05:37Z"))
+        }
+        openSettings()
+        await("Developer options")
+        openSection("Developer options")
+        await("Run debug logs")
+        text(str(SettingsR.string.settings_debug_run_warning)).performScrollTo().assertIsDisplayed()
+        waitExists(hasText("5min") and isEnabled())
+        try {
+            text("5min").performScrollTo().performClick()
+            for (label in listOf("1min", "5min", "1h", "24h", "7d")) {
+                text(label).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+            }
+            text("No cutoff set").performScrollTo().assertIsDisplayed()
+        } finally {
+            gate.complete(Unit)
+        }
+        val cutoff =
+            hasText("Cutoff time:", substring = true) and hasText(":05:37", substring = true)
+        waitExists(cutoff)
+        node(cutoff).performScrollTo().assertIsDisplayed()
+        text("5min").assertIsEnabled()
+    }
+
+    @Test
     fun debugSwitchEnabledOpensDeveloperOptionsRestoresFocusAndExitsWhenRevoked() {
         val commitSha =
             app.assets.open("build_commit_sha.txt").bufferedReader().use { it.readLine() }
@@ -575,6 +614,7 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
             await(str(SettingsR.string.settings_default_model))
             node(developerRow).assertDoesNotExist()
             assertMissing(commitSha)
+            assertMissing("Run debug logs")
         }
     }
 

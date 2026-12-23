@@ -32,6 +32,7 @@ internal enum class PreferenceField(val retainsLocalValue: Boolean = false) {
     ColorTheme(retainsLocalValue = true),
     Locale,
     Timezone,
+    DebugRun,
 }
 
 internal class PreferenceSaveNotice(
@@ -40,7 +41,8 @@ internal class PreferenceSaveNotice(
 ) {
     val timezoneOnly =
         PreferenceField.Timezone in fields && fields.count { !it.retainsLocalValue } == 1
-    val rolledBack = fields.any { !it.retainsLocalValue }
+    val debugRunUnconfirmed = PreferenceField.DebugRun in fields
+    val rolledBack = fields.any { !it.retainsLocalValue && it != PreferenceField.DebugRun }
     val keptAppearance = fields.any { it.retainsLocalValue }
 
     fun without(field: PreferenceField): PreferenceSaveNotice? {
@@ -129,9 +131,13 @@ data class MemberPreferencesState(
     val timezoneConfirmation: Long = 0,
     val localTheme: MemberTheme? = null,
     val localColorTheme: MemberColorTheme? = null,
+    val savingDebugRun: DebugRunDuration? = null,
 ) {
     val busy: Boolean
-        get() = status == PreferenceStatus.Saving || status == PreferenceStatus.Refreshing
+        get() =
+            savingDebugRun != null ||
+                status == PreferenceStatus.Saving ||
+                status == PreferenceStatus.Refreshing
 
     val colorTheme: MemberColorTheme
         get() =
@@ -287,6 +293,43 @@ class MemberPreferencesModel(
                 PreferenceField.Timezone,
             )
         }
+    }
+
+    // Each POST starts a new window. Share the request slot, but never queue, restore or replay it.
+    fun enableDebugRun(duration: DebugRunDuration) {
+        if (!current() || request != null || recovery != null) return
+        saveNotices.value = saveNotices.value.filterNot { it.debugRunUnconfirmed }
+        mutable.value = mutable.value.copy(savingDebugRun = duration)
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    if (!current()) return@launch
+                    val response =
+                        service.updatePreferences(
+                            MemberPreferencesUpdate(debugRunDuration = duration),
+                        )
+                    currentCoroutineContext().ensureActive()
+                    if (!current()) return@launch
+                    val until = response.debugRunUntil ?: throw ApiFailure.IncompatibleResponse()
+                    val state = mutable.value
+                    mutable.value =
+                        state.copy(confirmed = state.confirmed.copy(debugRunUntil = until))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    if (!current()) return@launch
+                    onFailure(error)
+                    if (!current()) return@launch
+                    saveNotices.value += PreferenceSaveNotice(setOf(PreferenceField.DebugRun))
+                    readRequested = true
+                } finally {
+                    mutable.value = mutable.value.copy(savingDebugRun = null)
+                    finishRequest(checkNotNull(currentCoroutineContext()[Job]), continueSync = true)
+                }
+            }
+        request = job
+        job.start()
     }
 
     private fun select(change: PreferenceChange, field: PreferenceField) {

@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.settings.InitializePreferencesRequestLocale
 import ai.okou.android.api.generated.settings.SettingsApi
 import ai.okou.android.api.generated.settings.UpdatePreferencesRequest
 import ai.okou.android.api.generated.settings.UpdatePreferencesRequestColorTheme
+import ai.okou.android.api.generated.settings.UpdatePreferencesRequestDebugRunDuration
 import ai.okou.android.api.generated.settings.UpdatePreferencesRequestLocale
 import ai.okou.android.api.generated.settings.UpdatePreferencesRequestTheme
 import ai.okou.android.api.generated.settings.UserPreferences
@@ -16,6 +17,7 @@ import ai.okou.android.api.generated.settings.UserPreferencesSupportedLocalesIte
 import ai.okou.android.api.generated.settings.UserPreferencesTheme
 import ai.okou.android.auth.initialTimezone
 import java.util.Locale
+import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -54,12 +56,21 @@ enum class MemberLocale {
     @SerialName("zh-Hant") ZH_HANT,
 }
 
+enum class DebugRunDuration(val label: String) {
+    OneMinute("1min"),
+    FiveMinutes("5min"),
+    OneHour("1h"),
+    OneDay("24h"),
+    SevenDays("7d"),
+}
+
 data class MemberPreferences(
     val timezone: String?,
     val locale: MemberLocale?,
     val supportedLocales: List<MemberLocale>,
     val theme: MemberTheme? = null,
     val colorTheme: MemberColorTheme? = null,
+    val debugRunUntil: Instant? = null,
 )
 
 data class MemberPreferencesUpdate(
@@ -67,6 +78,7 @@ data class MemberPreferencesUpdate(
     val locale: MemberLocale? = null,
     val theme: MemberTheme? = null,
     val colorTheme: MemberColorTheme? = null,
+    val debugRunDuration: DebugRunDuration? = null,
 )
 
 interface MemberPreferencesService {
@@ -133,6 +145,7 @@ private fun UserPreferences.toDomain(): MemberPreferences =
         supportedLocales = supportedLocales.map { it.toDomain() },
         theme = theme?.toDomain(),
         colorTheme = colorTheme?.toDomain(),
+        debugRunUntil = debugRunUntil?.let { Instant.parse(it) },
     )
 
 private fun MemberPreferencesUpdate.toWire(): UpdatePreferencesRequest =
@@ -141,7 +154,17 @@ private fun MemberPreferencesUpdate.toWire(): UpdatePreferencesRequest =
         locale = locale?.toUpdateWire(),
         theme = theme?.toUpdateWire(),
         colorTheme = colorTheme?.toUpdateWire(),
+        debugRunDuration = debugRunDuration?.toUpdateWire(),
     )
+
+private fun DebugRunDuration.toUpdateWire(): UpdatePreferencesRequestDebugRunDuration =
+    when (this) {
+        DebugRunDuration.OneMinute -> UpdatePreferencesRequestDebugRunDuration.VALUE_1MIN
+        DebugRunDuration.FiveMinutes -> UpdatePreferencesRequestDebugRunDuration.VALUE_5MIN
+        DebugRunDuration.OneHour -> UpdatePreferencesRequestDebugRunDuration.VALUE_1H
+        DebugRunDuration.OneDay -> UpdatePreferencesRequestDebugRunDuration.VALUE_24H
+        DebugRunDuration.SevenDays -> UpdatePreferencesRequestDebugRunDuration.VALUE_7D
+    }
 
 private fun UserPreferencesTheme.toDomain(): MemberTheme =
     when (this) {

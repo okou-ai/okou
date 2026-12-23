@@ -13,6 +13,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.IOException
 import java.net.ConnectException
 import java.util.Locale
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -289,6 +291,85 @@ class PreferencesMappingTest {
 }
 
 class MemberPreferencesModelTest {
+    @Test
+    fun debugLoggingUsesEachConfirmedDeadlineAndNeverQueuesASecondTap() = check {
+        val duration = DebugRunDuration.FiveMinutes
+        val first = Instant.parse("2030-01-02T12:05:00Z")
+        val second = first + 1.minutes
+        val original = state.confirmed
+        api.write = { api.stored.copy(theme = MemberTheme.DARK, debugRunUntil = first) }
+        runStep { model.enableDebugRun(duration) }
+        assertEquals(original.copy(debugRunUntil = first), state.confirmed)
+
+        val gate = api.holdWrite { api.stored.copy(debugRunUntil = second) }
+        runStep { model.enableDebugRun(duration) }
+        assertEquals(duration, state.savingDebugRun)
+        assertTrue(state.busy)
+        assertEquals(first, state.confirmed.debugRunUntil)
+        assertNull(model.pendingForWorkspaceRestore())
+        model.enableDebugRun(DebugRunDuration.SevenDays)
+        complete(gate)
+        assertFalse(state.busy)
+        assertEquals(second, state.confirmed.debugRunUntil)
+        assertEquals(List(2) { MemberPreferencesUpdate(debugRunDuration = duration) }, api.requests)
+    }
+
+    @Test
+    fun lostDebugResponseReadsBackWithoutReplayingOrLosingLaterEdits() = check {
+        openForegroundSettings()
+        val until = Instant.parse("2030-01-02T12:05:00Z")
+        val gate =
+            api.holdWrite(predicate = { it.debugRunDuration != null }) {
+                api.updateStored { copy(debugRunUntil = until) }
+                throw IOException("lost response")
+            }
+        runStep { model.enableDebugRun(DebugRunDuration.OneHour) }
+        runStep { model.selectTheme(MemberTheme.DARK) }
+        complete(gate)
+        assertEquals(1, api.reads)
+        assertEquals(until, state.confirmed.debugRunUntil)
+        assertEquals(MemberTheme.DARK, state.confirmed.theme)
+        assertEquals(
+            listOf(DebugRunDuration.OneHour, null),
+            api.requests.map { it.debugRunDuration },
+        )
+        assertTrue(model.notices.value.single().debugRunUnconfirmed)
+    }
+
+    @Test
+    fun missingDebugCutoffKeepsThePreviousValueUntilReadbackFinishes() = check {
+        val previous = Instant.parse("2030-01-02T12:05:00Z")
+        api.updateStored { copy(debugRunUntil = previous) }
+        runStep { model.refresh() }
+        val read = api.holdLoad()
+        api.write = { api.stored.copy(debugRunUntil = null) }
+        runStep { model.enableDebugRun(DebugRunDuration.OneMinute) }
+        assertEquals(previous, state.confirmed.debugRunUntil)
+        assertTrue(model.notices.value.single().debugRunUnconfirmed)
+        assertTrue(state.busy)
+        model.enableDebugRun(DebugRunDuration.SevenDays)
+        api.updateStored { copy(debugRunUntil = previous + 1.minutes) }
+        complete(read)
+        assertEquals(previous + 1.minutes, state.confirmed.debugRunUntil)
+        assertFalse(state.busy)
+        assertEquals(DebugRunDuration.OneMinute, api.requests.single().debugRunDuration)
+    }
+
+    @Test
+    fun clearedOwnerCannotPublishALateDebugDeadline() = check {
+        val gate = CompletableDeferred<Unit>()
+        api.write = {
+            withContext(NonCancellable) { gate.await() }
+            api.stored.copy(debugRunUntil = Instant.parse("2030-01-02T12:05:00Z"))
+        }
+        runStep { model.enableDebugRun(DebugRunDuration.OneDay) }
+        store.clear()
+        complete(gate)
+        assertNull(state.confirmed.debugRunUntil)
+        assertNull(model.pendingForWorkspaceRestore())
+        assertTrue(model.notices.value.isEmpty())
+    }
+
     @Test
     fun preferenceRefreshKeepsConfirmedDataThroughTwoRetries() = check {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))

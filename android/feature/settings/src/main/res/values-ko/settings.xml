@@ -218,6 +218,12 @@
     <string name="settings_notifications_unavailable_detail">푸시 알림을 받으려면 Google Play 서비스가 필요합니다.</string>
     <string name="settings_developer_options">개발자 옵션</string>
     <string name="settings_developer_build_commit">빌드 커밋</string>
+    <string name="settings_debug_run_title">실행 디버그 로그</string>
+    <string name="settings_debug_run_warning">Okou 내부 엔지니어 전용입니다. 로그를 켜면 데이터 무보관(ZDR) 보장이 해제됩니다. 종료 시각까지 이 워크스페이스에서 시작하는 모든 실행의 전체 내용이 기기에 관계없이 기록됩니다. 개발자 옵션을 꺼도 기록은 중단되지 않습니다.</string>
+    <string name="settings_debug_run_reset">탭할 때마다 종료 시각이 재설정됩니다.</string>
+    <string name="settings_debug_run_no_cutoff">종료 시각 미설정</string>
+    <string name="settings_debug_run_cutoff">종료 시각: %1$s</string>
+    <string name="settings_debug_run_save_failed">실행 디버그 로그 종료 시각을 확인할 수 없습니다.</string>
     <string name="settings_push_diagnostics">푸시 진단</string>
     <string name="settings_push_diagnostics_registration">등록 결과</string>
     <string name="settings_push_diagnostics_receipt">푸시 처리</string>

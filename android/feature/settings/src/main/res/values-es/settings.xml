@@ -222,6 +222,12 @@
     <string name="settings_notifications_unavailable_detail">Las notificaciones push requieren los servicios de Google Play.</string>
     <string name="settings_developer_options">Opciones para desarrolladores</string>
     <string name="settings_developer_build_commit">Commit de compilación</string>
+    <string name="settings_debug_run_title">Registros de depuración de ejecuciones</string>
+    <string name="settings_debug_run_warning">Solo para ingenieros de Okou. Al activar los registros, renuncias a la garantía de retención cero de datos (ZDR). Se registrará todo el contenido de cada ejecución que inicies en este espacio de trabajo desde cualquier dispositivo antes de la hora límite. Desactivar las opciones de desarrollador no detendrá el registro.</string>
+    <string name="settings_debug_run_reset">Cada toque reinicia el plazo.</string>
+    <string name="settings_debug_run_no_cutoff">Sin hora límite</string>
+    <string name="settings_debug_run_cutoff">Hora límite: %1$s</string>
+    <string name="settings_debug_run_save_failed">No se pudo confirmar la hora límite de los registros de depuración.</string>
     <string name="settings_push_diagnostics">Diagnóstico de notificaciones push</string>
     <string name="settings_push_diagnostics_registration">Resultado del registro</string>
     <string name="settings_push_diagnostics_receipt">Procesamiento push</string>

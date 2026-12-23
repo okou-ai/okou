@@ -517,6 +517,7 @@ fun githubCommitUrl(commitSha: String): HttpUrl =
 fun DeveloperOptionsPage(
     snackbar: SnackbarHostState,
     commitSha: String = PackagedBuildCommit.read(LocalContext.current.assets),
+    preferences: MemberPreferencesModel? = null,
     pushDiagnostics: @Composable (() -> Unit)? = null,
     featureSwitches: @Composable (() -> Unit)? = null,
 ) {
@@ -533,6 +534,7 @@ fun DeveloperOptionsPage(
         )
     }
     featureSwitches?.invoke()
+    RunDebugLogs(preferences)
     pushDiagnostics?.invoke()
 }
 
