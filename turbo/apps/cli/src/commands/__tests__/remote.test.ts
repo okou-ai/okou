@@ -63,6 +63,46 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("reports the real kinds of legacy and direct Run directory entries", async () => {
+  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const hosts = [
+    { kind: "desktop", hostKind: "standalone", sshDependencyIds: [] },
+    { kind: "standalone" },
+    { kind: "android" },
+    { kind: "desktop" },
+  ].map((entry, index) => {
+    const id = `d0000000-0000-4000-8000-00000000000${index}`;
+    const displayName = `Device ${index}`;
+    return {
+      id,
+      displayName,
+      accessAllowed: false,
+      accessExpiresAt: null,
+      connections: [{ id, displayName, lastSeenAt: null, ...entry }],
+    };
+  });
+  server.use(
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+      return HttpResponse.json({ chatThreadId, devices: hosts });
+    }),
+  );
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  await createRemoteCommand().parseAsync(["list", "--json"], { from: "user" });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toMatchObject({
+    connections: [
+      { kind: "standalone" },
+      { kind: "standalone" },
+      { kind: "android" },
+      { kind: "desktop" },
+    ],
+  });
+  await createRemoteCommand().parseAsync(["show", hosts[0]!.id], {
+    from: "user",
+  });
+  expect(log.mock.lastCall?.[0]).toContain("standalone: Device 0");
+});
+
 it("shows a phone alongside computers with standard Control and Network services in a Run directory", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
@@ -117,7 +157,7 @@ it("shows a phone alongside computers with standard Control and Network services
     ],
   });
   await createRemoteCommand().parseAsync(["show", id], { from: "user" });
-  expect(log.mock.lastCall?.[0]).toContain("Android: Pixel");
+  expect(log.mock.lastCall?.[0]).toContain("android: Pixel");
   expect(log.mock.lastCall?.[0]).toContain("control=ask, network=ask");
 
   await createRemoteCommand().parseAsync(

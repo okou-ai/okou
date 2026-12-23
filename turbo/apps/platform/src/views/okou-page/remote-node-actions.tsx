@@ -1,6 +1,6 @@
 import type {
   RemoteDeviceConnection,
-  RemoteDeviceDirectoryItem,
+  RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { Monitor, SquareTerminal, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
 
 export function getNodeCapabilities(
-  device: RemoteDeviceDirectoryItem | undefined,
+  device: RemoteDirectoryDevice | undefined,
   connection: RemoteDeviceConnection | undefined,
   time: number,
 ) {
@@ -27,7 +27,7 @@ export function NodeActions({
   time,
   children,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly connection: RemoteDeviceConnection;
   readonly time: number;
   readonly children: (

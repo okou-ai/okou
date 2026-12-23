@@ -71,7 +71,10 @@ import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-acti
 import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
 import { chatResponseFeedbackContract } from "../contracts/chat-response-feedback";
 import { chatInputStatusContract } from "../contracts/chat-input-status";
-import { remoteDevicesContract } from "../contracts/remote-devices";
+import {
+  remoteDevicesContract,
+  remoteDirectoryReadSchema,
+} from "../contracts/remote-devices";
 import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { onboardingStatusContract } from "../contracts/onboarding";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
@@ -3085,6 +3088,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "RemoteDeviceDirectory",
     domain: "remote-devices",
     schema: remoteDevicesContract.list.responses[200],
+    readSchema: remoteDirectoryReadSchema,
     direction: "output",
   },
   {

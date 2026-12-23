@@ -478,10 +478,14 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         }
 
         public static let desktop = Self(rawValue: "desktop")
+        public static let standalone = Self(rawValue: "standalone")
+        public static let android = Self(rawValue: "android")
 
         /// Every value the contract declared when this file was generated.
         public static let knownValues: [Kind] = [
           .desktop,
+          .standalone,
+          .android,
         ]
       }
 
@@ -512,7 +516,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       public let hostKind: HostKind?
       public let displayName: String
       public let lastSeenAt: String?
-      public let sshDependencyIds: [String]
 
       public init(
         supportsTerminal: Bool? = nil,
@@ -521,8 +524,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         kind: Kind,
         hostKind: HostKind? = nil,
         displayName: String,
-        lastSeenAt: String?,
-        sshDependencyIds: [String]
+        lastSeenAt: String?
       ) {
         self.supportsTerminal = supportsTerminal
         self.supportsRemoteDesktop = supportsRemoteDesktop
@@ -531,7 +533,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         self.hostKind = hostKind
         self.displayName = displayName
         self.lastSeenAt = lastSeenAt
-        self.sshDependencyIds = sshDependencyIds
       }
 
       private enum CodingKeys: String, CodingKey {
@@ -542,7 +543,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         case hostKind = "hostKind"
         case displayName = "displayName"
         case lastSeenAt = "lastSeenAt"
-        case sshDependencyIds = "sshDependencyIds"
       }
 
       public init(from decoder: any Decoder) throws {
@@ -562,7 +562,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
               debugDescription: "lastSeenAt is required"))
         }
         lastSeenAt = try container.decodeIfPresent(String.self, forKey: .lastSeenAt)
-        sshDependencyIds = try container.decode([String].self, forKey: .sshDependencyIds)
       }
 
       public func encode(to encoder: any Encoder) throws {
@@ -574,7 +573,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         try container.encodeIfPresent(hostKind, forKey: .hostKind)
         try container.encode(displayName, forKey: .displayName)
         try container.encode(lastSeenAt, forKey: .lastSeenAt)
-        try container.encode(sshDependencyIds, forKey: .sshDependencyIds)
       }
     }
 

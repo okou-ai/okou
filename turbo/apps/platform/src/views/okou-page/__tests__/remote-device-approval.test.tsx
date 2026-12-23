@@ -1820,6 +1820,40 @@ test("devices only request resource tickets when selected, including when the en
   expect(tickets).toStrictEqual([deviceId]);
 });
 
+test.each(["desktop", "standalone"])(
+  "opens a standalone connection from a %s detail link",
+  async (kind) => {
+    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+      return respond(200, {
+        devices: [
+          {
+            id: deviceId,
+            displayName: "Build node",
+            accessAllowed: false,
+            accessExpiresAt: null,
+            connections: [
+              {
+                id: deviceId,
+                displayName: "Linux server",
+                kind: "desktop",
+                hostKind: "standalone",
+                sshDependencyIds: [],
+                lastSeenAt: "2026-12-08T14:45:00Z",
+              },
+            ],
+          },
+        ],
+      });
+    });
+    await setupPage({
+      context,
+      path: `/computers?scope=remote-control&remoteDevice=${deviceId}&remoteResource=${kind}:${deviceId}`,
+    });
+    const detail = await screen.findByRole("dialog", { name: "Linux server" });
+    expect(within(detail).getByText(/Last seen/)).toBeVisible();
+  },
+);
+
 test("Add node provides a direct Mac download and copies the Linux installer verbatim", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();
   await setupPage({

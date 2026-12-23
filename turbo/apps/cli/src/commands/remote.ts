@@ -7,7 +7,10 @@ import {
 import { REMOTE_GUIDE } from "./remote-guide";
 import { randomUUID } from "node:crypto";
 import { isIPv6, type Server } from "node:net";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import {
+  remoteDevicesContract,
+  runRemoteDirectoryReadSchema,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   readDirectoryItem,
@@ -57,9 +60,11 @@ async function readDirectory(inspect?: string) {
   if (result.status !== 200) {
     handleError(result, "Cannot list remote devices");
   }
-  const { chatThreadId, devices } =
-    remoteDevicesContract.listForRun.responses[200].parse(result.body);
-  const connections = devices.map((item) => {
+  const { chatThreadId, devices } = runRemoteDirectoryReadSchema.parse(
+    result.body,
+  );
+  const connections = devices.map((entry) => {
+    const item = readDirectoryItem(entry);
     const [connection] = item.connections;
     if (
       item.connections.length !== 1 ||
@@ -79,13 +84,13 @@ async function readDirectory(inspect?: string) {
       sharedWithMe,
       sharing,
       status,
-    } = readDirectoryItem(item);
+    } = item;
     return {
       id,
       serviceSessions: item.serviceSessions,
       supportsTunnelV3: item.supportsTunnelV3,
       software: item.software,
-      kind: connection.hostKind === "android" ? "android" : connection.kind,
+      kind: connection.kind,
       displayName: connection.displayName,
       lastSeenAt: connection.lastSeenAt,
       status,
@@ -480,7 +485,7 @@ function daemonService(connection: ResolvedConnection) {
 
 function describeConnection(device: ResolvedConnection) {
   const { displayName, id, status, sharing } = device;
-  const parts = [`${displayName} (${id})`];
+  const parts = [`${device.kind}: ${displayName} (${id})`];
   if (status) parts.push(status);
   if (device.software) {
     parts.push(`${device.software.product} v${device.software.version}`);
@@ -718,7 +723,7 @@ export function createRemoteCommand(): Command {
           return;
         }
         for (const device of connections) {
-          console.log(`${device.kind}: ${describeConnection(device)}`);
+          console.log(describeConnection(device));
         }
         console.log(
           "Use --connection-id for exec, upload, download, resources and pipe. Request Control with okou remote request-access <id>. For TCP forwarding only, add --service network. Respect deny.",
@@ -782,9 +787,7 @@ export function createRemoteCommand(): Command {
         console.log(
           options.json
             ? JSON.stringify(describePermissions(connection))
-            : connection.kind === "android"
-              ? `Android: ${describeConnection(connection)}`
-              : describeConnection(connection),
+            : describeConnection(connection),
         );
       }),
     );
