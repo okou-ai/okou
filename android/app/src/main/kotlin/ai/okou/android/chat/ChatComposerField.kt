@@ -901,8 +901,14 @@ internal fun ChatComposerField(
         }
     DisposableEffect(sendVisit) { onDispose { sendVisit.value = false } }
 
+    fun currentPreview() =
+        model.draftPreviewVisit?.takeIf {
+            it.targetKey == target.key && it.draftKey == draftKey
+        }
+
     fun send(skip: AttachmentSkip?, askToSkip: Boolean = false): Boolean {
-        if (!sendVisit.value || !isCurrentDestination()) return false
+        // A route or dialog preview can already cover this draft before the next composition.
+        if (!sendVisit.value || !isCurrentDestination() || currentPreview() != null) return false
         synchronizeAll()
         val current = model.uiState.value
         if (current.draftKey(target) != draftKey || !current.canSend(target)) return false
@@ -1005,10 +1011,7 @@ internal fun ChatComposerField(
             restoreSendFocus = false
         }
     }
-    val previewVisit =
-        model.draftPreviewVisit?.takeIf {
-            it.targetKey == target.key && it.draftKey == draftKey
-        }
+    val previewVisit = currentPreview()
     val draftPreviewReturn =
         model.draftPreviewReturn?.takeIf {
             it.targetKey == target.key && it.draftKey == draftKey

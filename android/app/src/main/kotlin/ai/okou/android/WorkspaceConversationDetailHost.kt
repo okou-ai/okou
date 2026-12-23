@@ -1288,7 +1288,11 @@ private fun WorkspaceConversationTranscriptHost(
                     onRetryRejectedSend =
                         composer?.let { model ->
                             { eventId ->
-                                if (pageContext.isCurrentDestination())
+                                if (
+                                    pageContext.isCurrentDestination() &&
+                                        model.draftPreviewVisit?.draftKey !=
+                                            ComposerTarget(threadId = threadId).key
+                                )
                                     model.retryRejectedSend(threadId, eventId)
                             }
                         },

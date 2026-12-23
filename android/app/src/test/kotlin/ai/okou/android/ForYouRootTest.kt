@@ -631,6 +631,37 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         }
     }
 
+    @Test
+    fun openingADraftPreviewBlocksSendBeforeTheDirectionEditorRecomposes() {
+        startDirectionDraft(withAttachment = true)
+        val selection = input.selectionRange()
+        notesAttachment.performClick()
+        awaitText("Interview notes")
+        val preview = withComposer { checkNotNull(it.draftPreviewVisit) }
+        returnAndAssertDraft(selection)
+
+        val sendClick =
+            checkNotNull(
+                send.assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+            )
+        withComposer { composer ->
+            composer.showDraftPreview(preview)
+            assertTrue(sendClick())
+        }
+        awaitText("Interview notes")
+        returnAndAssertDraft(selection)
+
+        send.assertIsEnabled().performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
+        assertEquals(SUGGESTION_NOTE, accepted.note())
+        assertEquals(
+            CHAT_EVENT,
+            accepted.parts().single { it.string("type") == "file" }.string("fileId"),
+        )
+    }
+
     private fun awaitForYouEntry(): DpRect {
         return awaitTagNode("for_you_entry").displayedBounds()
     }
@@ -687,7 +718,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         return { chat.commandResponse = previous }
     }
 
-    private fun withComposer(block: (ChatComposerModel) -> Unit) = compose.runOnIdle {
+    private fun <T> withComposer(block: (ChatComposerModel) -> T) = compose.runOnIdle {
         val session = compose.activity.sessionModel()
         block(checkNotNull(session.uiState.value.ready?.composer))
     }

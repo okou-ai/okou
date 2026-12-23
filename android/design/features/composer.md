@@ -558,9 +558,11 @@ clipboard/drag grants survive slow uploads or cold start).
 ## Send and queue
 
 Only the active editor can start a send. A tap or confirmation from a covered,
-departing or replaced editor cannot send the draft now on screen. Returning to
-a draft keeps its unsent content. Leaving after submission lets that send
-finish for its original destination.
+departing or replaced editor cannot send the draft now on screen. Opening a
+draft attachment preview immediately blocks sending and retrying, including
+when a reply fork shows the preview in a dialog. Returning to a draft keeps
+its unsent content. Leaving after submission lets that send finish for its
+original destination.
 
 On `Send`, freeze target, body, and attachments into a pending end-aligned user
 bubble with a `14dp` `OnSurfaceVariant` circular spinner (`Sending…`, static arc at
