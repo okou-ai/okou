@@ -1422,7 +1422,11 @@ the last successful read or PATCH in memory. A changed document cancels
 the old clear. A PATCH that saves a follow-up also replaces the previous
 message's draft. Its receipt completes that earlier clear, even if the
 follow-up is already being sent. Only a later acceptance can clear the
-replacement. Identical unversioned writes cannot be distinguished.
+replacement. If a transient failure leaves the PATCH outcome uncertain,
+Android reads the draft before retrying or clearing. A match with the
+attempted document confirms the save. A match with the previous document
+keeps the original work pending. Identical unversioned writes cannot be
+distinguished.
 If the server draft contains forwarded runs, annotations or other parts the
 ordinary composer cannot edit, Android pauses sync for that draft to avoid
 a partial overwrite.

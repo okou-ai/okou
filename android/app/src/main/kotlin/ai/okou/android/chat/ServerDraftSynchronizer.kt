@@ -2,7 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
+import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -103,6 +105,27 @@ internal class ServerDraftSynchronizer(
                 work.target
             }
 
+    private suspend fun DraftWork.read(): Boolean {
+        val before = state.value.journal?.drafts?.get(target.key)
+        session(target.key).readable = false
+        syncStatus(target.key, ComposerSync.Loading)
+        val document =
+            ChatDependencyRetry().read(isCurrent = { current() }) {
+                connection.service.composerDraft(target)
+            }
+        currentCoroutineContext().ensureActive()
+        if (!current() || refresh) return false
+        val remote =
+            if (before?.structuredParts != null) document.structuredContent()
+            else document.editableContent()
+        if (remote == null) {
+            syncStatus(target.key, ComposerSync.Unsupported)
+            return false
+        }
+        applyRead(target, remote, document)
+        return true
+    }
+
     private suspend fun DraftWork.save(
         draft: EditableComposerDraft,
         attachments: List<ChatAttachmentReference>,
@@ -181,25 +204,7 @@ internal class ServerDraftSynchronizer(
                 fun canContinue() = work.current() && !work.refresh
                 try {
                     val session = session(target.key)
-                    if (refresh || !session.readable) {
-                        val before = state.value.journal?.drafts?.get(target.key)
-                        session.readable = false
-                        syncStatus(target.key, ComposerSync.Loading)
-                        val document =
-                            ChatDependencyRetry().read(isCurrent = { work.current() }) {
-                                connection.service.composerDraft(target)
-                            }
-                        currentCoroutineContext().ensureActive()
-                        if (!canContinue()) return@launch
-                        val remote =
-                            if (before?.structuredParts != null) document.structuredContent()
-                            else document.editableContent()
-                        if (remote == null) {
-                            syncStatus(target.key, ComposerSync.Unsupported)
-                            return@launch
-                        }
-                        applyRead(target, remote, document)
-                    }
+                    if ((refresh || !session.readable) && !work.read()) return@launch
                     while (canContinue()) {
                         val journal = state.value.journal ?: return@launch
                         val draft = journal.drafts[target.key] ?: break
@@ -234,18 +239,23 @@ internal class ServerDraftSynchronizer(
                         if (!saved.durable || saved.journal.drafts[target.key] != draft)
                             throw IOException("Draft is not durable")
                         var failures = 0
-                        while (
-                            canContinue() && state.value.journal?.drafts?.get(target.key) == draft
-                        ) {
+                        while (canContinue()) {
+                            // A failed PATCH may already have replaced the previous draft.
+                            // Confirm it before retrying or moving on to a newer send's clear.
+                            if (!session.readable && !work.read()) return@launch
+                            if (state.value.journal?.drafts?.get(target.key) != draft) break
                             try {
                                 if (!work.save(draft, attachments, write)) return@launch
                                 break
                             } catch (error: ApiFailure) {
+                                if (!work.current()) return@launch
+                                if (!error.isTransientApiFailure()) throw error
                                 if (
-                                    state.value.journal?.drafts?.get(target.key) != draft &&
-                                        error.boundedApiRetryDelayMillis(0) != null
+                                    write is DraftSyncSession.Write.Patch &&
+                                        !error.canRetryUnexecutedWrite()
                                 )
-                                    break
+                                    session.unconfirmed(write)
+                                if (state.value.journal?.drafts?.get(target.key) != draft) continue
                                 val wait =
                                     error.boundedApiRetryDelayMillis(failures++) ?: throw error
                                 withTimeoutOrNull(wait) {

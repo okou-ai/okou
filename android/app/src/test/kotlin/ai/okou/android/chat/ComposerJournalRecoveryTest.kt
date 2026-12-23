@@ -55,6 +55,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -717,13 +718,31 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
 internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
     private val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
 
-    private suspend fun Fixture.sendDuringFollowUpPatch(rejected: Boolean, patchFirst: Boolean) {
+    private val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
+    private val mention = ComposerInlineMention(0, artifact.title.length, artifact)
+
+    private fun Fixture.loseFollowUpResponse(replacement: JsonObject? = null) {
+        val save = api.chats.commandResponse
+        api.chats.interceptCommandPath(path.removeSuffix("/draft"), "PATCH") { request ->
+            if (request.jsonBody()["draftUserMessage"] == JsonNull) return@interceptCommandPath null
+            checkNotNull(save(request))
+            if (replacement == null)
+                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            else {
+                api.drafts[path] = replacement
+                MockResponse().setResponseCode(502)
+            }
+        }
+    }
+
+    private suspend fun Fixture.sendDuringFollowUpPatch(
+        rejected: Boolean,
+        patchFirst: Boolean,
+    ): List<JsonObject> {
         api.drafts[path] = plainDraftDocument("First")
         val model = open()
         model.awaitSync()
         holdSend(model)
-        val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
-        val mention = ComposerInlineMention(0, artifact.title.length, artifact)
         model.edit(target, ComposerInlineContent(artifact.title, listOf(mention)))
         val saving = CompletableDeferred<Unit>()
         val releasePatch = CountDownLatch(1)
@@ -755,29 +774,56 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         val patches = api.requests.filter { it.method == "PATCH" }.map { it.jsonBody() }
         val followUp = plainDraftDocument(artifact.title, mentions = listOf(mention))
         assertEquals(followUp, patches.first())
-        if (rejected) {
-            assertEquals(1, patches.size)
-            reopen()
-            assertEquals(listOf(mention), open().awaitSync().mentions(target))
-        } else {
-            assertEquals(2, patches.size)
-            assertEquals(JsonNull, patches.last()["draftUserMessage"])
-        }
+        return patches
+    }
+
+    private suspend fun Fixture.assertPreserved(patchFirst: Boolean) {
+        assertEquals(1, sendDuringFollowUpPatch(rejected = true, patchFirst = patchFirst).size)
+        reopen()
+        assertEquals(listOf(mention), open().awaitSync().mentions(target))
+    }
+
+    private suspend fun Fixture.assertCleared() {
+        val patches = sendDuringFollowUpPatch(rejected = false, patchFirst = false)
+        assertEquals(2, patches.size)
+        assertEquals(JsonNull, patches.last()["draftUserMessage"])
     }
 
     @Test
     fun rejectedFollowUpSurvivesItsLatePatchReceipt() = check { f ->
-        f.sendDuringFollowUpPatch(rejected = true, patchFirst = false)
+        f.assertPreserved(patchFirst = false)
     }
 
     @Test
     fun rejectedFollowUpSurvivesAPatchCompletedWhileSending() = check { f ->
-        f.sendDuringFollowUpPatch(rejected = true, patchFirst = true)
+        f.assertPreserved(patchFirst = true)
     }
 
     @Test
     fun acceptedFollowUpStillClearsAfterItsLatePatchReceipt() = check { f ->
-        f.sendDuringFollowUpPatch(rejected = false, patchFirst = false)
+        f.assertCleared()
+    }
+
+    @Test
+    fun rejectedFollowUpSurvivesALostPatchReceipt() = check { f ->
+        f.loseFollowUpResponse()
+        f.assertPreserved(patchFirst = false)
+    }
+
+    @Test
+    fun acceptedFollowUpClearsAfterAReadConfirmsItsPatch() = check { f ->
+        f.loseFollowUpResponse()
+        f.assertCleared()
+    }
+
+    @Test
+    fun lostPatchReceiptCannotClearAnotherDevicesSameTitleArtifact() = check { f ->
+        val other = ComposerMentionTarget.Artifact(CHAT_IN_PROJECT, artifact.title)
+        val changed = ComposerInlineMention(0, other.title.length, other)
+        f.loseFollowUpResponse(plainDraftDocument(other.title, mentions = listOf(changed)))
+        assertEquals(1, f.sendDuringFollowUpPatch(rejected = false, patchFirst = false).size)
+        f.reopen()
+        assertEquals(listOf(changed), f.open().awaitSync().mentions(target))
     }
 
     @Test

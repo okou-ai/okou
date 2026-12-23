@@ -9,12 +9,19 @@ internal class DraftSyncSession {
 
     private var submission: Submission? = null
     private var patchBase: ComposerDraft? = null
+    private var unconfirmedPatch: Write.Patch? = null
     private var lastAcceptedEventId: String? = null
     var readable = false
 
     fun loaded(document: ComposerDraft) {
         readable = true
+        unconfirmedPatch = null
         patchBase = document.takeUnless { it["sync"] is JsonObject }
+    }
+
+    fun unconfirmed(write: Write.Patch) {
+        unconfirmedPatch = write
+        readable = false
     }
 
     // A restored signed snapshot can identify a submission before the first refresh finishes.
@@ -46,22 +53,27 @@ internal class DraftSyncSession {
         return draft
     }
 
+    // PATCH has no version. Include bindings and uploads, normalizing computer mentions
+    // projected as text by the read API.
+    private fun ComposerDraft.matches(document: ComposerDraft) =
+        this["draftAttachments"] == document["draftAttachments"] &&
+            messageParts() == document.messageParts()
+
     fun read(
-        local: EditableComposerDraft,
+        current: EditableComposerDraft,
         remote: EditableDraftContent,
         document: ComposerDraft,
         pendingEventId: String?,
     ): EditableComposerDraft {
         val snapshot = document["sync"] as? JsonObject
-        // PATCH has no version. Compare the last acknowledged body, including bindings and
-        // uploads. messageParts normalizes computer mentions projected as text by the read API.
+        // A read can confirm a PATCH whose response was lost, even after a second send.
+        val confirmed = unconfirmedPatch?.takeIf {
+            snapshot == null && it.draft.draftDocument().matches(document)
+        }
+        val local = if (confirmed == null) current else current.acknowledged(confirmed)
         val sameBase =
             if (snapshot != null) local.sync == snapshot
-            else
-                patchBase?.let {
-                    it["draftAttachments"] == document["draftAttachments"] &&
-                        it.messageParts() == document.messageParts()
-                } == true
+            else confirmed != null || patchBase?.matches(document) == true
         loaded(document)
         if (!sameBase) submission = null
         if (local.dirty) {
@@ -107,7 +119,7 @@ internal class DraftSyncSession {
     }
 
     sealed interface Write {
-        data class Patch(val lastAcceptedEventId: String?) : Write
+        data class Patch(val draft: EditableComposerDraft, val lastAcceptedEventId: String?) : Write
 
         data object Save : Write
 
@@ -120,10 +132,18 @@ internal class DraftSyncSession {
         if (sending) return null
         return when (protocol(draft)) {
             Protocol.Unread -> null
-            Protocol.Patch -> Write.Patch(lastAcceptedEventId)
+            Protocol.Patch -> Write.Patch(draft, lastAcceptedEventId)
             Protocol.Signed -> Write.Save
         }
     }
+
+    // PATCH replaces the whole draft, including the previous send's clear. Only a
+    // message accepted after this PATCH started can require another clear.
+    private fun EditableComposerDraft.acknowledged(write: Write.Patch) =
+        copy(
+            dirty = dirty && revision != write.draft.revision,
+            resetAfterSend = resetAfterSend && write.lastAcceptedEventId != lastAcceptedEventId,
+        )
 
     // A save can finish during a send or after a subsequent edit. Its snapshot advances the
     // base of the current draft, but only the work acknowledged by this receipt is complete.
@@ -133,17 +153,11 @@ internal class DraftSyncSession {
         write: Write,
         snapshot: JsonObject?,
     ): EditableComposerDraft {
-        val edited = current.revision != sent.revision
         if (write is Write.Patch) {
             patchBase = sent.draftDocument()
-            // PATCH replaces the whole draft, including the previous send's clear. Only a
-            // message accepted after this PATCH started can require another clear.
-            return current.copy(
-                dirty = current.dirty && edited,
-                resetAfterSend =
-                    current.resetAfterSend && write.lastAcceptedEventId != lastAcceptedEventId,
-            )
+            return current.acknowledged(write)
         }
+        val edited = current.revision != sent.revision
         return current.copy(
             sync = checkNotNull(snapshot),
             resetAfterSend = current.resetAfterSend && !sent.resetAfterSend,

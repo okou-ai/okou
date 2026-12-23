@@ -367,6 +367,8 @@ rejected, access-lost, or process exit.
   compare the full message, including reference identities and attachments.
   If saving the next draft replaces a sent message's draft, keep that
   replacement until its own send succeeds or the user changes it.
+  If the save response is lost, check which draft is on the server before
+  retrying or clearing it.
   If a newer refresh is pending, check it before clearing or saving.
   A failed or unfinished attachment on the next message delays saving that
   message while the previous signed draft can still be cleared.
