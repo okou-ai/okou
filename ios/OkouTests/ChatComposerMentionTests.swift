@@ -234,19 +234,26 @@ final class ChatComposerMentionTests: XCTestCase {
     let composer = workspace.newComposer
     input.insertText("@Launch")
     try await waitForBusinessResult { composer.editor.mentionSuggestions.first?.kind == .project }
-    // Local projects are available before UIKit mounts the menu. Wait for the real row
-    // before pressing Return so the next query starts with the keyboard already laid out.
+    // Local projects are available before UIKit mounts the menu.
     let projectRow = "mention-project-\(project.id)"
-    try await eventually(
-      timeout: .seconds(executionTimeAllowance), message: mentionInputStatus(input)
-    ) {
+    let showsProjectRow: @MainActor () -> Bool = {
       nativeViews(in: host.view).contains {
         $0.window === window && $0.accessibilityIdentifier == projectRow
       }
     }
+    try await eventually(
+      timeout: .seconds(executionTimeAllowance), message: mentionInputStatus(input), showsProjectRow)
     input.insertText("\n")
     try await waitForBusinessResult(watching: composer) {
       composer.document.parts.first?["projectId"]?.string == project.id
+    }
+    // The draft commits synchronously. Let UIKit finish the rich edit and dismiss
+    // the old menu before starting the next query's request and row deadlines.
+    try await eventually(
+      timeout: .seconds(executionTimeAllowance), message: mentionInputStatus(input)
+    ) {
+      input.isFirstResponder && input.selectedRange == NSRange(location: 2, length: 0)
+        && (input.undoManager?.groupingLevel ?? 0) == 0 && !showsProjectRow()
     }
     input.insertText("@plan")
     await fulfillment(of: [plansRequested], timeout: 3)
