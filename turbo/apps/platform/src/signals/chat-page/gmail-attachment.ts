@@ -10,6 +10,7 @@ import {
 } from "../okou-page/settings/connectors.ts";
 import type { ThreadConnectorSignals } from "./thread-connector-signals.ts";
 import { apiClient$ } from "../api-client.ts";
+import { onRef } from "../utils.ts";
 import { accept } from "../../lib/accept.ts";
 import type { CardInputReceipts } from "./action-callback.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
@@ -43,6 +44,39 @@ function createGmailAttachmentRequest(
     }
     return { method, connector };
   });
+  const loadAccess$ = command(({ get }, signal: AbortSignal) => {
+    const client = get(apiClient$)(webFilesContract);
+    return () => {
+      signal.throwIfAborted();
+      return accept(
+        client.gmailAttachmentAccess({
+          params,
+          fetchOptions: { cache: "no-store", signal },
+        }),
+        [200, 404, 409],
+        signal,
+        { showErrorToast: false },
+      );
+    };
+  });
+  const reader$ = state<ReturnType<typeof loadAccess$.write> | null>(null);
+  const mount$ = onRef(
+    command(({ get, set }, _node: HTMLDivElement, signal: AbortSignal) => {
+      const read = set(loadAccess$, signal);
+      set(reader$, () => {
+        return read;
+      });
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (get(reader$) === read) {
+            set(reader$, null);
+          }
+        },
+        { once: true },
+      );
+    }),
+  );
   // Check local account metadata before the click. Browsers need that user
   // gesture to open Google. No provider request or OAuth attempt starts here.
   const access$ = computed(async (get) => {
@@ -51,15 +85,11 @@ function createGmailAttachmentRequest(
     }
     get(reload$);
     get(gmail.reload$);
-    const response = await accept(
-      get(apiClient$)(webFilesContract).gmailAttachmentAccess({
-        params,
-        fetchOptions: { cache: "no-store" },
-      }),
-      [200, 404, 409],
-      undefined,
-      { showErrorToast: false },
-    );
+    const read = get(reader$);
+    if (!read) {
+      return null;
+    }
+    const response = await read();
     if (
       response.status !== 200 ||
       (response.body.kind === "connect" && !(await get(oauth$)))
@@ -93,7 +123,7 @@ function createGmailAttachmentRequest(
     },
   );
 
-  return { receipt$, access$, oauth$, submit$, reload$ };
+  return { receipt$, access$, oauth$, submit$, reload$, mount$ };
 }
 
 function createGmailAttachmentSignals(
@@ -102,7 +132,7 @@ function createGmailAttachmentSignals(
   connectors: ThreadConnectorSignals,
 ) {
   const { sender, filenames } = descriptor;
-  const { receipt$, access$, oauth$, submit$, reload$ } =
+  const { receipt$, access$, oauth$, submit$, reload$, mount$ } =
     createGmailAttachmentRequest(descriptor, receipts$, connectors);
   const localStatus$ = state<Status>("ready");
   const status$ = computed((get): Status => {
@@ -122,6 +152,9 @@ function createGmailAttachmentSignals(
   const continue$ = command(async ({ get, set }, signal: AbortSignal) => {
     const access = await get(access$);
     signal.throwIfAborted();
+    if (!access) {
+      return "cancelled";
+    }
     if (access.kind === "submitted" || get(receipt$)) {
       return "submitted";
     }
@@ -203,7 +236,7 @@ function createGmailAttachmentSignals(
       return outcome;
     },
   );
-  return { sender, filenames, status$, access$, cancel$, approve$ };
+  return { sender, filenames, status$, mount$, access$, cancel$, approve$ };
 }
 
 export type GmailAttachmentSignals = ReturnType<

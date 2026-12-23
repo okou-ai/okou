@@ -9,10 +9,7 @@ import {
   updateOnboardingCapability$,
   type OnboardingCapability,
 } from "../../signals/onboarding/onboarding-capabilities.ts";
-import {
-  onboardingPasskey$,
-  onboardingPasskeyEligible$,
-} from "../../signals/onboarding/onboarding-passkey.ts";
+import { onboardingPasskey$ } from "../../signals/onboarding/onboarding-passkey.ts";
 import { OnboardingPasskeyStep } from "./onboarding-passkey-step.tsx";
 import { disabledPaidTools$ } from "../../signals/okou-page/paid-tools.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -107,8 +104,8 @@ function OnboardingCapabilitiesContent() {
   const disabledTools = useLastLoadable(disabledPaidTools$);
   const [save, update] = useLoadableSet(updateOnboardingCapability$);
   const signal = useGet(pageSignal$);
-  const eligibility = useLoadable(onboardingPasskeyEligible$);
   const passkey = useGet(onboardingPasskey$);
+  const eligibility = useLoadable(passkey.eligible$);
   const stage = useGet(passkey.stage$);
   const open = useSet(passkey.open$);
   const eligible = eligibility.state === "hasData" && eligibility.data;
