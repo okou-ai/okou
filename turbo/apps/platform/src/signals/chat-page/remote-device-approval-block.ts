@@ -149,8 +149,14 @@ function createRemoteDeviceApprovalSignals(
   const needsContinuation$ = state(false);
   const status$ = approvalStatus(action);
   const cancel$ = command(({ get, set }) => {
-    if (!get(cancelled$)) {
-      set(cancelled$, true);
+    set(cancelled$, true);
+    // Inline cards and the linked dialog can refer to the same device.
+    // Only the approval that owns the current URL may dismiss it.
+    if (
+      get(linkSignals$)?.action === action &&
+      get(remoteDeviceApprovalLink$)?.originalUrl === action.originalUrl
+    ) {
+      set(closeRemoteDeviceApprovalLink$);
     }
   });
   const confirm$ = command(async ({ get, set }, signal: AbortSignal) => {

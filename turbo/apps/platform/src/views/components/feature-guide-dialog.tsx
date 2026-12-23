@@ -30,7 +30,6 @@ import {
 import { detach, Reason } from "../../signals/utils.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { Link } from "../router/link.tsx";
-import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { FeatureGuideConversationPreview } from "./feature-guide-conversation.tsx";
 import { FeatureGuideIllustration } from "./feature-guide-illustration.tsx";
 import { CarouselNavigation } from "./carousel-navigation.tsx";
@@ -284,11 +283,7 @@ function GuideContents({
           <Link
             pathname={FEATURE_GUIDE_ACTION_ROUTES[activeItem.action.type]}
             className="inline-flex min-h-8 w-fit items-center gap-1 text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
-            onClick={(event) => {
-              if (shouldHandleLinkClick(event)) {
-                onClose();
-              }
-            }}
+            beforeNavigate={onClose}
           >
             {activeItem.action.label}
             <ArrowUpRight size={14} aria-hidden="true" />

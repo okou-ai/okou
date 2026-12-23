@@ -877,9 +877,7 @@ function QueueDrawerContent() {
       {
         <Link
           pathname="/computers"
-          onClick={() => {
-            close();
-          }}
+          beforeNavigate={close}
           className="self-start rounded-lg px-2 py-1 text-sm font-medium hover:bg-state-hover"
         >
           {t(($) => {

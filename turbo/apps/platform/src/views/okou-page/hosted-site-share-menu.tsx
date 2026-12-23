@@ -1127,12 +1127,12 @@ function HostedSiteShareSessionMenu({
               remove: () => {
                 detach(removeDomain(signal), Reason.DomCallback);
               },
-              save: () => {
-                detach(save(signal), Reason.DomCallback);
+              save: (domainId) => {
+                detach(save(domainId, signal), Reason.DomCallback);
               },
             }}
             onSave={() => {
-              detach(save(signal), Reason.DomCallback);
+              detach(save(undefined, signal), Reason.DomCallback);
             }}
           />
         </HostedSiteShareBody>

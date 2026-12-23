@@ -7,11 +7,9 @@ import { artifactDownloadsContract } from "@okouai/api-contracts/client/artifact
 import { webFilesContract } from "@okouai/api-contracts/client/web-files";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import { authenticatedWebFile } from "../../lib/message-url.ts";
-import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
-import { captureArtifactAction } from "../../lib/posthog.ts";
 import { resolveApiBase } from "../../signals/api-base.ts";
 import { artifactPaywallLocked$ } from "../../signals/okou-page/artifact-paywall.ts";
-import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
+import { activateAttachmentLink$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
@@ -25,10 +23,10 @@ interface Attachment {
 // credentials, the storage URL or an arbitrary redirect destination.
 export function useAttachmentLink(
   file: Attachment | null,
-  surface: "attachment_chip" | "hover_card" = "attachment_chip",
+  hoverCardKey?: string,
 ) {
   const locked = useLastResolved(artifactPaywallLocked$);
-  const showPlans = useSet(openSettingsBillingPlansDialog$);
+  const activate = useSet(activateAttachmentLink$);
   const signal = useGet(pageSignal$);
   if (!file) {
     return null;
@@ -56,15 +54,14 @@ export function useAttachmentLink(
       if (event.defaultPrevented) {
         return;
       }
-      captureArtifactAction({
-        action: "download",
-        surface,
-        artifact_type: artifactDownloadType(file),
-      });
-      if (ref && locked) {
+      const blocked = Boolean(ref && locked);
+      if (blocked) {
         event.preventDefault();
-        detach(showPlans("artifact_download", signal), Reason.DomCallback);
       }
+      detach(
+        activate({ ...file, hoverCardKey, locked: blocked }, signal),
+        Reason.DomCallback,
+      );
     },
   };
 }

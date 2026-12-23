@@ -36,7 +36,6 @@ import {
 } from "@okouai/ui";
 import { assistantName$ } from "../../signals/branding.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import {
   checkInGetStarted$,
   checkinRequest$,
@@ -50,6 +49,7 @@ import {
   getStartedStreak$,
   rewardsNoteOpen$,
   setQuestIntroKey$,
+  inviteFromQuest$,
   setRewardsNoteOpen$,
   setGetStartedMenuOpen$,
   type GetStartedQuest,
@@ -491,11 +491,11 @@ function useQuestHandoffs(
   connectPhone: () => void,
 ): Record<"imessage" | "invite", () => void> {
   const pageSignal = useGet(pageSignal$);
-  const openSettings = useSet(openSettingsDialogAt$);
+  const invite = useSet(inviteFromQuest$);
   return {
     imessage: connectPhone,
     invite: () => {
-      detach(openSettings("people", pageSignal), Reason.DomCallback);
+      detach(invite(pageSignal), Reason.DomCallback);
     },
   };
 }

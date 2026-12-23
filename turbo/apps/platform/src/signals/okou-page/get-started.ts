@@ -16,6 +16,9 @@ import { resetSignal } from "../utils.ts";
 import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { agentPhoneConnectDialogOpen$ } from "./agentphone.ts";
+import { ROUTES } from "../route-paths.ts";
+import { detachedNavigateTo$ } from "../route.ts";
+import { openSettingsDialogAt$ } from "./settings/settings-dialog.ts";
 import { reloadSlackOrg$ } from "./slack.ts";
 
 export type GetStartedQuestStatus = "todo" | "inReview" | "done";
@@ -280,6 +283,21 @@ export const setQuestIntroKey$ = command(
     if (key !== null) {
       set(internalQuestIntroLastKey$, key);
     }
+  },
+);
+
+export const startQuestWorkflow$ = command(({ set }, prompt: string) => {
+  set(setQuestIntroKey$, null);
+  set(detachedNavigateTo$, ROUTES.home, {
+    searchParams: new URLSearchParams({ prompt }),
+  });
+});
+
+export const inviteFromQuest$ = command(
+  async ({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    set(setQuestIntroKey$, null);
+    await set(openSettingsDialogAt$, "people", signal);
   },
 );
 

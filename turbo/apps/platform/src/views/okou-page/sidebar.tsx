@@ -36,7 +36,6 @@ import {
 import { OrgSwitcherCompact } from "./org-switcher.tsx";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { Link } from "../router/link.tsx";
-import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { showChatThreadInbox$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
 import { AccountDropdown } from "./sidebar-account.tsx";
 import {
@@ -226,12 +225,7 @@ function LabeledRailLink({
     <Link
       pathname={navPath}
       options={navOptions}
-      onClick={(event) => {
-        // Only a click that navigates here, not one opening a new tab.
-        if (onNavigate && shouldHandleLinkClick(event)) {
-          onNavigate();
-        }
-      }}
+      beforeNavigate={onNavigate}
       aria-label={label}
       aria-current={isActive ? "page" : undefined}
       className="group flex w-full shrink-0 scroll-my-1 flex-col items-center gap-0.5 rounded-lg no-underline outline-hidden focus-visible:ring-2 focus-visible:ring-ring"

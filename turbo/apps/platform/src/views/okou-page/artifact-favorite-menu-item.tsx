@@ -1,3 +1,4 @@
+import type { Command } from "ccstate";
 import { Button, DropdownMenuItem, cn } from "@okouai/ui";
 import { useGet, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -7,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import {
   artifactFavoritesEnabled$,
   changeArtifactFavorite$,
+  toggleFavoriteFromMenu$,
   type ArtifactFavoriteSession,
 } from "../../signals/artifact-favorites.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -69,15 +71,15 @@ export function ArtifactFavoriteButton({
 export function ArtifactFavoriteMenuItem({
   artifactId,
   favorited,
-  onSelected,
+  dismiss$,
 }: {
   readonly artifactId: string;
   readonly favorited: boolean;
-  readonly onSelected?: () => void;
+  readonly dismiss$?: Command<void, []>;
 }) {
   const { t } = useTranslation();
   const enabled = useLoadable(artifactFavoritesEnabled$);
-  const [operation, change] = useLoadableSet(changeArtifactFavorite$);
+  const [operation, change] = useLoadableSet(toggleFavoriteFromMenu$);
   const signal = useGet(pageSignal$);
   if (enabled.state !== "hasData" || !enabled.data) {
     return null;
@@ -88,9 +90,8 @@ export function ArtifactFavoriteMenuItem({
     <DropdownMenuItem
       disabled={operation.state === "loading"}
       onClick={() => {
-        onSelected?.();
         detach(
-          change(artifactId, !favorited, signal),
+          change(artifactId, favorited, dismiss$, signal),
           Reason.DomCallback,
           "change artifact favorite",
         );

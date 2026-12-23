@@ -30,7 +30,11 @@ import type {
   OrgInvitationPurchasePreviewResponse,
   OrgRole,
 } from "@okouai/api-contracts/contracts/org-members";
-import type { MemberUsageSelection } from "./usage-pack-pricing-state.ts";
+import type { UsagePackMigrationConfiguration } from "@okouai/api-contracts/contracts/billing";
+import {
+  setMemberUsageSelections$,
+  type MemberUsageSelection,
+} from "./usage-pack-pricing-state.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { isOrgAdmin$, org$, refreshOrg$ } from "../../org.ts";
 import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
@@ -229,8 +233,22 @@ export const setBillingSubPage$ = command(
   },
 );
 
-export const openBillingMigrationSubPage$ = command(
-  ({ set }, targetTier: "pro" | "team") => {
+export const chooseMigrationPlan$ = command(
+  (
+    { set },
+    targetTier: "pro" | "team",
+    configuration: UsagePackMigrationConfiguration | null,
+  ) => {
+    set(
+      setMemberUsageSelections$,
+      Object.fromEntries(
+        (configuration?.memberUsagePacks ?? []).map(
+          ({ memberId, usagePackUsd }) => {
+            return [memberId, usagePackUsd] as const;
+          },
+        ),
+      ),
+    );
     set(internalBillingSubPage$, `migration-${targetTier}`);
   },
 );

@@ -310,7 +310,7 @@ function SlashPanelWorkflowActions({
         onMouseMove={() => {
           onPreview(manageIndex);
         }}
-        onClick={onManageWorkflows}
+        beforeNavigate={onManageWorkflows}
       >
         <SlashQuietRowContent icon={<Settings2 size={16} aria-hidden />}>
           {t(($) => {

@@ -21,7 +21,6 @@ import {
   ArtifactDeleteDialog,
   ArtifactDeleteMoreMenu,
 } from "../okou-page/artifact-deletion.tsx";
-import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { Link } from "../router/link.tsx";
 
 type FavoriteStatus = Computed<Promise<boolean | undefined>>;
@@ -43,18 +42,16 @@ function CatalogFavoriteButton({
 function CatalogFavoriteMenuItem({
   artifactId,
   favorited$,
-  onSelected,
 }: {
   readonly artifactId: string;
   readonly favorited$: FavoriteStatus;
-  readonly onSelected: () => void;
 }) {
   const favorited = useLastResolved(favorited$);
   return favorited === undefined ? null : (
     <ArtifactFavoriteMenuItem
       artifactId={artifactId}
       favorited={favorited}
-      onSelected={onSelected}
+      dismiss$={artifactCatalogRowDeletionScope.dismiss$}
     />
   );
 }
@@ -119,7 +116,6 @@ export function ArtifactCatalogRowActions({
         <CatalogFavoriteMenuItem
           artifactId={artifact.id}
           favorited$={favorited$}
-          onSelected={dismiss}
         />
         {artifact.chatReference && (
           <DropdownMenuItem
@@ -140,10 +136,8 @@ export function ArtifactCatalogRowActions({
               <Link
                 pathname={ROUTES.chat}
                 options={{ pathParams: { threadId: sourceId } }}
-                onClick={(event) => {
-                  if (shouldHandleLinkClick(event)) {
-                    rememberScrollTarget(artifact.id);
-                  }
+                beforeNavigate={() => {
+                  rememberScrollTarget(artifact.id);
                 }}
               />
             }
