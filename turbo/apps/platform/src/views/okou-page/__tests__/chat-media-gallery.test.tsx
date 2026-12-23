@@ -43,7 +43,12 @@ test("adjacent image and video links switch in place without moving across prose
     expect.stringContaining("/run/two.jpg"),
   );
   expect(first).not.toBeInTheDocument();
+  expect(
+    fireEvent.keyDown(second, { key: "ArrowLeft", altKey: true }),
+  ).toBeTruthy();
+  expect(second).toHaveAttribute("aria-pressed", "true");
   fireEvent.keyDown(second, { key: "ArrowRight" });
+  expect(getAction("button", "3 / 3 · Film")).toHaveFocus();
   const film = await screen.findByLabelText("Film");
   expect(film).toHaveAttribute("src", prefix + "movie.mp4");
   expect(film).toHaveAttribute("controls");
@@ -274,6 +279,63 @@ test("a ten percent spread keeps the first frame and a wider spread starts a fre
   expect(other).toBeVisible();
   click(getAction("button", "2 / 2 · D"));
   expect(screen.getByRole("img", { name: "B" })).toBeVisible();
+});
+
+test("a selection made before a late split follows the image and both rows still swipe", async () => {
+  await reply(
+    `[A](${prefix}a.png) · [B](${prefix}b.png) · [C](${prefix}c.png) · [D](${prefix}d.png)`,
+  );
+  click(await findAction("button", "4 / 4 · D"));
+  await screen.findByRole("img", { name: "D" });
+  loaded(getAction("button", "1 / 4 · A").querySelector("img"), 128, 128);
+  loaded(getAction("button", "2 / 4 · B").querySelector("img"), 128, 128);
+  loaded(getAction("button", "3 / 4 · C").querySelector("img"), 128, 64);
+  await waitFor(() => {
+    expect(
+      getAction("button", "2 / 2 · D").querySelector("img"),
+    ).toBeInTheDocument();
+  });
+  loaded(getAction("button", "2 / 2 · D").querySelector("img"), 128, 64);
+  expect(getAction("button", "2 / 2 · D")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const first = await screen.findByRole("img", { name: "A" });
+  fireEvent.touchStart(first, { touches: [{ clientX: 180, clientY: 120 }] });
+  fireEvent.touchEnd(first, {
+    changedTouches: [{ clientX: 60, clientY: 125 }],
+  });
+  expect(getAction("button", "2 / 2 · B")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const fourth = await screen.findByRole("img", { name: "D" });
+  fireEvent.touchStart(fourth, { touches: [{ clientX: 60, clientY: 120 }] });
+  fireEvent.touchEnd(fourth, {
+    changedTouches: [{ clientX: 180, clientY: 125 }],
+  });
+  expect(getAction("button", "1 / 2 · C")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(getAction("button", "2 / 2 · B")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("a failed standalone image keeps its measured frame and original destination", async () => {
+  await reply(`[Letter](${prefix}letter.png)`);
+  const image = await screen.findByRole("img", { name: "Letter" });
+  loaded(image, 900, 1200);
+  const frame = image.closest('[data-slot="chat-card"]');
+  expect(frame).toHaveStyle({ aspectRatio: "0.75" });
+  fireEvent.error(image);
+  expect(screen.getByText("Letter").closest("a")).toHaveAttribute(
+    "href",
+    prefix + "letter.png",
+  );
+  expect(frame).toHaveStyle({ aspectRatio: "0.75" });
 });
 
 test("split explicit images open in message order", async () => {

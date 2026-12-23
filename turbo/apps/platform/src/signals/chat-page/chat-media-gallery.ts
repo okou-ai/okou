@@ -1,4 +1,4 @@
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type State } from "ccstate";
 import type { Element, ElementContent, Root, RootContent } from "hast";
 import { isSafeMediaUrl } from "../../lib/media-url.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
@@ -17,41 +17,14 @@ interface MediaSource {
 interface Measurement {
   readonly url: string;
   readonly ratio: number;
-  readonly preview: boolean;
+  readonly status: "preview" | "ready" | "failed";
 }
 
-function createSelection() {
+function createMeasurements() {
   // Keep a thumbnail's dimensions even after its row becomes a standalone
   // image and the strip unmounts. The active frame never resizes a group.
   const ratio$ = state(0);
-  const page$ = state<{ index: number; previous?: number; outgoing?: string }>({
-    index: 0,
-  });
   const display$ = state<Measurement | undefined>(undefined);
-  const start$ = state<{ x: number; y: number } | null>(null);
-  const drag$ = state(0);
-  const select$ = command(({ get, set }, index: number) => {
-    const previous = get(page$).index;
-    if (previous !== index) {
-      const loaded = get(display$);
-      const immediate = window.matchMedia(
-        "(prefers-reduced-motion: reduce)",
-      ).matches;
-      set(
-        page$,
-        immediate
-          ? { index }
-          : {
-              index,
-              previous,
-              outgoing:
-                loaded?.ratio && !loaded.preview ? loaded.url : undefined,
-            },
-      );
-    }
-    set(start$, null);
-    set(drag$, 0);
-  });
   return {
     ratio$: computed((get) => {
       return get(ratio$);
@@ -74,21 +47,71 @@ function createSelection() {
       ) => {
         const current = get(display$);
         // A cached placeholder can finish after the selected frame.
-        if (preview && current?.url === url && !current.preview) {
+        if (preview && current?.url === url && current.status !== "preview") {
           return;
         }
-        const ratio = width > 0 && height > 0 ? width / height : 0;
-        set(display$, { url, ratio, preview });
+        if (width <= 0 || height <= 0) {
+          const ratio = current?.url === url ? current.ratio : 0;
+          set(display$, { url, ratio, status: "failed" });
+          return;
+        }
+        set(display$, {
+          url,
+          ratio: width / height,
+          status: preview ? "preview" : "ready",
+        });
       },
     ),
-    page$: computed((get) => {
-      return get(page$);
+  };
+}
+
+function createSelection(sequence$: State<number>) {
+  const measurements = createMeasurements();
+  const chosenAt$ = state(0);
+  const outgoing$ = state<{ url: string; full: boolean } | null>(null);
+  const start$ = state<{ x: number; y: number } | null>(null);
+  const drag$ = state(0);
+  const select$ = command(
+    ({ get, set }, row: ChatMediaRow, index: number): void => {
+      const target = row.items[index];
+      const previous = row.items[row.index];
+      if (target && previous && target !== previous) {
+        set(target.selection.choose$);
+        const loaded = get(measurements.display$);
+        const immediate = window.matchMedia(
+          "(prefers-reduced-motion: reduce)",
+        ).matches;
+        set(
+          outgoing$,
+          immediate
+            ? null
+            : {
+                url: previous.url,
+                full: loaded?.url === previous.url && loaded.status === "ready",
+              },
+        );
+      }
+      set(start$, null);
+      set(drag$, 0);
+    },
+  );
+  return {
+    ...measurements,
+    chosenAt$: computed((get) => {
+      return get(chosenAt$);
+    }),
+    choose$: command(({ get, set }) => {
+      const next = get(sequence$) + 1;
+      set(sequence$, next);
+      set(chosenAt$, next);
+    }),
+    outgoing$: computed((get) => {
+      return get(outgoing$);
     }),
     select$,
-    exited$: command(({ get, set }, position: number) => {
-      const page = get(page$);
-      if (position === page.previous) {
-        set(page$, { index: page.index });
+    exited$: command(({ get, set }, url: string) => {
+      if (get(outgoing$)?.url === url) {
+        set(outgoing$, null);
       }
     }),
     drag$: computed((get) => {
@@ -99,7 +122,13 @@ function createSelection() {
       set(drag$, 0);
     }),
     moveSwipe$: command(
-      ({ get, set }, x: number, y: number, count: number, width: number) => {
+      (
+        { get, set },
+        x: number,
+        y: number,
+        row: ChatMediaRow,
+        width: number,
+      ) => {
         const start = get(start$);
         if (!start) {
           return;
@@ -113,28 +142,35 @@ function createSelection() {
           set(drag$, 0);
           return;
         }
-        const index = get(page$).index;
-        const edge = dx < 0 ? index >= count - 1 : index === 0;
+        const edge =
+          dx < 0 ? row.index >= row.items.length - 1 : row.index === 0;
         set(drag$, Math.max(-width, Math.min(width, dx)) * (edge ? 0.18 : 1));
       },
     ),
-    endSwipe$: command(({ get, set }, x: number, y: number, count: number) => {
-      const start = get(start$);
-      set(start$, null);
-      set(drag$, 0);
-      if (
-        !start ||
-        Math.abs(x - start.x) < Math.max(40, Math.abs(y - start.y) * 1.5)
-      ) {
-        return;
-      }
-      const next = get(page$).index + (x < start.x ? 1 : -1);
-      if (next >= 0 && next < count) {
-        set(select$, next);
-        return next;
-      }
-      return undefined;
-    }),
+    endSwipe$: command(
+      (
+        { get, set },
+        x: number,
+        y: number,
+        row: ChatMediaRow,
+      ): number | undefined => {
+        const start = get(start$);
+        set(start$, null);
+        set(drag$, 0);
+        if (
+          !start ||
+          Math.abs(x - start.x) < Math.max(40, Math.abs(y - start.y) * 1.5)
+        ) {
+          return;
+        }
+        const next = row.index + (x < start.x ? 1 : -1);
+        if (next >= 0 && next < row.items.length) {
+          set(select$, row, next);
+          return next;
+        }
+        return undefined;
+      },
+    ),
   };
 }
 
@@ -146,6 +182,7 @@ export interface ChatMedia extends MediaSource {
 
 export interface ChatMediaRow {
   readonly items: readonly ChatMedia[];
+  readonly index: number;
   readonly selection: ReturnType<typeof createSelection>;
   readonly ratio: number;
 }
@@ -155,8 +192,8 @@ export interface ChatMediaGallery {
   readonly rows$: ReturnType<typeof createRows>;
 }
 
-// Each row owns its first item's selection. Bound the whole range, since
-// checking only adjacent pairs would let small differences accumulate.
+// New thumbnail measurements can move row boundaries after a click. Each
+// row shows its most recently chosen item, or its first item by default.
 function createRows(items: readonly ChatMedia[]) {
   return computed((get): ChatMediaRow[] => {
     const rows: ChatMediaRow[] = [];
@@ -164,11 +201,14 @@ function createRows(items: readonly ChatMedia[]) {
     let anchor = 0;
     let narrowest = Infinity;
     let widest = 0;
+    let latest = 0;
+    let selected = 0;
     function append(end: number) {
       const first = items[start];
       if (first) {
         rows.push({
           items: items.slice(start, end),
+          index: selected,
           selection: first.selection,
           ratio: anchor,
         });
@@ -176,19 +216,25 @@ function createRows(items: readonly ChatMedia[]) {
     }
     for (const [index, item] of items.entries()) {
       const ratio = get(item.selection.ratio$);
-      if (!ratio) {
-        continue;
+      if (ratio) {
+        narrowest = Math.min(narrowest, ratio);
+        widest = Math.max(widest, ratio);
+        if (widest * 10 > narrowest * 11) {
+          append(index);
+          start = index;
+          narrowest = ratio;
+          widest = ratio;
+          anchor = ratio;
+          latest = 0;
+          selected = 0;
+        }
+        anchor ||= ratio;
       }
-      narrowest = Math.min(narrowest, ratio);
-      widest = Math.max(widest, ratio);
-      if (widest * 10 > narrowest * 11) {
-        append(index);
-        start = index;
-        narrowest = ratio;
-        widest = ratio;
-        anchor = ratio;
+      const chosenAt = get(item.selection.chosenAt$);
+      if (chosenAt > latest) {
+        latest = chosenAt;
+        selected = index - start;
       }
-      anchor ||= ratio;
     }
     append(items.length);
     return rows;
@@ -355,9 +401,15 @@ function splitParagraph(node: Element): Element[] {
 
 export function createChatMediaGalleries(threadId: string) {
   // Selection belongs to this occurrence, including across streaming reparses.
-  const registry = createCardSignalsRegistry((key: string) => {
-    return key;
-  }, createSelection);
+  const sequence$ = state(0);
+  const registry = createCardSignalsRegistry(
+    (key: string) => {
+      return key;
+    },
+    () => {
+      return createSelection(sequence$);
+    },
+  );
   return command(({ set }, tree: Root, eventId: string) => {
     let ordinal = 0;
     function group<T extends RootContent>(children: T[]): (T | Element)[] {

@@ -229,12 +229,12 @@ private struct GalleryPages: View {
   }
 
   // Only the first measurement changes the frame. Paging leaves it untouched.
-  private func resize(to ratio: CGFloat?) {
+  private func resize(to ratio: CGFloat) {
     guard displayedRatio != nil else {
-      displayedRatio = ratio ?? 16.0 / 9
+      displayedRatio = ratio
       return
     }
-    guard let ratio, ratio != displayedRatio else { return }
+    guard ratio != displayedRatio else { return }
     withAnimation(reduceMotion ? nil : OkouMotion.transition) { displayedRatio = ratio }
   }
 

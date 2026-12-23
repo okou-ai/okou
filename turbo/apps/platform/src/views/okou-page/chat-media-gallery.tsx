@@ -1,7 +1,7 @@
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { Expand, ImageOff, Loader2, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { cn } from "@okouai/ui";
+import { cn, ScrollArea, ScrollBar, ToggleButton } from "@okouai/ui";
 import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
 import type {
@@ -201,11 +201,12 @@ function MediaFrame({
   const measured = useSet(selection.measured$);
   const display = useGet(selection.display$);
   const failed =
-    unavailable || (display?.url === item.url && display.ratio === 0);
+    unavailable || (display?.url === item.url && display.status === "failed");
   // A new full-size request may take much longer than a swipe. Keep the
   // already requested strip image in flow until the new image has dimensions.
   const placeholder =
-    (display?.url !== item.url || display.preview) && thumbnail !== src
+    (display?.url !== item.url || display.status === "preview") &&
+    thumbnail !== src
       ? thumbnail
       : undefined;
   const open = useSet(openMarkdownArtifact$);
@@ -375,15 +376,9 @@ function GalleryFrame({
   );
 }
 
-function GallerySlides({
-  gallery,
-  index,
-}: {
-  gallery: ChatMediaRow;
-  index: number;
-}) {
-  const { items, selection } = gallery;
-  const { previous, outgoing } = useGet(selection.page$);
+function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
+  const { items, selection, index } = gallery;
+  const outgoing = useGet(selection.outgoing$);
   const exited = useSet(selection.exited$);
   const drag = useGet(selection.drag$);
   const multiple = items.length > 1;
@@ -395,10 +390,8 @@ function GallerySlides({
         const neighbour = drag !== 0 && position === index - Math.sign(drag);
         // Let a decoded image slide out without swapping it for a blurry thumbnail.
         // Players always unmount immediately, including when switching mid-playback.
-        const leaving =
-          media.kind === "image" &&
-          position === previous &&
-          outgoing === media.url;
+        const previous = outgoing?.url === media.url;
+        const leaving = media.kind === "image" && previous && outgoing.full;
         // Reveal the incoming slide before its first transform frame. Delaying
         // visibility even one frame leaves a gap on non-adjacent jumps.
         return (
@@ -408,9 +401,9 @@ function GallerySlides({
               if (
                 event.target === event.currentTarget &&
                 event.propertyName === "transform" &&
-                position === previous
+                previous
               ) {
-                exited(position);
+                exited(media.url);
               }
             }}
             inert={!active}
@@ -434,7 +427,7 @@ function GallerySlides({
                 selection={selection}
                 hasStrip={active && multiple}
               />
-            ) : Math.abs(position - index) === 1 || position === previous ? (
+            ) : Math.abs(position - index) === 1 || previous ? (
               <Thumbnail item={media} />
             ) : null}
           </div>
@@ -444,14 +437,8 @@ function GallerySlides({
   );
 }
 
-function GalleryViewport({
-  gallery,
-  index,
-}: {
-  gallery: ChatMediaRow;
-  index: number;
-}) {
-  const { items, selection } = gallery;
+function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
+  const { items, selection, index } = gallery;
   const display = useGet(selection.display$);
   const start = useSet(selection.startSwipe$);
   const move = useSet(selection.moveSwipe$);
@@ -461,7 +448,10 @@ function GalleryViewport({
     return null;
   }
   const multiple = items.length > 1;
-  const ratio = gallery.ratio || (!multiple && display?.ratio) || 16 / 9;
+  const ratio =
+    gallery.ratio ||
+    (!multiple && display?.url === item.url && display.ratio) ||
+    16 / 9;
   const portrait = ratio < 1 / 1.3;
   return (
     <div
@@ -493,7 +483,7 @@ function GalleryViewport({
         move(
           point.clientX,
           point.clientY,
-          items.length,
+          gallery,
           event.currentTarget.clientWidth,
         );
       }}
@@ -503,7 +493,7 @@ function GalleryViewport({
       onTouchEnd={(event) => {
         const point = event.changedTouches[0];
         if (point) {
-          const next = end(point.clientX, point.clientY, items.length);
+          const next = end(point.clientX, point.clientY, gallery);
           if (next !== undefined) {
             const strip =
               event.currentTarget.nextElementSibling?.querySelectorAll(
@@ -518,16 +508,10 @@ function GalleryViewport({
       }}
     >
       <ChatCard
-        className={cn(
-          "relative w-full overflow-hidden motion-safe:transition-[aspect-ratio] motion-safe:duration-250 motion-safe:ease-out",
-          !multiple &&
-            display?.url === item.url &&
-            display.ratio === 0 &&
-            "h-16",
-        )}
+        className="relative w-full overflow-hidden motion-safe:transition-[aspect-ratio] motion-safe:duration-250 motion-safe:ease-out"
         style={{ aspectRatio: Math.max(9 / 16, ratio) }}
       >
-        <GallerySlides gallery={gallery} index={index} />
+        <GallerySlides gallery={gallery} />
       </ChatCard>
     </div>
   );
@@ -549,59 +533,76 @@ export function ChatMediaGalleryView({
 }
 
 function GalleryRow({ gallery }: { gallery: ChatMediaRow }) {
-  const { items, selection } = gallery;
-  const page = useGet(selection.page$);
-  const index = Math.min(page.index, items.length - 1);
+  const { items, selection, index } = gallery;
   const select = useSet(selection.select$);
   return (
     <div className="flex max-w-[34.5rem] flex-col gap-2 @[34rem]:flex-row @[34rem]:gap-3">
-      <GalleryViewport gallery={gallery} index={index} />
+      <GalleryViewport gallery={gallery} />
       {items.length > 1 && (
-        <div className="relative min-w-0 @[34rem]:w-15">
-          <div className="flex gap-2 overflow-auto overscroll-contain p-1 motion-safe:scroll-smooth [scrollbar-width:none] @[34rem]:absolute @[34rem]:inset-0 @[34rem]:flex-col">
-            {items.map((media, position) => {
-              return (
-                <button
-                  type="button"
-                  key={media.url}
-                  title={media.label}
-                  aria-label={`${position + 1} / ${items.length} · ${media.label}`}
-                  aria-pressed={index === position}
-                  onClick={(event) => {
-                    select(position);
-                    event.currentTarget.scrollIntoView({
-                      block: "nearest",
-                      inline: "nearest",
-                    });
-                  }}
-                  onKeyDown={(event) => {
-                    const delta = {
-                      ArrowRight: 1,
-                      ArrowLeft: -1,
-                      ArrowUp: -1,
-                      ArrowDown: 1,
-                    }[event.key];
-                    if (!delta) {
-                      return;
-                    }
-                    const next =
-                      event.currentTarget.parentElement?.children[
-                        position + delta
-                      ];
-                    if (next instanceof HTMLButtonElement) {
-                      event.preventDefault();
-                      next.focus();
-                      select(position + delta);
-                    }
-                  }}
-                  className="relative size-12 shrink-0 overflow-hidden rounded-lg bg-muted ring-offset-2 ring-offset-background hover:opacity-90 focus-visible:outline-2 focus-visible:outline-ring aria-pressed:ring-2 aria-pressed:ring-link @[34rem]:size-13"
-                >
-                  <Thumbnail item={media} strip />
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <ScrollArea.Root className="min-w-0 @[34rem]:w-15">
+          <ScrollArea.Viewport
+            focusable={false}
+            className="overscroll-contain motion-safe:scroll-smooth @[34rem]:absolute @[34rem]:inset-0"
+          >
+            <ScrollArea.Content className="flex gap-2 p-1 @[34rem]:flex-col">
+              {items.map((media, position) => {
+                return (
+                  <ToggleButton
+                    key={media.url}
+                    aria-label={`${position + 1} / ${items.length} · ${media.label}`}
+                    selected={index === position}
+                    onClick={(event) => {
+                      select(gallery, position);
+                      event.currentTarget.scrollIntoView({
+                        block: "nearest",
+                        inline: "nearest",
+                      });
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        event.defaultPrevented ||
+                        event.altKey ||
+                        event.ctrlKey ||
+                        event.metaKey ||
+                        event.shiftKey
+                      ) {
+                        return;
+                      }
+                      const delta = {
+                        ArrowRight: 1,
+                        ArrowLeft: -1,
+                        ArrowUp: -1,
+                        ArrowDown: 1,
+                      }[event.key];
+                      if (!delta) {
+                        return;
+                      }
+                      const next =
+                        event.currentTarget.parentElement?.children[
+                          position + delta
+                        ];
+                      if (next instanceof HTMLButtonElement) {
+                        event.preventDefault();
+                        next.focus();
+                        select(gallery, position + delta);
+                      }
+                    }}
+                    className={cn(
+                      "relative size-12 shrink-0 overflow-hidden border-(length:--border-width-emphasis) bg-muted p-0 hover:opacity-90 @[34rem]:size-13",
+                      index === position
+                        ? "border-link dark:border-link"
+                        : "border-transparent",
+                    )}
+                  >
+                    <Thumbnail item={media} strip />
+                  </ToggleButton>
+                );
+              })}
+            </ScrollArea.Content>
+          </ScrollArea.Viewport>
+          <ScrollBar orientation="horizontal" />
+          <ScrollBar />
+        </ScrollArea.Root>
       )}
     </div>
   );
