@@ -54,6 +54,7 @@ import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.WorkspaceConversationActionService
+import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.connectors.ConnectorTarget
@@ -1025,6 +1026,57 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun realtimeRefreshesOnlyEligibleDraftsOnceInTheCurrentWorkspace() {
+        val reads = mutableListOf<ServerDraftTarget>()
+        var remoteText = "Original"
+        val service =
+            object : TestChatComposerService() {
+                override suspend fun newChatReady() = true
+
+                override suspend fun composerDraft(target: ServerDraftTarget) =
+                    plainDraftDocument(remoteText).also { reads += target }
+            }
+        check(composerService = service) { session, resources ->
+            runCurrent()
+            val target = ComposerTarget()
+            fun openDraft(): ReadyWorkspace {
+                val ready = session.readyWorkspace()
+                step {
+                    ready.composer.open(target)
+                    ready.updates.foreground(true)
+                }
+                assertEquals(remoteText, ready.composer.uiState.value.entry(target).text)
+                reads.clear()
+                return ready
+            }
+
+            val first = openDraft()
+            val original = resources.single().realtime
+            val changed = ChatChanges(draftTargets = setOf("new", CHAT_PERSONAL))
+            remoteText = "Edited elsewhere"
+            step { original.invalidate(changed) }
+            assertEquals(listOf(ServerDraftTarget()), reads)
+            assertEquals(remoteText, first.composer.uiState.value.entry(target).text)
+
+            step { session.chooseWorkspace("org-b", session.uiState.value.generation) }
+            assertEquals(1, original.closed.get())
+            val second = openDraft()
+            val replacement = resources.last().realtime
+            assertEquals(1, replacement.opened.get())
+            remoteText = "Second workspace"
+            step {
+                first.updates.foreground(true)
+                original.invalidate(changed)
+            }
+            assertTrue(reads.isEmpty())
+            assertEquals(1, original.opened.get())
+            step { replacement.invalidate(changed) }
+            assertEquals(listOf(ServerDraftTarget()), reads)
+            assertEquals(remoteText, second.composer.uiState.value.entry(target).text)
+        }
+    }
+
+    @Test
     fun realtimeOrganizationAndBillingChangesRefreshWorkspaceOrganizationAndCancelOnSwitch() {
         val auth = TestAuthentication()
         var orgAReads = 0
@@ -1059,7 +1111,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertEquals(1, orgAReads)
             // Initial realtime connect and generic resyncs do not duplicate the startup
             // organization fetch.
-            model.readyWorkspace().chats.updates.foreground(true)
+            model.readyWorkspace().updates.foreground(true)
             runCurrent()
             orgAResource.realtime.snapshot.value =
                 RealtimeSnapshot(

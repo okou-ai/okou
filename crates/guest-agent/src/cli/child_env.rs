@@ -64,8 +64,20 @@ pub(super) fn apply_values_to_tokio_command(
 
 fn base_child_env(home_dir: &str) -> Vec<(&'static str, String)> {
     let mut base =
-        Vec::with_capacity(OPTIONAL_BASE_ENV_KEYS.len() + TRUSTED_ROOTFS_ENVIRONMENT.len() + 3);
+        Vec::with_capacity(OPTIONAL_BASE_ENV_KEYS.len() + TRUSTED_ROOTFS_ENVIRONMENT.len() + 4);
     base.push(("HOME", home_dir.to_string()));
+    // The launcher ships with this Runner. Register only a command plugin,
+    // without modifying a user's persisted agent-browser configuration.
+    base.push((
+        "AGENT_BROWSER_PLUGINS",
+        serde_json::json!([{
+            "name": "okou",
+            "command": guest_contracts::okou_cli::OKOU_CLI_LAUNCHER_PATH,
+            "args": ["browser", "__plugin"],
+            "capabilities": ["command.run"],
+        }])
+        .to_string(),
+    ));
     base.push((
         "PATH",
         std::env::var("PATH")

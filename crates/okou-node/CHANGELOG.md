@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.42.0](https://github.com/okou-ai/okou/compare/okou-node-v1.41.0...okou-node-v1.42.0) (2026-12-23)
+
+
+### Features
+
+* **node:** guide desktop and cli users from installation to first connection ([#58831](https://github.com/okou-ai/okou/issues/58831)) ([21cae42](https://github.com/okou-ai/okou/commit/21cae42691c4c88b4cec3d8f6dee9c489cc8c847))
+
 ## [1.41.0](https://github.com/okou-ai/okou/compare/okou-node-v1.40.0...okou-node-v1.41.0) (2026-12-23)
 
 

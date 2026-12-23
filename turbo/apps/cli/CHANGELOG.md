@@ -1,5 +1,23 @@
 # Changelog
 
+## [11.61.0](https://github.com/okou-ai/okou/compare/cli-v11.60.1...cli-v11.61.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** run chrome profile commands through agent-browser ([#58899](https://github.com/okou-ai/okou/issues/58899)) ([484a72d](https://github.com/okou-ai/okou/commit/484a72d62f56a4417515a81db849bd3217475928))
+
+## [11.60.1](https://github.com/okou-ai/okou/compare/cli-v11.60.0...cli-v11.60.1) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.102.0
+    * @okouai/core bumped to 8.1026.1
+    * @okouai/pi-agent-runtime bumped to 1.59.40
+
 ## [11.60.0](https://github.com/okou-ai/okou/compare/cli-v11.59.3...cli-v11.60.0) (2026-12-23)
 
 

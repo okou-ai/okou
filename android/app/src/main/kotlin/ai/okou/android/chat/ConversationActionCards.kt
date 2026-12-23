@@ -45,17 +45,19 @@ internal sealed interface ConversationCardOverlay {
 
     sealed class Review : ConversationCardOverlay
 
-    class Browser(val request: BrowserUserActionRequest) : Review()
+    sealed class ExternalReview : Review()
+
+    class Browser(val request: BrowserUserActionRequest) : ExternalReview()
 
     class Form(val request: ElicitationActionRequest) : Review()
 
     class Options(val request: OptionsActionRequest) : Review()
 
-    class Banking(val key: BankingCardKey, val request: BankingAccessRequest) : Review()
+    class Banking(val key: BankingCardKey, val request: BankingAccessRequest) : ExternalReview()
 
-    class Permissions(val id: String, val request: ConnectorConversationRequest) : Review()
+    class Permissions(val id: String, val request: ConnectorConversationRequest) : ExternalReview()
 
-    class RemoteBatch(val request: RemoteDeviceRequest) : Review()
+    class RemoteBatch(val request: RemoteDeviceRequest) : ExternalReview()
 
     class Reset(
         val request: ConversationWorkspaceRequest.Reset,
@@ -486,6 +488,7 @@ private constructor(
         fun workspace(
             owner: WorkspaceSession,
             chats: ChatListModel,
+            changes: Flow<ChatChanges>,
             featureSwitches: WorkspaceFeatureSwitches,
             connectorAuthorization: ConnectorModel?,
             permissionInvalidations: Flow<ConnectorPermissionInvalidation>,
@@ -502,7 +505,7 @@ private constructor(
             val overlayAuthorization = connectorAuthorization?.let {
                 ConversationConnectorAuthorization(it, overlays)
             }
-            return ConversationActionCards(chats.chatChanges, overlays) { scope ->
+            return ConversationActionCards(changes, overlays) { scope ->
                 val history = chats.history.uiState
                 val mailConnectors = owner.connectors
                 ConversationActionCardStores(

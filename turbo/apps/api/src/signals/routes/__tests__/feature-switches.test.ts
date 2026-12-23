@@ -142,6 +142,8 @@ describe("/api/feature-switches", () => {
       [200],
     );
     expect(iosEnabled.body.enabled).toContain("remoteDevices");
+    expect(iosEnabled.body.enabled).toContain("iosComputerMentions");
+    expect(iosEnabled.body.enabled).toContain("iosComposerComputers");
     const rawRequest = setupRawAppRequest({
       context,
       routes: featureSwitchesRoutes,

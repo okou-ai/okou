@@ -1,20 +1,19 @@
 import { open, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { Command } from "commander";
 import {
   enum as enumSchema,
   type infer as Infer,
   number,
   object,
   record,
+  strictObject,
   string,
   unknown,
   uuid,
 } from "zod";
 import { chromeChannel } from "@okouai/core/node-tunnel/chrome";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
-import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { openCliTunnel } from "../../lib/remote/tunnel";
 
 const MAX_FILE = 32 * 1024 * 1024;
@@ -27,7 +26,7 @@ const savedDownload = object({
 type SavedDownload = Infer<typeof savedDownload>;
 const reply = object({
   error: string().optional(),
-  next: enumSchema(["approve", "write", "read", "download", "wait"]).optional(),
+  next: enumSchema(["write", "read", "download", "wait"]).optional(),
   download: savedDownload.optional(),
   offset: number().int().min(0).max(MAX_FILE).optional(),
   chunk: string()
@@ -36,13 +35,13 @@ const reply = object({
   result: record(string(), unknown()).optional(),
 });
 
-interface Options {
-  connectionId: string;
-  profileId: string;
-  args?: string;
-  file?: string;
-  out?: string;
-}
+const payload = strictObject({
+  connectionId: uuid(),
+  profileId: uuid(),
+  args: record(string(), unknown()).default({}),
+  file: string().min(1).optional(),
+  out: string().min(1).optional(),
+});
 
 async function uploadBlock(
   file: Awaited<ReturnType<typeof open>> | undefined,
@@ -142,7 +141,6 @@ async function transfer(
   const buffers: Buffer[] = [];
   let received = 0;
   let sent = 0;
-  let legacyNotice = false;
   let message = request;
   for (;;) {
     const response = await receive(exchange, message);
@@ -161,7 +159,7 @@ async function transfer(
     }
     if (response.chunk !== undefined) {
       if (!out || received !== response.offset)
-        throw new Error("Unexpected file block. Check --out.");
+        throw new Error("Unexpected file block. Check the out path.");
       const block = Buffer.from(response.chunk, "base64");
       received += block.length;
       if (block.toString("base64") !== response.chunk || received > MAX_FILE)
@@ -176,21 +174,14 @@ async function transfer(
     } else if (response.next === "read") {
       message = { offset: received };
     } else {
-      // Already-installed protocol 2 extensions can still request a decision.
-      if (response.next === "approve" && !legacyNotice) {
-        legacyNotice = true;
-        console.error(
-          "An older Okou extension is waiting in Chrome. Update Desktop and reload the extension to use Computer Control directly.",
-        );
-      }
-      await delay(response.next === "approve" ? 800 : 350);
+      await delay(350);
       message = {};
     }
   }
 }
 
-// Older extensions still advertise the full protocol 2 catalog. Filter
-// discovery and dispatch together, including operations invoked by name.
+// The extension also speaks page commands. Keep discovery and direct
+// dispatch restricted to profile operations.
 function profileOperation(op: string) {
   return (
     /^(?:capabilities|task|history|bookmarks|windows|tabGroups|topSites|sessions|changes|content|assets|media|downloads|uploads|clipboard)\./u.test(
@@ -207,11 +198,11 @@ function profileCapabilities(result: Record<string, unknown>) {
   const operations = record(string(), string()).parse(result.operations);
   return {
     ...result,
-    // Legacy help also suggests duplicate page actions that this CLI rejects.
     usage: [
       "For page reads, input, clicks and screenshots use okou browser use and agent-browser --session <returned session>.",
       "Use tab IDs from tabs.search and refs from history or bookmarks. Preview changes and check task.status for opened tabs.",
-      "Hold the selected tab for uploads.choose and uploads.attach --file. Use --out for content.export, downloads.deliver and assets.bundle.",
+      "For uploads.choose and uploads.attach, hold the selected tab. Pass file to uploads.attach or out to content.export, downloads.deliver and assets.bundle at the top level of --payload.",
+      "Use downloads.wait for up to 30000 ms, then check downloads.status with the same download ID.",
       "Use the selected profile's Computer Control grant and site access. Never replay uncertain changes.",
     ],
     operations: Object.fromEntries(
@@ -222,42 +213,70 @@ function profileCapabilities(result: Record<string, unknown>) {
   };
 }
 
-async function performAction(op: string, options: Options) {
+function parseRequest(op: string, request: unknown) {
   if (!profileOperation(op))
     throw new Error(
-      "Use okou browser use to bind the tab and agent-browser --session <session> for page operations. Use action capabilities.get for profile operations.",
+      "Use okou browser use to bind the tab and agent-browser --session <session> for page operations. Use agent-browser plugin run okou capabilities.get for profile operations.",
     );
-  const connectionId = uuid().parse(options.connectionId);
-  const profileId = uuid().parse(options.profileId);
-  const args = record(string(), unknown()).parse(
-    JSON.parse(options.args ?? "{}"),
-  );
-  if ((op === "uploads.attach") !== !!options.file)
-    throw new Error("Use --file only and always with uploads.attach.");
+  const parsed = payload.safeParse(request);
+  if (!parsed.success)
+    throw new Error(
+      "Use --payload with an exact connectionId and profileId (UUIDs), optional args object, file or out. See agent-browser plugin run okou help.",
+    );
+  const { args, file, out } = parsed.data;
+  if (
+    op === "downloads.wait" &&
+    typeof args.timeout === "number" &&
+    args.timeout > 30_000
+  )
+    throw new Error(
+      "Wait at most 30000 ms, then use downloads.status with the same download ID.",
+    );
+  if ((op === "uploads.attach") !== !!file)
+    throw new Error(
+      "Set file in --payload only and always for uploads.attach.",
+    );
   const exportFile = [
     "content.export",
     "downloads.deliver",
     "assets.bundle",
   ].includes(op);
-  if (exportFile !== !!options.out)
+  if (exportFile !== !!out)
     throw new Error(
-      "Use --out only for exports, bundles and downloads.deliver.",
+      "Set out in --payload for exports, bundles and downloads.deliver only.",
     );
-  const file = options.file ? await open(options.file, "r") : undefined;
+  return parsed.data;
+}
+
+export async function performChromeAction(op: string, request: unknown) {
+  const {
+    connectionId,
+    profileId,
+    args,
+    file: source,
+    out,
+  } = parseRequest(op, request);
+  // Upstream ends the plugin process at 60s. Include tunnel setup in our
+  // budget and stop before then so interrupted writes can be reported.
+  const deadline = AbortSignal.timeout(50_000);
+  const file = source ? await open(source, "r") : undefined;
   try {
-    if (file && options.file) {
+    if (file && source) {
       const stat = await file.stat();
       if (!stat.isFile() || !stat.size || stat.size > MAX_FILE)
         throw new Error("Choose a non-empty file up to 32 MiB.");
-      args.file = { name: basename(options.file), size: stat.size };
+      args.file = { name: basename(source), size: stat.size };
     }
+    deadline.throwIfAborted();
     const tunnel = await openCliTunnel({
       connectionId,
       service: "control",
       services: ["svc:chrome"],
     });
     try {
+      deadline.throwIfAborted();
       const stream = await tunnel.session.openStream("svc:chrome", {
+        signal: deadline,
         ...tunnel.thread,
         reason: "Use a selected Chrome profile",
       });
@@ -267,16 +286,14 @@ async function performAction(op: string, options: Options) {
         abort.abort();
       };
       channel.closed.then(cancelDownload, cancelDownload);
-      const deadline = setTimeout(() => {
-        abort.abort();
-        channel.close();
-      }, 180_000);
+      deadline.addEventListener("abort", channel.close, { once: true });
       try {
+        deadline.throwIfAborted();
         const result = await transfer(
           channel.exchange,
           { kind: "action", profileId, op, args },
           file,
-          options.out,
+          out,
           op === "downloads.deliver" &&
             typeof args.download === "string" &&
             args.asset === undefined
@@ -287,59 +304,32 @@ async function performAction(op: string, options: Options) {
                   connectionId,
                   tunnel.session.welcome.endpointId,
                   download,
-                  abort.signal,
+                  AbortSignal.any([deadline, abort.signal]),
                 );
               }
             : undefined,
         );
-        console.log(
-          JSON.stringify({
-            connectionId,
-            profileId,
-            op,
-            result:
-              op === "capabilities.get" ? profileCapabilities(result) : result,
-          }),
-        );
+        return {
+          connectionId,
+          profileId,
+          op,
+          result:
+            op === "capabilities.get" ? profileCapabilities(result) : result,
+        };
       } finally {
-        clearTimeout(deadline);
+        deadline.removeEventListener("abort", channel.close);
         channel.close();
       }
     } finally {
       tunnel.close("Chrome action finished");
     }
+  } catch (error) {
+    if (deadline.aborted)
+      throw new Error(
+        "Chrome operation timed out. Inspect the target before continuing. Never replay an uncertain write.",
+      );
+    throw error;
   } finally {
     await file?.close();
   }
 }
-
-export const chromeActionCommand = new Command("action")
-  .description(
-    "Manage a Chrome profile, tabs, history, bookmarks or file transfers. Returns JSON.",
-  )
-  .argument(
-    "<operation>",
-    "Start with capabilities.get for available operations and arguments",
-  )
-  .requiredOption("--connection-id <id>", "Exact Computer ID")
-  .requiredOption("--profile-id <id>", "Profile ID from browser profiles")
-  .option("--args <json>", "Operation fields as a JSON object")
-  .option("--file <path>", "Local upload source for uploads.attach")
-  .option("--out <path>", "New local output file, never overwrite")
-  .addHelpText(
-    "after",
-    `
-Examples (include --connection-id and --profile-id on every call):
-  okou browser action capabilities.get
-  okou browser action tabs.search --args '{"query":"Design"}'
-  okou browser action history.search --args '{"query":"Design","limit":5}'
-  okou browser action content.export --args '{"tab":"<handle>","format":"pdf"}' --out page.pdf
-
-For page reads, input, clicks and screenshots bind a tab with okou browser use.
-Use agent-browser --session <returned session> for all page operations.
-
-Chrome actions use the selected Mac's Desktop Computer Control grant.
-Use current handles only. Check the account, preview changes and verify the
-outcome. Never repeat uncertain writes after a disconnect.`,
-  )
-  .action(withErrorHandler(performAction));

@@ -1,7 +1,10 @@
 import { setupProjectGit$ } from "./projects/project-git-workspace.ts";
 import { command } from "ccstate";
 import { clerk$, clerkUser$, setupClerk$ } from "./auth.ts";
-import { setupChatDatabaseRealtime$ } from "./chat-database/realtime.ts";
+import {
+  setupChatDatabaseRealtime$,
+  startChatEventWarming$,
+} from "./chat-database/realtime.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
 import { initializeChatThreadEventSource$ } from "./chat-page/chat-thread-event-sourcing.ts";
 import { setupUserModelsRealtime$ } from "./external/user-models.ts";
@@ -95,6 +98,14 @@ export const setupAuthenticatedRealtime$ = command(
   },
 );
 
+const initializeChatHistory$ = command(
+  async ({ set }, signal: AbortSignal): Promise<void> => {
+    await set(initializeChatThreadEventSource$, signal);
+    signal.throwIfAborted();
+    set(startChatEventWarming$, signal);
+  },
+);
+
 /** Complete finite authenticated data setup while the initial route loads. */
 export const setupAuthenticatedBootstrapData$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
@@ -108,7 +119,7 @@ export const setupAuthenticatedBootstrapData$ = command(
     await get(chatDatabaseReady$);
     signal.throwIfAborted();
     await Promise.all([
-      set(initializeChatThreadEventSource$, signal),
+      set(initializeChatHistory$, signal),
       set(initializeProjectEventSource$, signal),
     ]);
     signal.throwIfAborted();

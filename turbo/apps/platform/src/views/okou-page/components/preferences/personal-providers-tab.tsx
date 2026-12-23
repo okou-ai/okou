@@ -410,15 +410,15 @@ function PersonalProviderAccountTable({
 }
 
 const ACCOUNT_GRID =
-  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-2 @2xl:grid-cols-[minmax(0,1fr)_4.5rem_11rem_7.5rem_2rem]";
+  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 @2xl:grid-cols-[minmax(0,1fr)_4.5rem_11rem_7.5rem_2rem]";
 const PERSONAL_ACCOUNT_ROW_CLASS = cn(
   ACCOUNT_GRID,
-  "relative rounded-lg py-1.5 after:pointer-events-none after:absolute after:bottom-0 after:left-9 after:right-3 after:h-px after:bg-divider/50 after:content-[''] last:after:hidden hover:bg-gray-50 dark:hover:bg-gray-100",
+  "relative rounded-lg py-3 after:pointer-events-none after:absolute after:bottom-0 after:left-9 after:right-3 after:h-px after:bg-divider/50 after:content-[''] last:after:hidden hover:bg-gray-50 dark:hover:bg-gray-100",
 );
 const ACCOUNT_IDENTITY_CLASS =
   "flex min-h-10 min-w-0 items-center gap-2.5 @max-3xs:gap-1";
 const ACCOUNT_DETAILS_CLASS =
-  "col-span-full grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 @max-2xs:grid-cols-[3.5rem_minmax(0,1fr)] @2xl:contents";
+  "col-span-full grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-2 @max-2xs:grid-cols-[3.5rem_minmax(0,1fr)] @2xl:contents";
 const ACCOUNT_MENU_CLASS =
   "col-start-2 row-start-1 flex min-h-10 items-center justify-end @2xl:col-start-5";
 
@@ -429,7 +429,7 @@ function AccountColumnHeaders() {
       role="row"
       className={cn(
         ACCOUNT_GRID,
-        "mx-2 pt-3 text-xs text-muted-foreground wrap-anywhere @max-2xl:hidden",
+        "mx-2 pt-4 text-xs text-muted-foreground wrap-anywhere @max-2xl:hidden",
       )}
     >
       <span role="columnheader" className="pl-6.5">
@@ -787,8 +787,8 @@ function OAuthAccountIdentity({
       ) : null}
       <div
         className={cn(
-          "flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-muted-foreground wrap-anywhere @3xs:[&_time]:before:mr-1 @3xs:[&_time]:before:content-['·']",
-          identity && "mt-0.5",
+          "flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground wrap-anywhere @3xs:[&_time]:before:mr-1 @3xs:[&_time]:before:content-['·']",
+          identity && "mt-1",
         )}
       >
         <ConnectorEntryStatus
@@ -798,7 +798,7 @@ function OAuthAccountIdentity({
               : `${statusLabel} · ${creditBalance.text}`
           }
           tone={account.needsReconnect ? "warning" : "success"}
-          className="@max-2xl:gap-1 @max-2xl:[&>span]:whitespace-normal"
+          className="text-pretty @max-2xl:gap-1 [&>span]:whitespace-normal"
         />
         {updatedAt && now() - Date.parse(updatedAt) >= STALE_USAGE_MS && (
           <SubscriptionUsageUpdatedAt compact timestamp={updatedAt} />

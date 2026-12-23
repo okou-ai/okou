@@ -20,12 +20,18 @@ internal data class ConversationActionContext(
 )
 
 internal sealed interface ConversationActionBlock {
+    val originalUrl: String
+
+    /** A validated app action. The transcript owns placement and link focus. */
+    sealed interface External : ConversationActionBlock {
+        val usesLinkFocus: Boolean
+            get() = this is Mail
+    }
+
     data class Handoff(
         override val originalUrl: String,
         val request: ConversationHandoff,
-    ) : ConversationActionBlock
-
-    val originalUrl: String
+    ) : External
 
     data class Unavailable(
         override val originalUrl: String,
@@ -35,12 +41,12 @@ internal sealed interface ConversationActionBlock {
     data class Connector(
         override val originalUrl: String,
         val request: ConnectorConversationRequest,
-    ) : ConversationActionBlock
+    ) : External
 
     data class RemoteDevice(
         override val originalUrl: String,
         val request: RemoteDeviceRequest,
-    ) : ConversationActionBlock
+    ) : External
 
     data class WorkspaceAction(
         override val originalUrl: String,
@@ -50,18 +56,17 @@ internal sealed interface ConversationActionBlock {
     data class BrowserAuthorization(
         override val originalUrl: String,
         val request: BrowserAuthorizationTarget,
-    ) : ConversationActionBlock
+    ) : External
 
     data class Mail(
         override val originalUrl: String,
         val review: MailReviewLink,
-    ) : ConversationActionBlock
+    ) : External
 
     data class Banking(override val originalUrl: String, val request: BankingAccessRequest) :
-        ConversationActionBlock
+        External
 
-    data class BrowserSession(override val originalUrl: String, val threadId: String) :
-        ConversationActionBlock
+    data class BrowserSession(override val originalUrl: String, val threadId: String) : External
 
     data class Elicitation(
         override val originalUrl: String,
@@ -80,14 +85,14 @@ internal sealed interface ConversationActionBlock {
     data class GmailAttachment(
         override val originalUrl: String,
         val request: GmailAttachmentRequest? = null,
-    ) : ConversationActionBlock {
+    ) : External {
         override fun toString() = "GmailAttachment"
     }
 
     data class BrowserUserAction(
         override val originalUrl: String,
         val request: BrowserUserActionRequest,
-    ) : ConversationActionBlock {
+    ) : External {
         override fun toString() = "BrowserUserAction"
     }
 }
@@ -129,6 +134,11 @@ private const val MaxBrowserCallbackPromptLength = 200
 
 internal fun mailReviewLink(value: String): MailReviewLink? =
     mailReviewLink(value, BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)
+
+internal fun classifyStandaloneConversationAction(
+    value: String,
+): ConversationActionBlock.External? =
+    mailReviewLink(value)?.let { ConversationActionBlock.Mail(value, it) }
 
 /**
  * Classifies native conversation actions and keeps malformed, retired, or mismatched claims inert.

@@ -1976,6 +1976,13 @@
       "title": "允许读取 Gmail 附件吗？",
       "unavailable": "无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。"
     },
+    "gmailTrigger": {
+      "authorize": "授权并创建",
+      "create": "创建触发器",
+      "created": "已创建 Gmail 触发器",
+      "followup": "Gmail 触发器已创建，请检查是否已启用并继续。",
+      "wrongMailbox": "请用卡片上的 Gmail 邮箱授权后重试。"
+    },
     "holidayTemplates": {
       "empty": "节日模板即将上线。也可以先在下方描述你想制作的网站。",
       "title": "节日模板"
@@ -3138,7 +3145,7 @@
       "uninstalling": "正在卸载…"
     },
     "authorizationWindow": {
-      "description": "身份已验证。{{connector}} 会在新窗口打开，登录并完成授权即可。",
+      "description": "{{connector}} 会在新窗口打开，登录并完成授权即可。",
       "open": "打开 {{connector}}",
       "titleConnect": "继续连接 {{connector}}",
       "titleReconnect": "继续重新连接 {{connector}}"
@@ -6627,8 +6634,11 @@
         "addMessageTitle": "添加 Gmail 自动化",
         "allInboundMessages": "所有收到的邮件",
         "anyMessageRule": "当收到任意 Gmail 邮件时",
+        "authorize": "授权并继续",
         "conditionField": "条件 {{number}} 的字段",
         "conditionOperator": "条件 {{number}} 的运算符",
+        "confirmMailbox": "用这个邮箱启用",
+        "connect": "我还看不到这个邮箱里的邮件。授权后，我就能帮你留意符合条件的邮件了。邮箱会与 Okou 保持连接。",
         "editLabel": "编辑标签",
         "editMatch": "编辑匹配条件",
         "enterValue": "输入一个值",
@@ -6646,6 +6656,7 @@
         "labelNotFound": "当前绑定的 Gmail 账户中找不到该标签，请检查标签名称和账户。",
         "labelPlaceholder": "客服",
         "labelSummary": "标签{{label}}",
+        "mailbox": "你想让我留意哪个邮箱？",
         "messageMatchesRule": "当 Gmail 邮件匹配{{summary}}时",
         "newMessageDescription": "由匹配的邮件触发此工作流。",
         "newMessageTitle": "Gmail 新邮件",
@@ -6655,6 +6666,7 @@
           "doesNotContain": "不包含",
           "is": "等于"
         },
+        "reconnect": "请重新授权这个 Gmail 邮箱，我才能继续留意符合条件的邮件。",
         "removeCondition": "移除条件 {{number}}",
         "saveLabel": "保存标签",
         "saveMatch": "保存匹配条件",
@@ -6665,6 +6677,7 @@
           "doesNotContainAny": "{{field}}不包含{{value}}中的任何一项",
           "threadId": "会话 ID 为{{value}}"
         },
+        "unavailable": "我暂时无法查看这个邮箱，请检查 Gmail 连接后重试。",
         "updateLabelAria": "更新 Gmail 标签自动化",
         "updateMessageAria": "更新 Gmail 新邮件自动化"
       },

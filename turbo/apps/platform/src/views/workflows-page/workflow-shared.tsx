@@ -761,7 +761,7 @@ function textMatcherParts(
   });
 }
 
-function formatGmailMatchSummary(
+export function formatGmailMatchSummary(
   config: GmailNewMessageEventConfig,
   chat: boolean,
 ): string {

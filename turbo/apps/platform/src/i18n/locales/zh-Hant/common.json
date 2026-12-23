@@ -1976,6 +1976,13 @@
       "title": "允許讀取 Gmail 附件嗎？",
       "unavailable": "無法取得附件。請核對 Gmail 帳戶、寄件者與檔名，附件總大小不得超過 25 MB。"
     },
+    "gmailTrigger": {
+      "authorize": "授權並建立",
+      "create": "建立觸發條件",
+      "created": "已建立 Gmail 觸發條件",
+      "followup": "已建立 Gmail 觸發條件，請確認已啟用並繼續。",
+      "wrongMailbox": "請使用卡片上的 Gmail 信箱授權後重試。"
+    },
     "holidayTemplates": {
       "empty": "節日範本即將推出。你也可以先在下方描述想製作的網站。",
       "title": "節日範本"
@@ -3138,7 +3145,7 @@
       "uninstalling": "正在解除安裝…"
     },
     "authorizationWindow": {
-      "description": "身分已驗證。{{connector}} 會在新視窗開啟，登入並完成授權即可。",
+      "description": "{{connector}} 會在新視窗開啟，登入並完成授權即可。",
       "open": "開啟 {{connector}}",
       "titleConnect": "繼續連接 {{connector}}",
       "titleReconnect": "繼續重新連接 {{connector}}"
@@ -6627,8 +6634,11 @@
         "addMessageTitle": "新增 Gmail 自動化",
         "allInboundMessages": "所有收到的郵件",
         "anyMessageRule": "當收到任意 Gmail 郵件時",
+        "authorize": "授權並繼續",
         "conditionField": "條件 {{number}} 的欄位",
         "conditionOperator": "條件 {{number}} 的運算子",
+        "confirmMailbox": "使用這個信箱啟用",
+        "connect": "我還看不到這個信箱裡的郵件。授權後，我就能幫你留意符合條件的郵件了。信箱會與 Okou 保持連線。",
         "editLabel": "編輯標籤",
         "editMatch": "編輯匹配條件",
         "enterValue": "輸入一個值",
@@ -6646,6 +6656,7 @@
         "labelNotFound": "目前綁定的 Gmail 帳戶中找不到此標籤，請檢查標籤名稱和帳戶。",
         "labelPlaceholder": "客服",
         "labelSummary": "標籤{{label}}",
+        "mailbox": "你想讓我留意哪個信箱？",
         "messageMatchesRule": "當 Gmail 郵件匹配{{summary}}時",
         "newMessageDescription": "由匹配的郵件觸發此工作流。",
         "newMessageTitle": "Gmail 新郵件",
@@ -6655,6 +6666,7 @@
           "doesNotContain": "不包含",
           "is": "等於"
         },
+        "reconnect": "請重新授權這個 Gmail 信箱，我才能繼續留意符合條件的郵件。",
         "removeCondition": "移除條件 {{number}}",
         "saveLabel": "儲存標籤",
         "saveMatch": "儲存匹配條件",
@@ -6665,6 +6677,7 @@
           "doesNotContainAny": "{{field}}不包含{{value}}中的任何一項",
           "threadId": "會話 ID 為{{value}}"
         },
+        "unavailable": "我暫時無法查看這個信箱，請檢查 Gmail 連線後再試。",
         "updateLabelAria": "更新 Gmail 標籤自動化",
         "updateMessageAria": "更新 Gmail 新郵件自動化"
       },

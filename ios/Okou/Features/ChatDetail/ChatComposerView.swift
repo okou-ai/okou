@@ -83,7 +83,7 @@ private struct ChatComposerContent: View {
     resolvedModels ?? modelSelection?.presentation
   }
   private var composerComputers: RemoteDeviceResources? {
-    guard models?.canOpenComputersFromComposer == true else { return nil }
+    guard models?.isClosed == false else { return nil }
     return connectorSelection?.remoteDevices
   }
   /// The connector choices' graph value for this render, with the same fallback.
@@ -579,9 +579,7 @@ extension ChatComposerContent {
         if editor.workflows.query != nil {
           content = .workflows(editor.workflows)
         } else if editor.mentionQuery != nil, let mentionSource {
-          let devices =
-            !writesDirection && models?.canMentionComputers == true
-            ? connectorSelection?.remoteDevices : nil
+          let devices = writesDirection ? nil : composerComputers
           content = .mentions(draftState, mentionSource, devices)
         } else {
           return nil

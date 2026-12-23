@@ -513,7 +513,7 @@ test("A returning reader follows the expense cursors across two deliveries and l
   }
 });
 
-test("Only the updated conversation gains a message when the worker warms two open threads", async () => {
+test("Only the updated conversation gains a message when startup warms two open threads", async () => {
   const stable = continuityThread(886, 1, "Mooring notes");
   const changed = continuityThread(886, 2, "Harbor survey");
   const ws = installContinuityWorkspace(context, {
@@ -538,7 +538,6 @@ test("Only the updated conversation gains a message when the worker warms two op
   )[0]!;
   const batch = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  let supply = false;
   context.mocks.api(
     chatThreadEventsContract.catchUp,
     async ({ body, respond }) => {
@@ -547,8 +546,7 @@ test("Only the updated conversation gains a message when the worker warms two op
           return id;
         }),
       );
-      const matching =
-        supply && targets.has(stable.id) && targets.has(changed.id);
+      const matching = targets.has(stable.id) && targets.has(changed.id);
       if (matching) {
         if (!batch.settled()) {
           batch.resolve();
@@ -580,13 +578,6 @@ test("Only the updated conversation gains a message when the worker warms two op
     expect(pane(stable.id)).toBeVisible();
     expect(pane(changed.id)).toBeVisible();
   });
-  supply = true;
-  const auth = ws.pageOptions.auth;
-  context.mocks.ably.triggerOnChannel(
-    "user-org:" + auth.user.id + ":" + auth.organization?.activeOrg?.id,
-    "chatThreadMessageCreated:" + stable.id,
-    { threadId: stable.id },
-  );
   await batch.promise;
   expect(screen.queryByText("Survey marker installed")).toBeNull();
   release.resolve();
