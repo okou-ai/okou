@@ -304,12 +304,13 @@ internal fun ConversationInlineImage(
             contentAlignment = Alignment.Center,
         ) {
             if (bitmap != null) {
+                val crop = gallery && bitmap.width * 16 < bitmap.height * 9
                 Image(
                     remember(bitmap) { bitmap.asImageBitmap() },
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageOpacity },
-                    contentScale = if (gallery) ContentScale.Crop else ContentScale.Fit,
-                    alignment = if (gallery) Alignment.TopCenter else Alignment.Center,
+                    contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+                    alignment = if (crop) Alignment.TopCenter else Alignment.Center,
                 )
                 if (playableVideo) {
                     VideoPlayBadge(modifier = Modifier.testTag("inline_video_play_badge"))

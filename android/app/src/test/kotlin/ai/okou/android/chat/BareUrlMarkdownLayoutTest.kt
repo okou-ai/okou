@@ -821,6 +821,22 @@ internal class BareUrlMarkdownLayoutTest : ComposeRuleFixture {
     }
 
     @Test
+    fun consecutiveMediaRowsKeepTheFirstFrameAndOriginalViewerOrder() {
+        val items = (1..9).map { MarkdownMediaItem("image$it", "$it", "key$it") }
+        val ratios = items.associate { it.source to 1f }.toMutableMap()
+        assertEquals(1, items.mediaRows(ratios).size)
+        ratios["image1"] = 2.5f
+        val rows = items.mediaRows(ratios)
+        assertEquals(listOf(1, 8), rows.map { it.items.size })
+        assertEquals(items, rows.flatMap { it.items })
+        ratios["image3"] = 1.1f
+        ratios["image4"] = 1.16f
+        val mixed = items.mediaRows(ratios)
+        assertEquals(listOf(1, 2, 1, 5), mixed.map { it.items.size })
+        assertEquals(1f, mixed[1].ratio)
+    }
+
+    @Test
     fun mediaThumbnailsSwitchBetweenLinkedPhotosAndVideoAcrossParagraphs() {
         ChatListApiFixture().use { api ->
             compose.withViewModel(

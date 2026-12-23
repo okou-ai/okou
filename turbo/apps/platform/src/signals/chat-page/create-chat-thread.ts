@@ -1069,7 +1069,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
     imageLoads,
   } = registries;
   const registerCardRef$ = createCardRefRegistrar(registries);
-  const embedGalleries$ = createChatMediaGalleries();
+  const embedGalleries$ = createChatMediaGalleries(chatActionContext.threadId);
   return command(
     (
       { get, set },

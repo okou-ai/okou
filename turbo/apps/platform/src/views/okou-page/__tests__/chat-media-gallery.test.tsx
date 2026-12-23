@@ -1,5 +1,6 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { fireEvent, screen } from "@testing-library/react";
+import { HttpResponse } from "msw";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -178,4 +179,123 @@ test("cancelled and short drags keep the selection and never mount an adjacent p
   click(getAction("button", "2 / 2 · Film"));
   const video = await screen.findByLabelText("Film");
   expect(video).toHaveAttribute("controls");
+});
+
+function loaded(image: Element | null, width: number, height: number) {
+  if (!(image instanceof HTMLImageElement)) {
+    throw new Error("Expected a gallery preview");
+  }
+  Object.defineProperties(image, {
+    naturalWidth: { value: width },
+    naturalHeight: { value: height },
+  });
+  fireEvent.load(image);
+}
+
+test("a wide cover separates from the next eight squares while the viewer retains every image", async () => {
+  context.mocks.http.get(prefix + ":name", () => {
+    return new HttpResponse(null, { headers: { "Content-Type": "image/png" } });
+  });
+  const labels = [
+    "Train",
+    "Island",
+    "Books",
+    "Snow",
+    "Sun",
+    "Field",
+    "Dusk",
+    "Moon",
+    "Path",
+  ];
+  await reply(
+    labels
+      .map((name) => {
+        return `[${name}](${prefix}${name}.png)`;
+      })
+      .join(" · "),
+  );
+  const train = await screen.findByRole("img", { name: "Train" });
+  for (const name of labels.slice(1)) {
+    const button = await findAction(
+      "button",
+      `${labels.indexOf(name) + 1} / 9 · ${name}`,
+    );
+    loaded(button.querySelector("img"), 128, 128);
+  }
+  loaded(getAction("button", "1 / 9 · Train").querySelector("img"), 128, 51);
+  const square = await screen.findByRole("img", { name: "Island" });
+  expect(train).toAppearBefore(square);
+  expect(getAction("button", "1 / 8 · Island")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  click(getAction("button", "8 / 8 · Path"));
+  await expect(
+    screen.findByRole("img", { name: "Path" }),
+  ).resolves.toBeVisible();
+  expect(train).toBeVisible();
+  click(train);
+  const viewer = await screen.findByTestId("artifact-sidebar");
+  click(await findAction("button", "Next image artifact", viewer));
+  await waitFor(() => {
+    expect(viewer.querySelector("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining("Island.png"),
+    );
+  });
+});
+
+test("a ten percent spread keeps the first frame and a wider spread starts a fresh row", async () => {
+  await reply(
+    `[A](${prefix}a.png) · [B](${prefix}b.png) · [C](${prefix}c.png) · [D](${prefix}d.png)`,
+  );
+  await screen.findByRole("img", { name: "A" });
+  for (const [name, width] of [
+    ["1 / 4 · A", 100],
+    ["2 / 4 · B", 110],
+    ["3 / 4 · C", 116],
+  ] as const) {
+    loaded(getAction("button", name).querySelector("img"), width, 100);
+  }
+  await waitFor(() => {
+    expect(
+      getAction("button", "2 / 2 · D").querySelector("img"),
+    ).toBeInTheDocument();
+  });
+  loaded(getAction("button", "2 / 2 · D").querySelector("img"), 120, 100);
+  const first = screen
+    .getByRole("img", { name: "A" })
+    .closest('[data-slot="chat-card"]');
+  const other = await screen.findByRole("img", { name: "C" });
+  expect(first).toHaveStyle({ aspectRatio: "1" });
+  click(getAction("button", "2 / 2 · B"));
+  loaded(await screen.findByRole("img", { name: "B" }), 1100, 1000);
+  expect(first).toHaveStyle({ aspectRatio: "1" });
+  expect(other).toBeVisible();
+  click(getAction("button", "2 / 2 · D"));
+  expect(screen.getByRole("img", { name: "B" })).toBeVisible();
+});
+
+test("split explicit images open in message order", async () => {
+  context.mocks.http.get("https://static.okou.io/illustrations/:name", () => {
+    return new HttpResponse(null, { headers: { "Content-Type": "image/png" } });
+  });
+  await reply(
+    "![Train](https://static.okou.io/illustrations/train) · ![Book](https://static.okou.io/illustrations/book)",
+  );
+  const train = await screen.findByRole("img", { name: "Train" });
+  loaded(getAction("button", "1 / 2 · Train").querySelector("img"), 128, 51);
+  loaded(getAction("button", "2 / 2 · Book").querySelector("img"), 128, 128);
+  await expect(
+    screen.findByRole("img", { name: "Book" }),
+  ).resolves.toBeVisible();
+  click(train);
+  const viewer = await screen.findByTestId("artifact-sidebar");
+  click(await findAction("button", "Next image artifact", viewer));
+  await waitFor(() => {
+    expect(viewer.querySelector("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining("/illustrations/book"),
+    );
+  });
 });

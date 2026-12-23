@@ -6,7 +6,7 @@ import type { MarkdownCardRef } from "./markdown-card-ref.ts";
 
 type Artifact = Extract<MarkdownCardRef, { kind: "artifact" }>;
 
-export interface ChatMedia {
+interface MediaSource {
   readonly kind: "image" | "video";
   readonly url: string;
   readonly label: string;
@@ -21,6 +21,9 @@ interface Measurement {
 }
 
 function createSelection() {
+  // Keep a thumbnail's dimensions even after its row becomes a standalone
+  // image and the strip unmounts. The active frame never resizes a group.
+  const ratio$ = state(0);
   const page$ = state<{ index: number; previous?: number; outgoing?: string }>({
     index: 0,
   });
@@ -50,6 +53,14 @@ function createSelection() {
     set(drag$, 0);
   });
   return {
+    ratio$: computed((get) => {
+      return get(ratio$);
+    }),
+    rememberRatio$: command(({ get, set }, width: number, height: number) => {
+      if (!get(ratio$) && width > 0 && height > 0) {
+        set(ratio$, width / height);
+      }
+    }),
     display$: computed((get) => {
       return get(display$);
     }),
@@ -127,9 +138,61 @@ function createSelection() {
   };
 }
 
-export interface ChatMediaGallery {
+export interface ChatMedia extends MediaSource {
+  readonly threadId: string;
+  readonly eventId: string;
+  readonly selection: ReturnType<typeof createSelection>;
+}
+
+export interface ChatMediaRow {
   readonly items: readonly ChatMedia[];
   readonly selection: ReturnType<typeof createSelection>;
+  readonly ratio: number;
+}
+
+export interface ChatMediaGallery {
+  readonly items: readonly ChatMedia[];
+  readonly rows$: ReturnType<typeof createRows>;
+}
+
+// Each row owns its first item's selection. Bound the whole range, since
+// checking only adjacent pairs would let small differences accumulate.
+function createRows(items: readonly ChatMedia[]) {
+  return computed((get): ChatMediaRow[] => {
+    const rows: ChatMediaRow[] = [];
+    let start = 0;
+    let anchor = 0;
+    let narrowest = Infinity;
+    let widest = 0;
+    function append(end: number) {
+      const first = items[start];
+      if (first) {
+        rows.push({
+          items: items.slice(start, end),
+          selection: first.selection,
+          ratio: anchor,
+        });
+      }
+    }
+    for (const [index, item] of items.entries()) {
+      const ratio = get(item.selection.ratio$);
+      if (!ratio) {
+        continue;
+      }
+      narrowest = Math.min(narrowest, ratio);
+      widest = Math.max(widest, ratio);
+      if (widest * 10 > narrowest * 11) {
+        append(index);
+        start = index;
+        narrowest = ratio;
+        widest = ratio;
+        anchor = ratio;
+      }
+      anchor ||= ratio;
+    }
+    append(items.length);
+    return rows;
+  });
 }
 
 declare module "hast" {
@@ -150,7 +213,7 @@ function labelOf(node: ElementContent): string {
     : node.children.map(labelOf).join("");
 }
 
-function mediaItem(node: Element): ChatMedia | undefined {
+function mediaItem(node: Element): MediaSource | undefined {
   const child = node.children[0];
   if (
     ["strong", "em"].includes(node.tagName) &&
@@ -180,7 +243,7 @@ function mediaItem(node: Element): ChatMedia | undefined {
   return explicitMedia(node);
 }
 
-function explicitMedia(node: Element): ChatMedia | undefined {
+function explicitMedia(node: Element): MediaSource | undefined {
   // Never start fetching a third-party URL just because it is a link.
   const { src, poster } = node.properties;
   if (typeof src !== "string" || !isSafeMediaUrl(src)) {
@@ -290,7 +353,7 @@ function splitParagraph(node: Element): Element[] {
   return parts;
 }
 
-export function createChatMediaGalleries() {
+export function createChatMediaGalleries(threadId: string) {
   // Selection belongs to this occurrence, including across streaming reparses.
   const registry = createCardSignalsRegistry((key: string) => {
     return key;
@@ -326,15 +389,12 @@ export function createChatMediaGalleries() {
           if (!active) {
             items = [];
             seen.clear();
-            const selection = set(
-              registry.register$,
-              JSON.stringify([eventId, ordinal++, item.url]),
-            );
+            ordinal++;
             active = {
               type: "element",
               tagName: "div",
               properties: {},
-              data: { mediaGallery: { items, selection } },
+              data: { mediaGallery: { items, rows$: createRows(items) } },
               children: [],
             };
             result.push(active);
@@ -342,7 +402,11 @@ export function createChatMediaGalleries() {
           // Keep original nodes discoverable by folded-work and artifact navigation.
           active.children.push(part);
           if (!seen.has(item.url)) {
-            items.push(item);
+            const selection = set(
+              registry.register$,
+              JSON.stringify([eventId, ordinal, item.url]),
+            );
+            items.push({ ...item, threadId, eventId, selection });
             seen.add(item.url);
           }
         }

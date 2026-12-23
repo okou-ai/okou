@@ -14,7 +14,7 @@ extension MessageArtifactBody.Card {
   }
 }
 
-/// A result in the transcript. Galleries resize to match the selected preview. Legacy tiles,
+/// A result in the transcript. Each gallery row keeps a stable frame. Legacy tiles,
 /// document covers and file headers keep the height determined from the original message.
 struct MessageArtifactCard: View {
   let resource: ChatArtifact

@@ -11,6 +11,25 @@ import XCTest
 
 @MainActor
 final class MessageArtifactResourceTests: XCTestCase {
+  func testGallerySplitsConsecutiveRatiosWithoutChangingImageOrder() {
+    let items = (1...9).map { index in
+      MessageArtifactBody.Media(
+        resource: ChatArtifact(source: .file(String(index)), filename: "\(index).png"),
+        label: String(index))
+    }
+    var ratios = Dictionary(uniqueKeysWithValues: items.map { ($0.id, CGFloat(1)) })
+    XCTAssertEqual(MessageArtifactBody.mediaRows(items, ratios: ratios).count, 1)
+    ratios[items[0].id] = 2.5
+    let rows = MessageArtifactBody.mediaRows(items, ratios: ratios)
+    XCTAssertEqual(rows.map { $0.items.count }, [1, 8])
+    XCTAssertEqual(rows.flatMap { $0.items.map(\.id) }, items.map(\.id))
+    ratios[items[2].id] = 1.1
+    ratios[items[3].id] = 1.16
+    let mixed = MessageArtifactBody.mediaRows(items, ratios: ratios)
+    XCTAssertEqual(mixed.map { $0.items.count }, [1, 2, 1, 5])
+    XCTAssertEqual(mixed[1].ratio, 1)
+  }
+
   func testInlineGalleryPreservesProseAndSeparatesMediaOnlyAtTextBoundaries() async throws {
     let fixture = try await ArtifactReadFixture.make(owner: self)
     let viewer = fixture.viewer

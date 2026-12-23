@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -122,19 +123,63 @@ internal fun List<MarkdownBlock>.replyMediaSpans(
     return result
 }
 
+internal data class MediaRow(val items: List<MarkdownMediaItem>, val ratio: Float?)
+
+/** Track the whole range, not just the previous item. Pending previews keep their place. */
+internal fun List<MarkdownMediaItem>.mediaRows(ratios: Map<String, Float>): List<MediaRow> {
+    val rows = mutableListOf<MediaRow>()
+    var start = 0
+    var anchor: Float? = null
+    var narrowest = Float.POSITIVE_INFINITY
+    var widest = 0f
+    forEachIndexed { index, item ->
+        val ratio = ratios[item.source] ?: return@forEachIndexed
+        narrowest = minOf(narrowest, ratio)
+        widest = maxOf(widest, ratio)
+        if (widest * 10 > narrowest * 11) {
+            rows.add(MediaRow(subList(start, index), anchor))
+            start = index
+            narrowest = ratio
+            widest = ratio
+            anchor = ratio
+        }
+        if (anchor == null) anchor = ratio
+    }
+    if (start < size) rows.add(MediaRow(subList(start, size), anchor))
+    return rows
+}
+
 @Composable
 internal fun ConversationMediaGallery(
     items: List<MarkdownMediaItem>,
     artifacts: ChatArtifactActions,
     links: ConversationLinkActions?,
 ) {
-    val first = items.first()
+    // Row boundaries affect the inline layout only. The viewer uses the original focus keys.
+    val ratios =
+        remember(artifacts.threadId, items.first().focusKey) { mutableStateMapOf<String, Float>() }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (row in items.mediaRows(ratios)) {
+            key(row.items.first().focusKey) {
+                GalleryRow(row, artifacts, links) { source, ratio ->
+                    if (ratios[source] == null) ratios[source] = ratio
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GalleryRow(
+    row: MediaRow,
+    artifacts: ChatArtifactActions,
+    links: ConversationLinkActions?,
+    measured: (String, Float) -> Unit,
+) {
+    val items = row.items
     val restore = artifacts.restoreKey ?: links?.restoreKey
     val restored = items.indexOfFirst { it.focusKey == restore }
-    val pager =
-        key(first.focusKey) {
-            rememberPagerState(initialPage = restored.coerceAtLeast(0)) { items.size }
-        }
+    val pager = rememberPagerState(initialPage = restored.coerceAtLeast(0)) { items.size }
     LaunchedWhenInteractive(pager, restored) {
         if (restored >= 0 && restored != pager.settledPage) pager.scrollToPage(restored)
     }
@@ -145,24 +190,27 @@ internal fun ConversationMediaGallery(
     val reducedMotion = rememberReducedMotion()
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Size the pager from the settled page only. Neighbours reuse the strip
-        // until the gesture settles, so a partial swipe cannot fetch a full image.
+        // Neighbours use strip previews until the gesture settles. Only a standalone
+        // image needs to measure its display request to size the frame.
         BoxWithConstraints(Modifier.widthIn(max = 480.dp)) {
-            val width = constraints.maxWidth.coerceIn(1, 2048)
-            val frame =
-                images.visibleImageState(
-                    galleryFrameRequest(artifacts.threadId, item.source, width),
-                    fetch = false,
-                )
+            val standalone =
+                if (items.size == 1 && row.ratio == null) {
+                    val width = constraints.maxWidth.coerceIn(1, 2048)
+                    images
+                        .visibleImageState(
+                            galleryFrameRequest(artifacts.threadId, item.source, width),
+                            fetch = false,
+                        )
+                        ?.bitmap
+                } else null
             val small =
                 images.visibleImageState(
                     galleryStripRequest(artifacts.threadId, item.source),
                     fetch = false,
                 )
-            val bitmap = frame?.bitmap ?: small?.bitmap
             val ratio =
-                if (bitmap == null) 16f / 9
-                else (bitmap.width.toFloat() / bitmap.height).coerceAtLeast(9f / 16)
+                (row.ratio ?: standalone?.let { it.width.toFloat() / it.height } ?: (16f / 9))
+                    .coerceAtLeast(9f / 16)
             HorizontalPager(
                 state = pager,
                 modifier = Modifier.okouAnimateContentSize().aspectRatio(ratio),
@@ -239,7 +287,7 @@ internal fun ConversationMediaGallery(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        GalleryThumbnail(entry, artifacts)
+                        GalleryThumbnail(entry, artifacts, measured)
                     }
                 }
             }
@@ -254,20 +302,31 @@ internal fun galleryFrameRequest(threadId: String, source: String, width: Int) =
     InlineImageRequest(threadId, source, width, height = (width * 2).coerceAtMost(2048))
 
 @Composable
-private fun GalleryThumbnail(entry: MarkdownMediaItem, artifacts: ChatArtifactActions) {
+private fun GalleryThumbnail(
+    entry: MarkdownMediaItem,
+    artifacts: ChatArtifactActions,
+    measured: ((String, Float) -> Unit)? = null,
+) {
     val request =
         remember(artifacts.threadId, entry.source) {
             galleryStripRequest(artifacts.threadId, entry.source)
         }
     val state = checkNotNull(artifacts.images).visibleImageState(request)
     val bitmap = state?.bitmap
-    if (bitmap != null)
+    if (bitmap != null) {
+        if (measured != null) {
+            LaunchedWhenInteractive(entry.source, bitmap) {
+                measured(entry.source, bitmap.width.toFloat() / bitmap.height)
+            }
+        }
+        val crop = measured != null || bitmap.width * 16 < bitmap.height * 9
         Image(
             remember(bitmap) { bitmap.asImageBitmap() },
             null,
             Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter,
+            contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+            alignment = if (crop) Alignment.TopCenter else Alignment.Center,
         )
+    }
     if (state?.grant?.isVideo == true) VideoPlayBadge(size = 28.dp, iconSize = 16.dp)
 }
