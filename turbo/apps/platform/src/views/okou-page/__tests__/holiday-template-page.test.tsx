@@ -1,9 +1,14 @@
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   findAction,
@@ -47,11 +52,33 @@ test("the studio shows its featured sites and opens a single card editor without
   await findAction("button", "Aurora mirrors", page);
   await findAction("button", "Starlit tree", page);
   await findAction("button", "Wish fireworks", page);
-  click(await findAction("button", "Make a card · Kitten Post", page));
-  const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByTitle("Kitten Post")).toHaveAttribute(
+  const gallery = within(page).getByRole("region", { name: "Make a card" });
+  const cards = queryAllByRoleFast("button", gallery);
+  expect(cards).toHaveLength(23);
+  expect(
+    cards.slice(0, 3).map((button) => {
+      return button.getAttribute("aria-label");
+    }),
+  ).toStrictEqual([
+    "Make a card · Christmas express",
+    "Make a card · Elf of the year",
+    "Make a card · Reindeer cam",
+  ]);
+  expect(cards.at(-1)).toHaveAccessibleName("Make a card · Sleigh bells");
+  const winter = await findAction(
+    "button",
+    "Make a card · Winter wishes",
+    page,
+  );
+  expect(winter.querySelector("img")).toHaveAttribute(
     "src",
-    expect.stringContaining("post/index.html?card=21"),
+    expect.stringContaining("/card-21.webp"),
+  );
+  click(winter);
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByTitle("Winter wishes")).toHaveAttribute(
+    "src",
+    expect.stringContaining("/index.html?card=21"),
   );
   expect(queryAction("button", "Use this template", dialog)).toBeNull();
   click(await findAction("button", "Close", dialog));
@@ -61,6 +88,50 @@ test("the studio shows its featured sites and opens a single card editor without
   click(await findAction("button", "All capabilities", page));
   await screen.findByRole("region", { name: "Create" });
   expect(editor).toHaveTextContent("Include the office hours.");
+});
+
+test("Customize with Okou uses only the active card's cover and preserves the existing draft", async () => {
+  const home = await start(true);
+  const editor = await screen.findByLabelText("Message");
+  await fill(editor, "Use green paper.");
+  click(await findAction("button", "Christmas Studio", home));
+  click(await findAction("button", "Make a card · Sweater weather"));
+  const dialog = await screen.findByRole("dialog");
+  const frame = within(dialog).getByTitle("Sweater weather");
+  if (!(frame instanceof HTMLIFrameElement)) {
+    throw new Error("Missing card editor");
+  }
+  // The test DOM does not create a browsing context for a remote iframe.
+  Object.defineProperty(frame, "contentWindow", {
+    configurable: true,
+    value: {},
+  });
+  const origin = new URL(frame.src).origin;
+  const customize = "holiday-card.customize";
+  const post = (
+    sender: string,
+    data: unknown,
+    source = frame.contentWindow,
+  ) => {
+    fireEvent(
+      window,
+      new MessageEvent("message", { origin: sender, source, data }),
+    );
+  };
+  post("https://other.example", customize);
+  post(origin, customize, window);
+  post(origin, { type: customize, prompt: "private text" });
+  expect(dialog).toBeInTheDocument();
+  expect(editor).not.toHaveTextContent("customize");
+  post(origin, customize);
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(editor).toHaveTextContent("Use green paper.");
+  expect(editor).toHaveTextContent("Help me customize this Christmas design");
+  expect(editor).toHaveTextContent("/post/7.webp");
+  expect(editor).not.toHaveTextContent("private text");
+  await screen.findByRole("region", { name: "Create" });
 });
 
 test("a gesture-enabled site keeps its own preview and request after filtering", async () => {

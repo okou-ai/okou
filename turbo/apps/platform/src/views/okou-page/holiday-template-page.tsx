@@ -147,7 +147,7 @@ export function HolidayTemplatePage({
       ) : !isLoading ? (
         <TemplateSearchEmpty />
       ) : null}
-      <HolidayCards />
+      <HolidayCards signals={signals} />
     </section>
   );
 }

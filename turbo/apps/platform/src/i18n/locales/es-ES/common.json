@@ -1994,6 +1994,7 @@
         "sample": "Crea un fotomatón de boda para dejar mensajes a los novios y descargar tiras con la fecha.",
         "title": "Fotomatón navideño"
       },
+      "cardPrompt": "Ayúdame a personalizar este diseño navideño. Antes de empezar, pregúntame qué quiero cambiar. {{url}}",
       "cards": "Crear una tarjeta",
       "fill": "Usar ejemplo",
       "fireworks": {

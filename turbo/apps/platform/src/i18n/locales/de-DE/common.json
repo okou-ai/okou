@@ -1977,6 +1977,7 @@
         "sample": "Erstelle eine Hochzeitsfotobox mit Grüßen an das Brautpaar und Fotostreifen mit Hochzeitsdatum.",
         "title": "Weihnachtsfotobox"
       },
+      "cardPrompt": "Hilf mir, dieses Weihnachtsmotiv anzupassen. Frag mich zuerst, was ich ändern möchte. {{url}}",
       "cards": "Karte gestalten",
       "fill": "Beispiel einfügen",
       "fireworks": {
