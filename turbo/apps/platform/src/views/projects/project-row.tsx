@@ -1,3 +1,4 @@
+import { ProjectGitSummary } from "./project-git.tsx";
 import { ProjectIcon } from "./project-icon.tsx";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
@@ -456,6 +457,9 @@ function ProjectTrigger({
       className={cn(
         "group/project-fold col-start-1 row-start-1 flex min-w-0 items-center rounded-lg text-left text-sm text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         layout === "list" ? "h-14 gap-2 text-base leading-5" : "h-8",
+        project.connectionId &&
+          project.path &&
+          (layout === "list" ? "items-start pt-1.5" : "items-start leading-4"),
         touch
           ? "pr-24"
           : "pr-18 md:[@media(hover:hover)_and_(pointer:fine)]:pr-8 group-hover/project:pr-18 group-focus-within/project:pr-18 group-has-[[data-popup-open]]/project:pr-18",
@@ -522,6 +526,13 @@ export function ProjectRow({
         active={active}
         indicator={indicator}
       />
+      {project.path && project.connectionId && (
+        <ProjectGitSummary
+          project={project}
+          touch={touch}
+          list={layout === "list"}
+        />
+      )}
       <ProjectActions
         project={project}
         touch={touch}

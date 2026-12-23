@@ -1,3 +1,4 @@
+import { ProjectGitDialog } from "../projects/project-git.tsx";
 import { threadRowKey } from "../../signals/chat-page/chat-thread-list-rows.ts";
 import {
   mountRemoteHostStatus$,
@@ -538,6 +539,7 @@ function SidebarRowMenu({
   return (
     <TooltipProvider delay={200}>
       <ProjectPresence rows={rows} />
+      <ProjectGitDialog />
       <DropdownMenu
         onOpenChange={(open, { trigger }) => {
           const threadId = trigger?.closest<HTMLElement>(

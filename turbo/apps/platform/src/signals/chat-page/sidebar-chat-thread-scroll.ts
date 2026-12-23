@@ -72,6 +72,7 @@ export interface ScrollToRowRequest {
 }
 
 export interface SidebarChatThreadScrollSignals {
+  readonly visibleProjects$: Computed<Promise<readonly string[]>>;
   readonly isScrolled$: Computed<boolean>;
   readonly list$: Computed<Promise<SidebarChatThreadListSignals>>;
   /** Returns false when this viewport is not mounted/visible. */
@@ -441,6 +442,26 @@ function createScrollListToIndexCommand(
   );
 }
 
+function visibleProjectIds(
+  domSignals: SidebarChatThreadDomSignals,
+  list$: Computed<Promise<SidebarChatThreadListSignals>>,
+  rowHeight: number,
+) {
+  return computed(async (get) => {
+    const { scrollTop, clientHeight } = get(domSignals.scrollMetrics$);
+    if (!get(domSignals.scrollViewport$) || clientHeight <= 0) {
+      return [];
+    }
+    const list = await get(list$);
+    const rows = await get(list.rows$);
+    // Do not warm the overscan area or the initial 100-row fallback.
+    const start = Math.max(0, Math.floor(scrollTop / rowHeight));
+    const end = Math.ceil((scrollTop + clientHeight) / rowHeight);
+    return rows.slice(start, end).flatMap((row) => {
+      return row.kind === "project" ? [row.projectId] : [];
+    });
+  });
+}
 export function createSidebarChatThreadScrollSignals({
   rowHeight = CHAT_THREAD_VIRTUAL_ROW_HEIGHT,
   restoreScrollPosition = false,
@@ -557,6 +578,7 @@ export function createSidebarChatThreadScrollSignals({
     },
   );
   return {
+    visibleProjects$: visibleProjectIds(domSignals, list$, rowHeight),
     isScrolled$: domSignals.isScrolled$,
     list$,
     foldProject$,

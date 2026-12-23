@@ -5221,6 +5221,26 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "Aucun changement",
+    "count": "Fichiers · {{n}}",
+    "diff": "Diff",
+    "empty": "Aucune modification du texte",
+    "failed": "Lecture impossible",
+    "file": "Fichier",
+    "loading": "Chargement…",
+    "noPreview": "Aperçu indisponible",
+    "notRepository": "Aucun dépôt Git",
+    "offline": "Ordinateur indisponible",
+    "refresh": "Actualiser",
+    "review": "Voir les modifications de {{name}}",
+    "staged": "Indexés",
+    "title": "Modifications de {{name}}",
+    "tooLarge": "Trop de modifications",
+    "unstaged": "Non indexés",
+    "unsupported": "Mettez à jour Okou Node",
+    "untracked": "Non suivis"
+  },
   "projects": {
     "back": "Retour",
     "clearLocalFolder": "Retirer le dossier",

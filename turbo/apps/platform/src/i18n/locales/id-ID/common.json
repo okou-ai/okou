@@ -5144,6 +5144,26 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "Tidak ada perubahan",
+    "count": "File · {{n}}",
+    "diff": "Diff",
+    "empty": "Tidak ada perubahan teks",
+    "failed": "Gagal membaca perubahan",
+    "file": "File",
+    "loading": "Memuat…",
+    "noPreview": "Pratinjau tidak tersedia",
+    "notRepository": "Bukan repositori Git",
+    "offline": "Komputer tidak tersedia",
+    "refresh": "Muat ulang",
+    "review": "Tinjau perubahan di {{name}}",
+    "staged": "Sudah di-stage",
+    "title": "Perubahan di {{name}}",
+    "tooLarge": "Terlalu banyak perubahan",
+    "unstaged": "Belum di-stage",
+    "unsupported": "Perbarui Okou Node",
+    "untracked": "Tidak terlacak"
+  },
   "projects": {
     "back": "Kembali",
     "clearLocalFolder": "Hapus folder",

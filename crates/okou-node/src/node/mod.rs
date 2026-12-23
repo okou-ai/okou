@@ -12,6 +12,8 @@ mod exec_preview;
 pub mod frame;
 #[cfg(not(target_os = "android"))]
 pub mod fs_search;
+#[cfg(not(target_os = "android"))]
+mod git;
 pub(crate) mod host_runtime;
 pub mod http;
 pub mod iroh;

@@ -1,3 +1,4 @@
+import { ProjectGitPanel } from "../projects/project-git.tsx";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ComputersPanel } from "./computers-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -574,6 +575,26 @@ function ThreadBrowserSessionPanel({
   );
 }
 
+function ThreadGitPanel({
+  thread,
+  projectId,
+}: {
+  readonly thread: ChatPanelSignals;
+  readonly projectId: string;
+}) {
+  const close = useSet(thread.sidebar.close$);
+  return (
+    <aside className="flex h-full min-h-0 min-w-0 flex-col bg-card">
+      <ProjectGitPanel
+        projectId={projectId}
+        header={(title) => {
+          return <ThreadSidebarHeader title={title} onClose={close} />;
+        }}
+      />
+    </aside>
+  );
+}
+
 function ThreadComputers({ thread }: { readonly thread: ChatPanelSignals }) {
   const { t } = useTranslation();
   const close = useSet(thread.sidebar.close$);
@@ -611,6 +632,9 @@ export function ThreadSidebarSlot({
           source={target.source}
         />
       );
+    }
+    case "project-git": {
+      return <ThreadGitPanel thread={thread} projectId={target.projectId} />;
     }
     case "remote-access": {
       return <ThreadComputers key={thread.threadId} thread={thread} />;

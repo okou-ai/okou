@@ -1631,3 +1631,116 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
     assert_eq!(tunnel_stdout, b"tunnel-ok");
     assert_eq!(tunnel_exit.code, Some(0));
 }
+
+#[tokio::test]
+async fn browser_reviews_project_git_changes_over_fs() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "web").await;
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path();
+    let git = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(repo)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    git(&["init", "-b", "main"]);
+    let sub = repo.join("app");
+    std::fs::create_dir(&sub).unwrap();
+    std::fs::write(repo.join("outside"), "outside").unwrap();
+    std::fs::write(sub.join("one.txt"), "staged\n").unwrap();
+    git(&["add", "."]);
+    std::fs::write(sub.join("one.txt"), "working\n").unwrap();
+    std::fs::write(sub.join("new file"), "new\n").unwrap();
+    let query = |op: &str, extra: &str| {
+        format!(
+            "GET /v1/fs/git/{op}?path={}{extra} HTTP/1.1\r\n\r\n",
+            sub.display()
+        )
+    };
+    let decode = |response: String| {
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+        serde_json::from_str::<Value>(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+    };
+    let status = decode(client.http("svc:fs", query("status", "")).await);
+    assert_eq!(status["branch"], "main");
+    assert_eq!(
+        status["files"],
+        json!([{"path":"one.txt","xy":"AM"},{"path":"new file","xy":"??"}])
+    );
+    for (op, extra, want) in [
+        ("diff", "&file=one.txt&kind=staged", "+staged"),
+        ("diff", "&file=one.txt&kind=unstaged", "+working"),
+        ("diff", "&file=new%20file&kind=untracked", "+new"),
+        ("file", "&file=one.txt", "working\n"),
+    ] {
+        let value = decode(client.http("svc:fs", query(op, extra)).await);
+        assert!(value["text"].as_str().unwrap().contains(want), "{value}");
+    }
+    let invalid = client
+        .http("svc:fs", query("file", "&file=../outside"))
+        .await;
+    assert!(invalid.starts_with("HTTP/1.1 422"), "{invalid}");
+}
+
+#[tokio::test]
+async fn browser_reviews_project_git_limits_over_fs() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "web").await;
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path();
+    let request = |op: &str, extra: &str| {
+        format!(
+            "GET /v1/fs/git/{op}?path={}{extra} HTTP/1.1\r\n\r\n",
+            repo.display()
+        )
+    };
+    let status = || request("status", "");
+    let not_git = client.http("svc:fs", status()).await;
+    assert!(not_git.contains("not_repository"), "{not_git}");
+    let git = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(repo)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    git(&["init", "-b", "main"]);
+    git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "base",
+    ]);
+    git(&["checkout", "--detach"]);
+    let result = client.http("svc:fs", status()).await;
+    let value = serde_json::from_str::<Value>(result.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(value["files"], json!([]));
+    assert!(value["branch"].is_null());
+    assert_eq!(value["oid"].as_str().unwrap().len(), 8);
+    std::fs::write(repo.join("big"), vec![b'x'; 512 * 1024 + 1]).unwrap();
+    let large = client.http("svc:fs", request("file", "&file=big")).await;
+    assert!(large.contains("too_large"));
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("big", repo.join("link")).unwrap();
+        let link = client.http("svc:fs", request("file", "&file=link")).await;
+        assert!(link.contains("invalid_path"));
+    }
+    git(&["config", "filter.example.clean", "cat"]);
+    let refused = client.http("svc:fs", status()).await;
+    assert!(refused.contains("unsafe_filter"));
+}

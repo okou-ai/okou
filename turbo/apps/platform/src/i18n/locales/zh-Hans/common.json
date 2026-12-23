@@ -5144,6 +5144,26 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "无改动",
+    "count": "{{n}} 个文件",
+    "diff": "Diff",
+    "empty": "没有文本改动",
+    "failed": "无法读取改动",
+    "file": "文件",
+    "loading": "正在读取改动…",
+    "noPreview": "文件不可用、过大或为二进制文件",
+    "notRepository": "非 Git 目录",
+    "offline": "电脑未连接或无权访问",
+    "refresh": "刷新改动",
+    "review": "查看 {{name}} 的改动",
+    "staged": "已暂存",
+    "title": "{{name}} · 项目改动",
+    "tooLarge": "改动过多，无法预览",
+    "unstaged": "未暂存",
+    "unsupported": "请更新 Okou Node 后查看改动",
+    "untracked": "未跟踪"
+  },
   "projects": {
     "back": "返回",
     "clearLocalFolder": "清除文件夹",

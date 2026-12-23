@@ -5144,6 +5144,26 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "変更なし",
+    "count": "{{n}} ファイル",
+    "diff": "差分",
+    "empty": "テキストの変更なし",
+    "failed": "変更を読み込めません",
+    "file": "ファイル",
+    "loading": "変更を読み込み中…",
+    "noPreview": "プレビューできないファイルです",
+    "notRepository": "Git リポジトリではありません",
+    "offline": "コンピューターに接続できません",
+    "refresh": "変更を更新",
+    "review": "{{name}} の変更を確認",
+    "staged": "ステージ済み",
+    "title": "{{name}} の変更",
+    "tooLarge": "変更が多すぎます",
+    "unstaged": "未ステージ",
+    "unsupported": "Okou Node を更新してください",
+    "untracked": "未追跡"
+  },
   "projects": {
     "back": "戻る",
     "clearLocalFolder": "フォルダをクリア",

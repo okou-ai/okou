@@ -263,6 +263,7 @@ export type ThreadSidebarTarget =
       readonly fromMailBatchId?: string;
     }
   | { readonly type: "email-batch"; readonly signals: MailDraftBatchSignals }
+  | { readonly type: "project-git"; readonly projectId: string }
   | { readonly type: "remote-access" }
   | { readonly type: "browser" }
   | { readonly type: "automations" };

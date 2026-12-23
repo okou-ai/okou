@@ -183,6 +183,7 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   ChatComputersAction,
+  ProjectGitAction,
   DesktopChatThreadMoreMenu,
   ChatThreadMutedButton,
 } from "./chat-thread-header-actions.tsx";
@@ -608,6 +609,7 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
             }}
           />
           <ChatResourcesButton thread={thread} />
+          <ProjectGitAction thread={thread} />
           <ChatComputersAction thread={thread} />
           <DesktopChatThreadMoreMenu thread={thread} />
         </div>

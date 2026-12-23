@@ -1,3 +1,4 @@
+import { threadProjects$ } from "../../signals/projects/project-git.ts";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -8,6 +9,7 @@ import {
   BellOff,
   Clock,
   Ellipsis,
+  GitBranch,
   Globe,
   Mail,
   Monitor,
@@ -29,6 +31,7 @@ import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signal
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import {
   openThreadComputers$,
+  openProjectGit$,
   openThreadAutomations$,
   openThreadBrowserSession$,
   openThreadMailList$,
@@ -127,6 +130,51 @@ function MobileBrowserMenuItem({
         return $.chat.thread.openBrowser;
       })}
     </DropdownMenuItem>
+  );
+}
+
+export function ProjectGitAction({
+  thread,
+  mobile = false,
+}: {
+  readonly thread: ChatPanelSignals;
+  readonly mobile?: boolean;
+}) {
+  const { t } = useTranslation();
+  const project = useGet(threadProjects$).get(thread.threadId);
+  const target = useGet(thread.sidebar.target$);
+  const open = useSet(openProjectGit$);
+  const close = useSet(thread.sidebar.close$);
+  if (!project) {
+    return null;
+  }
+  const label = t(
+    ($) => {
+      return $.projectGit.title;
+    },
+    { name: project.name },
+  );
+  const pressed =
+    target?.type === "project-git" && target.projectId === project.id;
+  function select() {
+    if (pressed && !mobile) {
+      close();
+    } else if (project) {
+      open(project.id, thread);
+    }
+  }
+  return mobile ? (
+    <DropdownMenuItem className="min-h-11" onClick={select}>
+      <GitBranch size={16} />
+      {label}
+    </DropdownMenuItem>
+  ) : (
+    <ChatHeaderIconButton
+      thread={thread}
+      icon={<GitBranch size={18} />}
+      label={label}
+      usage={{ kind: "sidebar", pressed, onClick: select }}
+    />
   );
 }
 
@@ -272,6 +320,7 @@ export function MobileChatThreadMoreMenu({
           })}
         </DropdownMenuItem>
         <MobileBrowserMenuItem thread={thread} />
+        <ProjectGitAction thread={thread} mobile />
         <ChatComputersAction thread={thread} mobile />
       </DropdownMenuContent>
     </DropdownMenu>

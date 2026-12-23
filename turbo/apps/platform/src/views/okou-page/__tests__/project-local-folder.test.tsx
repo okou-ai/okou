@@ -5,9 +5,9 @@ import {
   projectsContract,
 } from "@okouai/api-contracts/contracts/projects";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import { click, fill } from "../../../__tests__/page-helper.ts";
 import { now } from "../../../lib/time.ts";
@@ -706,5 +706,111 @@ test("the project menu manages this user's permissions on the bound shared compu
   });
   await waitFor(() => {
     expect(trigger).toHaveFocus();
+  });
+});
+
+test("reviews the project status, patch and file through one FS session", async () => {
+  installDesktopDevice();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  const thread = chatListThread(905, "Change the page", {
+    projectId: local.id,
+  });
+  mockChatLifecycle(context, { threadId: thread.id });
+  const node = mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path, query }) {
+      if (query.get("path") === local.path) {
+        if (path === "/v1/fs/git/status") {
+          return {
+            status: 200,
+            body: {
+              branch: "fix/search",
+              oid: "12345678",
+              files: [{ path: "src/find.ts", xy: ".M" }],
+            },
+          };
+        }
+        if (query.get("file") === "src/find.ts") {
+          if (path === "/v1/fs/git/diff" && query.get("kind") === "unstaged") {
+            return {
+              status: 200,
+              body: {
+                text: "--- a/src/find.ts\n+++ b/src/find.ts\n@@ -1 +1 @@\n-oldLine\n+newLine\n",
+              },
+            };
+          }
+          if (path === "/v1/fs/git/file") {
+            return { status: 200, body: { text: "newLine" } };
+          }
+        }
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+  });
+  await projectEditor(context, [local], {
+    threads: [thread],
+    path: "/chats/" + thread.id,
+  });
+  const summary = await findFastControl("button", "Review changes in Website");
+  await within(summary).findByText("fix/search");
+  click(await findFastControl("button", "Website changes"));
+  click(await findFastControl("button", /find\.ts/));
+  await screen.findByText("-oldLine");
+  click(await findFastControl("button", "File"));
+  await screen.findByText("newLine");
+  expect(node.fsSessionTickets()).toStrictEqual([
+    "node-ticket-1",
+    "node-ticket-1",
+    "node-ticket-1",
+  ]);
+});
+
+test("limits sidebar Git reads to visible folders and releases the shared computer after scrolling away", async () => {
+  installDesktopDevice();
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return this.getAttribute("aria-label") === "Chat threads" ? 72 : 0;
+    },
+  );
+  const folders = Array.from({ length: 24 }, (_, index) => {
+    return {
+      ...project("Folder " + index),
+      connectionId: index < 3 ? CONNECTION_ID : null,
+      path: index < 3 ? HOME + "/folder" + index : null,
+      sortOrder: String(index).padStart(3, "0"),
+    };
+  });
+  const node = mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path, query }) {
+      if (path === "/v1/fs/git/status") {
+        return {
+          status: 200,
+          body: {
+            branch: "branch-" + query.get("path")?.slice(-1),
+            oid: "12345678",
+            files: [],
+          },
+        };
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+  });
+  await projectEditor(context, folders);
+  await screen.findByText("branch-0");
+  await screen.findByText("branch-1");
+  expect(node.fsSessionTickets()).toStrictEqual([
+    "node-ticket-1",
+    "node-ticket-1",
+  ]);
+  const viewport = screen.getByLabelText("Chat threads");
+  viewport.scrollTop = 500;
+  fireEvent.scroll(viewport);
+  await waitFor(() => {
+    expect(node.activeConnections()).toBe(0);
   });
 });

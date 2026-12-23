@@ -1,3 +1,4 @@
+import { showGitDialog$ } from "../projects/project-git-dialog.ts";
 import type { NodeTab } from "../remote-node.ts";
 import { command, computed, state } from "ccstate";
 import {
@@ -276,6 +277,22 @@ export const openThreadArtifacts$ = command(
       set(catalog.reload$);
     } else {
       set(catalog.reloadSelectedArtifactDetail$);
+    }
+  },
+);
+
+export const openProjectGit$ = command(
+  ({ get, set }, projectId: string, pane?: ChatPanelSignals) => {
+    const thread = pane ?? get(currentLeftThread$) ?? get(currentRightThread$);
+    if (thread) {
+      set(
+        openOnThread$,
+        thread,
+        { type: "project-git", projectId },
+        get(pageSignal$),
+      );
+    } else {
+      set(showGitDialog$, projectId);
     }
   },
 );

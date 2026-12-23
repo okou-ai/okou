@@ -1,3 +1,4 @@
+import { setupProjectGit$ } from "./projects/project-git.ts";
 import { command } from "ccstate";
 import { clerk$, clerkUser$, setupClerk$ } from "./auth.ts";
 import { setupChatDatabaseRealtime$ } from "./chat-database/realtime.ts";
@@ -38,6 +39,7 @@ const runAppRealtimeDaemons$ = command(
     set(subscribeCustomTemplatesChanged$, signal);
     set(subscribeProjectArtifactCandidates$, signal);
     set(closeNodeTunnelsOnExit$, signal);
+    set(setupProjectGit$, signal);
   },
 );
 

@@ -5170,6 +5170,26 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "No changes",
+    "count": "Files · {{n}}",
+    "diff": "Diff",
+    "empty": "No text changes",
+    "failed": "Could not read changes",
+    "file": "File",
+    "loading": "Loading changes…",
+    "noPreview": "File unavailable, binary or too large",
+    "notRepository": "Not a Git repository",
+    "offline": "Computer unavailable",
+    "refresh": "Refresh changes",
+    "review": "Review changes in {{name}}",
+    "staged": "Staged",
+    "title": "{{name}} changes",
+    "tooLarge": "Too many changes to preview",
+    "unstaged": "Unstaged",
+    "unsupported": "Update Okou Node to view changes",
+    "untracked": "Untracked"
+  },
   "projects": {
     "back": "Back",
     "clearLocalFolder": "Clear folder",

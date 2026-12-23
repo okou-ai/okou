@@ -224,7 +224,7 @@ export const acquireControl$ = command(
 );
 
 /** Sends one `svc:fs` GET and returns the decoded JSON body. */
-const requestNodeFs$ = command(
+export const requestNodeFs$ = command(
   async (
     { set },
     connectionId: string,
