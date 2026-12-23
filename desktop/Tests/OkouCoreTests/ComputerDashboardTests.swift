@@ -18,13 +18,19 @@ private final class DashboardAPI: URLProtocol, @unchecked Sendable {
   override func startLoading() {
     guard let url = request.url else { return XCTFail("Missing URL") }
     let json: String
-    switch url.path {
-    case ApiRoutes.orgReverification.path:
-      json =
-        url.host == "verify.test"
-        ? #"{"enabled":true,"required":true}"# : #"{"enabled":false,"required":false}"#
-    case ApiRoutes.nodeV3Connect.path:
+    let status: Int
+    let requiresVerification = url.host == "verify.test"
+    let viewer = requiresVerification || url.host == "viewer.test"
+    switch (request.httpMethod, url.path) {
+    case ("GET", "/api/org/reverification") where viewer:
+      XCTAssertNil(url.query)
+      status = 200
+      json = #"{"enabled":true,"required":\#(requiresVerification)}"#
+    case ("POST", "/api/node-tunnel/v3/connect"):
       XCTAssertEqual(url.query, "service=control")
+      XCTAssertEqual(
+        request.value(forHTTPHeaderField: "Authorization"),
+        requiresVerification ? "Bearer fresh" : "Bearer test")
       var data = request.httpBody ?? Data()
       if let input = request.httpBodyStream {
         input.open()
@@ -38,18 +44,23 @@ private final class DashboardAPI: URLProtocol, @unchecked Sendable {
       }
       let body = try? JSONDecoder().decode(JSONValue.self, from: data)
       XCTAssertEqual(body?["connectionId"].string, hostID)
-      XCTAssertEqual(
-        body?["services"], .strings(url.host == "viewer.test" ? ["svc:meta"] : ["svc:resources"]))
-      json = """
-        {"service":"control","ticket":"monitor","target":{"nodeId":"\(hostID)","endpointId":"local",\
-        "relayUrls":[],"directAddrs":["127.0.0.1:1"],"relayRegions":{"relay.test":"apac"}}}
-        """
+      XCTAssertEqual(body?["services"], .strings(viewer ? ["svc:meta"] : ["svc:resources"]))
+      if url.host == "denied.test" {
+        status = 403
+        json = #"{"error":{"code":"REMOTE_DEVICE_ACCESS_REQUIRED","message":"Access denied"}}"#
+      } else {
+        status = 200
+        json = """
+          {"service":"control","ticket":"monitor","target":{"nodeId":"\(hostID)","endpointId":"local",\
+          "relayUrls":[],"directAddrs":["127.0.0.1:1"],"relayRegions":{"relay.test":"apac"}}}
+          """
+      }
     default:
       XCTFail("Unexpected request for \(url.path)")
       client?.urlProtocol(self, didFailWithError: ComputerFailure.denied)
       return
     }
-    let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+    let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
     client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
     client?.urlProtocol(self, didLoad: Data(json.utf8))
     client?.urlProtocolDidFinishLoading(self)
@@ -69,23 +80,26 @@ final class ComputerDashboardTests: XCTestCase {
           connections: [
             .init(
               supportsRemoteDesktop: desktop, id: id, kind: .desktop,
-              hostKind: .desktop, displayName: name, lastSeenAt: nil)
+              hostKind: shared ? .standalone : .desktop, displayName: name, lastSeenAt: nil)
           ], sharedWithMe: shared, supportsResources: resources, supportsTunnelV3: true,
           serviceSessions: true),
         excluding: nil))
   }
 
-  private func client(_ host: String, helper: URL = URL(fileURLWithPath: "/unused"))
-    -> ComputerClient
-  {
+  private func client(
+    _ host: String, helper: URL = URL(fileURLWithPath: "/unused"),
+    reverify: @escaping @MainActor @Sendable () async throws -> Void = {
+      XCTFail("Unexpected verification prompt")
+    }
+  ) -> ComputerClient {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [DashboardAPI.self]
     return ComputerClient(
       api: APIClient(
         baseURL: URL(string: "https://\(host)")!, version: "1",
         session: URLSession(configuration: config)),
-      version: "1", helper: helper, token: { _ in "test" },
-      reverify: { XCTFail("Passive selection must not prompt for authentication") })
+      version: "1", helper: helper, token: { refresh in refresh ? "fresh" : "test" },
+      reverify: reverify)
   }
 
   func testSearchAndOverviewOnlyCountConfirmedPresenceOnOwnedDevices() async throws {
@@ -116,20 +130,55 @@ final class ComputerDashboardTests: XCTestCase {
     XCTAssertEqual(results.matching(.online), [])
   }
 
-  func testDeviceCapabilitiesAreIndependentAndPassiveSelectionDoesNotPrompt() async throws {
+  func testDesktopAccessIsIndependentOfResourceSupport() async throws {
     let legacy = try computer("Legacy", resources: false, desktop: true)
-    _ = try await client("viewer.test").offer(for: legacy)
-    for device in [legacy, try computer("Shared", shared: true)] {
+    let offer = try await client("viewer.test").offer(for: legacy)
+    XCTAssertEqual(offer.target.nodeId, hostID)
+    for device in [legacy, try computer("Shared", shared: true, resources: false)] {
       do {
-        _ = try await client("monitor.test").offer(for: device, purpose: .dashboard(verify: false))
-        XCTFail("This selection must not dial the resource stream")
+        try await client("monitor.test").monitor(
+          device, network: { _ in XCTFail() }, receive: { _ in XCTFail() })
+        XCTFail("Unsupported monitoring must not open a tunnel")
       } catch ComputerFailure.unsupported {}
     }
+  }
+
+  func testOwnedAndSharedDesktopsRequireVerificationAndUseTheRefreshedToken() async throws {
+    for device in [
+      try computer("Studio", desktop: true),
+      try computer("Shared", shared: true, desktop: true),
+      try computer("Shared without monitoring", shared: true, resources: false, desktop: true),
+    ] {
+      for control in [false, true] {
+        var prompted = false
+        let cancelled = client("verify.test") {
+          prompted = true
+          throw CancellationError()
+        }
+        do {
+          try await cancelled.view(
+            device, control: control, connected: { _ in XCTFail() }, resetVideo: {},
+            decode: { _, _, _ in XCTFail() })
+          XCTFail("Cancelling verification must stop the viewer")
+        } catch is CancellationError {
+          XCTAssertTrue(prompted, "\(device.name) control=\(control)")
+        }
+      }
+      var prompted = false
+      let verified = client("verify.test") { prompted = true }
+      let offer = try await verified.offer(for: device)
+      XCTAssertTrue(prompted, device.name)
+      XCTAssertEqual(offer.target.nodeId, hostID)
+    }
+  }
+
+  func testSharedDashboardRespectsServerDenial() async throws {
+    let device = try computer("Shared", shared: true)
     do {
-      try await client("verify.test").monitor(
-        computer("Studio"), verify: false, network: { _ in XCTFail() }, receive: { _ in XCTFail() })
-      XCTFail("Expected an explicit verification action")
-    } catch DashboardAccess.verificationRequired {}
+      try await client("denied.test").monitor(
+        device, network: { _ in XCTFail() }, receive: { _ in XCTFail() })
+      XCTFail("A rejected connection must stop monitoring")
+    } catch ComputerFailure.denied {}
   }
 
   func testIncompleteUnavailableAndInvalidDataNeverBecomeZeroReadings() async throws {
@@ -160,7 +209,7 @@ final class ComputerDashboardTests: XCTestCase {
     }
   }
 
-  func testMonitorReadsNetworkAndSplitEventsWithoutOpeningAnInteractiveStream() async throws {
+  func testOwnedAndSharedDashboardsStreamResourcesWithoutReverification() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -168,13 +217,23 @@ final class ComputerDashboardTests: XCTestCase {
     try Data(Self.peer.utf8).write(to: helper)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
     let client = client("monitor.test", helper: helper)
-    let studio = try computer("Studio")
+    for device in [
+      try computer("Studio", desktop: true),
+      try computer("Shared", shared: true, desktop: true),
+      try computer("Monitor only"),
+      try computer("Shared monitor only", shared: true),
+    ] {
+      await assertLiveResources(client, device)
+    }
+  }
+
+  private func assertLiveResources(_ client: ComputerClient, _ device: RemoteComputer) async {
     let route = expectation(description: "Live relay and latency")
     let events = expectation(description: "Snapshot followed by an unchanged sample")
     events.expectedFulfillmentCount = 2
     let monitor = Task {
       try await client.monitor(
-        studio, verify: false,
+        device,
         network: { sample in
           XCTAssertEqual(sample.route, "Relay · Asia Pacific")
           XCTAssertEqual(sample.rttMs, 42)

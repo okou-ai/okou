@@ -1,4 +1,3 @@
-import { getStartedProgressInsert } from "../services/task-progress";
 import { randomUUID } from "node:crypto";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectors } from "@okouai/db/runtime/connector";
@@ -418,9 +417,6 @@ export function feishuOAuthPublicationSql(
       credentials.custom,
       tenant,
       sourceEvent,
-      query
-        .$with("reward_progress", {})
-        .as(getStartedProgressInsert(sourceEvent._.alias)),
     )
     .select({
       credentialContract: sql`${exists(admission.contract)}`

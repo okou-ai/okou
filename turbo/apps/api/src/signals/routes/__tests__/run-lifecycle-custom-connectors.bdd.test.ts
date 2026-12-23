@@ -52,7 +52,6 @@ import {
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatEventsRoutes } from "../chat-events";
@@ -437,7 +436,6 @@ function prepareRunEnvironment(
     context.mocks.ably.publish.mockResolvedValue(undefined);
     acceptAblyBatchPublish();
     const result = await settleIncludingAbort(async () => {
-      await flushApiTasksForTest();
       const activeRuns = trackedRuns.filter((tracked) => {
         return !tracked.done;
       });
@@ -469,7 +467,6 @@ function prepareRunEnvironment(
           }),
         );
       }
-      await flushApiTasksForTest();
     });
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousRunnerGroup);
     clearMockNow();
@@ -562,7 +559,6 @@ function prepareRunEnvironment(
       }),
       [201],
     );
-    await flushApiTasksForTest();
     const execution = await runs.nextReceivedExecution(runnerGroup);
     const tracked: TrackedRun = {
       runId: execution.runId,
@@ -1501,7 +1497,6 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       ).toBe("allow");
 
       await envSetup.cancelRun(started);
-      await flushApiTasksForTest();
       const afterCancel = await runs.readThreadRunOutcome(
         actor,
         started.threadId,

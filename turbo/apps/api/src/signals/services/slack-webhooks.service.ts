@@ -1,3 +1,4 @@
+import { deliverIngress$ } from "./canonical-ingress.service";
 import { rootSignal$ } from "../context/root";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
@@ -52,6 +53,7 @@ import { deliverChannelSharingInvitations$ } from "./artifact-channel-grants.ser
 import {
   slackArtifactShareInteraction,
   applySlackArtifactChannelSharing$,
+  promptSlackArtifactChannelSharing$,
   refreshSlackArtifactChannelPreview$,
   type SlackArtifactShareInteraction,
 } from "./slack-artifact-channel-sharing.service";
@@ -69,8 +71,8 @@ import { publishOrgAdminSignal$ } from "./integration-oauth-callback";
 import {
   slackLinkSharedEventSchema,
   type SlackLinkSharedEvent,
-} from "../../lib/api-continuation";
-import { unfurlSlackArtifactLinks$ } from "./slack-link-unfurl.service";
+  unfurlSlackArtifactLinks$,
+} from "./slack-link-unfurl.service";
 import {
   slackSessionStoppedEventSchema,
   stopSlackSession$,
@@ -1005,7 +1007,11 @@ const handleSlackSessionStoppedEvent$ = command(
 );
 
 const scheduleSlackLinkUnfurl$ = command(
-  ({ get }, payload: SlackEventCallback): Response => {
+  (
+    { get, set },
+    payload: SlackEventCallback,
+    signal: AbortSignal,
+  ): Response => {
     const shared = slackLinkSharedEventSchema.safeParse(payload.event);
     if (
       !shared.success ||
@@ -1014,13 +1020,17 @@ const scheduleSlackLinkUnfurl$ = command(
     ) {
       return jsonResponse({ error: "Invalid Slack link event" }, 400);
     }
-    // A redelivery refreshes the same URL. A sharing prompt, in contrast,
-    // belongs only to the original event and is never automatically replayed.
-    requestIO().enqueue({
-      kind: "slack-unfurl",
-      workspaceId: payload.team_id,
-      event: shared.data,
-    });
+    // A retry can refresh an unfurl, but must never repeat the sharing prompt.
+    requestIO().join(
+      set(
+        unfurlSlackArtifactLinks$,
+        {
+          workspaceId: payload.team_id,
+          event: shared.data,
+        },
+        signal,
+      ),
+    );
     const event = shared.data;
     if (
       event.user &&
@@ -1030,21 +1040,22 @@ const scheduleSlackLinkUnfurl$ = command(
       !event.is_unfurl_refresh &&
       !get(request$).header("x-slack-retry-num")
     ) {
-      requestIO().enqueue({
-        kind: "slack-sharing-prompt",
-        eventId:
-          typeof payload.event_id === "string" && payload.event_id
-            ? payload.event_id
-            : undefined,
-        workspaceId: payload.team_id,
-        slackUserId: event.user,
-        channelId: event.channel,
-        messageTs: event.message_ts,
-        threadTs: event.thread_ts,
-        urls: event.links.map((link) => {
-          return link.url;
-        }),
-      });
+      requestIO().join(
+        set(
+          promptSlackArtifactChannelSharing$,
+          {
+            workspaceId: payload.team_id,
+            slackUserId: event.user,
+            channelId: event.channel,
+            messageTs: event.message_ts,
+            threadTs: event.thread_ts,
+            urls: event.links.map((link) => {
+              return link.url;
+            }),
+          },
+          signal,
+        ),
+      );
     }
     return okResponse();
   },
@@ -1118,7 +1129,7 @@ export const handleSlackEvents$ = command(
       const retryNum = request.header("x-slack-retry-num");
       if (payload.event.type === "link_shared") {
         // Unfurl retries are safe and must precede the generic retry guard.
-        return set(scheduleSlackLinkUnfurl$, payload);
+        return set(scheduleSlackLinkUnfurl$, payload, signal);
       }
       if (payload.event.type === "agent_session_stopped") {
         // Stop retries repeat the same time-bounded mutation; do not discard them
@@ -1194,12 +1205,11 @@ export const handleSlackEvents$ = command(
             status: ingress.status,
           });
           if (ingress.status !== "processed") {
-            // Admission is durable and already acknowledged to Slack. Keep the
-            // processor alive if the request signal is cancelled afterward.
-            requestIO().enqueue({
-              kind: "slack-ingress",
-              ingressId: ingress.id,
-            });
+            await set(
+              deliverIngress$,
+              { kind: "slack-ingress", ingressId: ingress.id },
+              signal,
+            );
           }
           return okResponse();
         }

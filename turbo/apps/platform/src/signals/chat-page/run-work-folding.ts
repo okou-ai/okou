@@ -1,4 +1,3 @@
-import { command, computed, state } from "ccstate";
 import type { Element, Root } from "hast";
 import {
   chatEventCompatibilityRole,
@@ -13,24 +12,6 @@ import {
 import type { ChatEventGroup, EnrichedChatEvent } from "./chat-event.ts";
 import { isCancelledRunEvent } from "./chat-run-lifecycle.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
-
-const internalRunWorkExpandedKeys$ = state<Set<string>>(new Set());
-
-export const runWorkExpandedKeys$ = computed((get): Set<string> => {
-  return get(internalRunWorkExpandedKeys$);
-});
-
-export const toggleRunWorkExpanded$ = command(({ set }, key: string) => {
-  set(internalRunWorkExpandedKeys$, (prev) => {
-    const next = new Set(prev);
-    if (next.has(key)) {
-      next.delete(key);
-    } else {
-      next.add(key);
-    }
-    return next;
-  });
-});
 
 export interface RunWorkSection {
   readonly key: string;
@@ -205,6 +186,7 @@ function groupEventsForRunWorkDisplay(
 
     groups.push({
       beginEventId: event.id,
+      runModel: event.runModel,
       role,
       events: [event],
     });

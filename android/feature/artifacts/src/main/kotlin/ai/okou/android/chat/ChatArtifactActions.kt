@@ -14,4 +14,5 @@ data class ChatArtifactActions(
     val openInlineImage: ((String, String) -> Unit)? = null,
     val openInlineVideo: ((String, String) -> Unit)? = null,
     val canOpenInlineMedia: Boolean = true,
+    val mediaGalleryEnabled: Boolean = false,
 )

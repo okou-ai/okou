@@ -17,7 +17,6 @@ import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__te
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorCheckRoutes } from "../connector-check";
@@ -102,7 +101,6 @@ async function launch(
       { authorization: `Bearer ${input.sandboxToken}` },
       [200],
     );
-    await flushApiTasksForTest();
   }
   return { run, input, auth, check, finish };
 }

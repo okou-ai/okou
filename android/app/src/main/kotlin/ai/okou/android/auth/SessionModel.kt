@@ -26,6 +26,9 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
+import ai.okou.android.chat.composerMentions
+import ai.okou.android.chat.composerSendActions
+import ai.okou.android.chat.reconcileWorkspaceProjectChildren
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorRealtimeInvalidation
 import ai.okou.android.connectors.ConnectorTarget
@@ -1133,19 +1136,28 @@ class SessionModel(
                         )
                 val composer = store.workspaceModel {
                     ChatComposerModel(
-                        owner,
-                        composerJournal,
-                        identity,
-                        { current(ticket, snapshot) },
-                        { workspaceFailure(ticket, snapshot, it) },
-                        chats::refreshAfterSend,
-                        recovery,
-                        chats.history,
-                        chats,
-                        onMessageAccepted = { mutableMessageAccepted.tryEmit(Unit) },
-                        projectExpansion = projectExpansion,
-                        workflowCatalog = entries.workflows?.repository,
-                    )
+                            owner,
+                            composerJournal,
+                            identity,
+                            { current(ticket, snapshot) },
+                            { workspaceFailure(ticket, snapshot, it) },
+                            chats::refreshAfterSend,
+                            recovery,
+                            chats.history,
+                            sendActions = chats.composerSendActions(),
+                            onMessageAccepted = { mutableMessageAccepted.tryEmit(Unit) },
+                            mentionSource = chats.composerMentions(),
+                            workflowCatalog = entries.workflows?.repository,
+                        )
+                        .also { model ->
+                            model.viewModelScope.reconcileWorkspaceProjectChildren(
+                                model,
+                                chats,
+                                projectExpansion,
+                            ) {
+                                current(ticket, snapshot)
+                            }
+                        }
                 }
                 val featureSwitches = store.workspaceFeatureSwitches(owner, ticket, snapshot)
                 val connectorAuthorization =
@@ -1784,12 +1796,14 @@ class SessionModel(
                     workspaceFeatureSwitches = featureSwitches,
                     realtimeInvalidations =
                         realtime.changes.mapNotNull { changes ->
+                            val creditUsage = changes.usageThreads.isNotEmpty()
                             if (
                                 !changes.resync &&
                                     !changes.billing &&
                                     !changes.runModels &&
                                     !changes.defaultModel &&
-                                    !changes.defaultImageModel
+                                    !changes.defaultImageModel &&
+                                    !creditUsage
                             ) {
                                 null
                             } else {
@@ -1799,6 +1813,7 @@ class SessionModel(
                                     resync = changes.resync,
                                     defaultModel = changes.defaultModel,
                                     defaultImageModel = changes.defaultImageModel,
+                                    creditUsage = creditUsage,
                                 )
                             }
                         },
@@ -1809,12 +1824,25 @@ class SessionModel(
             owner.workflowService?.let { service ->
                 workspaceModel {
                     WorkflowModel(
-                        service,
-                        authorized = { current(ticket, snapshot) },
-                        onFailure = { workspaceFailure(ticket, snapshot, it) },
-                        onRunAccepted = chats.history::invalidate,
-                        commandCache = composerJournal.workflowCacheFile(identity),
-                    )
+                            service,
+                            authorized = { current(ticket, snapshot) },
+                            onFailure = { workspaceFailure(ticket, snapshot, it) },
+                            onRunAccepted = chats.history::invalidate,
+                            commandCache = composerJournal.workflowCacheFile(identity),
+                        )
+                        .also { workflows ->
+                            workflows.viewModelScope.launch {
+                                realtime.changes.collect { changes ->
+                                    workflows.realtimeChanged(
+                                        automationThreads = changes.automationThreads,
+                                        workflowThreads = changes.workflowThreads,
+                                        connectorSlugs = changes.connectorSlugs,
+                                        accountAccessChanged = changes.connectorAccountAccess,
+                                        resync = changes.resync,
+                                    )
+                                }
+                            }
+                        }
                 }
             }
         val connectorPermissions = workspaceModel {
@@ -1917,7 +1945,7 @@ class SessionModel(
         organizationObserver = viewModelScope.launch {
             val collector = launch {
                 chatChanges.collect { changes ->
-                    if (changes.organization || changes.billing) {
+                    if (changes.organization || changes.billing || changes.resync) {
                         requests.trySend(Unit)
                     }
                 }
@@ -1928,8 +1956,8 @@ class SessionModel(
                     try {
                         val updated =
                             readWithBoundedRetry({ current(ticket, snapshot) }) {
-                                owner.organization()
-                            }
+                                if (foreground.value) owner.organization() else null
+                            } ?: continue
                         if (!current(ticket, snapshot)) break
                         val state = mutable.value
                         val ready = state.ready ?: continue

@@ -85,7 +85,18 @@ data class ConversationSwitches(
     val markdownHtmlPreview: Boolean = false,
     val googleAi: Boolean = false,
     val chatForms: Boolean = false,
+    val chatMediaGallery: Boolean = false,
 )
+
+private val conversationSwitchKeys =
+    setOf(
+        "_debug",
+        "usageSubscriptionTokens",
+        "markdownHtmlPreview",
+        "_geminiAntigravity",
+        "chatForms",
+        "chatMediaGallery",
+    )
 
 private fun conversationSwitches(enabled: Set<String>) =
     ConversationSwitches(
@@ -94,6 +105,7 @@ private fun conversationSwitches(enabled: Set<String>) =
         markdownHtmlPreview = "markdownHtmlPreview" in enabled,
         googleAi = "_geminiAntigravity" in enabled,
         chatForms = "chatForms" in enabled,
+        chatMediaGallery = "chatMediaGallery" in enabled,
     )
 
 private val switchVisibleDestinations =
@@ -143,6 +155,7 @@ data class WorkspaceSettingsRealtimeInvalidation(
     val resync: Boolean = false,
     val defaultModel: Boolean = false,
     val defaultImageModel: Boolean = false,
+    val creditUsage: Boolean = false,
 )
 
 /** Lives with the authorized workspace. Reading settings never participates in startup. */
@@ -356,17 +369,13 @@ class WorkspaceSettingsModel(
         workspaceFeatureSwitches?.let { shared ->
             viewModelScope.launch {
                 shared.snapshot
-                    .map {
-                        listOf(
-                            it["_debug"],
-                            it["usageSubscriptionTokens"],
-                            it["markdownHtmlPreview"],
-                            it["_geminiAntigravity"],
-                            it["chatForms"],
-                        )
+                    .map { snapshot ->
+                        conversationSwitchKeys.associateWith { snapshot[it] }
                     }
                     .distinctUntilChanged()
-                    .collect { (debug, usage, htmlPreview, googleAi, chatForms) ->
+                    .collect { switches ->
+                        val debug = switches["_debug"]
+                        val usage = switches["usageSubscriptionTokens"]
                         if (
                             !authorized() ||
                                 !debugRestored ||
@@ -376,14 +385,7 @@ class WorkspaceSettingsModel(
                         ) {
                             return@collect
                         }
-                        if (
-                            debug == null &&
-                                usage == null &&
-                                htmlPreview == null &&
-                                googleAi == null &&
-                                chatForms == null
-                        )
-                            return@collect
+                        if (switches.values.all { it == null }) return@collect
                         val current = mutable.value.conversationOptions
                         if (current.value == null && (debug == null || usage == null)) {
                             return@collect
@@ -393,9 +395,12 @@ class WorkspaceSettingsModel(
                             ConversationSwitches(
                                 debug = debug ?: base.debug,
                                 usageSubscriptionTokens = usage ?: base.usageSubscriptionTokens,
-                                markdownHtmlPreview = htmlPreview ?: base.markdownHtmlPreview,
-                                googleAi = googleAi ?: base.googleAi,
-                                chatForms = chatForms ?: base.chatForms,
+                                markdownHtmlPreview =
+                                    switches["markdownHtmlPreview"] ?: base.markdownHtmlPreview,
+                                googleAi = switches["_geminiAntigravity"] ?: base.googleAi,
+                                chatForms = switches["chatForms"] ?: base.chatForms,
+                                chatMediaGallery =
+                                    switches["chatMediaGallery"] ?: base.chatMediaGallery,
                             )
                         if (current.value == next && !current.unavailable && !current.refreshing) {
                             return@collect
@@ -580,9 +585,11 @@ class WorkspaceSettingsModel(
         if (!authorized()) return
         val billing = invalidation.billing || invalidation.resync
         val runModels = invalidation.runModels || invalidation.resync
-        if (billing) {
-            creditBalance.refreshOnBillingInvalidation()
+        if (billing || invalidation.creditUsage) {
+            creditBalance.refreshOnCreditInvalidation(billing)
             creditUsage.refreshIfVisible()
+        }
+        if (billing) {
             if (invalidation.resync) builtInTools?.refresh() else builtInTools?.invalidateBilling()
         }
         if (invalidation.defaultImageModel && !invalidation.resync) {

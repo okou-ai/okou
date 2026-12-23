@@ -12,7 +12,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { browserRoutes } from "../browser";
 import { runnerBrowserRoutes } from "../runner-browser";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -247,7 +246,6 @@ test(
       throw new Error("Expected the chat send to be accepted");
     }
     expect(sent.body.threadId).toBe(threadId);
-    await flushApiTasksForTest();
 
     expect(deleted.status).toBe(204);
     expect(invalidations()).toStrictEqual([]);

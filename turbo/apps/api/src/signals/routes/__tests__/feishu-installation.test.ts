@@ -13,7 +13,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { feishuConnectRoutes } from "../feishu-connect";
 import { feishuEventsRoutes } from "../feishu-events";
@@ -150,7 +149,6 @@ async function rotatesCallbackCredentials(platform: Platform) {
   expect(firstChallenge.body).toStrictEqual({
     challenge: "plaintext-challenge",
   });
-  await flushApiTasksForTest();
   expect(context.mocks.ably.publish).toHaveBeenCalledWith(
     "feishu:changed",
     null,

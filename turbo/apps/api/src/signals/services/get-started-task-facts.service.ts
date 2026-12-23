@@ -70,7 +70,7 @@ const loadTaskRefresh$ = command(
   },
 );
 
-/** An invalidation can be replayed. A rejected publish cannot be receipted. */
+/** Resolve the recipient from the committed fact, including its creator snapshot. */
 export const publishGetStartedTaskRefresh$ = command(
   async ({ set }, eventId: string, signal: AbortSignal) => {
     const target = await set(loadTaskRefresh$, eventId, signal);

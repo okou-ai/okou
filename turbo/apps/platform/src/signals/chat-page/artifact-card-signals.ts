@@ -13,7 +13,9 @@ import {
   type TextPreviewComputed,
 } from "../text-preview.ts";
 import {
+  attachmentThumbnailUrl,
   createAttachmentPreviewSignals,
+  type AttachmentThumbnailSource,
   shouldRefreshArtifactPreview,
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
@@ -53,6 +55,9 @@ export interface ArtifactSignals
   readonly previewSupported$: Computed<Promise<boolean>>;
   /** Load state of the card's presented image (the image itself, or a poster). */
   readonly previewImageLoad: ImageLoadSignals;
+  readonly previewImageSource$: Computed<
+    Promise<AttachmentThumbnailSource | undefined>
+  >;
   readonly previewImageUrl$: Computed<Promise<string | undefined>>;
   readonly text$?: TextPreviewComputed;
 }
@@ -107,7 +112,7 @@ export function createArtifactSignals(
     return isArtifactPreviewSupported(await get(descriptor$));
   });
   const previewImageLoad = createImageLoadSignals();
-  const previewImageUrl$ = computed(async (get) => {
+  const previewImageSource$ = computed(async (get) => {
     const { kind } =
       descriptor.kind === "file" ? await get(descriptor$) : descriptor;
     if (kind !== "html" && kind !== "video") {
@@ -124,11 +129,13 @@ export function createArtifactSignals(
       }
     }
     return url
-      ? await get(
-          createAttachmentPreviewSignals(url, {
-            thumbnailSize: ARTIFACT_PREVIEW_COVER_SIZE,
-          }).thumbnailUrl$,
-        )
+      ? await get(createAttachmentPreviewSignals(url).thumbnailSource$)
+      : undefined;
+  });
+  const previewImageUrl$ = computed(async (get) => {
+    const source = await get(previewImageSource$);
+    return source
+      ? attachmentThumbnailUrl(source, ARTIFACT_PREVIEW_COVER_SIZE)
       : undefined;
   });
   return {
@@ -138,6 +145,7 @@ export function createArtifactSignals(
     previewSupported$,
     artifactReads,
     previewImageLoad,
+    previewImageSource$,
     previewImageUrl$,
     ...preview,
     ...(isTextPreviewKind(descriptor.kind) || descriptor.kind === "file"

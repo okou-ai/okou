@@ -19,7 +19,6 @@ import {
 import { mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadRoutes } from "../chat-threads";
 import { integrationsDiscordRoutes } from "../integrations-discord";
 import { integrationsDiscordMessageRoutes } from "../integrations-discord-message";
@@ -225,16 +224,13 @@ async function deliverUnconnectedMentions(
   const secondSender = uniqueDiscordSnowflake();
   const first = guildMention(actor, provider.guildChannelId, firstSender);
   const firstResponse = await postDiscordMessage(context, first);
-  await flushApiTasksForTest();
   const replay = await postDiscordMessage(
     context,
     first,
     `MESSAGE_CREATE:${first.id}:replay`,
   );
-  await flushApiTasksForTest();
   const second = guildMention(actor, provider.guildChannelId, secondSender);
   await postDiscordMessage(context, second);
-  await flushApiTasksForTest();
   return {
     firstResponse: firstResponse.body,
     replay: replay.body,
@@ -277,7 +273,6 @@ describe("canonical Discord ingress", () => {
     };
 
     const response = await postDiscordMessage(context, chatter);
-    await flushApiTasksForTest();
 
     expect(response.body).toMatchObject({ ok: true, outcome: "ignored" });
     await expect(discordChatThreads(context, actor)).resolves.toHaveLength(0);
@@ -342,7 +337,6 @@ describe("canonical Discord ingress", () => {
         guild: false,
       });
       responses.push((await postDiscordMessage(context, dm)).body);
-      await flushApiTasksForTest();
     }
 
     for (const response of responses) {
@@ -374,7 +368,6 @@ describe("canonical Discord ingress", () => {
         guild: false,
       });
       await postDiscordMessage(context, dm);
-      await flushApiTasksForTest();
     }
 
     for (const owner of owners) {
@@ -402,20 +395,16 @@ describe("canonical Discord ingress", () => {
 
     const first = directMessage("hello");
     const firstResponse = await postDiscordMessage(context, first);
-    await flushApiTasksForTest();
     await postDiscordMessage(context, first);
     await postDiscordMessage(context, directMessage("are you there?"));
-    await flushApiTasksForTest();
     mockNow(start + 10 * 60_000);
     await postDiscordMessage(context, directMessage("ten minutes later"));
-    await flushApiTasksForTest();
     const noticesWithinTheHour = provider.sentMessages.length;
     mockNow(start + 61 * 60_000);
     await Promise.all([
       postDiscordMessage(context, directMessage("an hour later")),
       postDiscordMessage(context, directMessage("and again")),
     ]);
-    await flushApiTasksForTest();
 
     expect(firstResponse.body).toMatchObject({ ok: true, outcome: "ignored" });
     expect(noticesWithinTheHour).toBe(1);
@@ -444,13 +433,11 @@ describe("canonical Discord ingress", () => {
     );
 
     const response = await postDiscordMessage(context, mention);
-    await flushApiTasksForTest();
     const replay = await postDiscordMessage(
       context,
       mention,
       `MESSAGE_CREATE:${mention.id}:replay`,
     );
-    await flushApiTasksForTest();
 
     expect(response.body).toMatchObject({ ok: true, outcome: "accepted" });
     expect(replay.body).toMatchObject({ ok: true, outcome: "duplicate" });
@@ -476,13 +463,11 @@ describe("canonical Discord ingress", () => {
     );
 
     const response = await postDiscordMessage(context, mention);
-    await flushApiTasksForTest();
     const replay = await postDiscordMessage(
       context,
       mention,
       `MESSAGE_CREATE:${mention.id}:replay`,
     );
-    await flushApiTasksForTest();
 
     expect(response.body).toMatchObject({ ok: true, outcome: "accepted" });
     expect(replay.body).toMatchObject({ ok: true, outcome: "duplicate" });
@@ -518,7 +503,6 @@ describe("canonical Discord ingress", () => {
       context,
       guildMention(actor, provider.guildChannelId, actor.discordUserId),
     );
-    await flushApiTasksForTest();
 
     expect(response.body).toMatchObject({ ok: true, outcome: "accepted" });
     expect(provider.channels.size).toBe(2);
@@ -606,7 +590,6 @@ describe("canonical Discord ingress runs", () => {
     for (const run of launchedRuns.splice(0)) {
       await runsApi.requestCancelRun(run.actor, run.runId, [200, 404]);
     }
-    await flushApiTasksForTest();
   });
 
   async function launchedRun(
@@ -681,7 +664,6 @@ describe("canonical Discord ingress runs", () => {
     });
     const response = await postDiscordMessage(context, mention);
     const execution = await launchedRun(actor);
-    await flushApiTasksForTest();
     return { response, execution };
   }
 
@@ -716,7 +698,6 @@ describe("canonical Discord ingress runs", () => {
         content: `<@${actor.botUserId}> before bootstrap`,
       });
       const first = await postDiscordMessage(context, mention);
-      await flushApiTasksForTest();
       const sentAfterFirst = provider.sentMessages.length;
       const threadsAfterFirst = await discordChatThreads(context, actor);
 
@@ -725,7 +706,6 @@ describe("canonical Discord ingress runs", () => {
         mention,
         `MESSAGE_CREATE:${mention.id}:replay`,
       );
-      await flushApiTasksForTest();
 
       expect(first.body).toMatchObject({ ok: true, outcome: "accepted" });
       expect(replay.body).toMatchObject({ ok: true, outcome: "duplicate" });
@@ -748,7 +728,6 @@ describe("canonical Discord ingress runs", () => {
         guild: false,
       });
       const beforeSelect = await postDiscordMessage(context, firstDm);
-      await flushApiTasksForTest();
       expect(beforeSelect.body).toMatchObject({ ok: true, outcome: "ignored" });
 
       await accept(
@@ -779,7 +758,6 @@ describe("canonical Discord ingress runs", () => {
         firstDm,
         `MESSAGE_CREATE:${firstDm.id}:replay-org2`,
       );
-      await flushApiTasksForTest();
       expect(replayOnSecond.body).toMatchObject({
         ok: true,
         outcome: "duplicate",
@@ -895,7 +873,6 @@ describe("canonical Discord ingress runs", () => {
 
       const response = await postDiscordMessage(context, dm);
       const execution = await launchedRun(actor);
-      await flushApiTasksForTest();
       const { threads, inputs } = await promptInputs(actor);
 
       expect(response.body).toMatchObject({ ok: true, outcome: "accepted" });
@@ -922,7 +899,6 @@ describe("canonical Discord ingress runs", () => {
         postDiscordMessage(context, mention, `MESSAGE_CREATE:${mention.id}:b`),
       ]);
       const execution = await launchedRun(actor);
-      await flushApiTasksForTest();
       const { threads, inputs } = await promptInputs(actor);
       const projection = await threadEventText(actor);
 
@@ -995,7 +971,6 @@ describe("canonical Discord ingress runs", () => {
         }),
       );
       await launchedRun(second, runnerGroup);
-      await flushApiTasksForTest();
       const firstThreads = await discordChatThreads(context, first);
       const secondThreads = await discordChatThreads(context, second);
       const firstText = await threadEventText(first);
@@ -1037,7 +1012,6 @@ describe("canonical Discord ingress runs", () => {
         }),
       );
       const execution = await launchedRun(actor);
-      await flushApiTasksForTest();
       provider.guildIds.delete(otherGuildId);
       const secondResponse = await postDiscordMessage(
         context,
@@ -1046,7 +1020,6 @@ describe("canonical Discord ingress runs", () => {
           content: `<@${actor.botUserId}> task after the bot left`,
         }),
       );
-      await flushApiTasksForTest();
       const { threads, inputs } = await promptInputs(actor);
       const status = await accept(
         discordApi().getStatus({ headers: signInMember(actor) }),
@@ -1090,7 +1063,6 @@ describe("canonical Discord ingress runs", () => {
         }),
       );
       await launchedRun(actor);
-      await flushApiTasksForTest();
       const typingBeforeRevocation = [...provider.typingChannels];
       roles.current.everyone = 0n;
 
@@ -1101,7 +1073,6 @@ describe("canonical Discord ingress runs", () => {
           content: `<@${actor.botUserId}> revoked task`,
         }),
       );
-      await flushApiTasksForTest();
       const { threads, inputs } = await promptInputs(actor);
       const projection = await threadEventText(actor);
 
@@ -1140,7 +1111,6 @@ describe("canonical Discord ingress runs", () => {
         original,
         `MESSAGE_CREATE:${original.id}:replay`,
       );
-      await flushApiTasksForTest();
       const fresh = await postDiscordMessage(
         context,
         discordMessageForTest(actor, {
@@ -1150,7 +1120,6 @@ describe("canonical Discord ingress runs", () => {
         }),
       );
       await launchedRun(actor);
-      await flushApiTasksForTest();
       signInMember(actor);
       const oldMetadata = await chatFiles.requestReadThread(
         actor.actor,
@@ -1205,7 +1174,6 @@ describe("canonical Discord ingress runs", () => {
         }),
       );
       const execution = await runsApi.nextReceivedExecution(actor.runnerGroup);
-      await flushApiTasksForTest();
       const before = await promptInputs(actor);
       const lifecycleBefore = await threadLifecycle(actor);
       const replays = await Promise.all(
@@ -1217,12 +1185,10 @@ describe("canonical Discord ingress runs", () => {
           );
         }),
       );
-      await flushApiTasksForTest();
       const after = await promptInputs(actor);
       const lifecycleAfter = await threadLifecycle(actor);
       // The second input stays queued behind this Run; end it with the case.
       await runsApi.requestCancelRun(actor.actor, execution.runId, [200]);
-      await flushApiTasksForTest();
 
       const created = lifecycleBefore.filter((event) => {
         return event.kind === "created";
@@ -1306,7 +1272,6 @@ describe("canonical Discord ingress runs", () => {
         payload: { id: actor.guildId, unavailable: true },
       });
       const removed = await postDiscordGatewayEnvelope(context, removal);
-      await flushApiTasksForTest();
       const noticesAfterRemoval = channelsPublishedTo(
         context.mocks,
         "discord:changed",
@@ -1322,7 +1287,6 @@ describe("canonical Discord ingress runs", () => {
         guildName: "Discord test guild",
       });
       const replayed = await postDiscordGatewayEnvelope(context, removal);
-      await flushApiTasksForTest();
       const status = await accept(
         discordApi().getStatus({ headers: signInMember(actor) }),
         [200],
@@ -1335,7 +1299,6 @@ describe("canonical Discord ingress runs", () => {
         }),
       );
       const execution = await launchedRun(actor);
-      await flushApiTasksForTest();
       const { inputs } = await promptInputs(actor);
 
       expect(unavailable.body).toMatchObject({ ok: true, outcome: "ignored" });
@@ -1482,10 +1445,8 @@ describe("internal Discord run callbacks", () => {
       completion: {},
     };
     await webhooks.requestAgentComplete(body, headers, [200]);
-    await flushApiTasksForTest();
     if (args.repeat) {
       await webhooks.requestAgentComplete(body, headers, [200]);
-      await flushApiTasksForTest();
     }
   }
 
@@ -1679,7 +1640,6 @@ describe("internal Discord run callbacks", () => {
       await postDiscordMessage(context, dm);
       const execution = await runsApi.nextReceivedExecution(actor.runnerGroup);
 
-      await flushApiTasksForTest();
       const typingBeforeHeartbeat = [...provider.typingChannels];
       expect(new Set(typingBeforeHeartbeat)).toStrictEqual(
         new Set([provider.dmChannelId]),
@@ -1693,7 +1653,6 @@ describe("internal Discord run callbacks", () => {
         callbackSandboxHeaders(execution.sandboxToken),
         [200],
       );
-      await flushApiTasksForTest();
 
       expect(provider.typingChannels).toStrictEqual([
         ...typingBeforeHeartbeat,
@@ -1799,7 +1758,6 @@ describe("internal Discord run callbacks", () => {
       expect(updateResponse.body.messages).toHaveLength(1);
       expect(updateResponse.body.messages[0]?.channelId).toBe(mention.id);
 
-      await flushApiTasksForTest();
       const typingBeforeHeartbeat = [...provider.typingChannels];
       expect(new Set(typingBeforeHeartbeat)).toStrictEqual(
         new Set([provider.guildChannelId]),
@@ -1812,7 +1770,6 @@ describe("internal Discord run callbacks", () => {
         callbackSandboxHeaders(execution.sandboxToken),
         [200],
       );
-      await flushApiTasksForTest();
 
       expect(provider.typingChannels).toStrictEqual([
         ...typingBeforeHeartbeat,
@@ -1929,7 +1886,6 @@ describe("internal Discord run callbacks", () => {
         callbackSandboxHeaders(execution.sandboxToken),
         [200],
       );
-      await flushApiTasksForTest();
 
       const threads = await discordChatThreads(context, actor);
       expect(threads).toHaveLength(1);
@@ -1975,7 +1931,6 @@ describe("internal Discord run callbacks", () => {
         callbackSandboxHeaders(execution.sandboxToken),
         [200],
       );
-      await flushApiTasksForTest();
 
       expect(provider.sentMessages).toHaveLength(1);
       expect(provider.sentMessages[0]?.channel_id).toBe(thread.id);
@@ -2031,7 +1986,6 @@ describe("internal Discord run callbacks", () => {
         content: "Track typing through heartbeat and completion",
       });
 
-      await flushApiTasksForTest();
       const typingBeforeHeartbeat = [...provider.typingChannels];
       expect(new Set(typingBeforeHeartbeat)).toStrictEqual(
         new Set([thread.id]),
@@ -2044,7 +1998,6 @@ describe("internal Discord run callbacks", () => {
         callbackSandboxHeaders(execution.sandboxToken),
         [200],
       );
-      await flushApiTasksForTest();
 
       expect(heartbeat.body).toStrictEqual({
         ok: true,
@@ -2069,7 +2022,6 @@ describe("internal Discord run callbacks", () => {
         callbackSandboxHeaders(execution.sandboxToken),
         [200],
       );
-      await flushApiTasksForTest();
 
       expect(lateHeartbeat.body).toStrictEqual({ ok: true, active: false });
       expect(provider.typingChannels).toStrictEqual([

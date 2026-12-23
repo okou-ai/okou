@@ -58,6 +58,7 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.then
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
@@ -65,8 +66,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePickerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -93,13 +92,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.focused
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -247,54 +246,29 @@ internal fun WorkflowRuleRow(
             ) { focused ->
                 onEdit(editable, focused)
             }
-        var menu by remember(rule.id) { mutableStateOf(false) }
-        var confirming by remember(rule.id) { mutableStateOf(false) }
-        Box {
-            IconButton(enabled = enabled, onClick = { menu = true }) {
-                Icon(
-                    painterResource(UiR.drawable.okou_ic_more_horiz),
-                    stringResource(R.string.workflow_actions, title),
-                )
-            }
-            WorkspaceMenu(
-                expanded = menu && enabled,
-                items =
-                    listOf(
-                        WorkspaceMenuItem(
-                            stringResource(R.string.workflow_delete_automation),
-                            destructive = true,
-                        ) {
-                            menu = false
-                            confirming = true
-                        },
-                    ),
-                close = { menu = false },
+        var deleting by remember(rule.id) { mutableStateOf(false) }
+        WorkflowOverflow(enabled, stringResource(R.string.workflow_actions, title)) { close ->
+            listOf(
+                WorkspaceMenuItem(
+                    stringResource(R.string.workflow_delete_automation),
+                    destructive = true,
+                ) {
+                    close()
+                    deleting = true
+                },
             )
         }
-        if (confirming) {
-            var submitted by remember { mutableStateOf(false) }
-            OkouConfirmationDialog(
-                title = stringResource(R.string.workflow_delete_automation),
-                confirm = stringResource(UiR.string.okou_action_delete),
-                pendingConfirmLabel = stringResource(UiR.string.okou_action_deleting),
-                confirmPending = state.writing,
-                confirmEnabled = enabled,
-                dismissEnabled = !state.writing,
-                destructive = true,
-                onDismiss = { confirming = false },
-                onConfirm = {
-                    submitted = true
-                    onDelete()
-                },
+        if (deleting)
+            WorkflowChangeDialog(
+                state,
+                stringResource(R.string.workflow_delete_automation),
+                { deleting = false },
+                onDelete,
+                enabled,
             ) {
-                Column {
-                    Text(stringResource(R.string.workflow_delete_rule_note, title))
-                    WorkflowEventDetails(rule, namedSource)
-                    if (submitted && state.issue?.ruleId == rule.id)
-                        WorkflowNotice(R.string.workflow_change_failed)
-                }
+                Text(stringResource(R.string.workflow_delete_rule_note, title))
+                WorkflowEventDetails(rule, namedSource)
             }
-        }
     }
 }
 
@@ -532,20 +506,38 @@ internal fun WorkflowEditor(
             deadline <= rememberExpiryClock(listOf(deadline), now) -> R.string.workflow_future_time
             else -> null
         }
-    val available = !state.writing && detail.canEdit(editor)
-    val connectionRequired = activeRule?.blockingConnection(detail, state.connections)
+    val status = WorkflowEditStatus(state, detail, editor)
+    val available = status.available
+    val file = editor as? WorkflowEdit.File
+    val readOnly = state.viewingFile
+    val existing = status.replacement
+    val connectionRequired = status.connectionRequired
     val connector = connectionRequired?.connector
     val showConnectionAction = connector != null && state.connections != null
     val connectionFeedback =
         state.connectionAccessFeedback().takeIf {
             activeRule?.value?.trigger?.source?.connector != null
         }
-    val saveEnabled =
-        available &&
-            editor.canSave &&
-            onceError == null &&
-            connectionRequired == null &&
-            state.issue?.failure != WorkflowWriteFailure.UncertainCreate
+    val saveEnabled = status.canSave && onceError == null
+    var confirmReplacement by
+        remember(editing, file, existing, saveEnabled) { mutableStateOf(false) }
+    if (confirmReplacement && existing != null && file != null) {
+        OkouConfirmationDialog(
+            title = stringResource(R.string.workflow_replace_file),
+            confirm = stringResource(R.string.workflow_replace),
+            onDismiss = { confirmReplacement = false },
+            onConfirm = {
+                confirmReplacement = false
+                if (model.canEdit(editing)) model.save(file, replacing = existing)
+            },
+            destructive = true,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(existing.path)
+                SelectionContainer { Text(existing.content) }
+            }
+        }
+    }
     val inputMode = LocalInputModeManager.current
     val saveFocus = remember { FocusRequester() }
     val saveFocused = remember { mutableStateOf(false) }
@@ -600,6 +592,11 @@ internal fun WorkflowEditor(
             ) {
                 val heading =
                     when (editor) {
+                        is WorkflowEdit.File ->
+                            if (readOnly) R.string.workflow_files
+                            else if (editor.target is WorkflowFileTarget.New)
+                                R.string.workflow_upload
+                            else R.string.workflow_edit_file
                         is WorkflowEdit.Instructions -> R.string.workflow_edit_instructions
                         is WorkflowEdit.Rule ->
                             if (editor.id == null) R.string.workflow_add_automation
@@ -618,6 +615,55 @@ internal fun WorkflowEditor(
                         )
                 }
                 when (editing) {
+                    is WorkflowEditSession.File -> {
+                        val draft = editing.draft
+                        if (editing.path != null)
+                            WorkflowField(
+                                R.string.workflow_file_path,
+                                editing.path,
+                                available,
+                                inputGuard,
+                                fieldFocus,
+                                validation =
+                                    workflowValidation(
+                                        256,
+                                        stringResource(UiR.string.okou_field_required),
+                                        normalize = ::workflowInputPath,
+                                        invalidMessage =
+                                            stringResource(
+                                                status.pathError ?: R.string.workflow_invalid_path,
+                                            ),
+                                        accepts = {
+                                            workflowPathError(it, detail.files.orEmpty()) == null
+                                        },
+                                    ),
+                            )
+                        else Text(draft.path)
+                        if (readOnly) SelectionContainer { Text(draft.text) }
+                        else {
+                            WorkflowField(
+                                R.string.workflow_content,
+                                editing.content,
+                                available,
+                                inputGuard,
+                                fieldFocus,
+                                singleLine = false,
+                                validation = workflowValidation(),
+                            )
+                            val limit = stringResource(R.string.workflow_file_limit)
+                            Text(
+                                limit,
+                                modifier =
+                                    Modifier.semantics { if (!status.fitsLimits) error(limit) },
+                                style = MaterialTheme.typography.bodySmall,
+                                color =
+                                    if (status.fitsLimits) colors.onSurfaceVariant
+                                    else colors.error,
+                            )
+                            if (detail.completeFiles() == null)
+                                WorkflowNotice(R.string.workflow_files_missing)
+                        }
+                    }
                     is WorkflowEditSession.Instructions -> {
                         WorkflowField(
                             R.string.workflow_name,
@@ -676,7 +722,9 @@ internal fun WorkflowEditor(
                     )
                 }
             }
-            WorkflowEditorWriteFeedback(editor, issue?.failure)
+            if (!readOnly && activeRule == null && !state.contentEditable)
+                WorkflowNotice(R.string.workflow_edit_unavailable)
+            else WorkflowEditorWriteFeedback(editor, issue?.failure)
             FlowRow(
                 horizontalArrangement =
                     Arrangement.spacedBy(OkouFormLayout.ActionGap, Alignment.End),
@@ -699,33 +747,40 @@ internal fun WorkflowEditor(
                         enabled = !state.writing && onViewConnection != null,
                     )
                 }
-                val saveLabel = stringResource(UiR.string.instructions_save)
-                val savingLabel = stringResource(UiR.string.settings_saving)
-                val pendingSemantics =
-                    if (state.writing)
-                        Modifier.clearAndSetSemantics {
-                            // Keep the name and state on the same Android accessibility node.
-                            contentDescription = saveLabel
-                            stateDescription = savingLabel
-                            role = Role.Button
-                            focused = saveFocused.value
-                            liveRegion = LiveRegionMode.Polite
-                            disabled()
-                        }
-                    else Modifier
-                OkouActionButton(
-                    if (state.writing) savingLabel else saveLabel,
-                    onClick = { if (model.canEdit(editing)) model.save(editing.draft) },
-                    enabled = saveEnabled,
-                    layoutLabels = listOf(saveLabel, savingLabel),
-                    pending = state.writing,
-                    announcePending = false,
-                    modifier =
-                        Modifier.focusRequester(saveFocus)
-                            .onFocusChanged { saveFocused.value = it.isFocused }
-                            .testTag("workflow_save")
-                            .then(pendingSemantics),
-                )
+                if (!readOnly) {
+                    val saveLabel = stringResource(UiR.string.instructions_save)
+                    val savingLabel = stringResource(UiR.string.settings_saving)
+                    val pendingSemantics =
+                        if (state.writing)
+                            Modifier.clearAndSetSemantics {
+                                // Keep the name and state on the same Android accessibility node.
+                                contentDescription = saveLabel
+                                stateDescription = savingLabel
+                                role = Role.Button
+                                focused = saveFocused.value
+                                liveRegion = LiveRegionMode.Polite
+                                disabled()
+                            }
+                        else Modifier
+                    OkouActionButton(
+                        if (state.writing) savingLabel else saveLabel,
+                        onClick = {
+                            if (model.canEdit(editing)) {
+                                if (existing != null) confirmReplacement = true
+                                else model.save(editing.draft)
+                            }
+                        },
+                        enabled = saveEnabled,
+                        layoutLabels = listOf(saveLabel, savingLabel),
+                        pending = state.writing,
+                        announcePending = false,
+                        modifier =
+                            Modifier.focusRequester(saveFocus)
+                                .onFocusChanged { saveFocused.value = it.isFocused }
+                                .testTag("workflow_save")
+                                .then(pendingSemantics),
+                    )
+                }
             }
         }
     }
@@ -749,6 +804,8 @@ private fun workflowEditorMinimumFieldHeight(): Dp {
 
 private fun WorkflowEdit.hasSameInput(other: WorkflowEdit): Boolean =
     when (this) {
+        is WorkflowEdit.File ->
+            other is WorkflowEdit.File && path == other.path && text == other.text
         is WorkflowEdit.Instructions -> other is WorkflowEdit.Instructions && value == other.value
         is WorkflowEdit.Rule -> other is WorkflowEdit.Rule && id == other.id && value == other.value
     }
@@ -757,6 +814,7 @@ private fun WorkflowEdit.hasSameInput(other: WorkflowEdit): Boolean =
 private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, failure: WorkflowWriteFailure?) {
     val reservedLabel =
         when (editor) {
+            is WorkflowEdit.File,
             is WorkflowEdit.Instructions -> R.string.workflow_write_conflict
             is WorkflowEdit.Rule -> R.string.workflow_create_uncertain.takeIf { editor.id == null }
         }
@@ -896,7 +954,7 @@ private fun WorkflowRuleFields(
                     workflowValidation(
                         WORKFLOW_CALENDAR_ID_LIMIT,
                         stringResource(R.string.workflow_calendar_id_required),
-                        trim = true,
+                        normalize = { it.trim() },
                     ),
             )
     }
@@ -1302,12 +1360,12 @@ internal data class WorkflowValidation(
     val limit: Int?,
     val lengthMessage: String?,
     val requiredMessage: String?,
-    val trim: Boolean,
+    val normalize: (CharSequence) -> CharSequence,
     val invalidMessage: String?,
     val accepts: (String) -> Boolean,
 ) {
     fun error(input: CharSequence): String? {
-        val value = if (trim) input.trim() else input
+        val value = normalize(input)
         return when {
             requiredMessage != null && value.isBlank() -> requiredMessage
             limit != null && value.length > limit -> lengthMessage
@@ -1321,7 +1379,7 @@ internal data class WorkflowValidation(
 private fun workflowValidation(
     limit: Int? = null,
     requiredMessage: String? = null,
-    trim: Boolean = false,
+    normalize: (CharSequence) -> CharSequence = { it },
     invalidMessage: String? = null,
     accepts: (String) -> Boolean = { true },
 ): WorkflowValidation {
@@ -1333,7 +1391,14 @@ private fun workflowValidation(
             val formatted = remember(number, limit) { number.format(limit) }
             stringResource(R.string.workflow_field_too_long, formatted)
         }
-    return WorkflowValidation(limit, lengthMessage, requiredMessage, trim, invalidMessage, accepts)
+    return WorkflowValidation(
+        limit,
+        lengthMessage,
+        requiredMessage,
+        normalize,
+        invalidMessage,
+        accepts,
+    )
 }
 
 private class WorkflowFieldFocus(

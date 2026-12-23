@@ -26,14 +26,14 @@ condition = job['if'].removeprefix('${{').removesuffix('}}').strip()
 for value, expected in [('true', True), ('false', False), ('', False)]:
     expression = condition.replace('needs.release-please.outputs.android_release_created', repr(value))
     assert eval(expression, {'__builtins__': {}}, {}) is expected
-checkout = next(step for step in job['steps'] if step.get('uses', '').startswith('actions/checkout'))
-assert checkout['with']['ref'] == '${{ needs.release-please.outputs.release_target }}'
-assert checkout['with']['persist-credentials'] is False
-assert checkout['with']['fetch-depth'] == 1
-assert job['env']['ANDROID_RELEASE_SOURCE_SHA'] == checkout['with']['ref']
+release_checkout = next(step for step in job['steps'] if step.get('uses', '').startswith('actions/checkout'))
+assert release_checkout['with']['ref'] == '${{ needs.release-please.outputs.release_target }}'
+assert release_checkout['with']['persist-credentials'] is False
+assert release_checkout['with']['fetch-depth'] == 1
+assert job['env']['ANDROID_RELEASE_SOURCE_SHA'] == release_checkout['with']['ref']
 history, = (step for step in job['steps'] if step.get('name') == 'Fetch complete history for the release source')
 publisher, = (step for step in job['steps'] if 'SENTRY_DSN_ANDROID' in step.get('env', {}))
-assert job['steps'].index(checkout) < job['steps'].index(history) < job['steps'].index(publisher)
+assert job['steps'].index(release_checkout) < job['steps'].index(history) < job['steps'].index(publisher)
 
 with tempfile.TemporaryDirectory() as temp:
     origin = Path(temp) / 'origin'
@@ -114,6 +114,24 @@ for output, suffix in [('android_version', 'version'), ('android_tag', 'tag_name
                        ('android_release_created', 'release_created')]:
     assert release['outputs'][output] == "${{ steps.release.outputs['android--" + suffix + "'] }}"
 assert 'publish-android' in jobs['update-rollback-dashboard']['needs']
+play_job = jobs['publish-android-play']
+assert play_job['if'] == job['if'] and set(play_job['needs']) == set(job['needs'])
+assert 'publish-android-play' not in jobs['update-rollback-dashboard']['needs']
+assert play_job['environment'] == 'production'
+assert play_job['permissions'] == {'contents': 'read', 'id-token': 'write'}
+for key in ('ANDROID_VERSION', 'ANDROID_TAG', 'ANDROID_RELEASE_SOURCE_SHA'):
+    assert play_job['env'][key] == job['env'][key]
+play_steps = play_job['steps']
+assert release_checkout in play_steps and history in play_steps and release_download in play_steps
+assert 'OKOU_ANDROID_CI_VERSION_CODE' not in json.dumps(play_job)
+auth, = (s for s in play_steps if s.get('uses', '').startswith('google-github-actions/auth@'))
+assert auth['with']['workload_identity_provider'] == '${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER }}'
+assert auth['with']['service_account'] == '${{ vars.GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL }}'
+assert auth['with']['token_format'] == 'access_token'
+assert auth['with']['access_token_scopes'] == 'https://www.googleapis.com/auth/androidpublisher'
+assert auth['with']['create_credentials_file'] is auth['with']['export_environment_variables'] is False
+play_upload, = (s for s in play_steps if 'GOOGLE_PLAY_ACCESS_TOKEN' in s.get('env', {}))
+assert play_upload['env'] == {'GOOGLE_PLAY_ACCESS_TOKEN': '${{ steps.' + auth['id'] + '.outputs.access_token }}'}
 
 # A JNI-only fix has no android/ file for Release Please to match.
 config = json.loads((root / 'release-please-config.json').read_text())
@@ -1011,7 +1029,7 @@ release_node = jobs['android-node']
 manual_node = manual_workflow['jobs']['android-node']
 assert release_node['needs'] == 'release-please'
 assert release_node['permissions'] == {'contents': 'read'}
-# A failed matrix skips the publisher, including its normal failure notification.
+# A failed matrix skips both publishers and their individual Slack notifications.
 notice = jobs['notify-android-node-failure']
 assert set(notice['needs']) == {'release-please', 'android-node'}
 assert notice['permissions'] == {} and 'environment' not in notice
@@ -1033,7 +1051,7 @@ assert 'channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}' in post['with']['payload'
 capture_node = capture_workflow['jobs']['android-node']
 for call, consumer, sha in [
     (android['node'], android['release-smoke'], '${{ github.sha }}'),
-    (release_node, job, checkout['with']['ref']),
+    (release_node, job, release_checkout['with']['ref']),
     (manual_node, manual_job, '${{ github.sha }}'),
 ]:
     assert call['if'] == consumer['if']
@@ -2270,6 +2288,27 @@ publish = next(step for step in job['steps'] if step.get('name') == 'Publish APK
 verify = next(step for step in job['steps'] if step.get('name') == 'Verify Android release tag')
 assert not publish.get('continue-on-error', False)
 
+# Each publisher updates its own Slack message, even when the other job fails.
+for release_job, upload, package in [(job, publish, 'APK'), (play_job, play_upload, 'AAB')]:
+    steps = release_job['steps']
+    start, *updates = (s for s in steps if s.get('uses', '').startswith('slackapi/slack-github-action@'))
+    assert steps.index(start) < steps.index(release_checkout)
+    assert start['with']['method'] == 'chat.postMessage'
+    for status, icon in [('success()', '✅'), ('failure()', '❌')]:
+        update, = (s for s in updates if status in s['if'])
+        assert icon in update['with']['payload']
+    for step in [start, *updates]:
+        payload = step['with']['payload']
+        for key, value in release_job['env'].items():
+            payload = payload.replace('${{ env.' + key + ' }}', value)
+        message = json.loads(subprocess.check_output(['yq', '-o=json', '.'], input=payload, text=True))
+        assert message['channel'] == '${{ vars.SLACK_RELEASE_CHANNEL_ID }}'
+        assert package in message['text'] and package in message['blocks'][0]['text']['text']
+        if step is not start:
+            assert steps.index(step) > steps.index(upload)
+            assert step['with']['method'] == 'chat.update'
+            assert message['ts'] == '${{ steps.' + start['id'] + '.outputs.ts }}'
+
 # Exercise the actual publication step with GitHub at its external CLI boundary.
 with tempfile.TemporaryDirectory() as temp:
     work = Path(temp)
@@ -2768,6 +2807,36 @@ esac
     (play / 'archived-map').write_bytes(gzip.compress(play_map.read_bytes()))
     uploaded = run_manual_upload(**play_env)
     assert uploaded.returncode == 0, uploaded.stderr
+
+    # Run the release steps with a push SHA different from the release target.
+    # Reuse the Gradle outputs, disposable key and Sentry boundary from the manual build.
+    release_env = play_env | {'ANDROID_RELEASE_SOURCE_SHA': build_env['GITHUB_SHA'],
+                              'TAG_SOURCE': build_env['GITHUB_SHA'], 'GITHUB_SHA': 'b' * 40}
+    play_build, = (s for s in play_steps if 'SENTRY_DSN_ANDROID' in s.get('env', {}))
+    play_sign, = (s for s in play_steps if 'ANDROID_RELEASE_KEYSTORE_BASE64' in s.get('env', {}))
+    play_mapping, = (s for s in play_steps if 'SENTRY_AUTH_TOKEN' in s.get('env', {}))
+    assert play_sign['env'] == sign['env']
+    sequence = [verify, play_build, play_sign, play_mapping, auth, play_upload]
+    assert [s for s in play_steps if s in sequence] == sequence
+    for overrides in [{'ANDROID_VERSION': '0.3.0'}, {'ANDROID_RELEASE_SOURCE_SHA': 'c' * 40}]:
+        assert subprocess.run(['bash', '-ec', play_build['run']], cwd=source,
+                              env=release_env | overrides).returncode != 0
+    for step in [verify, play_build, play_sign, play_mapping]:
+        step_env = signing | release_env if step is play_sign else release_env
+        subprocess.run(['bash', '-ec', step['run']], cwd=source, env=step_env, check=True)
+
+    # Stop at the Play command boundary. The publisher tests use a fake HTTP transport.
+    (source / '.github/scripts/release/upload-android-play.py').write_text('''
+import hashlib, sys
+from pathlib import Path
+print(hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest(), sys.argv[2])
+''')
+    args = subprocess.check_output(['bash', '-ec', play_upload['run']], cwd=source, env=release_env, text=True)
+    release_bundle = play / 'play.aab'
+    subprocess.run(['jarsigner', '-verify', '-strict', *store, str(release_bundle), 'fixture'],
+                   env=signing, check=True, capture_output=True)
+    assert args.split() == [hashlib.sha256(release_bundle.read_bytes()).hexdigest(), env['FIXTURE_VERSION_CODE']]
+
     shutil.copyfile(work / 'archived-map', signed.with_name('okou-android-0.2.0-mapping.txt.gz'))
     rejected = run_manual_upload(**play_env)
     assert rejected.returncode != 0 and 'identities do not match' in rejected.stderr
@@ -2791,6 +2860,7 @@ esac
 print('Android release selection, publication and failure propagation: ok')
 PY
 python3 "$root/.github/scripts/tests/android-update-publication.test.py"
+python3 "$root/.github/scripts/tests/android-play-upload.test.py"
 python3 "$root/android/scripts/gradle-cache.test.py"
 python3 -I "$root/android/scripts/r2-ci-cache.test.py"
 python3 "$root/android/scripts/release-avd.test.py"

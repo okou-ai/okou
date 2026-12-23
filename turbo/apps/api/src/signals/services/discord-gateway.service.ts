@@ -1,3 +1,4 @@
+import { deliverIngress$ } from "./canonical-ingress.service";
 import { command } from "ccstate";
 import { discordChatIngress } from "@okouai/db/schema/discord-chat-ingress";
 import { discordGatewayReceipts } from "@okouai/db/schema/discord-gateway-receipt";
@@ -26,7 +27,6 @@ import { verifyTimestampedHmacHex } from "../../lib/signed-token";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { request$ } from "../context/hono";
-import { requestIO } from "../context/request-io";
 import { writeDb$ } from "../external/db";
 import { bestEffort, safeJsonParse, tapError } from "../utils";
 
@@ -193,7 +193,11 @@ const handleDiscordMessage$ = command(
     }
 
     if (ingress.status !== "processed" && ingress.status !== "terminal") {
-      requestIO().enqueue({ kind: "discord-ingress", ingressId: ingress.id });
+      await set(
+        deliverIngress$,
+        { kind: "discord-ingress", ingressId: ingress.id },
+        signal,
+      );
     }
     return Response.json({
       ok: true,

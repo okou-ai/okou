@@ -1,4 +1,6 @@
+import { requestIO } from "../context/request-io";
 import { userFeatureSwitchContext } from "../services/feature-switches.service";
+import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { accept } from "@okouai/connectors/accept";
 import { command, computed } from "ccstate";
 import { array, number, object, string } from "zod";
@@ -972,6 +974,15 @@ const completeGithubAppInstallationCallback$ = command(
       },
       signal,
     );
+    if (connection.ok && connection.getStartedTaskEventId) {
+      requestIO().join(
+        set(
+          publishGetStartedTaskRefresh$,
+          connection.getStartedTaskEventId,
+          signal,
+        ),
+      );
+    }
     return connection.ok
       ? redirectResponse(appUrl("/workflows"))
       : connection.response;

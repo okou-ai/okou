@@ -11,7 +11,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -154,7 +153,6 @@ describe("chat send authorization, validation and cancellation", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       const launchedRows = await accept(
         threadEventsApi.rows({
           headers: authHeaders,
@@ -179,7 +177,6 @@ describe("chat send authorization, validation and cancellation", () => {
         }),
         [200],
       );
-      await flushApiTasksForTest();
 
       const eventsBefore = await accept(
         threadEventsApi.rows({

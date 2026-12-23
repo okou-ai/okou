@@ -1,3 +1,4 @@
+import { requestIO } from "./request-io";
 import type { ClientResponseTransform } from "@okouai/api-contracts/client-transforms/types";
 import { selectClientResponseTransforms } from "@okouai/api-contracts/client-transforms/select";
 import {
@@ -12,28 +13,14 @@ import { createStore, type Command, type Computed } from "ccstate";
 import type { Context, Handler } from "hono";
 import type { ContentfulStatusCode, StatusCode } from "hono/utils/http-status";
 
-import type { ApiContinuation } from "../../lib/api-continuation";
 import { monotonicNow, now } from "../../lib/time";
 import { logger } from "../../lib/log";
-import { persistContinuations$ } from "../services/api-continuation-admission";
-import { initHono$, startApiInvocation$, type RequestBodyPolicy } from "./hono";
+import { initHono$, type RequestBodyPolicy } from "./hono";
 import { requestValidation$ } from "./request";
 import { setRootSignal$ } from "./root";
 import { safeSync } from "../utils";
 
 export type SignalRouteHandler<T> = Computed<T> | Command<T, [AbortSignal]>;
-
-/** Each private service request owns a fresh graph without an HTTP context. */
-export function rpcSignalHandler<Args extends unknown[], Result>(
-  handler$: Command<Promise<Result>, [...Args, AbortSignal]>,
-) {
-  return (signal: AbortSignal, ...args: Args) => {
-    const store = createStore();
-    store.set(setRootSignal$, signal);
-    store.set(startApiInvocation$, now());
-    return store.set(handler$, ...args, signal);
-  };
-}
 
 const L = logger("SignalRoute");
 
@@ -46,17 +33,6 @@ export type JsonResponseObserver = (
   context: Context,
   observation: JsonResponseObservation,
 ) => void;
-
-type PersistContinuations = (
-  jobs: readonly ApiContinuation[],
-  signal: AbortSignal,
-) => Promise<readonly { id: string }[]>;
-
-declare module "hono" {
-  interface ContextVariableMap {
-    persistContinuations?: PersistContinuations;
-  }
-}
 
 interface HonoSignalHandlerOptions {
   readonly requestBodyPolicy?: RequestBodyPolicy;
@@ -166,9 +142,6 @@ export function honoSignalHandler(
     store.set(setRootSignal$, signal);
     store.set(initHono$, context, contract, apiStartTime, requestBodyPolicy);
     store.set(initializeServices$);
-    context.set("persistContinuations", (jobs, deadline) => {
-      return store.set(persistContinuations$, jobs, deadline);
-    });
 
     // Mirror the contract client order: path/query validation
     // precedes auth and downstream services, so a malformed request returns
@@ -182,6 +155,7 @@ export function honoSignalHandler(
       ? store.set(handler$, signal)
       : store.get(handler$));
 
+    await requestIO().finishRequired();
     if (data instanceof Response) {
       return data;
     }

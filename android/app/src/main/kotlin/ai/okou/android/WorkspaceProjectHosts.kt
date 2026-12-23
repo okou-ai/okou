@@ -22,6 +22,7 @@ import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.confirmedDraftIds
 import ai.okou.android.chat.draftThreadIdsFromFlags
 import ai.okou.android.chat.listDraftFlags
+import ai.okou.android.chat.observeProjectDraftRecovery
 import ai.okou.android.chat.projectChildStatus
 import ai.okou.android.chat.unconfirmedProjectChildren
 import ai.okou.android.foryou.ForYouState

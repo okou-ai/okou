@@ -24,7 +24,6 @@ import { readProjectedChatEvents } from "./chat-event-test-reader";
 import { chatThreadGetRoutes } from "../../chat-threads-get";
 import { workflowAutomationsRoutes } from "../../workflow-automations";
 import { updateMaxAutonomyBudgetForTest$ } from "../../../autonomy-budget-limit";
-import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { createAppWithRoutes } from "../../../../app-factory-core";
 import { computeHmacSignature } from "../../../../lib/webhook-signature/hmac";
 import { now } from "../../../../lib/time";
@@ -340,7 +339,6 @@ export function createWorkflowsBddApi(context: TestContext) {
       if (response.status !== 200) {
         throw new Error(`Expected the webhook to fire, got ${response.status}`);
       }
-      await flushApiTasksForTest();
       authenticate(actor);
       const events = await api.readThreadEvents(automation.chatThreadId);
       const fired = events.find((event) => {

@@ -18,7 +18,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { billingStatusRoutes } from "../billing-status";
 import { builtInGenerationRoutes } from "../built-in-generation";
 import { imageIoGenerateRoutes } from "../image-io-generate";
@@ -164,7 +163,6 @@ async function activeImage(
         [200],
       );
     });
-    await flushApiTasksForTest();
   }
   return { ...owner, headers, session, requests, submit, settle };
 }

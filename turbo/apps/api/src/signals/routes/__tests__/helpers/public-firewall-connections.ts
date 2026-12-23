@@ -5,7 +5,6 @@ import { HttpResponse, http } from "msw";
 import type { TestContext } from "../../../../__tests__/test-context";
 import { mockOptionalEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
-import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
 import {
   createConnectorBddApi,
@@ -58,7 +57,6 @@ export function createPublicFirewallConnections(context: TestContext) {
           [200],
         );
       }
-      await flushApiTasksForTest();
     });
     if (created.status !== "pending" && created.status !== "running") {
       throw new Error("Expected an active Run for firewall authorization");

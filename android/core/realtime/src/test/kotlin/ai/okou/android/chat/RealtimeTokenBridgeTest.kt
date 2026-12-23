@@ -86,14 +86,23 @@ class RealtimeTokenBridgeTest {
     private val otherThreadId = "11111111-1111-4111-8111-111111111111"
 
     @Test
-    fun automationInvalidationsCoalesceWithoutInvalidatingChatHistory() {
+    fun workflowAndAutomationInvalidationsCoalesceIndependentlyOfChatHistory() {
         val first = checkNotNull(chatChanges("chatThreadAutomationsChanged:$threadId"))
         val second = checkNotNull(chatChanges("chatThreadAutomationsChanged:$otherThreadId"))
+        val created = checkNotNull(chatChanges("chatThreadWorkflowsChanged:$otherThreadId"))
+        assertEquals(ChatChanges(workflowThreads = setOf(otherThreadId)), created)
         assertEquals(
-            ChatChanges(automationThreads = setOf(threadId, otherThreadId)),
-            first + second,
+            ChatChanges(
+                automationThreads = setOf(threadId, otherThreadId),
+                workflowThreads = setOf(threadId, otherThreadId),
+            ),
+            first +
+                created +
+                second +
+                checkNotNull(chatChanges("chatThreadWorkflowsChanged:$threadId")),
         )
         assertNull(chatChanges("chatThreadAutomationsChanged:bad-id"))
+        assertNull(chatChanges("chatThreadWorkflowsChanged:$threadId:extra"))
     }
 
     @Test

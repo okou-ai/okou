@@ -94,7 +94,21 @@ typealias MarkdownActionSlot =
 /** A detached, read-only image has no document path for navigation or Find. */
 typealias MarkdownImageSlot = @Composable (image: MarkdownInsert.Image, path: String?) -> Unit
 
+/**
+ * Render-only spans retain the original Markdown offsets for copying, search and navigation. A
+ * continuation in the next paragraph is already represented by the preceding gallery.
+ */
+data class MarkdownMediaSpan(
+    val first: MarkdownInsert,
+    val end: Int,
+    val items: List<MarkdownMediaItem>,
+)
+
+data class MarkdownMediaItem(val source: String, val label: String, val focusKey: String)
+
 class MarkdownEmbedSlots(
+    val media: Map<String, List<MarkdownMediaSpan>> = emptyMap(),
+    val renderMedia: (@Composable (List<MarkdownMediaItem>) -> Unit)? = null,
     val mermaidPreview: MermaidPreviewActions? = null,
     val htmlImages: HtmlPreviewImageResolver? = null,
     val renderCard: (@Composable (MarkdownInsert.Card, path: String) -> Unit)? = null,
@@ -459,12 +473,20 @@ private fun MarkdownContentView(
     val text = content.text
     val showImages = embeds.renderImage != null
     val showActions = embeds.renderAction != null
+    val spans = embeds.media[path].orEmpty()
     val inserts =
-        remember(content, showCards, showImages, showActions) {
+        remember(content, showCards, showImages, showActions, spans) {
             val images = content.images.takeIf { showImages }.orEmpty()
             val cards = content.cards.takeIf { showCards }.orEmpty()
             val actions = content.actions.takeIf { showActions }.orEmpty()
-            (images + cards + actions).sortedWith(
+            val original = images + cards + actions
+            val visible =
+                if (spans.isEmpty()) original
+                else
+                    original.filterNot { insert ->
+                        spans.any { insert.start >= it.first.start && insert.end <= it.end }
+                    } + spans.map { it.first }
+            visible.sortedWith(
                 compareBy<MarkdownInsert>({ it.start }, { it.end }),
             )
         }
@@ -483,6 +505,11 @@ private fun MarkdownContentView(
         var start = 0
         var previous: MarkdownInsert? = null
         for (insert in inserts) {
+            val span = spans.firstOrNull { it.first == insert }
+            if (span != null && span.items.isEmpty()) {
+                start = span.end
+                continue
+            }
             val beforeEnd =
                 if (
                     !omitStandaloneWrappers &&
@@ -513,21 +540,24 @@ private fun MarkdownContentView(
                     ),
                 )
             }
-            when (insert) {
-                is MarkdownInsert.Card -> embeds.renderCard?.invoke(insert, path)
-                is MarkdownInsert.Action ->
-                    embeds.renderAction?.invoke(insert, focusPrefix) {
-                        ConversationLinkText(
-                            text.subSequence(insert.start, insert.end),
-                            style,
-                            focusPrefix,
-                            links,
-                            alignment = alignment,
-                        )
-                    }
-                is MarkdownInsert.Image -> embeds.renderImage?.invoke(insert, path)
-            }
-            start = insert.end
+            if (span != null) {
+                embeds.renderMedia?.invoke(span.items)
+            } else
+                when (insert) {
+                    is MarkdownInsert.Card -> embeds.renderCard?.invoke(insert, path)
+                    is MarkdownInsert.Action ->
+                        embeds.renderAction?.invoke(insert, focusPrefix) {
+                            ConversationLinkText(
+                                text.subSequence(insert.start, insert.end),
+                                style,
+                                focusPrefix,
+                                links,
+                                alignment = alignment,
+                            )
+                        }
+                    is MarkdownInsert.Image -> embeds.renderImage?.invoke(insert, path)
+                }
+            start = span?.end ?: insert.end
             previous = insert
         }
         val after =

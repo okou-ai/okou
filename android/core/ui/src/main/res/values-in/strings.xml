@@ -118,4 +118,5 @@
     <string name="updates_required_short">Pembaruan diperlukan</string>
     <string name="updates_required">Perbarui Okou untuk melanjutkan</string>
     <string name="updates_required_description">Versi ini sudah tidak didukung. Perbarui aplikasi untuk melanjutkan pekerjaan.</string>
+    <string name="okou_action_select">Pilih</string>
 </resources>

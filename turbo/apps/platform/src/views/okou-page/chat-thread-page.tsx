@@ -173,6 +173,7 @@ import type {
 import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import {
   userModelDisplayName,
+  userModelShortName,
   userModels$,
 } from "../../signals/external/user-models.ts";
 import {
@@ -226,10 +227,7 @@ import {
   fastModeEnabled,
   type RunModelChange,
 } from "../../signals/chat-page/run-model-changes.ts";
-import {
-  toggleRunWorkExpanded$,
-  type RunWorkSection,
-} from "../../signals/chat-page/run-work-folding.ts";
+import type { RunWorkSection } from "../../signals/chat-page/run-work-folding.ts";
 import {
   idleRunFinished$,
   idleThinkingIndicatorsShown$,
@@ -270,8 +268,7 @@ import { ThreadSidebarSlot } from "./thread-sidebar.tsx";
 import { openQueueDrawer$ } from "../../signals/queue-page/queue-drawer-state.ts";
 import {
   closeChatThreadEmojiMenu$,
-  emojiMenuThreadId$,
-  emojiMenuTitle$,
+  emojiMenu$,
   openChatThreadEmojiMenu$,
 } from "../../signals/okou-page/sidebar-state.ts";
 import { Link } from "../router/link.tsx";
@@ -298,12 +295,11 @@ import {
   WorkflowAutomationCard,
   type WorkflowAutomationCardRow,
 } from "../workflows-page/workflow-automation-card.tsx";
-import {
-  renameChatThread$,
-  type EnrichedChatEvent,
-  type ChatEventGroup,
-  type UserMessageRenderDocument,
-  type UserMessageRenderPart,
+import type {
+  EnrichedChatEvent,
+  ChatEventGroup,
+  UserMessageRenderDocument,
+  UserMessageRenderPart,
 } from "../../signals/chat-page/chat-event.ts";
 import type { ChatInputEvent } from "../../signals/chat-page/chat-event-types.ts";
 import { retryUserMessage$ } from "../../signals/chat-page/send-raw-event.ts";
@@ -341,11 +337,7 @@ import type {
   ChatPanelSignals,
   ThinkingIndicators,
 } from "../../signals/chat-page/chat-panel-signals.ts";
-import {
-  applyChatThreadEmoji,
-  removeChatThreadEmoji,
-  CHAT_THREAD_EMOJI_OPTIONS,
-} from "../../signals/chat-page/chat-thread-title.ts";
+import { CHAT_THREAD_EMOJI_OPTIONS } from "../../signals/chat-page/chat-thread-title.ts";
 import {
   chatThreadEmojiActiveCategory$,
   chatThreadEmojiGroups$,
@@ -362,7 +354,10 @@ import {
   setChatThreadEmojiQuery$,
   type ChatThreadEmojiItem,
 } from "../../signals/chat-page/chat-thread-emoji.ts";
-import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
+import {
+  changeThreadEmoji$,
+  openRenameChatThreadDialogForThreadId$,
+} from "../../signals/chat-page/chat-thread-rename.ts";
 import { ChatComposer } from "./chat-composer.tsx";
 import { ComposerCapabilityTray } from "./composer-capability-tray.tsx";
 import { RAIL_ITEM_ENTER, railItemEnterDelay } from "./composer-rail.tsx";
@@ -616,68 +611,28 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   );
 }
 
-function useChatThreadEmojiMenuActions({
-  threadId,
-  title,
-}: {
-  threadId: string;
-  title: string | null | undefined;
-}) {
-  const emojiMenuThreadId = useGet(emojiMenuThreadId$);
-  const emojiMenuTitle = useGet(emojiMenuTitle$);
+function useChatThreadEmojiMenuActions(threadId: string) {
+  const menu = useGet(emojiMenu$);
   const openChatThreadEmojiMenu = useSet(openChatThreadEmojiMenu$);
-  const closeChatThreadEmojiMenu = useSet(closeChatThreadEmojiMenu$);
-  const renameChatThread = useSet(renameChatThread$);
+  const closeMenu = useSet(closeChatThreadEmojiMenu$);
+  const [change, changeEmoji] = useLoadableSet(changeThreadEmoji$);
   const pageSignal = useGet(pageSignal$);
-  const open = emojiMenuThreadId === threadId;
-
-  function closeMenu() {
-    closeChatThreadEmojiMenu();
-  }
-
-  function selectEmoji(nextEmoji: string) {
-    const activeThreadId = emojiMenuThreadId;
-    if (!activeThreadId) {
-      return;
+  const open = menu?.threadId === threadId;
+  function selectEmoji(emoji: string | null) {
+    if (open && change.state !== "loading") {
+      detach(changeEmoji(threadId, emoji, pageSignal), Reason.DomCallback);
     }
-    detach(
-      (async () => {
-        await renameChatThread(
-          {
-            threadId: activeThreadId,
-            title: applyChatThreadEmoji(emojiMenuTitle ?? title, nextEmoji),
-          },
-          pageSignal,
-        );
-        closeMenu();
-      })(),
-      Reason.DomCallback,
-    );
   }
-
-  function clearEmoji() {
-    const activeThreadId = emojiMenuThreadId;
-    if (!activeThreadId) {
-      return;
-    }
-    const nextTitle = removeChatThreadEmoji(emojiMenuTitle ?? title);
-    if (!nextTitle) {
-      closeMenu();
-      return;
-    }
-    detach(
-      (async () => {
-        await renameChatThread(
-          { threadId: activeThreadId, title: nextTitle },
-          pageSignal,
-        );
-        closeMenu();
-      })(),
-      Reason.DomCallback,
-    );
-  }
-
-  return { open, openChatThreadEmojiMenu, closeMenu, selectEmoji, clearEmoji };
+  return {
+    open,
+    openChatThreadEmojiMenu,
+    closeMenu,
+    selectEmoji,
+    clearEmoji: () => {
+      selectEmoji(null);
+    },
+    busy: change.state === "loading",
+  };
 }
 
 function ChatThreadEmojiMenuButton({
@@ -690,8 +645,14 @@ function ChatThreadEmojiMenuButton({
   title: string | null | undefined;
 }) {
   const { t } = useTranslation();
-  const { open, openChatThreadEmojiMenu, closeMenu, selectEmoji, clearEmoji } =
-    useChatThreadEmojiMenuActions({ threadId, title });
+  const {
+    open,
+    openChatThreadEmojiMenu,
+    closeMenu,
+    selectEmoji,
+    clearEmoji,
+    busy,
+  } = useChatThreadEmojiMenuActions(threadId);
 
   return (
     <Popover
@@ -747,7 +708,7 @@ function ChatThreadEmojiMenuButton({
           {getShortcutLabel("shift+f2")}
         </kbd>
       </TooltipHint>
-      <PopoverContent align="start" className="w-80 p-0">
+      <PopoverContent align="start" className="w-80 p-0" aria-busy={busy}>
         <ChatThreadEmojiPicker
           hasEmoji={Boolean(emoji)}
           onSelect={selectEmoji}
@@ -2550,7 +2511,7 @@ function ChatThreadRow({
     modelChanges,
   } = useGet(row.model$);
   const runWorkExpanded = useGet(row.runWorkExpanded$);
-  const toggleRunWorkExpanded = useSet(toggleRunWorkExpanded$);
+  const toggleRunWorkExpanded = useSet(row.toggleRunWorkExpanded$);
   // Before the first result, or when the summary request fails, show the
   // default thinking row. A resolved false means the thread is idle.
   const thinkingIndicatorsShown =
@@ -2776,14 +2737,35 @@ function modelChangeLabel(
         });
 }
 
+function ModelWorkedFor({
+  model,
+  duration,
+}: {
+  model: string;
+  duration: string;
+}) {
+  const { t } = useTranslation();
+  const models = useLastResolved(userModels$);
+  return t(
+    ($) => {
+      return $.chat.run.modelWorkedFor;
+    },
+    { model: userModelShortName(models, model), duration },
+  );
+}
+
 function RunWorkSectionRow({
+  model,
   startTime,
   endTime,
   stepCount,
   expanded,
   onToggle,
-}: RunWorkSectionControl) {
+}: RunWorkSectionControl & {
+  model: string | undefined;
+}) {
   const collapsible = stepCount > 0;
+  const showModel = model !== undefined && endTime !== undefined;
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const content = (
@@ -2793,7 +2775,10 @@ function RunWorkSectionRow({
       </span>
       <span
         className={cn(
-          "inline-flex min-w-0 items-center gap-1",
+          "min-w-0",
+          showModel
+            ? "text-left text-balance whitespace-normal [overflow-wrap:anywhere]"
+            : "inline-flex items-center gap-1",
           CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
         )}
       >
@@ -2806,24 +2791,30 @@ function RunWorkSectionRow({
             const duration = formatCompactDuration(
               Math.max(1, Math.round(elapsedTime / 1000)),
             );
-            return endTime === undefined
-              ? t(
-                  ($) => {
-                    return $.chat.run.workingFor;
-                  },
-                  { duration },
-                )
-              : t(
-                  ($) => {
-                    return $.chat.run.workedFor;
-                  },
-                  { duration },
-                );
+            if (endTime === undefined) {
+              return t(
+                ($) => {
+                  return $.chat.run.workingFor;
+                },
+                { duration },
+              );
+            }
+            if (showModel) {
+              return <ModelWorkedFor model={model} duration={duration} />;
+            }
+            return t(
+              ($) => {
+                return $.chat.run.workedFor;
+              },
+              { duration },
+            );
           }}
         </ElapsedTime>
         {collapsible ? (
-          <>
-            <span aria-hidden>·</span>
+          <span className={showModel ? "whitespace-nowrap" : "contents"}>
+            <span aria-hidden className={showModel ? "mx-1" : undefined}>
+              ·
+            </span>
             <span>
               {t(
                 ($) => {
@@ -2835,7 +2826,7 @@ function RunWorkSectionRow({
                 },
               )}
             </span>
-          </>
+          </span>
         ) : null}
       </span>
       {collapsible ? (
@@ -6716,6 +6707,16 @@ function AssistantMessages({
   });
 }
 
+function useReplyPresentation(group: ChatEventGroup) {
+  const switches = useLastResolved(featureSwitches$);
+  return {
+    nameLine: switches?.[FeatureSwitchKey.ChatReplyNameLine] === true,
+    model: switches?.[FeatureSwitchKey.ChatReplyModelAvatar]
+      ? group.runModel
+      : undefined,
+  };
+}
+
 function RunWorkSectionContent({
   group,
   thread,
@@ -6730,6 +6731,7 @@ function RunWorkSectionContent({
   const runUsage = useGet(thread.visibleRunUsageSignals$).find((run) => {
     return run.runId === section.runId;
   });
+  const { model } = useReplyPresentation(group);
   const resolved = useLastResolved(
     runUsage?.estimate$ ?? emptyChatRunEstimate$,
   );
@@ -6749,7 +6751,7 @@ function RunWorkSectionContent({
         data-chat-run-work-history
         className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
       >
-        <RunWorkSectionRow {...section} />
+        <RunWorkSectionRow {...section} model={model} />
         {showHistory ? (
           <div
             data-chat-run-work-history-list
@@ -6874,8 +6876,7 @@ function PagedAssistantGroup({
   statusTailEvents,
 }: PagedAssistantGroupProps) {
   const turnOnRef = useSet(thread.locator.turnOnRef$);
-  const switches = useLastResolved(featureSwitches$);
-  const nameLine = switches?.[FeatureSwitchKey.ChatReplyNameLine] === true;
+  const { nameLine, model } = useReplyPresentation(group);
   const first = group.events.find(isRenderableAssistantEvent);
   if (!first && !runWorkSection && statusRow === undefined) {
     return null;
@@ -6912,6 +6913,7 @@ function PagedAssistantGroup({
           <AssistantNameLine />
         ) : (
           <MyOkouAvatarButton
+            model={model}
             size={36}
             animated={animateAvatar}
             className="size-7 @[900px]:size-9"

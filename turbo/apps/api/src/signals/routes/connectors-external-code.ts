@@ -1,3 +1,5 @@
+import { requestIO } from "../context/request-io";
+import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { builtinConnectorExternalCodeSessionContract } from "@okouai/api-contracts/contracts/connectors";
 import type {
   AppRoute,
@@ -56,7 +58,12 @@ export function builtinConnectorSessionRoute<
       signal,
     );
     if ("getStartedTaskEventId" in result) {
-      const { getStartedTaskEventId: _eventId, ...response } = result;
+      const { getStartedTaskEventId, ...response } = result;
+      if (typeof getStartedTaskEventId === "string" && getStartedTaskEventId) {
+        requestIO().join(
+          set(publishGetStartedTaskRefresh$, getStartedTaskEventId, signal),
+        );
+      }
       return response;
     }
     return result;

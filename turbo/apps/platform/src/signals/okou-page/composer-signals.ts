@@ -51,7 +51,7 @@ import type { Project } from "@okouai/api-contracts/validators/projects";
 import type { WorkspaceSkill } from "@okouai/api-contracts/contracts/workspaces";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
-  projectSkillsSignal,
+  projectSkills$,
   subscribeProjectSkillsRealtime$,
 } from "../projects/project-skills.ts";
 import { projects$, unconfirmedProjectIds$ } from "../projects/projects.ts";
@@ -433,7 +433,7 @@ function composerWorkflowSignals(
       if (!project || get(unconfirmedProjectIds$).has(project.id)) {
         return null;
       }
-      const skills = await get(projectSkillsSignal(project.id));
+      const skills = await get(projectSkills$)(project.id);
       return {
         workspaceId: project.id,
         skills,

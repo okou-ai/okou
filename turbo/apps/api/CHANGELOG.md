@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.110.1](https://github.com/okou-ai/okou/compare/api-v3.110.0...api-v3.110.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **android:** preserve cross-device references in chat drafts ([#58501](https://github.com/okou-ai/okou/issues/58501)) ([1f7a30a](https://github.com/okou-ai/okou/commit/1f7a30af79a8ed4ac4315480fadc8d93f1fc4e69))
+* **api:** count iOS unread notifications and badges over the last seven days ([#58924](https://github.com/okou-ai/okou/issues/58924)) ([d4bfd97](https://github.com/okou-ai/okou/commit/d4bfd9798681af7102f9c9edcb0574de85f55d31)) [#58890](https://github.com/okou-ai/okou/issues/58890)
+* **api:** notify the delivery chat after workflow automation edits ([#58963](https://github.com/okou-ai/okou/issues/58963)) ([cac91ed](https://github.com/okou-ai/okou/commit/cac91edf95e755357f5bc8c488f70ee22bbc7b4d))
+* **api:** persist continuations on the owning invocation store ([#58932](https://github.com/okou-ai/okou/issues/58932)) ([a857df2](https://github.com/okou-ai/okou/commit/a857df23adbb1c5bac4161c699cb5eb311eab7ee))
+* **app:** recover expired session reads without replaying mutations ([#58923](https://github.com/okou-ai/okou/issues/58923)) ([8f0d904](https://github.com/okou-ai/okou/commit/8f0d9046a5d9508cff224c9a8663af2e9c48421b))
+* **runner:** recover antigravity inference after an upstream 401 ([#58854](https://github.com/okou-ai/okou/issues/58854)) ([906a2ea](https://github.com/okou-ai/okou/commit/906a2eaa4078624d996757ac4b8013a7c83d7c3b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.103.1
+    * @okouai/core bumped to 8.1027.1
+    * @okouai/db bumped to 3.52.7
+    * @okouai/pi-agent-runtime bumped to 1.59.42
+
 ## [3.110.0](https://github.com/okou-ai/okou/compare/api-v3.109.0...api-v3.110.0) (2026-12-23)
 
 

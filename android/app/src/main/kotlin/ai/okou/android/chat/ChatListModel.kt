@@ -32,7 +32,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -543,7 +545,8 @@ internal constructor(
     private var pendingListRead: ListReadBatch? = null
     private val acceptedChatsToVerify = mutableSetOf<String>()
     private val verifyingAcceptedChats = mutableSetOf<String>()
-    internal var onAcceptedChatMissing: ((String) -> Unit)? = null
+    private val mutableMissingAcceptedChats = MutableSharedFlow<String>()
+    internal val missingAcceptedChats = mutableMissingAcceptedChats.asSharedFlow()
     // Reconciliation survives transport backoff and lasts until a read publishes successfully.
     private var completedActivityReconciliation: Any? = null
     private var listRetry: Job? = null
@@ -1169,7 +1172,7 @@ internal constructor(
                     if (projection.removeMissingAcceptedChat(id)) {
                         mutable.value =
                             mutable.value.copy(acceptedNewChats = projection.acceptedNewChats)
-                        onAcceptedChatMissing?.invoke(id)
+                        mutableMissingAcceptedChats.emit(id)
                     }
                     return
                 }

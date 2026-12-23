@@ -40,6 +40,7 @@ export enum FeatureSwitchKey {
   GeminiAntigravity = "_geminiAntigravity",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
+  ChatReplyModelAvatar = "chatReplyModelAvatar",
   ChatReplyNameLine = "chatReplyNameLine",
   UnarchiveIntegrationReplies = "unarchiveIntegrationReplies",
   CloudBrowserPanel = "cloudBrowserPanel",
@@ -48,6 +49,7 @@ export enum FeatureSwitchKey {
   AuditPermissionSearch = "auditPermissionSearch",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   ChatForms = "chatForms",
+  ChatMediaGallery = "chatMediaGallery",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
 }

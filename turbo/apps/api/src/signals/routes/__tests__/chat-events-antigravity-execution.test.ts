@@ -33,7 +33,6 @@ import { env, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise } from "../../utils";
 import { antigravityDeviceAuthRoutes } from "../model-provider-device-auth";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
@@ -1059,7 +1058,6 @@ describe("Antigravity execution", () => {
 
         // Revoking retained account A surfaces reconnect_required (not upstream_provider)
         // and does not broadcast Settings invalidation for a retired disconnected account.
-        await flushApiTasksForTest();
         const realtimeCountBeforeRetainedReject = channelsPublishedTo(
           context.mocks,
           "runModelsChanged",
@@ -1070,7 +1068,6 @@ describe("Antigravity execution", () => {
           { ...firewallBody, forceRefresh: true },
           [502],
         );
-        await flushApiTasksForTest();
         expect(retainedInvalidGrant.body).toMatchObject({
           error: {
             code: "TOKEN_REFRESH_FAILED",
@@ -1605,7 +1602,6 @@ describe("Antigravity execution", () => {
             }),
             [200],
           );
-          await flushApiTasksForTest();
         };
         await mention("Summarize the quarterly plan", `${timestamp}.000001`);
 
@@ -1625,7 +1621,6 @@ describe("Antigravity execution", () => {
           { authorization: `Bearer ${first.sandboxToken}` },
           [200],
         );
-        await flushApiTasksForTest();
         const reconnectReplies = slackRepliesSince(beforeReconnectFailure);
         expect(reconnectReplies).toContain(
           GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE,
@@ -1636,7 +1631,6 @@ describe("Antigravity execution", () => {
           mode: "reconnect",
           modelProviderId: connectedId,
         });
-        await flushApiTasksForTest();
         expect(reconnectedId).toBe(connectedId);
 
         await mention("Draft the launch notes", `${timestamp}.000002`);
@@ -1655,7 +1649,6 @@ describe("Antigravity execution", () => {
           { authorization: `Bearer ${second.sandboxToken}` },
           [200],
         );
-        await flushApiTasksForTest();
         const usageLimitReplies = slackRepliesSince(beforeUsageLimitFailure);
         expect(usageLimitReplies).toContain(
           "Your Google AI subscription has reached its usage limit.",
@@ -1709,7 +1702,6 @@ describe("Antigravity execution", () => {
           }),
           [200],
         );
-        await flushApiTasksForTest();
         const modalJson = JSON.stringify(
           context.mocks.slack.views.update.mock.lastCall?.[0],
         );
@@ -1776,7 +1768,6 @@ describe("Antigravity execution", () => {
           firstSandboxHeaders,
           [200],
         );
-        await flushApiTasksForTest();
 
         await setPaidToolDisabled(context, actor, "web-search", false);
         const secondRun = await fixture.sendChatRun(actor, {
@@ -1812,7 +1803,6 @@ describe("Antigravity execution", () => {
           secondSandboxHeaders,
           [200],
         );
-        await flushApiTasksForTest();
 
         await setPaidToolDisabled(context, actor, "image-generation", false);
         const thirdRun = await fixture.sendChatRun(actor, {
@@ -1845,7 +1835,6 @@ describe("Antigravity execution", () => {
           thirdSandboxHeaders,
           [200],
         );
-        await flushApiTasksForTest();
       });
     },
   );
@@ -1878,7 +1867,6 @@ describe("Antigravity execution", () => {
           [201],
         );
         expect(queuedSend.status).toBe(201);
-        await flushApiTasksForTest();
 
         createRouteMocks(context).clerk.session(actor.userId, orgId);
         await accept(
@@ -1900,7 +1888,6 @@ describe("Antigravity execution", () => {
           sandboxHeaders,
           [200],
         );
-        await flushApiTasksForTest();
 
         const [metadataAfterQueued, historyAfterQueued] = await Promise.all([
           fixture.chat.readThreadMetadata(actor, initial.threadId),
@@ -1934,7 +1921,6 @@ describe("Antigravity execution", () => {
           [201],
         );
         expect(afterDisconnectSend.status).toBe(201);
-        await flushApiTasksForTest();
 
         const [metadataAfterDirect, historyAfterDirect] = await Promise.all([
           fixture.chat.readThreadMetadata(actor, initial.threadId),
