@@ -80,14 +80,19 @@ and file transfers. The extension uses the same expiration and revocation
 without asking for each action. Requested content may reach the agent.
 Use temporary profiles and synthetic data for tests. The extension
 only runs with a connected bundled helper. It needs no remote debugging port.
-Hidden tabs use a DOM click for ordinary controls. Check the result and stop if the site
-requires a trusted gesture or the outcome is ambiguous.
+A hidden tab can accept mouse commands without delivering the click. The
+extension requests a compositor frame before the final hit test and checks
+delivery where available. Check the page effect and stop on an uncertain
+outcome. A click receipt alone does not prove a successful submission.
 
 The [Desktop browser extension](../turbo/apps/desktop-browser-extension)
 has its own Release Please version. Each extension release also ships a new
 Desktop build. A Desktop-only update leaves the extension version unchanged.
 Run `pnpm test` and `pnpm test:chrome` in that package for the worker, packaging
-and browser tests. Verify the signed helper path after moving or updating Desktop.
+and browser tests. With a matching Playwright Chromium installed (or
+`CHROME_BIN` set to Chrome for Testing), run `pnpm test:agent-browser` to
+exercise the upstream executable against a disposable profile. Verify the
+signed helper path after moving or updating Desktop.
 
 ### Browser actions
 
@@ -106,7 +111,6 @@ okou browser action capabilities.get "${profile_args[@]}"
 okou browser action history.search "${profile_args[@]}" --args '{"query":"Design","limit":5}'
 okou browser action tabs.create "${profile_args[@]}" --args '{"ref":"<history result ref>"}'
 okou browser action tabs.search "${profile_args[@]}" --args '{"query":"Design","icons":true}'
-okou browser action tabs.readMany "${profile_args[@]}" --args '{"tabs":["<first>","<second>"]}'
 okou browser action changes.preview "${profile_args[@]}" --args '{"op":"tabs.group","args":{"tabs":["<first>","<second>"],"title":"Design"}}'
 okou browser action changes.apply "${profile_args[@]}" --args '{"preview":"<preview>"}'
 okou browser action changes.list "${profile_args[@]}"
@@ -118,30 +122,26 @@ okou browser action changes.list "${profile_args[@]}"
   after a disconnect.
 - Reference IDs are local to this run and profile. They expire after ten
   minutes or on disconnect. Relist tabs after navigation.
-- Use `browser use --tab` to claim a tab for interaction. For `element.*`,
-  select by role and text or a simple tag, class or ID selector. Use
-  `page.frames` to select a subframe. Synthetic events require checking the
-  resulting state. Leave fields the user is editing alone and continue with
-  other targets. If a trusted gesture is required, ask the user to do it
-  directly on the same page. Use `tabs.release` or `task.finish` when done.
-- For numeric inputs, use `agent-browser fill` or `element.fill` with the
-  complete value. Incremental `type` is rejected before the first character.
-  If the page changes the number during input, inspect it before continuing.
-- On a held tab, use `element.openBackground` with a link locator to open
-  its HTTP(S) address in the background in the source window and task group.
-  Plain new-tab links take this path on click too. This skips page click
-  handlers and may omit the original referrer. Check `ready` and use
-  `browser use --tab` with the returned `tab` to continue. For an
-  `agent-browser` click, `task.status` lists the latest verified result for
-  each held source in `opened`. Links with special navigation attributes,
-  recognized popup handlers and new-window form submissions can be blocked.
-  Arbitrary script-driven popups cannot be predicted. Inspect any uncertain
-  outcome before continuing and never replay it.
-- Use `--out` with screenshots, `content.export` (text or PDF),
-  `assets.bundle` (JSON with base64 items) and `downloads.deliver`. Output
-  files are created exclusively and limited to 32 MiB. Element screenshots
-  require the element to fit inside the main viewport. PDF support depends
-  on the target browser.
+- Use `okou browser use` with the same profile arguments and an explicit
+  `--tab` or `--new-tab`. For both Cloud Browser and Mac Chrome, operate the
+  page through `agent-browser --session "$session"` with the returned session
+  name. Start with `snapshot -i` and use current references for `get text`,
+  `fill`, `check`, `select` and `click`. Reinspect after navigation. On Mac,
+  `close` detaches and leaves the tab open. Stop on takeover or loss of access.
+- Use `fill` with the complete number for numeric inputs. Incremental `type`
+  is rejected before the first character. Leave user edits alone. If a page
+  changes the number during input, inspect the result before continuing.
+- Plain new-tab links open in the background in the source window and task
+  group. This skips page click handlers and may omit the original referrer.
+  Inspect `task.status` for the latest verified result in `opened` and use
+  `browser use --tab` with the returned tab ID. Links with special navigation
+  attributes, recognized popups and new-window form submissions can be blocked.
+- Use `agent-browser --session "$session" screenshot output.png` for captures,
+  including `--full` when needed. Bound replies are limited to 16 MiB of JSON.
+  Use `browser action` with `--out` for `content.export` (text or PDF),
+  `assets.bundle` (JSON with base64 items) and `downloads.deliver`. These
+  output files are created exclusively and limited to 32 MiB. PDF support
+  depends on the target browser.
 - `downloads.save` and `media.save` start a Chrome download from a listed
   resource. Use its download ID for status, waiting, cancellation and
   delivery. For a completed download, the CLI reads the file through the same
@@ -150,10 +150,9 @@ okou browser action changes.list "${profile_args[@]}"
   Opening a download requires a user click and optional Chrome permission.
   To attach a file, select a field with `uploads.choose` and use `uploads.attach --file`.
   An attachment may cause the website to upload immediately.
-- Clipboard text is local to the task. Developer logs contain event metadata.
-  Temporary network rules can block images, media or fonts on the bound tab
-  only. Passing an empty block list clears them. Release restores the
-  viewport and clears rules. `task.finish` leaves the tabs open.
+- Clipboard text is local to the task. `task.finish` leaves the tabs open.
+  Protocol 2 still serves existing clients. The current CLI only exposes
+  profile, tab, task and file operations through `browser action`.
 
 ## Development
 

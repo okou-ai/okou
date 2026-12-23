@@ -9,7 +9,15 @@ import { expect, it } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { number, object, unknown } from "zod";
 import { server as mockServer } from "../../../mocks/server";
-import { connectChromeDriver } from "../chrome-driver";
+import { chromePageBinding, connectChromeDriver } from "../chrome-driver";
+
+it("rejects an older extension before exposing its binding to the CLI", () => {
+  const old = { origin: "https://example.org", background: true };
+  expect(chromePageBinding.safeParse(old).success).toBe(false);
+  expect(chromePageBinding.safeParse({ ...old, pageDriver: 1 }).success).toBe(
+    true,
+  );
+});
 
 const snapshotMethod = "Accessibility.getFullAXTree";
 const reply = object({

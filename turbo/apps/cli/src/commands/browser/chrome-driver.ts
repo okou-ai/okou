@@ -4,6 +4,7 @@ import {
   base64,
   boolean,
   type infer as Infer,
+  literal,
   number,
   object,
   record,
@@ -12,6 +13,14 @@ import {
   unknown as unknownValue,
   uuid,
 } from "zod";
+
+// Protocol 2 predates virtual form commits and the upstream CLI probes.
+// Do not expose an older binding to a client that could silently save stale data.
+export const chromePageBinding = object({
+  origin: string(),
+  background: boolean(),
+  pageDriver: literal(1),
+});
 
 const command = object({
   id: number().int(),

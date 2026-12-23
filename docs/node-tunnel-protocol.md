@@ -183,8 +183,11 @@ The maximum request size is 64 KiB and the maximum reply size is 1 MiB.
 stream starts with `tabs` for one profile, `action` for one operation, or
 `bind` with its profile ID and
 either an opaque tab handle or a request for a new tab. Binding pins the
-stream to one connection generation. Further frames are method and parameter
-pairs with one outstanding request at a time. The extension reconstructs
+stream to one connection generation. Updated extensions include `pageDriver: 1`
+alongside `origin` and `background` in the bind reply. Older clients ignore
+the extra field. A client requiring upstream form and click support rejects
+a binding without it before exposing a page endpoint. Further frames are
+method and parameter pairs with one outstanding request at a time. The extension reconstructs
 supported actions on that tab. Closing the stream releases the debugger
 without closing the tab. A reconnect requires a new binding.
 

@@ -12,7 +12,10 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { chromium } from "@playwright/test";
 import { WebSocketServer } from "ws";
-import { connectChromeDriver } from "../../cli/src/commands/browser/chrome-driver.ts";
+import {
+  chromePageBinding,
+  connectChromeDriver,
+} from "../../cli/src/commands/browser/chrome-driver.ts";
 
 const run = promisify(execFile);
 // Use the actual release binary, even when the package manager blocks
@@ -106,6 +109,63 @@ function nativePort() {
   };
 }
 
+function commands(binary, root, session) {
+  return async (...args) => {
+    const { stdout } = await run(binary, ["--session", session, ...args], {
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        AGENT_BROWSER_SOCKET_DIR: root,
+        AGENT_BROWSER_IDLE_TIMEOUT_MS: "30000",
+      },
+      timeout: 15000,
+    });
+    return stdout.trim();
+  };
+}
+
+function reference(snapshot, label) {
+  const line = snapshot
+    .split("\n")
+    .find((line) => line.includes('"' + label + '"'));
+  const number = line?.match(/ref=(e\d+)/)?.[1];
+  assert.ok(number, label);
+  return "@" + number;
+}
+
+// Compare the same checkout through the stock CLI without the extension.
+// The browser starts in a separate temporary home with only a local fixture.
+test(
+  "stock agent-browser commits the checkout directly",
+  { timeout: 60000 },
+  async (t) => {
+    const binary = await runnerBinary();
+    const root = await mkdtemp(join(tmpdir(), "okou-direct-"));
+    const cli = commands(binary, root, "direct");
+    t.after(async () => {
+      try {
+        await cli("close");
+      } finally {
+        await rm(root, { force: true, recursive: true });
+      }
+    });
+    await cli(
+      "--executable-path",
+      process.env.CHROME_BIN ?? chromium.executablePath(),
+      "open",
+      "data:text/html," + encodeURIComponent(form),
+    );
+    const snapshot = await cli("snapshot", "-i");
+    const ref = (label) => reference(snapshot, label);
+    await cli("find", "label", "Bill", "fill", "100");
+    await cli("select", ref("Shipping"), "y");
+    await cli("check", ref("Receipt"));
+    await cli("click", ref("Save"));
+    assert.equal(await cli("get", "title"), "Saved 100");
+    assert.match(await cli("get", "text", "body"), /100\|1\|y\|true\|1/);
+  },
+);
+
 test(
   "stock agent-browser preserves the foreground draft and verifies the bound form",
   { timeout: 90000 },
@@ -113,19 +173,7 @@ test(
     const binary = await runnerBinary();
     const root = await mkdtemp(join(tmpdir(), "okou-driver-"));
     const extension = join(root, "extension");
-    const session = "bound";
-    const cli = async (...args) => {
-      const { stdout } = await run(binary, ["--session", session, ...args], {
-        env: {
-          PATH: process.env.PATH,
-          HOME: root,
-          AGENT_BROWSER_SOCKET_DIR: root,
-          AGENT_BROWSER_IDLE_TIMEOUT_MS: "30000",
-        },
-        timeout: 15000,
-      });
-      return stdout.trim();
-    };
+    const cli = commands(binary, root, "bound");
     let browser, server;
     t.after(async () => {
       for (const client of server?.clients ?? []) client.terminate();
@@ -182,7 +230,9 @@ test(
     const tabs = await request("tabs");
     const tab = tabs.tabs.find((item) => item.origin === "https://shop.test");
     assert.ok(tab);
-    const bound = await request("bind", { tab: tab.id });
+    const bound = chromePageBinding.parse(
+      await request("bind", { tab: tab.id }),
+    );
     assert.equal(bound.background, true);
     server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
     server.on("connection", (socket) => {
@@ -195,19 +245,14 @@ test(
       "ws://127.0.0.1:" + server.address().port + "/devtools/browser/local";
     await cli("--no-pin-tab", "connect", endpoint);
     let snapshot = await cli("snapshot", "-i");
-    const ref = (label) => {
-      const line = snapshot
-        .split("\n")
-        .find((line) => line.includes('"' + label + '"'));
-      const number = line?.match(/ref=(e\d+)/)?.[1];
-      assert.ok(number, label);
-      return "@" + number;
-    };
+    const ref = (label) => reference(snapshot, label);
     assert.equal(await cli("get", "text", ref("Save")), "Save");
+    await assert.rejects(cli("press", "Enter"));
     await cli("find", "label", "Bill", "fill", "100");
     await assert.rejects(cli("select", ref("Shipping"), "missing"));
     assert.equal(await page.getByLabel("Shipping").inputValue(), "x");
     await cli("select", ref("Shipping"), "y");
+    await assert.rejects(cli("press", "Control+Enter"));
     await cli("press", "Enter");
     await cli("check", ref("Receipt"));
     await cli("check", ref("Receipt"));
@@ -261,6 +306,13 @@ test(
     // The user's active field cannot receive fallback keystrokes or script.
     await assert.rejects(cli("eval", "document.title = 'unexpected'"));
     assert.equal(await page.title(), "Saved 100");
+    // A navigation can leave the CLI with a stale reference to an identical
+    // control on another document. Never let that reference submit a new form.
+    const stale = ref("Save");
+    await page.goto("https://shop.test/next");
+    await assert.rejects(cli("click", stale));
+    assert.equal(await page.title(), "Checkout");
+    assert.equal(await page.locator("output").textContent(), "");
     await cli("close");
     await request("release");
     assert.equal(page.isClosed(), false);

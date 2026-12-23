@@ -207,8 +207,17 @@ function profileCapabilities(result: Record<string, unknown>) {
   const operations = record(string(), string()).parse(result.operations);
   return {
     ...result,
+    // Legacy help also suggests duplicate page actions that this CLI rejects.
+    usage: [
+      "For page reads, input, clicks and screenshots use okou browser use and agent-browser --session <returned session>.",
+      "Use tab IDs from tabs.search and refs from history or bookmarks. Preview changes and check task.status for opened tabs.",
+      "Hold the selected tab for uploads.choose and uploads.attach --file. Use --out for content.export, downloads.deliver and assets.bundle.",
+      "Use the selected profile's Computer Control grant and site access. Never replay uncertain changes.",
+    ],
     operations: Object.fromEntries(
-      Object.entries(operations).filter(([name]) => profileOperation(name)),
+      Object.entries(operations).filter(([name]) => {
+        return profileOperation(name);
+      }),
     ),
   };
 }

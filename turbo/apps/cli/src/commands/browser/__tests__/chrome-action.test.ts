@@ -72,6 +72,7 @@ it.each([
                 if (scenario === "profile discovery") {
                   await stream.sendHeader({
                     result: {
+                      usage: ["Use element.click and page.screenshot."],
                       operations: {
                         "history.search": "query",
                         "downloads.deliver": "download",
@@ -139,11 +140,17 @@ it.each([
         profileId,
       ]);
       expect(catalog.code, catalog.stderr).toBe(0);
+      expect(catalog.stdout).toContain("agent-browser --session");
+      expect(catalog.stdout).not.toContain("element.click");
+      expect(catalog.stdout).not.toContain("page.screenshot");
       expect(JSON.parse(catalog.stdout)).toEqual({
         op: "capabilities.get",
         connectionId,
         profileId,
         result: {
+          usage: expect.arrayContaining([
+            expect.stringContaining("task.status"),
+          ]),
           operations: {
             "history.search": "query",
             "downloads.deliver": "download",

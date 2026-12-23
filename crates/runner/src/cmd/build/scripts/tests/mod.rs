@@ -528,6 +528,8 @@ fn template_installs_pinned_uv_for_each_guest_architecture() {
 fn template_installs_verified_agent_browser_for_each_guest_architecture() {
     let version = shell_quoted_var(TEMPLATE_BUILD_SCRIPT, "AGENT_BROWSER_VERSION")
         .expect("missing agent-browser version");
+    assert_eq!(version, "0.45.1");
+    assert!(!TEMPLATE_BUILD_SCRIPT.contains("agent-browser@"));
     assert!(is_numeric_semver(version));
     for (arch, platform, digest) in [
         ("amd64", "linux-x64", "AGENT_BROWSER_X64_SHA256"),

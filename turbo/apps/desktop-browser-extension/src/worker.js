@@ -498,6 +498,7 @@ async function bind({ binding: id, tab: reference, group, run, title }) {
     return {
       origin: webOrigin(actual.url) ?? "about:blank",
       background: !actual.active,
+      pageDriver: 1,
     };
   } catch (e) {
     await release(id);
