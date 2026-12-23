@@ -9,7 +9,10 @@ import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
 import { queryChatEventDatabase$ } from "../chat-database/signals.ts";
 import { galleryImageId } from "./image-gallery.ts";
 import { markdownArtifact } from "./markdown-artifacts.ts";
-import { previewAttachmentFromUrl } from "./parse-body-blocks.ts";
+import {
+  classifyChatAttachment,
+  previewAttachmentFromUrl,
+} from "./parse-body-blocks.ts";
 import type {
   ArtifactMetadataRef,
   ThreadPanelSignals,
@@ -93,6 +96,12 @@ const resolveAttachment$ = command(
     }
     const url = attachmentReference(id);
     if (url && id.startsWith("ref:")) {
+      // A recognizable extension is enough to start the viewer. Its toolbar
+      // waits for the independent ownership and sharing reads.
+      const preview = previewAttachmentFromUrl(url);
+      if (classifyChatAttachment(preview) !== "file") {
+        return preview;
+      }
       const reads = set(panel.artifactDetails.register$, url);
       const [result] = await Promise.allSettled([get(reads.detail$)]);
       signal.throwIfAborted();
@@ -104,7 +113,7 @@ const resolveAttachment$ = command(
             contentType: detail.contentType,
             shareAvailable: !!detail.owner,
           }
-        : previewAttachmentFromUrl(url);
+        : preview;
     }
     // Only resolve non-UUID file IDs from an
     // authenticated event that names the same upload.
