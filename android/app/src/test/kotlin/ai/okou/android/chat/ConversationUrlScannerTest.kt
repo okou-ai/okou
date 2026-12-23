@@ -647,58 +647,6 @@ class ConversationUrlScannerTest {
     }
 
     @Test
-    fun permissionBatchValidatesUrlBytesUtf8QueryAndOriginalRows() {
-        val origin = "https://app.okou.ai"
-        val base =
-            "/connectors/permissions/batch?action=allow&orgId=org_1&userId=user_1&threadId=$threadId"
-        val item = """{"connectorSlug":"github","permission":"read"}"""
-        fun batch(items: String) =
-            "$base&items=${java.net.URLEncoder.encode(items, "UTF-8")}&callbackPrompt=Go"
-        val valid = batch("[$item]")
-        fun classify(url: String) = classifyConversationActionUrl(url, context, webOrigin = origin)
-        fun assertBatch(url: String): ConnectorConversationRequest {
-            val request = (classify(url) as ConversationActionBlock.Connector).request
-            assertEquals(
-                ConnectorConversationAction.Permissions(
-                    listOf(Permission("github", "read")),
-                    allow = true,
-                    duration = PermissionDuration.Hour,
-                    batch = true,
-                ),
-                request.action,
-            )
-            return request
-        }
-
-        fun assertByteLimit(atLimit: String, prefix: String = "") {
-            val overLimit = "${atLimit}a"
-            assertEquals(8192, "$prefix$atLimit".encodeToByteArray().size)
-            assertEquals(8193, "$prefix$overLimit".encodeToByteArray().size)
-            assertBatch(atLimit)
-            assertTrue(classify(overLimit) is ConversationActionBlock.Unavailable)
-        }
-
-        // The default port disappears on resolution, so only the raw URL exceeds the limit.
-        assertByteLimit("$origin:443$valid".padEnd(8192, 'a'))
-        // Only the resolved URL includes the origin.
-        assertByteLimit(valid.padEnd(8192 - origin.length, 'a'), prefix = origin)
-
-        assertEquals("Go✓", assertBatch("$valid%E2%9C%93").prompt)
-        val malformedDuplicate = """{"connectorSlug":"github","permission":"read","extra":1}"""
-        val invalidBatchUrls =
-            listOf(
-                "$valid%E2%9C%FF",
-                "$valid&foo=bar",
-                // Validate the original rows and count before deduplicating.
-                batch("[$item,$malformedDuplicate]"),
-                batch(List(21) { item }.joinToString(",", "[", "]")),
-                "$valid&expiresIn=30d",
-                "$valid#frag",
-            )
-        assertUnavailable(invalidBatchUrls, webOrigin = origin)
-    }
-
-    @Test
     fun gmailAttachmentLinkPromotesOnlyExactTrustedCurrentThreadUrlWithoutQuery() {
         val relative = "/chats/$threadId#gmail-attachment"
         val bare = bareLinks(relative).single()

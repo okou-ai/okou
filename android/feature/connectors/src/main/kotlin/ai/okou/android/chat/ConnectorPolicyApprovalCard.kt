@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
-import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
@@ -37,14 +36,10 @@ internal fun ConnectorPolicyApprovalCard(
     id: String,
     request: ConnectorConversationRequest,
     action: Policy,
-    cards: ConversationActionCards?,
+    model: ConnectorPolicyApprovalStore,
     modifier: Modifier,
+    rememberFocus: @Composable (busy: Boolean, enabled: Boolean) -> ConnectorCardFocus,
 ) {
-    val model = cards?.connectors?.policy
-    if (cards == null || model == null) {
-        ConversationActionWithoutModel(modifier)
-        return
-    }
     val entry = model.activeEntry(id, request)
     val memberDuration = entry?.chosenDuration ?: PermissionDuration.Hour
     if (entry?.phase == Phase.Unavailable || entry != null && entry.request != request) {
@@ -53,8 +48,8 @@ internal fun ConnectorPolicyApprovalCard(
     }
     val title =
         when (action) {
-            is MemberApproval -> R.string.chat_connector_member_approval
-            is Permissions -> R.string.chat_connector_review_permissions
+            is MemberApproval -> ConnectorsR.string.chat_connector_member_approval
+            is Permissions -> ConnectorsR.string.chat_connector_review_permissions
         }
     val phase = entry?.phase ?: Phase.Initial
     val followup = entry?.followup ?: FollowupState.Idle
@@ -86,7 +81,9 @@ internal fun ConnectorPolicyApprovalCard(
                     ConversationActionText(member.label)
                     member.identity?.let { ConversationActionText(it) }
                     if (!member.enabled && !followup.isReceipt) {
-                        ConversationActionText(stringResource(R.string.chat_connector_member_scope))
+                        ConversationActionText(
+                            stringResource(ConnectorsR.string.chat_connector_member_scope),
+                        )
                         ConnectorPermissionDurationRow(
                             memberDuration,
                             phase == Phase.Ready || phase == Phase.ApplyFailed,
@@ -107,7 +104,10 @@ internal fun ConnectorPolicyApprovalCard(
             is Permissions -> {
                 if (action.batch) {
                     ConversationActionText(
-                        stringResource(R.string.chat_connector_permission_count, action.items.size),
+                        stringResource(
+                            ConnectorsR.string.chat_connector_permission_count,
+                            action.items.size,
+                        ),
                     )
                 } else {
                     val item = action.items.single()
@@ -129,8 +129,8 @@ internal fun ConnectorPolicyApprovalCard(
                 ) {
                     ConversationActionNote(
                         stringResource(
-                            if (action.allow) R.string.chat_connector_already_allowed
-                            else R.string.chat_connector_already_denied,
+                            if (action.allow) ConnectorsR.string.chat_connector_already_allowed
+                            else ConnectorsR.string.chat_connector_already_denied,
                         ),
                         announced = true,
                     )
@@ -142,20 +142,16 @@ internal fun ConnectorPolicyApprovalCard(
                 is MemberApproval ->
                     if (entry?.needsPolicyChange == true) UiR.string.access_allow
                     else UiR.string.conversation_action_continue
-                is Permissions -> R.string.chat_connector_review
+                is Permissions -> ConnectorsR.string.chat_connector_review
             }
         val permissionsFocus =
             if (action is Permissions) {
-                rememberCardOverlayFocus(
-                    cards,
-                    id,
-                    busy =
-                        phase == Phase.Reading ||
-                            phase == Phase.Applying ||
-                            followup == FollowupState.Sending,
-                    enabled =
-                        followup == FollowupState.Idle &&
-                            (phase == Phase.Ready || phase == Phase.ApplyFailed),
+                rememberFocus(
+                    phase == Phase.Reading ||
+                        phase == Phase.Applying ||
+                        followup == FollowupState.Sending,
+                    followup == FollowupState.Idle &&
+                        (phase == Phase.Ready || phase == Phase.ApplyFailed),
                 )
             } else {
                 null
@@ -165,18 +161,17 @@ internal fun ConnectorPolicyApprovalCard(
             phase,
             followup,
             hasDetails,
-            applied = R.string.chat_connector_saved,
+            applied = ConnectorsR.string.chat_connector_saved,
             button = button,
             focusRequester = permissionsFocus?.requester,
             appliesInline = action is MemberApproval,
         ) {
-            if (phase == Phase.Applied && followup == FollowupState.Failed) {
+            if (entry?.canRetryFollowup == true) {
                 model.retryFollowup(id)
             } else {
                 when (action) {
                     is MemberApproval -> entry?.let { model.confirmPolicy(id, it, memberDuration) }
-                    is Permissions ->
-                        permissionsFocus?.open(ConversationCardOverlay.Permissions(id, request))
+                    is Permissions -> permissionsFocus?.openPermissions?.invoke()
                 }
             }
         }
@@ -193,18 +188,40 @@ internal fun ConnectorPolicyApprovalStore.activeEntry(
         onPauseOrDispose { deactivate(id) }
     }
     val entry by
-        remember(this, id) { observeEntry(id) }
+        remember(this, id, request) { observeEntry(id, request) }
             .collectAsStateWithLifecycle(remember(this, id) { currentEntry(id) })
     return entry
 }
 
 @Composable
-internal fun PermissionReviewSheet(
+fun ConnectorPermissionReview(
+    model: ConnectorPolicyApprovalStore,
+    id: String,
+    request: ConnectorConversationRequest,
+    isActive: () -> Boolean,
+    onDismiss: () -> Unit,
+) {
+    val action = request.action as? Permissions ?: return
+    val entry = model.activeEntry(id, request) ?: return
+    if (!entry.isValidPermissionOverlay(request)) return
+    PermissionReviewSheet(
+        action,
+        entry,
+        onDismiss = onDismiss,
+        onConfirm = { duration ->
+            if (isActive()) model.confirmPolicy(id, entry, duration)
+        },
+        onSelectDuration = { duration -> if (isActive()) model.selectDuration(id, duration) },
+    )
+}
+
+@Composable
+private fun PermissionReviewSheet(
     action: Permissions,
     entry: ConnectorPolicyApprovalStore.Entry,
     onDismiss: () -> Unit,
     onConfirm: (PermissionDuration?) -> Unit,
-    onSelectDuration: (PermissionDuration) -> Unit = {},
+    onSelectDuration: (PermissionDuration) -> Unit,
 ) {
     val duration = entry.selectedDuration ?: entry.chosenDuration ?: action.duration
     val busy = entry.phase == Phase.Applying
@@ -224,16 +241,16 @@ internal fun PermissionReviewSheet(
             reading -> ActionStatusNote(UiR.string.conversation_action_checking)
             readFailed -> ActionStatusNote(UiR.string.conversation_action_check_failed)
             entry.phase == Phase.ApplyFailed ->
-                ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
+                ActionStatusNote(ConnectorsR.string.chat_connector_apply_failed, error = true)
             !needed && !canConfirm ->
                 ActionStatusNote(
-                    if (action.allow) R.string.chat_connector_already_allowed
-                    else R.string.chat_connector_already_denied,
+                    if (action.allow) ConnectorsR.string.chat_connector_already_allowed
+                    else ConnectorsR.string.chat_connector_already_denied,
                 )
             else -> null
         }
     SettingsSheet(
-        title = stringResource(R.string.chat_connector_review_permissions),
+        title = stringResource(ConnectorsR.string.chat_connector_review_permissions),
         onDismiss = onDismiss,
         fullScreenInShortWindow = true,
         dismissible = !busy,
@@ -287,15 +304,15 @@ internal fun PermissionReviewSheet(
                 row.allowed?.let {
                     ConversationActionText(
                         stringResource(
-                            if (it) R.string.chat_connector_currently_allowed
-                            else R.string.chat_connector_currently_denied,
+                            if (it) ConnectorsR.string.chat_connector_currently_allowed
+                            else ConnectorsR.string.chat_connector_currently_denied,
                         ),
                     )
                 }
                 row.grant?.expiresAt?.let { expiry ->
                     val formatted = rememberShortDateTime(expiry.toEpochMilliseconds())
                     ConversationActionText(
-                        stringResource(R.string.chat_connector_grant_expires, formatted),
+                        stringResource(ConnectorsR.string.chat_connector_grant_expires, formatted),
                     )
                 }
             }
@@ -319,9 +336,9 @@ private val permissionFormStatusLabels =
     listOf(
         UiR.string.conversation_action_checking,
         UiR.string.conversation_action_check_failed,
-        R.string.chat_connector_apply_failed,
-        R.string.chat_connector_already_allowed,
-        R.string.chat_connector_already_denied,
+        ConnectorsR.string.chat_connector_apply_failed,
+        ConnectorsR.string.chat_connector_already_allowed,
+        ConnectorsR.string.chat_connector_already_denied,
     )
 
 private fun PermissionDuration.label(): Int =
@@ -339,7 +356,7 @@ private fun permissionName(name: String): String =
     } else name
 
 @Composable
-internal fun ConnectorPermissionDurationRow(
+fun ConnectorPermissionDurationRow(
     duration: PermissionDuration,
     enabled: Boolean,
     inline: Boolean = false,
