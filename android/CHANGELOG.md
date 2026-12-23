@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.206.0](https://github.com/okou-ai/okou/compare/android-v0.205.0...android-v0.206.0) (2026-12-23)
+
+
+### Features
+
+* **android:** choose and display visualization preferences in chat ([#58950](https://github.com/okou-ai/okou/issues/58950)) ([48927f6](https://github.com/okou-ai/okou/commit/48927f6eff6dce802dec1950e8364746c6b56fee))
+* **android:** show inline reference types across the composer and user messages ([#58954](https://github.com/okou-ai/okou/issues/58954)) ([52a7066](https://github.com/okou-ai/okou/commit/52a7066839c6f6531a62f7ae7b3722e5507cca30))
+
+
+### Bug Fixes
+
+* **android:** check the current input mode when restoring action focus ([#59042](https://github.com/okou-ai/okou/issues/59042)) ([c0899dd](https://github.com/okou-ai/okou/commit/c0899dd59421e0fe037f277ef40a63cd16bf59d9))
+* **android:** detect saved-state calls in kotlin string templates ([#59040](https://github.com/okou-ai/okou/issues/59040)) ([70fe5df](https://github.com/okou-ai/okou/commit/70fe5df3e217241481e08446e7bdbb0ecc7f3840))
+* **android:** preserve loaded credit usage and reading position on refresh ([#59049](https://github.com/okou-ai/okou/issues/59049)) ([5a4ed2b](https://github.com/okou-ai/okou/commit/5a4ed2bae576826aed4d52729e16a083f55053f8))
+* **android:** refresh open computer approval cards when grants expire ([#59044](https://github.com/okou-ai/okou/issues/59044)) ([21ac0cb](https://github.com/okou-ai/okou/commit/21ac0cbdea07acd745f0d059f575e261174c04ff))
+* **android:** render static html in conversation share previews ([#59023](https://github.com/okou-ai/okou/issues/59023)) ([cc3c8fb](https://github.com/okou-ai/okou/commit/cc3c8fb183d345235e536ab78776f7d9e9b4ccb4))
+* **android:** show readable html previews in workspace search ([#59025](https://github.com/okou-ai/okou/issues/59025)) ([7a19824](https://github.com/okou-ai/okou/commit/7a19824002b4c16d9ebc456fb3c3c2efbf7c1e85))
+* **android:** update gmail attachment cards when another device approves ([#59021](https://github.com/okou-ai/okou/issues/59021)) ([7572280](https://github.com/okou-ai/okou/commit/7572280a378907816ebae57358de1dcdbcae69a8))
+
+
+### Refactoring
+
+* **android:** share computer policy mapping between the directory and approvals ([#59043](https://github.com/okou-ai/okou/issues/59043)) ([15ce009](https://github.com/okou-ai/okou/commit/15ce009d3d35cf5b7d347cc63fbe27ee10dabbdd))
+* **android:** share tab sizing and keyboard navigation for workflows and credit usage ([#59045](https://github.com/okou-ai/okou/issues/59045)) ([3bece9a](https://github.com/okou-ai/okou/commit/3bece9a0db72ec8268a101c0364636a9e590862e))
+* **runner:** remove http header and body capture from network logs ([#58978](https://github.com/okou-ai/okou/issues/58978)) ([371bd82](https://github.com/okou-ai/okou/commit/371bd82682bd6faf4f44267b83af02f34b3250d6))
+
+
+### Performance Improvements
+
+* **android:** reuse gradle initialization outputs in the r2 dependency cache ([#59018](https://github.com/okou-ai/okou/issues/59018)) ([6eac108](https://github.com/okou-ai/okou/commit/6eac108c70bf3cfcb0abbcb104f72aab20abf4fe))
+
 ## [0.205.0](https://github.com/okou-ai/okou/compare/android-v0.204.0...android-v0.205.0) (2026-12-23)
 
 

@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.112.1](https://github.com/okou-ai/okou/compare/api-v3.112.0...api-v3.112.1) (2026-12-23)
+
+
+### Refactoring
+
+* **api:** return actual host kinds in remote device directories ([#59009](https://github.com/okou-ai/okou/issues/59009)) ([1788b50](https://github.com/okou-ai/okou/commit/1788b50f1092d35d6ef9ba37b002e96d32056943))
+* **runner:** remove http header and body capture from network logs ([#58978](https://github.com/okou-ai/okou/issues/58978)) ([371bd82](https://github.com/okou-ai/okou/commit/371bd82682bd6faf4f44267b83af02f34b3250d6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.105.1
+    * @okouai/core bumped to 8.1029.1
+    * @okouai/db bumped to 3.52.10
+    * @okouai/pi-agent-runtime bumped to 1.59.45
+
 ## [3.112.0](https://github.com/okou-ai/okou/compare/api-v3.111.0...api-v3.112.0) (2026-12-23)
 
 

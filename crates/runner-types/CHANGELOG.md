@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.7](https://github.com/okou-ai/okou/compare/runner-types-v0.27.6...runner-types-v0.27.7) (2026-12-23)
+
+
+### Refactoring
+
+* **runner:** remove http header and body capture from network logs ([#58978](https://github.com/okou-ai/okou/issues/58978)) ([371bd82](https://github.com/okou-ai/okou/commit/371bd82682bd6faf4f44267b83af02f34b3250d6))
+
 ## [0.27.6](https://github.com/okou-ai/okou/compare/runner-types-v0.27.5...runner-types-v0.27.6) (2026-12-23)
 
 ## [0.27.5](https://github.com/okou-ai/okou/compare/runner-types-v0.27.4...runner-types-v0.27.5) (2026-12-22)
