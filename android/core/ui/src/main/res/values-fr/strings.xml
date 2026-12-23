@@ -116,6 +116,7 @@
     <string name="updates_preparing">Préparation…</string>
     <string name="updates_installing">Installation…</string>
     <string name="updates_check">Rechercher des mises à jour</string>
+    <string name="updates_install_failed">Échec de l’installation</string>
     <string name="updates_download_failed">Échec du téléchargement</string>
     <string name="updates_downloading">Téléchargement · %1$s</string>
     <string name="updates_needed">Mise à jour disponible</string>

@@ -116,6 +116,7 @@
     <string name="updates_preparing">तैयारी…</string>
     <string name="updates_installing">इंस्टॉल हो रहा है…</string>
     <string name="updates_check">अपडेट जाँचें</string>
+    <string name="updates_install_failed">इंस्टॉल नहीं हुआ</string>
     <string name="updates_download_failed">डाउनलोड विफल</string>
     <string name="updates_downloading">डाउनलोड हो रहा है · %1$s</string>
     <string name="updates_needed">नया वर्शन उपलब्ध है</string>

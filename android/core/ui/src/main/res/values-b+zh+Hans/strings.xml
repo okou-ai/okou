@@ -116,6 +116,7 @@
     <string name="updates_preparing">准备中…</string>
     <string name="updates_installing">正在安装…</string>
     <string name="updates_check">检查更新</string>
+    <string name="updates_install_failed">安装失败</string>
     <string name="updates_download_failed">下载失败</string>
     <string name="updates_downloading">下载中 %1$s</string>
     <string name="updates_needed">有新版本</string>

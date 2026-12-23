@@ -108,7 +108,8 @@ fun UpdateSettingsRow(
         modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
         value = status,
         supportingText = stringResource(UiR.string.updates_installed, installedVersion),
-        valueMaxLines = 1,
+        // An inline value can use the height already occupied by title and version.
+        valueMaxLines = if (settingsDetailsStacked()) 1 else 2,
         reserveValueSpace = true,
         onClick = {
             restoreFocus = focused
@@ -134,12 +135,15 @@ fun UpdateFeedback(
     transferring: Boolean,
     message: String?,
     label: String,
+    installFailed: Boolean,
     onAction: () -> Unit,
 ) {
     var pending by remember { mutableStateOf(false) }
+    var previousInstallFailure by remember { mutableStateOf(installFailed) }
     val latestAction by rememberUpdatedState(onAction)
-    LaunchedEffect(detailsOpen, transferring, message, label, snackbar) {
-        val notify = pending && !detailsOpen
+    LaunchedEffect(detailsOpen, transferring, message, label, installFailed, snackbar) {
+        val notify = !detailsOpen && (pending || (installFailed && !previousInstallFailure))
+        previousInstallFailure = installFailed
         pending = transferring
         if (
             notify &&

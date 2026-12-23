@@ -155,6 +155,8 @@ internal fun PlayUpdateContent(
                             PlayPhase.DownloadFailed ->
                                 stringResource(UiR.string.updates_error_download)
                             PlayPhase.Downloaded -> stringResource(UiR.string.updates_downloaded)
+                            PlayPhase.InstallFailed ->
+                                stringResource(R.string.play_update_install_failed)
                             else -> null
                         }
                     val ready = phase == PlayPhase.Downloaded
@@ -167,6 +169,7 @@ internal fun PlayUpdateContent(
                             if (ready) R.string.play_update_restart
                             else UiR.string.okou_action_open,
                         ),
+                        installFailed = phase == PlayPhase.InstallFailed,
                     ) {
                         if (ready) request(PlayRequest.Install) else open()
                     }
@@ -281,7 +284,7 @@ private fun PlayPhase.status(percent: Int?): String? =
         PlayPhase.Waiting -> stringResource(UiR.string.updates_preparing)
         PlayPhase.DownloadFailed -> stringResource(UiR.string.updates_download_failed)
         PlayPhase.Downloaded -> stringResource(UiR.string.updates_downloaded)
-        PlayPhase.InstallFailed -> stringResource(R.string.play_update_install_failed)
+        PlayPhase.InstallFailed -> stringResource(UiR.string.updates_install_failed)
         PlayPhase.Installing -> stringResource(UiR.string.updates_installing)
         PlayPhase.Available,
         PlayPhase.Storage -> stringResource(UiR.string.updates_needed)

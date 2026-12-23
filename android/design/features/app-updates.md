@@ -7,7 +7,8 @@
   description indicate an available update. Do not move controls when the status changes.
 - Under **On this device**, show `App updates` with the `update` icon and
   `Current version: <version>` as supporting text. Reserve space for status,
-  stacked on narrow screens and at large font scales. Indicate a new version
+  stacked on narrow screens and at large font scales. Allow two lines for a
+  status next to the version. Indicate a new version
   with a dot. Opening the row never leaves Okou.
 - Both channels use the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
   with an `App updates` heading, installed version, result and pinned actions.
@@ -38,7 +39,8 @@ state while waiting. Never start another download from a progress indicator.
   action. For a definitive result after dismissal, use the originating
   pane's [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo).
   Offer installation directly for a verified download. Keep the result
-  accessible in Settings after the message disappears.
+  accessible in Settings after the message disappears. If installation
+  fails, show the failure on the row even if the package remains available.
 - For ordinary updates, let the user decide when to install a downloaded
   update. Canceling platform confirmation is a normal return. Do not
   reopen it automatically or report cancellation as a failure.

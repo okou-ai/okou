@@ -118,6 +118,7 @@
     <string name="updates_preparing" tools:ignore="UnusedResources">Preparing…</string>
     <string name="updates_installing" tools:ignore="UnusedResources">Installing…</string>
     <string name="updates_check" tools:ignore="UnusedResources">Check for updates</string>
+    <string name="updates_install_failed" tools:ignore="UnusedResources">Install failed</string>
     <string name="updates_download_failed" tools:ignore="UnusedResources">Download failed</string>
     <string name="updates_downloading" tools:ignore="UnusedResources">Downloading · %1$s</string>
     <string name="updates_needed" tools:ignore="UnusedResources">New version</string>

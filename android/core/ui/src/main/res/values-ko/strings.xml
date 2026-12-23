@@ -116,6 +116,7 @@
     <string name="updates_preparing">준비 중…</string>
     <string name="updates_installing">설치 중…</string>
     <string name="updates_check">업데이트 확인</string>
+    <string name="updates_install_failed">설치 실패</string>
     <string name="updates_download_failed">다운로드 실패</string>
     <string name="updates_downloading">다운로드 중 · %1$s</string>
     <string name="updates_needed">새 버전 사용 가능</string>

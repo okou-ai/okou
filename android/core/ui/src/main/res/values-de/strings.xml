@@ -116,6 +116,7 @@
     <string name="updates_preparing">Vorbereitung…</string>
     <string name="updates_installing">Installation…</string>
     <string name="updates_check">Nach Updates suchen</string>
+    <string name="updates_install_failed">Installation fehlgeschlagen</string>
     <string name="updates_download_failed">Download fehlgeschlagen</string>
     <string name="updates_downloading">Download läuft · %1$s</string>
     <string name="updates_needed">Update verfügbar</string>

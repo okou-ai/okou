@@ -116,6 +116,7 @@
     <string name="updates_preparing">Preparando…</string>
     <string name="updates_installing">Instalando…</string>
     <string name="updates_check">Verificar atualizações</string>
+    <string name="updates_install_failed">Falha na instalação</string>
     <string name="updates_download_failed">Falha no download</string>
     <string name="updates_downloading">Baixando · %1$s</string>
     <string name="updates_needed">Nova versão disponível</string>

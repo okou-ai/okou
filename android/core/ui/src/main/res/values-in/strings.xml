@@ -116,6 +116,7 @@
     <string name="updates_preparing">Menyiapkan…</string>
     <string name="updates_installing">Menginstal…</string>
     <string name="updates_check">Periksa pembaruan</string>
+    <string name="updates_install_failed">Instalasi gagal</string>
     <string name="updates_download_failed">Pengunduhan gagal</string>
     <string name="updates_downloading">Mengunduh · %1$s</string>
     <string name="updates_needed">Versi baru tersedia</string>

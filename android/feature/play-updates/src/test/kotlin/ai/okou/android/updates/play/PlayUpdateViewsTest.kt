@@ -116,6 +116,14 @@ class PlayUpdateViewsTest {
             assertEquals(listOf(PlayRequest.Install), requests)
         }
         compose.onNodeWithText("Close").assertDoesNotExist()
+        compose.runOnIdle { phase.value = PlayPhase.InstallFailed }
+        compose.onNodeWithText("Install failed").assertIsDisplayed()
+        compose.runOnIdle {
+            val error = checkNotNull(snackbar.currentSnackbarData)
+            assertEquals("Google Play couldn’t install the update.", error.visuals.message)
+            error.performAction()
+        }
+        compose.onNodeWithText("Retry check").assertIsEnabled()
     }
 
     @Test

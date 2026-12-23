@@ -122,11 +122,13 @@ fun AppUpdateSettings(
 ) {
 
     val transfer = state.transfer
+    val installFailed = state.problem == UpdateProblem.Install
     val status =
         when {
             transfer is UpdateTransfer.Downloading ->
                 transfer.progress?.percent?.let { updatePercent(it) }
                     ?: stringResource(UiR.string.updates_preparing)
+            installFailed -> stringResource(UiR.string.updates_install_failed)
             state.canInstall -> stringResource(installProgress ?: UiR.string.updates_downloaded)
             state.interrupted || transfer is UpdateTransfer.Waiting ->
                 stringResource(UiR.string.updates_download_failed)
@@ -143,9 +145,11 @@ fun AppUpdateSettings(
         }
     UpdateSettingsRow(state.installedVersion, status, state.available, detailsOpen, open)
     if (snackbar != null) {
+        val ready = state.canInstall && !installFailed
         val message =
             when {
-                state.canInstall -> stringResource(UiR.string.updates_downloaded)
+                installFailed -> stringResource(R.string.updates_error_install)
+                ready -> stringResource(UiR.string.updates_downloaded)
                 state.interrupted ->
                     state.updateProblemMessage(state.requiresNewerAndroid)?.let {
                         stringResource(it)
@@ -158,11 +162,11 @@ fun AppUpdateSettings(
             transfer is UpdateTransfer.Downloading || transfer is UpdateTransfer.Waiting,
             message,
             stringResource(
-                if (state.canInstall) R.string.updates_ready else UiR.string.okou_action_open,
+                if (ready) R.string.updates_ready else UiR.string.okou_action_open,
             ),
+            installFailed,
         ) {
-            if (state.canInstall && transfer is UpdateTransfer.Ready) install(transfer.release)
-            else open()
+            if (ready && transfer is UpdateTransfer.Ready) install(transfer.release) else open()
         }
     }
 }
