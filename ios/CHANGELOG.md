@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.126.2](https://github.com/okou-ai/okou/compare/ios-v0.126.1...ios-v0.126.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ios:** show readable card text in chat search results ([#58815](https://github.com/okou-ai/okou/issues/58815)) ([ef42685](https://github.com/okou-ai/okou/commit/ef4268550bfec2c6d22140923ec9764db8d8bd6d))
+
 ## [0.126.1](https://github.com/okou-ai/okou/compare/ios-v0.126.0...ios-v0.126.1) (2026-12-23)
 
 
