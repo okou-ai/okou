@@ -10,9 +10,18 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
+import com.google.android.play.core.install.InstallException
 import com.google.android.play.core.install.model.AppUpdateType
 import com.google.android.play.core.install.model.InstallErrorCode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -160,6 +169,74 @@ class PlayUpdateFlowTest {
         flow.refresh(false, launcher, PlayRequest.Download)
         assertFalse(play.isInstallSplashScreenVisible)
         assertEquals(PlayDelivery.Downloaded, flow.status.step)
+    }
+
+    private suspend fun CoroutineScope.requestRestart(reply: Task<Void>): Job {
+        flow.stopObserving()
+        flow =
+            PlayUpdateFlow(
+                object : AppUpdateManager by play {
+                    private var submitted = false
+
+                    override fun completeUpdate(): Task<Void> {
+                        assertFalse("Restart already submitted", submitted)
+                        submitted = true
+                        return reply
+                    }
+                },
+            )
+        flow.observe()
+        checkOffer()
+        startDownload()
+        play.downloadCompletes()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(PlayDelivery.Downloaded, flow.status.step)
+        return launch(start = CoroutineStart.UNDISPATCHED) {
+            flow.refresh(false, launcher, PlayRequest.Install)
+        }
+    }
+
+    @Test
+    fun requiredGateWaitsForTheSubmittedRestartAndShowsItsFailure() = runTest {
+        val result = TaskCompletionSource<Void>()
+        val install = requestRestart(result.task)
+        val gate = launch(start = CoroutineStart.UNDISPATCHED) { flow.refresh(true, launcher) }
+        val pending = flow.status.step
+        result.setException(InstallException(InstallErrorCode.ERROR_INTERNAL_ERROR))
+        install.join()
+        gate.join()
+        assertEquals(PlayDelivery.Installing, pending)
+        assertEquals(PlayDelivery.InstallFailed, flow.status.step)
+        flow.refresh(true, launcher, PlayRequest.Check)
+        assertEquals(PlayDelivery.Downloaded, flow.status.step)
+    }
+
+    @Test
+    fun foregroundReturnRecoversTheRestartFailureAfterTheOriginalWaitWasCancelled() = runTest {
+        val result = TaskCompletionSource<Void>()
+        val install = requestRestart(result.task)
+        assertEquals(PlayDelivery.Installing, flow.status.step)
+        install.cancelAndJoin()
+        result.setException(InstallException(InstallErrorCode.ERROR_DOWNLOAD_NOT_PRESENT))
+        flow.refresh(false, launcher)
+        assertEquals(PlayDelivery.DownloadFailed, flow.status.step)
+        assertTrue(flow.status.deliveryFailed)
+    }
+
+    @Test
+    fun returningAfterASuccessfulRestartRequestReadsBackTheLatestInstallState() = runTest {
+        val result = TaskCompletionSource<Void>()
+        requestRestart(result.task).cancelAndJoin()
+        flow.stopObserving()
+        play.completeUpdate()
+        play.installCompletes()
+        shadowOf(Looper.getMainLooper()).idle()
+        result.setResult(null)
+        flow.observe()
+
+        flow.refresh(false, launcher)
+        assertEquals(PlayCheck.Current, flow.status.step)
+        assertFalse(flow.status.hasUpdate)
     }
 
     private suspend fun failInstall() {

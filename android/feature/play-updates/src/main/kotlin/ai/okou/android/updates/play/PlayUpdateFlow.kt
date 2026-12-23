@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts.StartIntentSend
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.google.android.gms.tasks.Task
 import com.google.android.play.core.appupdate.AppUpdateInfo
 import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.AppUpdateOptions
@@ -161,9 +162,11 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
 
     private var revision = 0
     private var declined = false
+    private var pendingInstall: Task<Void>? = null
 
     private fun publish(next: PlayUpdateStatus) {
         revision++
+        pendingInstall = null
         status = next
     }
 
@@ -229,6 +232,9 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         request: PlayRequest = PlayRequest.Reconcile,
     ) {
         if (!status.accepts(request)) return
+        // A foreground return can rejoin a submitted restart. After acceptance, read back
+        // the latest install state in case Play finished while the app was paused.
+        if (pendingInstall != null && !submitOrAwaitInstall()) return
         if (request != PlayRequest.Reconcile) {
             publish(PlayUpdateStatus(versionCode = status.versionCode, request = request))
         }
@@ -256,8 +262,10 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         val next = status.reconcile(info, options, request, resume)
         // A stale download tap must never authorize installation, or vice versa.
         when {
-            next.delivery == PlayDelivery.Downloaded && request == PlayRequest.Install ->
-                complete(next)
+            next.delivery == PlayDelivery.Downloaded && request == PlayRequest.Install -> {
+                publish(next.copy(delivery = PlayDelivery.Installing))
+                submitOrAwaitInstall()
+            }
             next.step == PlayCheck.Available && (request == PlayRequest.Download || resume) -> {
                 publish(next.copy(delivery = PlayDelivery.Confirming))
                 confirm(info, launcher, options)
@@ -295,15 +303,21 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         }
     }
 
-    private suspend fun complete(offer: PlayUpdateStatus) {
-        publish(offer.copy(delivery = PlayDelivery.Installing))
+    private suspend fun submitOrAwaitInstall(): Boolean {
         val ticket = revision
         try {
-            manager.completeUpdate().await()
+            val task = pendingInstall ?: manager.completeUpdate()
+            if (ticket != revision) return false
+            pendingInstall = task
+            task.await()
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             if (ticket == revision)
                 failed((error as? InstallException)?.errorCode, installing = true)
+            return false
         }
+        if (ticket != revision) return false
+        pendingInstall = null
+        return true
     }
 }

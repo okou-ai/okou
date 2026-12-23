@@ -64,7 +64,11 @@ Keep the required decision for the installed version across restarts.
 
 - Distinguish waiting for Play from a failed download. Recheck availability
   before a new attempt. Retry installation only when Play still has a
-  downloaded update. Returning to the foreground with the same offer does
+  downloaded update. While Play is processing an installation request,
+  keep the installation progress visible across foreground returns and a
+  switch to the required screen. Do not offer a second restart or discard
+  the result of the pending request.
+  Returning to the foreground with the same offer does
   not clear an installation failure. Keep `Retry check` available until the
   user checks again or Play reports a new operation, a different version
   or no available update. A failed automatic check preserves the confirmed
