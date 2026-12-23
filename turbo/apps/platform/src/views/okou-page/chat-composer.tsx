@@ -152,6 +152,7 @@ import {
 import type { ComposerPasteEvent } from "./composer-input-types.ts";
 import { ComposerNoticeTray } from "./composer-notice-tray.tsx";
 import {
+  TEMPLATE_PAGE_FILL,
   TemplateCategoryBody,
   type TemplatePage,
   TemplateCategoryFilter,
@@ -1759,7 +1760,7 @@ export function ComposerPresentationRecommendations({
   });
   return (
     <div
-      className="flex min-w-0 flex-col"
+      className={cn("flex min-w-0 flex-col", page && TEMPLATE_PAGE_FILL)}
       role="group"
       aria-label={label}
       aria-busy={isLoading || undefined}
@@ -1782,7 +1783,10 @@ export function ComposerPresentationRecommendations({
             <TabsContent
               key={panel.value}
               value={panel.value}
-              className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
+              className={cn(
+                "min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2",
+                page && TEMPLATE_PAGE_FILL,
+              )}
             >
               <TemplateCategoryBody page={page}>
                 <TemplateSearchResults

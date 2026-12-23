@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@okouai/ui";
+import { cn, Tabs, TabsContent, TabsList, TabsTrigger } from "@okouai/ui";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -18,6 +18,8 @@ import { ComposerWebsiteExamples } from "./composer-website-examples.tsx";
 import { ComposerVisualizationPage } from "./composer-visualization-options.tsx";
 import { SearchField } from "./search-field.tsx";
 import {
+  TEMPLATE_PAGE_FILL,
+  TEMPLATE_PAGE_GUTTER,
   type TemplatePage,
   revealTemplateTab,
   resetTemplateScroll,
@@ -44,11 +46,16 @@ export function useTemplatePages() {
  * title from a home card, or Create's types) and holds its search and close;
  * the second, `TemplatePageHeader`, narrows it (categories, or Chart's output).
  * A narrow page gives the search a line of its own under the first, so the
- * title or types keep the width.
+ * title or types keep the width. Both stand above the catalog's scroller.
  */
-const TEMPLATE_PAGE = "min-w-0 pb-16 motion-safe:animate-template-page-in";
+const TEMPLATE_PAGE = cn(
+  TEMPLATE_PAGE_FILL,
+  "motion-safe:animate-template-page-in",
+);
+/** The line's container, so its width answers to the column it is inset to. */
+const FIRST_LINE_COLUMN = cn("@container shrink-0", TEMPLATE_PAGE_GUTTER);
 const FIRST_LINE =
-  "sticky top-0 z-30 -mx-3 flex h-14 items-end gap-x-3 bg-background px-3 @max-lg:h-auto @max-lg:flex-wrap @max-lg:gap-y-2 @max-lg:pt-4";
+  "flex h-14 items-end gap-x-3 @max-lg:h-auto @max-lg:flex-wrap @max-lg:gap-y-2 @max-lg:pt-4";
 /** A home card's page title, set exactly as Create's `title` type tabs are. */
 const PAGE_TITLE =
   "truncate text-[17px] leading-6 font-semibold tracking-[-0.01em] text-foreground";
@@ -118,14 +125,16 @@ export function CreateTemplatePage({
   if (!tabbed) {
     return (
       <section key={selected} aria-label={page.title} className={TEMPLATE_PAGE}>
-        <div className={FIRST_LINE}>
-          <div className="flex h-10 min-w-0 flex-1 items-center">
-            <h2 className={PAGE_TITLE}>{page.title}</h2>
+        <div className={FIRST_LINE_COLUMN}>
+          <div className={FIRST_LINE}>
+            <div className="flex h-10 min-w-0 flex-1 items-center">
+              <h2 className={PAGE_TITLE}>{page.title}</h2>
+            </div>
+            {search}
+            {close}
           </div>
-          {search}
-          {close}
         </div>
-        <div className="flex min-w-0 flex-col gap-2">{body}</div>
+        {body}
       </section>
     );
   }
@@ -142,31 +151,33 @@ export function CreateTemplatePage({
           `title` tabs, set as a home card's page title, their labels on the
           column's edge. The category line under it keeps `plain`, one size
           down, so the two levels never share a shape. */}
-      <div className={FIRST_LINE}>
-        <TabsList
-          variant="title"
-          aria-label={t(($) => {
-            return $.chat.capabilityHome.create.title;
-          })}
-          className="h-10 min-w-0 flex-1 justify-start overflow-x-auto [scrollbar-width:none]"
-        >
-          {CREATE_TASKS.map(({ task }) => {
-            return (
-              <TabsTrigger
-                key={task}
-                ref={task === selected ? revealTemplateTab : undefined}
-                value={task}
-                className="focus-visible:ring-inset"
-              >
-                {tasks[task]}
-              </TabsTrigger>
-            );
-          })}
-        </TabsList>
-        {search}
-        {close}
+      <div className={FIRST_LINE_COLUMN}>
+        <div className={FIRST_LINE}>
+          <TabsList
+            variant="title"
+            aria-label={t(($) => {
+              return $.chat.capabilityHome.create.title;
+            })}
+            className="h-10 min-w-0 flex-1 justify-start overflow-x-auto [scrollbar-width:none]"
+          >
+            {CREATE_TASKS.map(({ task }) => {
+              return (
+                <TabsTrigger
+                  key={task}
+                  ref={task === selected ? revealTemplateTab : undefined}
+                  value={task}
+                  className="focus-visible:ring-inset"
+                >
+                  {tasks[task]}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+          {search}
+          {close}
+        </div>
       </div>
-      <TabsContent value={selected} className="flex min-w-0 flex-col gap-2">
+      <TabsContent value={selected} className={TEMPLATE_PAGE_FILL}>
         {body}
       </TabsContent>
     </Tabs>

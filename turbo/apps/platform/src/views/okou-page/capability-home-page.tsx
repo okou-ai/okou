@@ -368,6 +368,19 @@ function CapabilityCards({
 }
 
 /**
+ * A template page keeps its lines in place and scrolls its catalog itself,
+ * across the whole pane, so the page is not a scroller; the gutter insets the
+ * lines and the catalog to the home's column. It runs under the composer by the
+ * same 36px as the home's own scroller below, and reserves the scrollbar gutter
+ * the composer's footer does, so the two columns share their edges.
+ */
+const TEMPLATE_PAGE_MAIN = cn(
+  "isolate -mb-9 flex min-h-0 flex-1 flex-col overflow-hidden [scrollbar-gutter:stable]",
+  "[--template-page-gutter:max(1rem,calc((100%_-_900px)_/_2))]",
+  "sm:[--template-page-gutter:max(1.5rem,calc((100%_-_900px)_/_2))]",
+);
+
+/**
  * Shared discovery and template surface; the host owns its composer, header
  * and greeting.
  */
@@ -386,25 +399,35 @@ export function CapabilityHomeContent({
   const holidayOpen = useGet(signals.taskChips.home.holidayTemplates$);
   const holidayPage = holidayTemplates && holidayOpen && selected === "website";
   const createPage = templatePages && isCreateTask(selected);
-  const page = holidayPage || createPage;
   const closeButton = (
     <CapabilityCloseButton
       signals={signals}
       onClose={() => {
-        swap({ kind: "close", transition: !page });
+        swap({ kind: "close", transition: !(holidayPage || createPage) });
       }}
     />
   );
+  if (createPage && !holidayPage) {
+    return (
+      <main key="templates" className={TEMPLATE_PAGE_MAIN}>
+        <CreateTemplatePage
+          selected={selected}
+          signals={signals}
+          closeButton={closeButton}
+        />
+      </main>
+    );
+  }
   return (
     <main
-      key={page ? "templates" : "home"}
-      data-template-scroller={page ? "" : undefined}
+      key={holidayPage ? "holiday" : "home"}
+      data-template-scroller={holidayPage ? "" : undefined}
       className={cn(
         "isolate flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable] px-4 sm:px-6",
         // Reserve greeting space in empty chats, whose desktop thread header
         // already occupies 56px.
-        page
-          ? "scroll-pt-32 pt-0"
+        holidayPage
+          ? "pt-0"
           : heading === undefined
             ? "pt-24 md:pt-14"
             : "pt-6",
@@ -423,7 +446,7 @@ export function CapabilityHomeContent({
       <div
         className={cn(
           "@container mx-auto w-full max-w-[900px] flex-1",
-          heading === undefined || page
+          heading === undefined || holidayPage
             ? "flex flex-col"
             : open
               ? "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)_auto]"
@@ -432,12 +455,6 @@ export function CapabilityHomeContent({
       >
         {holidayPage ? (
           <HolidayTemplatePage signals={signals} closeButton={closeButton} />
-        ) : createPage ? (
-          <CreateTemplatePage
-            selected={selected}
-            signals={signals}
-            closeButton={closeButton}
-          />
         ) : selected === null ? (
           <div
             className={cn(

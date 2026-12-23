@@ -2,8 +2,9 @@ import { BRAND_GUIDES } from "@okouai/core/brand-guide-templates";
 import { useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Image } from "lucide-react";
-import { TabsContent } from "@okouai/ui";
+import { cn, TabsContent } from "@okouai/ui";
 import {
+  TEMPLATE_PAGE_FILL,
   TemplateCategoryBody,
   type TemplatePage,
   TemplateCategoryFilter,
@@ -192,22 +193,32 @@ function ComposerTemplateShelf({
     }),
   };
   const label = labels[task];
+  const rail = (
+    <ComposerTemplateRail
+      page={!!page}
+      signals={signals}
+      task={task}
+      templates={task === "image" ? custom : []}
+      previews={previews}
+      isLoading={builtinLoading}
+    />
+  );
   return (
     <div
-      className="flex min-w-0 flex-col gap-3"
+      className={cn(
+        "flex min-w-0 flex-col",
+        page ? TEMPLATE_PAGE_FILL : "gap-3",
+      )}
       role="group"
       aria-label={label}
       aria-busy={builtinLoading || undefined}
     >
       <BuiltinTemplateError />
-      <ComposerTemplateRail
-        page={!!page}
-        signals={signals}
-        task={task}
-        templates={task === "image" ? custom : []}
-        previews={previews}
-        isLoading={builtinLoading}
-      />
+      {page ? (
+        <TemplateCategoryBody page={page}>{rail}</TemplateCategoryBody>
+      ) : (
+        rail
+      )}
     </div>
   );
 }
@@ -518,7 +529,7 @@ export function ComposerImageTemplateCategories({
         return $.chat.taskChips.shelf.image;
       })}
       aria-busy={isLoading || undefined}
-      className="flex min-w-0 flex-col"
+      className={cn("flex min-w-0 flex-col", page && TEMPLATE_PAGE_FILL)}
     >
       <BuiltinTemplateError />
       <TemplateCategoryFilter
@@ -541,7 +552,7 @@ export function ComposerImageTemplateCategories({
             <TabsContent
               key={panel.category}
               value={panel.category}
-              className="min-w-0"
+              className={cn("min-w-0", page && TEMPLATE_PAGE_FILL)}
             >
               <TemplateCategoryBody page={page}>
                 <TemplateSearchResults
@@ -783,7 +794,7 @@ export function ComposerDocumentTemplateCategories({
         return $.chat.taskChips.shelf.document;
       })}
       aria-busy={isLoading || undefined}
-      className="flex min-w-0 flex-col"
+      className={cn("flex min-w-0 flex-col", page && TEMPLATE_PAGE_FILL)}
     >
       <BuiltinTemplateError />
       <TemplateCategoryFilter
@@ -801,7 +812,10 @@ export function ComposerDocumentTemplateCategories({
             <TabsContent
               key={panel.category}
               value={panel.category}
-              className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
+              className={cn(
+                "min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2",
+                page && TEMPLATE_PAGE_FILL,
+              )}
             >
               <TemplateCategoryBody page={page}>
                 <TemplateSearchResults

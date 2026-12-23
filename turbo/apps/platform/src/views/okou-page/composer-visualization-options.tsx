@@ -16,6 +16,8 @@ import {
   ComposerOutputPicker,
 } from "./composer-output-picker.tsx";
 import {
+  TEMPLATE_PAGE_FILL,
+  TemplateCategoryBody,
   TemplatePageHeader,
   TemplateSearchEmpty,
   templatePageQuery,
@@ -207,7 +209,7 @@ export function ComposerVisualizationPage({
   });
   return (
     <section
-      className="flex min-w-0 flex-col gap-2"
+      className={TEMPLATE_PAGE_FILL}
       role="region"
       aria-label={copy.panelLabel}
     >
@@ -256,26 +258,28 @@ export function ComposerVisualizationPage({
           </ToggleGroup>
         </div>
       </TemplatePageHeader>
-      <div role="group" aria-label={copy.preferredCharts} className="min-w-0">
-        {charts.length === 0 ? (
-          <TemplateSearchEmpty message={copy.noCharts} />
-        ) : (
-          <ComposerRail
-            page
-            rail="charts"
-            itemWidth={200}
-            items={charts.map((chart) => {
-              return (
-                <VisualizationChartButton
-                  key={chart}
-                  chart={chart}
-                  signals={signals}
-                />
-              );
-            })}
-          />
-        )}
-      </div>
+      <TemplateCategoryBody page={page}>
+        <div role="group" aria-label={copy.preferredCharts} className="min-w-0">
+          {charts.length === 0 ? (
+            <TemplateSearchEmpty message={copy.noCharts} />
+          ) : (
+            <ComposerRail
+              page
+              rail="charts"
+              itemWidth={200}
+              items={charts.map((chart) => {
+                return (
+                  <VisualizationChartButton
+                    key={chart}
+                    chart={chart}
+                    signals={signals}
+                  />
+                );
+              })}
+            />
+          )}
+        </div>
+      </TemplateCategoryBody>
     </section>
   );
 }
