@@ -241,7 +241,8 @@ internal fun ChatConnectorOptionsButton(
         val current = presentation
         // A release can arrive after the page changes and before the modal recomposes.
         if (current.page != page) return
-        if (current.direct) {
+        // The model list opens from the page the composer opened, so Back returns there first.
+        if (current.direct && page != ComposerOptionsPage.ModelList) {
             close()
             return
         }

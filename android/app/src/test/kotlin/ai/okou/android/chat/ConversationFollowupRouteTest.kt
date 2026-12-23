@@ -11,6 +11,8 @@ import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
 import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
+import ai.okou.android.auth.WorkspaceChatModels
+import ai.okou.android.auth.workspaceChats
 import ai.okou.android.bounds
 import ai.okou.android.completedEventWire
 import ai.okou.android.jsonBody
@@ -85,29 +87,25 @@ internal abstract class ConversationRouteTestFixture : ActivityFileFixture() {
 
     protected fun scrollEventId(sequence: Int) = scrollEventId(sequence.toLong())
 
-    protected fun createListModel(
+    protected fun createChatModels(
         wallMillis: () -> Long = System::currentTimeMillis,
-    ): ChatListModel = compose.runOnUiThread {
+    ): WorkspaceChatModels = compose.runOnUiThread {
         val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
         cache = storage
         owners
-            .testModel {
-                val lease = owners.openChatCache(storage, fixture.identity)
-                ChatListModel(
-                    fixture.service,
-                    historyService = fixture.service,
-                    cache = lease,
-                    projectCache = lease,
-                    historyCache = lease,
-                    fixture.identity,
-                    { true },
-                    {},
-                    wallMillis = wallMillis,
-                )
-            }
+            .workspaceChats(
+                fixture.service,
+                fixture.service,
+                owners.openChatCache(storage, fixture.identity),
+                fixture.identity,
+                { true },
+                {},
+                wallMillis = wallMillis,
+            )
             .also {
-                it.viewModelScope.coroutineContext[Job]?.let(trackedJobs::add)
-                it.refresh()
+                it.list.viewModelScope.coroutineContext[Job]?.let(trackedJobs::add)
+                it.history.viewModelScope.coroutineContext[Job]?.let(trackedJobs::add)
+                it.list.refresh()
             }
     }
 
@@ -130,11 +128,11 @@ internal abstract class ConversationRouteTestFixture : ActivityFileFixture() {
     protected fun openRoute(
         threadId: String = CHAT_PERSONAL,
         waitForIdle: Boolean = false,
-        content: @Composable (ChatListModel, State<ChatListUiState>) -> Unit,
-    ): ChatListModel {
-        val model = createListModel()
+        content: @Composable (WorkspaceChatModels, State<ChatListUiState>) -> Unit,
+    ): WorkspaceChatModels {
+        val model = createChatModels()
         compose.setContent {
-            val list = model.uiState.collectAsStateWithLifecycle()
+            val list = model.list.uiState.collectAsStateWithLifecycle()
             content(model, list)
         }
         awaitOpen(model, threadId)
@@ -142,10 +140,10 @@ internal abstract class ConversationRouteTestFixture : ActivityFileFixture() {
         return model
     }
 
-    protected fun awaitOpen(model: ChatListModel, threadId: String = CHAT_PERSONAL) {
-        waitIdle { model.uiState.value.listPhase == ChatReadPhase.Ready }
+    protected fun awaitOpen(model: WorkspaceChatModels, threadId: String = CHAT_PERSONAL) {
+        waitIdle { model.list.uiState.value.listPhase == ChatReadPhase.Ready }
         compose.runOnIdle {
-            model.history.open(model.uiState.value.threads.single { it.id == threadId })
+            model.history.open(model.list.uiState.value.threads.single { it.id == threadId })
         }
         waitIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
     }
@@ -185,14 +183,14 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         }
         val composer = RecordingChatComposerService()
         var inserted: String? = null
-        val model = openRoute { chats, list ->
+        val model = openRoute { models, list ->
             val cards = viewModel {
                 ConversationActionCards.forTesting { scope ->
                     ConversationActionCardStores(
                         optionsActions =
                             OptionsActionModel(
                                 composer,
-                                chats.history.uiState,
+                                models.history.uiState,
                                 {},
                                 { throw it },
                                 scope,
@@ -206,7 +204,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                     LocalConversationComposerLink provides composerLink,
                 ) {
                     ConversationRoute(
-                        chats.history,
+                        models.history,
                         CHAT_PERSONAL,
                         list,
                         onFollowup = { inserted = it },
@@ -657,10 +655,10 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "Check the invoice", reply))
         var clicks = 0
         val shareVisit = mutableStateOf<ConversationShareVisit?>(null)
-        val model = openRoute { listModel, list ->
+        val model = openRoute { models, list ->
             OkouTheme {
                 ConversationRoute(
-                    listModel.history,
+                    models.history,
                     CHAT_PERSONAL,
                     list,
                     shareVisit = shareVisit.value,
@@ -677,7 +675,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 ConversationShareVisit(
                     CHAT_PERSONAL,
                     NoopShareService,
-                    model.viewModelScope,
+                    model.history.viewModelScope,
                     { model.history.uiState.value.transcript },
                     { true },
                     {},
@@ -743,16 +741,18 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             """{"userEventId":"$userEventId","followup":{"prompt":"$prompt","kind":"$kind"},"status":"available"}""",
         )
 
-    private fun attachVisit(model: ChatListModel, visit: MutableState<ConversationReadSession?>) =
-        compose.runOnIdle {
-            visit.value =
-                checkNotNull(
-                    model.history.beginVisit(CHAT_PERSONAL, model.history.uiState.value.generation),
-                )
-        }
+    private fun attachVisit(
+        model: WorkspaceChatModels,
+        visit: MutableState<ConversationReadSession?>,
+    ) = compose.runOnIdle {
+        visit.value =
+            checkNotNull(
+                model.history.beginVisit(CHAT_PERSONAL, model.history.uiState.value.generation),
+            )
+    }
 
     private fun detachVisitAndHide(
-        model: ChatListModel,
+        model: WorkspaceChatModels,
         visit: MutableState<ConversationReadSession?>,
         showing: MutableState<Boolean>,
     ) = compose.runOnIdle {
@@ -795,7 +795,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         showing: State<Boolean>? = null,
         chatFormsEnabled: State<Boolean>? = null,
         onFollowup: ((String) -> Unit)? = null,
-    ): ChatListModel = openRoute { model, list ->
+    ): WorkspaceChatModels = openRoute { model, list ->
         OkouTheme {
             if (showing?.value != false) {
                 CompositionLocalProvider(LocalConversationComposerLink provides composerLink) {

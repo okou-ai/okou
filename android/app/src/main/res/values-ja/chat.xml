@@ -89,6 +89,7 @@
     <string name="inline_image_no_thumbnail">サムネイルを表示できません</string>
     <string name="inline_image_view_original">元の画像を表示</string>
     <string name="inline_image_open_link">リンクを開く</string>
+    <string name="inline_media_thumbnails">メディアのサムネイル、%2$d 件中 %1$d 件目</string>
     <string name="chat_options_title">チャットに追加</string>
     <string name="chat_options_model">モデル</string>
     <string name="workflow_creation_prompt">非公開のワークフローを作るのを手伝ってください。まず okou workflow guide で手順を確認し、繰り返したいタスクを尋ねてください。保存前に手順を提示して確認を求めてください。自動化は私が依頼した場合にだけ作成してください。</string>

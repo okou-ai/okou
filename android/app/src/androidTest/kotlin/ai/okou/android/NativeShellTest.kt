@@ -603,11 +603,15 @@ internal class NativeCaseScope(
         fun captureJobs(scenario: ActivityScenario<MainActivity>) {
             scenario.onActivity { activity ->
                 val state = ViewModelProvider(activity)[SessionModel::class.java].uiState.value
-                state.ready?.let(readyJobs)?.forEach { job -> if (job != null) tracked += job }
+                state.ready?.let { ready ->
+                    readyJobs(ready).filterNotNullTo(tracked)
+                    ready.history.viewModelScope.coroutineContext[Job]?.let(tracked::add)
+                }
                 when (val opening = state.opening) {
                     is OpeningWorkspace.Authorized ->
                         listOfNotNull(
                                 opening.chats.viewModelScope.coroutineContext[Job],
+                                opening.history.viewModelScope.coroutineContext[Job],
                                 opening.composer.viewModelScope.coroutineContext[Job],
                                 opening.forYou?.viewModelScope?.coroutineContext?.get(Job),
                             )
@@ -615,6 +619,7 @@ internal class NativeCaseScope(
                     is OpeningWorkspace.Cached ->
                         listOfNotNull(
                                 opening.chats.viewModelScope.coroutineContext[Job],
+                                opening.history.viewModelScope.coroutineContext[Job],
                                 opening.draftComposer.viewModelScope.coroutineContext[Job],
                                 opening.forYou?.viewModelScope?.coroutineContext?.get(Job),
                             )

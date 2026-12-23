@@ -2401,6 +2401,7 @@
       "keepGoingAt": "Lanjutkan · {{timestamp}}",
       "modelChangedTo": "Model diganti menjadi {{model}}",
       "modelWorkedFor": "{{model}} bekerja selama {{duration}}",
+      "modelWorkingFor": "{{model}} sudah bekerja selama {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artefak",
       "relatedArtifactCount_other": "{{formattedCount}} artefak",
       "relatedArtifacts": "Artefak terkait",

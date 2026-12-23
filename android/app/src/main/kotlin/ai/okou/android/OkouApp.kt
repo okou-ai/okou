@@ -8,6 +8,7 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.LocalVoicePlayback
@@ -56,6 +57,7 @@ import java.util.TimeZone
 internal data class OkouAppModels(
     val chats: ChatListModel? = null,
     val cachedStartupChats: ChatListModel? = null,
+    val history: ConversationHistoryModel? = null,
     val composer: ChatComposerModel? = null,
     val controls: RunControlsModel? = null,
     val projectExpansion: ProjectExpansionModel? = null,

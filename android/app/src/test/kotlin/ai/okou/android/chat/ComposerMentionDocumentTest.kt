@@ -6,9 +6,12 @@ import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.api.generated.ComposerDraft
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -103,6 +106,49 @@ internal class ComposerMentionDocumentTest {
         assertEquals(updated, saved.mentions)
         assertEquals(text, saved.text)
         assertEquals(parts, ComposerInlineContent(saved.text, saved.mentions).parts())
+    }
+
+    @Test
+    fun referencesAtCodePointLimitsKeepUtf16OffsetsThroughEditAndSend() {
+        val name = "a".repeat(119) + "🚀"
+        val computer = "💻".repeat(120)
+        val filePath = "f".repeat(4095) + "🚀"
+        val skillPath = "s".repeat(2047) + "🚀"
+        val span = """{"type":"text","text":"@$computer","remoteDeviceId":"$CHAT_PERSONAL"}"""
+        val device =
+            """{"type":"remote_device","deviceId":"$CHAT_PERSONAL","nameSnapshot":"$computer"}"""
+        fun document(afterProject: String) =
+            Json.parseToJsonElement(
+                    """{"draftUserMessage":{"version":1,"parts":[
+                        {"type":"project","projectId":"$CHAT_PROJECT","nameSnapshot":"$name"},
+                        $afterProject,
+                        {"type":"feedback","quote":"Review","note":[
+                            {"type":"workspace_file","workspaceId":"$CHAT_PROJECT","path":"$filePath","entryKind":"file"},
+                            {"type":"workspace_skill","workspaceId":"$CHAT_PROJECT","name":"$name","path":"$skillPath","scope":"personal"}
+                        ]}
+                    ]},"draftAttachments":null}""",
+                )
+                .jsonObject
+
+        val draft =
+            checkNotNull(
+                DraftSyncSession()
+                    .read(EditableComposerDraft(), document(span), pendingEventId = null),
+            )
+        val gap = draft.textGaps.first()
+        val boundary = "@$name".length
+        assertEquals(boundary, gap.mentions.first().end)
+        val edit = gap.inlineContent.atSelection(TextRange(boundary)).replaceSelection("📎")
+        assertEquals(TextRange(boundary + 2), edit.selection)
+        assertEquals(boundary + 2, edit.content.mentions.last().start)
+
+        val edited = checkNotNull(draft.withEditedBlock(gap.id, edit.content))
+        val expected = document("""{"type":"text","text":"📎"},$device""")
+        assertEquals(expected, edited.draftDocument())
+        assertEquals(
+            expected["draftUserMessage"],
+            Json.encodeToJsonElement(wireMessage(edited.sendMessageParts())),
+        )
     }
 
     @Test

@@ -89,6 +89,7 @@
     <string name="inline_image_no_thumbnail">无缩略图</string>
     <string name="inline_image_view_original">查看原图</string>
     <string name="inline_image_open_link">打开链接</string>
+    <string name="inline_media_thumbnails">媒体缩略图，现为第 %1$d 项，共 %2$d 项</string>
     <string name="chat_options_title">添加到对话</string>
     <string name="chat_options_model">模型</string>
     <string name="workflow_creation_prompt">帮我创建一个私有工作流。先运行 okou workflow guide 阅读指南，再问我想重复执行什么任务，并在保存前让我确认说明。只有我明确要求时才创建自动化。</string>

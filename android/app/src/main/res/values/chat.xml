@@ -90,6 +90,8 @@
     <string name="inline_image_no_thumbnail">No thumbnail</string>
     <string name="inline_image_view_original">View original</string>
     <string name="inline_image_open_link">Open link</string>
+    <string name="inline_media_position" translatable="false">%1$d/%2$d</string>
+    <string name="inline_media_thumbnails">Media thumbnails, %1$d of %2$d</string>
     <string name="chat_options_title">Add to chat</string>
     <string name="chat_options_model">Model</string>
     <string name="workflow_creation_prompt">Help me create a private workflow. Run okou workflow guide first. Ask what task I want to repeat and show the instructions for my confirmation before saving. Create no automation unless I ask for it.</string>

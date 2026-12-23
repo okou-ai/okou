@@ -7,6 +7,7 @@ import ai.okou.android.R
 import ai.okou.android.artifacts.AnimatedImageBadge
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.artifacts.InlineImageGrant
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageState
 import ai.okou.android.artifacts.InlineImageStatus
@@ -132,8 +133,12 @@ internal fun ConversationInlineImage(
         val state = source?.let {
             val request =
                 remember(artifacts.threadId, source, width, gallery) {
-                    if (gallery) galleryFrameRequest(artifacts.threadId, source, width)
-                    else InlineImageRequest(artifacts.threadId, source, width)
+                    InlineImageRequest(
+                        artifacts.threadId,
+                        source,
+                        width,
+                        height = if (gallery) width else null,
+                    )
                 }
             var visible by remember { mutableStateOf(false) }
             val result = if (visible) reader.visibleImageState(request) else reader.get(request)
@@ -165,12 +170,7 @@ internal fun ConversationInlineImage(
                 label = "Inline image opacity",
             )
         val imageOpacity = if (shouldAnimate) animatedOpacity else targetOpacity
-        val description = alt.ifBlank {
-            grant?.filename
-                ?: stringResource(
-                    if (isVideo) MediaR.string.artifact_video else ArtifactsR.string.artifact_image,
-                )
-        }
+        val description = inlineMediaDescription(alt, source, grant)
         val outerArtifact = outerLink?.let { parseMessageArtifact(it)?.previewLink }
         val outer = outerLink?.let(::conversationLink)?.takeIf { links?.canOpen(it) == true }
         val action: (() -> Unit)? =
@@ -303,13 +303,11 @@ internal fun ConversationInlineImage(
             contentAlignment = Alignment.Center,
         ) {
             if (bitmap != null) {
-                val crop = gallery && bitmap.width * 16 < bitmap.height * 9
                 Image(
                     remember(bitmap) { bitmap.asImageBitmap() },
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageOpacity },
-                    contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
-                    alignment = if (crop) Alignment.TopCenter else Alignment.Center,
+                    contentScale = ContentScale.Fit,
                 )
                 if (playableVideo) {
                     OkouPlayMark(Modifier.testTag("inline_video_play_badge"))
@@ -350,6 +348,19 @@ internal fun ConversationInlineImage(
             }
         }
     }
+}
+
+@Composable
+internal fun inlineMediaDescription(
+    alt: String,
+    source: String?,
+    grant: InlineImageGrant?,
+): String = alt.ifBlank {
+    grant?.filename
+        ?: stringResource(
+            if (source != null && isKnownInlineVideoSource(source)) MediaR.string.artifact_video
+            else ArtifactsR.string.artifact_image,
+        )
 }
 
 private fun isKnownInlineVideoSource(source: String): Boolean {

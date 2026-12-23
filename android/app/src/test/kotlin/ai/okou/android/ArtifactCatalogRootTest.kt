@@ -1545,7 +1545,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         awaitText(fixture.summary.title)
         desc("Back to chat resources").assertIsDisplayed()
         app.fixture.historyDetail = { httpStatusResponse(403) }
-        compose.runOnIdle { ready.chats.history.invalidateDetail(CHAT_PERSONAL) }
+        compose.runOnIdle { ready.history.invalidateDetail(CHAT_PERSONAL) }
         val unavailable = "This conversation was deleted or is unavailable."
         awaitText(unavailable)
         assertInitialReadFeedback(unavailable)

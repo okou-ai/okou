@@ -89,6 +89,7 @@
     <string name="inline_image_no_thumbnail">Miniatura non disponibile</string>
     <string name="inline_image_view_original">Visualizza originale</string>
     <string name="inline_image_open_link">Apri link</string>
+    <string name="inline_media_thumbnails">Miniature multimediali, %1$d di %2$d</string>
     <string name="chat_options_title">Aggiungi alla chat</string>
     <string name="chat_options_model">Modello</string>
     <string name="workflow_creation_prompt">Aiutami a creare un flusso di lavoro privato. Consulta prima la guida con okou workflow guide. Chiedimi quale attività voglio ripetere e mostrami le istruzioni da confermare prima di salvare. Crea un’automazione solo se te lo chiedo.</string>

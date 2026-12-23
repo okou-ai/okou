@@ -139,6 +139,7 @@ private fun conversationControlErrors(
 @Composable
 internal fun WorkspaceChatFeedback(
     chats: ChatListModel,
+    history: ConversationHistoryModel,
     listState: State<ChatListUiState>,
     listSnackbar: SnackbarHostState,
     conversationSnackbar: SnackbarHostState,
@@ -199,7 +200,7 @@ internal fun WorkspaceChatFeedback(
     val conversationError = paneFailures.firstOrNull {
         visibleConversationId != null && it.feedbackConversationId == visibleConversationId
     }
-    val controlErrors = conversationControlErrors(runControls, chats.history, visibleConversationId)
+    val controlErrors = conversationControlErrors(runControls, history, visibleConversationId)
     val obsoleteControls = controlErrors.filter { it.second == null }
     LaunchedEffect(runControls, obsoleteControls) {
         if (runControls != null)
@@ -222,7 +223,7 @@ internal fun WorkspaceChatFeedback(
             edits.failures.forEach { chats.dismissConversationModelFailure(id, it) }
         }
     }
-    val feedbackModel = chats.history.responseFeedback
+    val feedbackModel = history.responseFeedback
     val ratingState = feedbackModel?.state?.collectAsStateWithLifecycle()?.value
     val ratingFailure = ratingState?.failure
     val ratingVisible = ratingState?.threadId == visibleConversationId

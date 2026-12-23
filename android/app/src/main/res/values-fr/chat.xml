@@ -89,6 +89,7 @@
     <string name="inline_image_no_thumbnail">Miniature indisponible</string>
     <string name="inline_image_view_original">Voir l’original</string>
     <string name="inline_image_open_link">Ouvrir le lien</string>
+    <string name="inline_media_thumbnails">Miniatures des médias, %1$d sur %2$d</string>
     <string name="chat_options_title">Ajouter au chat</string>
     <string name="chat_options_model">Modèle</string>
     <string name="workflow_creation_prompt">Aidez-moi à créer un workflow privé. Consultez d’abord le guide avec okou workflow guide. Demandez-moi quelle tâche je veux répéter et présentez-moi les instructions pour validation avant de les enregistrer. Créez une automatisation uniquement si je vous le demande.</string>

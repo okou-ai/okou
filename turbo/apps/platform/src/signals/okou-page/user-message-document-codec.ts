@@ -1,6 +1,7 @@
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import { withoutPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import {
+  restoreDraftMessage,
   userMessageDocumentSchema,
   userMessageInputDocumentSchema,
   artifactMentionSchema,
@@ -1323,47 +1324,12 @@ export interface RestoredDraftState {
   readonly attachments: RestorableAttachment[];
 }
 
-type DraftPart = NonNullable<
-  ComposerDraft["draftUserMessage"]
->["parts"][number];
-function restoreDraftText(
-  part: Extract<DraftPart, { type: "text" }>,
-): FeedbackNotePart {
-  if (!part.remoteDeviceId) {
-    return part;
-  }
-  return {
-    type: "remote_device",
-    deviceId: part.remoteDeviceId,
-    ...(part.chromeProfiles && { chromeProfiles: part.chromeProfiles }),
-    nameSnapshot: part.text.slice(1),
-  };
-}
-
-function restoreDraftPart(part: DraftPart): UserMessageInputPart {
-  if (part.type === "text") {
-    return restoreDraftText(part);
-  }
-  if (part.type !== "feedback") {
-    return part;
-  }
-  return {
-    ...part,
-    note: part.note.map((note) => {
-      return note.type === "text" ? restoreDraftText(note) : note;
-    }),
-  };
-}
-
 /** Restore files in message order, including drafts with no prompt text. */
 export function userMessageDraftState({
   draftUserMessage,
   draftAttachments,
 }: ComposerDraft): RestoredDraftState | null {
-  const userMessage = draftUserMessage && {
-    ...draftUserMessage,
-    parts: draftUserMessage.parts.map(restoreDraftPart),
-  };
+  const userMessage = restoreDraftMessage(draftUserMessage);
   const content = messageDocumentToPrompt(userMessage);
   if (!userMessage || content === null) {
     return null;

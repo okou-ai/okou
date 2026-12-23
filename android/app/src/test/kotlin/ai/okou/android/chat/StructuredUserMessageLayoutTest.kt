@@ -13,6 +13,8 @@ import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.assertColorClose
 import ai.okou.android.bounds
 import ai.okou.android.containsColor
+import ai.okou.android.designsystem.foundations.OkouLightColors
+import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.focus
 import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
@@ -301,9 +303,9 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val prose = rawText("Weekly").textLayoutResult()
         val note = rawText("Artifact Weekly").textLayoutResult()
         val excerpt = rawText("Excerpt").textLayoutResult()
-        assertEquals(14.sp, excerpt.layoutInput.style.fontSize)
-        assertEquals(16.sp, note.layoutInput.style.fontSize)
-        assertEquals(24.sp, note.layoutInput.style.lineHeight)
+        assertEquals(15.sp, excerpt.layoutInput.style.fontSize)
+        assertEquals(17.sp, note.layoutInput.style.fontSize)
+        assertEquals((17 * OkouLineHeightRatio).sp, note.layoutInput.style.lineHeight)
         assertEquals(1, note.lineCount)
         assertEquals(prose.size.height, note.size.height)
         assertEquals(prose.firstBaseline, note.firstBaseline)
@@ -350,7 +352,8 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
                 LocalConfiguration provides config,
                 LocalResources provides resources,
             ) {
-                Column(Modifier.width(320.dp).padding(horizontal = 24.dp)) {
+                // The narrowest phone, inside the transcript's 16 dp gutters.
+                Column(Modifier.width(320.dp).padding(horizontal = 16.dp)) {
                     ConversationMessageRow(message)
                     ConversationMessageRow(project)
                 }
@@ -390,7 +393,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val sample = layout.getBoundingBox(label - 1).center
         val pixels = node.captureToImage().toPixelMap()
         val scheme = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val bubble = scheme.surfaceContainerHigh
+        val bubble = OkouLightColors.tokens.gray200
         assertColorClose(pixels[sample.x.toInt(), sample.y.toInt()], scheme.primaryContainer, .01f)
         val bottom = layout.getLineBottom(line).toInt() - 1
         assertColorClose(pixels[sample.x.toInt(), bottom], bubble, .01f)

@@ -145,7 +145,11 @@ internal fun WithReferenceSelectionColors(hasReferences: Boolean, content: @Comp
 
 // Selection paths can fill the rest of a line at a soft break. Use the occupied width of
 // each line in the isolated label, including RTL runs, and leave the line spacing clear.
-private fun TextLayoutResult.referenceBounds(range: TextRange, height: Float): List<Rect> {
+private fun TextLayoutResult.referenceBounds(
+    range: TextRange,
+    height: Float,
+    lineGap: Float,
+): List<Rect> {
     val boxes = multiParagraph.fillBoundingBoxes(range, FloatArray(range.length * 4), 0)
     return buildList {
         for (line in getLineForOffset(range.start)..getLineForOffset(range.end - 1)) {
@@ -162,7 +166,7 @@ private fun TextLayoutResult.referenceBounds(range: TextRange, height: Float): L
             if (left >= right) continue
             val top = getLineTop(line)
             val bottom = getLineBottom(line)
-            val inset = ((bottom - top - height) / 2).coerceAtLeast(0f)
+            val inset = ((bottom - top - height) / 2).coerceAtLeast(lineGap / 2)
             add(Rect(left, top + inset, right, bottom - inset))
         }
     }
@@ -208,7 +212,7 @@ internal fun Modifier.referenceDecoration(
                 val nameStart = span.start + mark.prefix.length
                 ReferenceDecoration(
                     mark.painter,
-                    result.referenceBounds(TextRange(start, span.end - 1), fillHeight),
+                    result.referenceBounds(TextRange(start, span.end - 1), fillHeight, 3.dp.toPx()),
                     result.slotCenter(start, span.start + mark.iconSlot.length),
                     result.slotCenter(nameStart - mark.dividerSlot.length, nameStart),
                 )

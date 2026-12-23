@@ -2451,6 +2451,7 @@
       "keepGoingAt": "Sigue adelante · {{timestamp}}",
       "modelChangedTo": "Modelo cambiado a {{model}}",
       "modelWorkedFor": "{{model}} trabajó durante {{duration}}",
+      "modelWorkingFor": "{{model}} lleva {{duration}} trabajando",
       "relatedArtifactCount_one": "{{formattedCount}} artefacto",
       "relatedArtifactCount_many": "{{formattedCount}} artefactos",
       "relatedArtifactCount_other": "{{formattedCount}} artefactos",

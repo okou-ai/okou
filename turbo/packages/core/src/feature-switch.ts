@@ -189,8 +189,9 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ChatReplyModelAvatar]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Show each reply’s model logo and the short model name alongside the work duration.",
+      "Show third-party logos on replies and model names beside the timer during and after each run.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ChatReplyNameLine]: {
     maintainer: "tongx@okou.ai",

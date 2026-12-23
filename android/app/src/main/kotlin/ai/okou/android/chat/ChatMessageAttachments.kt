@@ -176,10 +176,10 @@ internal fun ChatMessageAttachments(
                     },
                 ) { offset ->
                     val picture = attachments[index + offset]
-                    AttachmentTile(picture, images, threadId, localFiles[picture.id], focus)
+                    AttachmentTile(picture, images, threadId, localFiles[picture.id])
                 }
             } else if (file.artifactKind().isPicture) {
-                AttachmentTile(file, images, threadId, localFiles[file.id], focus, action)
+                AttachmentTile(file, images, threadId, localFiles[file.id], action, focus)
             } else {
                 val result = remember(file) { fileResult(file.filename, file.resolvedType()) }
                 OkouResultCard(
@@ -328,15 +328,19 @@ private fun rememberAttachmentPicture(
     )
 }
 
-/** A sent picture or video in the frame every picture of the transcript uses. */
+/**
+ * A sent picture or video in the frame every picture of the transcript uses. With [retryFocus], the
+ * focus of the tile's own action, a failed thumbnail can be tried again in place. A stack is one
+ * control, so its tiles have none: opening a picture repairs its thumbnail.
+ */
 @Composable
 private fun AttachmentTile(
     file: ChatAttachmentReference,
     images: InlineArtifactImages?,
     threadId: String,
     localFile: File?,
-    focus: FocusRequester,
     modifier: Modifier = Modifier,
+    retryFocus: FocusRequester? = null,
 ) {
     val isVideo = file.artifactKind() == ArtifactKind.Video
     val width = with(LocalDensity.current) { OkouControl.mediaTileWidth.roundToPx() }
@@ -357,14 +361,20 @@ private fun AttachmentTile(
             if (state != null) stateDescription = state
         },
     ) {
-        OkouResultTile(picture.state, isVideo = isVideo)
-        if (picture.failed && images != null) {
+        OkouResultTile(
+            picture.state,
+            if (picture.state is OkouPreviewState.Image)
+                Modifier.testTag("chat_attachment_image_content")
+            else Modifier,
+            isVideo = isVideo,
+        )
+        if (picture.failed && images != null && retryFocus != null) {
             val inputMode = LocalInputModeManager.current
             val retry = stringResource(UiR.string.okou_retry)
             // Lies over the tile's own refresh glyph; the rest of the tile opens the viewer.
             IconButton(
                 onClick = {
-                    focus.restoreFocusIfKeyboard(inputMode)
+                    retryFocus.restoreFocusIfKeyboard(inputMode)
                     images.retryFailedThumbnails(file.attachmentPreviewId())
                 },
                 modifier =

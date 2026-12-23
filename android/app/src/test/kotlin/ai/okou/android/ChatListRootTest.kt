@@ -692,7 +692,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
             row.performClick()
             waitText("Native history", substring = true, timeoutMillis = 5_000)
             waitIdle(5_000) { sync.isStarted && fixture.readRequests.get() == 1 }
-            assertNull(chatsModel().history.uiState.value.confirmation)
+            assertNull(readySession().history.uiState.value.confirmation)
             clickBack()
             text("No unread chats").assertIsDisplayed()
             row.assertDoesNotExist()
@@ -721,14 +721,14 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
                 waitIdle(5_000) {
                     receipt.isStarted && !chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT)
                 }
-                assertNull(chatsModel().history.uiState.value.confirmation)
+                assertNull(readySession().history.uiState.value.confirmation)
                 projectChat.assertIsDisplayed().assert(!unreadRow)
                 setResearchExpanded(false)
                 project.assert(!unreadCount)
                 receipt.release()
                 sync.release()
                 waitIdle {
-                    chatsModel().history.uiState.value.phase == HistoryPhase.Ready &&
+                    readySession().history.uiState.value.phase == HistoryPhase.Ready &&
                         chatsModel().uiState.value.indicators?.unreadAt?.isEmpty() == true
                 }
                 compose.waitForIdle()
@@ -866,7 +866,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
             node(newReply).performClick()
             awaitReadRequests(fixture, 2)
             assertFalse(chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT))
-            assertNull(chatsModel().history.uiState.value.confirmation)
+            assertNull(readySession().history.uiState.value.confirmation)
             sync.release()
             awaitHistoryPhase(HistoryPhase.Ready)
             compose.waitForIdle()
@@ -905,6 +905,7 @@ internal abstract class ChatListRootTestFixture : MainActivityComposeFixture {
     @get:Rule
     override val compose = createAndroidComposeRule<MainActivity>(ComposeUiTestConfig(motion))
     private var chatJob: Job? = null
+    private var historyJob: Job? = null
     internal val chatApp: ChatListApplication
         get() = compose.activity.application as ChatListApplication
 
@@ -931,7 +932,11 @@ internal abstract class ChatListRootTestFixture : MainActivityComposeFixture {
     @Before
     fun retainActualOwnerForTeardown() {
         desc("Chats").assertExists()
-        compose.runOnIdle { chatJob = sessionReady().chats.viewModelScope.coroutineContext[Job] }
+        compose.runOnIdle {
+            val ready = sessionReady()
+            chatJob = ready.chats.viewModelScope.coroutineContext[Job]
+            historyJob = ready.history.viewModelScope.coroutineContext[Job]
+        }
     }
 
     @After
@@ -942,7 +947,7 @@ internal abstract class ChatListRootTestFixture : MainActivityComposeFixture {
             { compose.activityRule.scenario.close() },
             {
                 waitMainIdle {
-                    chatJob?.isCompleted != false
+                    chatJob?.isCompleted != false && historyJob?.isCompleted != false
                 }
             },
             { app.fixture.close() },
@@ -985,7 +990,7 @@ internal abstract class ChatListRootTestFixture : MainActivityComposeFixture {
     }
 
     protected fun invalidatePersonalHistory(): Unit = compose.runOnIdle {
-        sessionReady().chats.history.invalidate(CHAT_PERSONAL)
+        sessionReady().history.invalidate(CHAT_PERSONAL)
     }
 }
 
@@ -1198,7 +1203,7 @@ internal fun ChatListRootTestFixture.awaitConfirmedTitle(
 ) = waitList { state -> state.confirmedThreads.any { it.id == id && it.title == title } }
 
 internal fun ChatListRootTestFixture.awaitHistoryPhase(phase: HistoryPhase) {
-    val history = readySession().chats.history
+    val history = readySession().history
     waitIdle { history.uiState.value.phase == phase }
 }
 
@@ -2040,8 +2045,9 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
                 compose.openChatListSettings()
                 text("Appearance").assertExists()
                 historyGate.release()
-                val chats = readySession().chats
-                val model = chats.history
+                val ready = readySession()
+                val chats = ready.chats
+                val model = ready.history
                 fun awaitHistorySettledReady() {
                     waitIdle { model.uiState.value.phase != HistoryPhase.Loading }
                     assertEquals(
@@ -2200,7 +2206,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         val app = startList()
         openPersonalChat()
         waitText("Hello history")
-        val history = readySession().chats.history
+        val history = readySession().history
         awaitHistoryPhase(HistoryPhase.Ready)
         val timeline = tag("conversation")
         val composer = tag("chat_composer")
@@ -2973,7 +2979,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
             val workspace = sessionReady()
             // Let the app load history before measuring the card's presentation.
             val chat = workspace.chats.uiState.value.threads.single { it.id == CHAT_PERSONAL }
-            workspace.chats.history.open(chat)
+            workspace.history.open(chat)
             workspace.recovery
         }
         val skeleton = tag("assistant_recovery_skeleton")
@@ -3363,7 +3369,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         val eventId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
         fixture.searchMessages = { searchMessageResponse(hitText, listOf(4 to 10), seqId = 41) }
         startList()
-        val history = readySession().chats.history
+        val history = readySession().history
         chatRow().performClick()
         awaitHistoryPhase(HistoryPhase.Ready)
         withGate { staleRead ->
@@ -3584,7 +3590,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         val fixture = startList().fixture
         scrollListTo(hasText("Personal chat"))
         openPersonalChat()
-        val history = readySession().chats.history
+        val history = readySession().history
         awaitHistoryPhase(HistoryPhase.Ready)
         val query = openFind("Native history")
         waitOne(hasFindMatchCount(1))

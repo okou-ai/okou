@@ -2401,6 +2401,7 @@
       "keepGoingAt": "계속 진행 · {{timestamp}}",
       "modelChangedTo": "모델을 {{model}}로 변경했습니다",
       "modelWorkedFor": "{{model}} · {{duration}} 동안 작업 완료",
+      "modelWorkingFor": "{{model}} · {{duration}} 동안 작업 중",
       "relatedArtifactCount_one": "{{formattedCount}}개의 아티팩트",
       "relatedArtifactCount_other": "{{formattedCount}}개의 아티팩트",
       "relatedArtifacts": "관련 아티팩트",

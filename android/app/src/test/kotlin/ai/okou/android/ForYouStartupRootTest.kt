@@ -195,7 +195,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
     @Test
     fun authorizingTheDraftKeepsTheSwitchFailureDeadline() {
         assertEntryAboveChat()
-        node(hasText("New chat") and hasClickAction()).performClick()
+        text("New Message").performClick()
         waitTag("message_input")
         assertSwitchFailureDeadlineAcrossAuthorization("conversation_feedback")
     }

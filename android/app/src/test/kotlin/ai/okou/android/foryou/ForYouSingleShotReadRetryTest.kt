@@ -23,10 +23,10 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.composerSendActions
+import ai.okou.android.chat.listOnlyModel
 import ai.okou.android.chat.openChatCache
 import ai.okou.android.chatEventWire
 import ai.okou.android.runStep
@@ -328,17 +328,7 @@ class ForYouSingleShotReadRetryTest {
         try {
             val lease = store.openChatCache(cache, identity)
             val chats =
-                ChatListModel(
-                        chatService,
-                        historyService = chatService,
-                        cache = lease,
-                        projectCache = lease,
-                        historyCache = lease,
-                        identity,
-                        { true },
-                        {},
-                        dispatcher,
-                    )
+                listOnlyModel(chatService, lease, identity, dispatcher, chatService::threadDetail)
                     .also { store.put("chats", it) }
             val composer =
                 ChatComposerModel(

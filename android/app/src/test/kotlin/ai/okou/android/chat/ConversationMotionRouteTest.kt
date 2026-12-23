@@ -424,6 +424,84 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     }
 
     @Test
+    fun galleryStripFadesBothWaysAndReversesOnRapidToggle() {
+        ChatListApiFixture().use { api ->
+            // Keep the previews empty so image loading cannot change the sampled pixels.
+            api.interceptCommand {
+                jsonResponse("""{"error":{"code":"NOT_FOUND","message":"Unavailable"}}""")
+                    .setResponseCode(404)
+            }
+            val images = InlineArtifactImages(api.service.artifacts, scope) { artifactProblem(it) }
+            val artifacts = ChatArtifactActions({ _, _ -> }, null, {}, images, CHAT_PERSONAL)
+            val items =
+                listOf(
+                    MarkdownMediaItem("/artifacts/aaaaaaaaaa.png", "First", "first"),
+                    MarkdownMediaItem("/artifacts/bbbbbbbbbb.png", "Second", "second"),
+                )
+            val platformScale = mutableFloatStateOf(1f)
+            compose.setOkouContent {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                    Box(Modifier.width(240.dp).testTag("gallery")) {
+                        ConversationMediaGallery(items, artifacts, links = null)
+                    }
+                }
+            }
+            waitExists(
+                hasContentDescription("First") and
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.StateDescription,
+                        "Image unavailable",
+                    ),
+            )
+            fun stripPixels(): IntArray {
+                val pixels = tag("gallery").captureToImage().toPixelMap().buffer
+                return pixels.copyOfRange(pixels.size * 3 / 4, pixels.size)
+            }
+            fun toggle() {
+                text("1/2").performClick()
+                advanceFrame()
+            }
+            val hidden = stripPixels()
+            val entering = compose.runWithManualClockResult {
+                toggle()
+                advance(64)
+                stripPixels()
+            }
+            desc("Second").assertIsDisplayed()
+            val shown = stripPixels()
+            compose.runWithManualClock {
+                toggle()
+                advance(64)
+                desc("Second").assertDoesNotExist()
+                val exiting = stripPixels()
+                toggle()
+                for (frame in listOf(entering, exiting, stripPixels())) {
+                    assertFalse(frame.contentEquals(hidden))
+                    assertFalse(frame.contentEquals(shown))
+                }
+            }
+            // Let Compose settle the interrupted transition before comparing the final frame.
+            compose.waitForIdle()
+            assertArrayEquals(shown, stripPixels())
+            text("1/2").performClick()
+            assertArrayEquals(hidden, stripPixels())
+
+            compose.runOnIdle { platformScale.floatValue = 0f }
+            fun toggleWithoutMotion() {
+                val firstFrame = compose.runWithManualClockResult {
+                    toggle()
+                    stripPixels()
+                }
+                assertArrayEquals(firstFrame, stripPixels())
+            }
+            toggleWithoutMotion()
+            desc("Second").assertIsDisplayed()
+            toggleWithoutMotion()
+            desc("Second").assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun inlineImageSnapsWhenPlatformMotionIsDisabled() {
         val releaseThumbnail = CountDownLatch(1)
         // Keep Compose's MotionDurationScale at 1f so only rememberReducedMotion() disables fade

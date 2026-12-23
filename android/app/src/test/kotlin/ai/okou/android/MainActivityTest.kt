@@ -145,7 +145,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
             text(failed).performScrollTo().assertIsDisplayed()
             text("Account and security").performScrollTo().assertIsDisplayed()
             compose.onAllNodesWithText(email)[0].assertExists()
-            text("Sign out?").assertDoesNotExist()
+            text("Sign out of Okou?").assertDoesNotExist()
             text("Appearance").assertExists()
         }
     }

@@ -3,9 +3,9 @@ package ai.okou.android
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.workspaceChats
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatListFilter
-import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatPinOrderLock
@@ -1422,20 +1422,16 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             val identity =
                 WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
             val lease = store.openChatCache(cacheStore, identity)
-            val chats =
-                store.own(
-                    "chats",
-                    ChatListModel(
-                        TestChatService(),
-                        historyService = TestChatService(),
-                        cache = lease,
-                        projectCache = lease,
-                        historyCache = lease,
-                        identity,
-                        authorized = { true },
-                        onFailure = {},
-                        initiallyInForeground = false,
-                    ),
+            val service = TestChatService()
+            val (chats, history) =
+                store.workspaceChats(
+                    service,
+                    service,
+                    lease,
+                    identity,
+                    authorized = { true },
+                    onFailure = {},
+                    initiallyInForeground = false,
                 )
             val listState =
                 mutableStateOf(
@@ -1453,6 +1449,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             compose.setOkouContent {
                 WorkspaceChatFeedback(
                     chats = chats,
+                    history = history,
                     listState = listState,
                     listSnackbar = remember { SnackbarHostState() },
                     conversationSnackbar = remember { SnackbarHostState() },

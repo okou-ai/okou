@@ -389,16 +389,22 @@ internal class ComposerResourceDraftTest {
     fun invalidOrUnrecognizedPartsKeepTheEntireRemoteDraftProtected() {
         val context = """{"type":"additional_info","text":"Suggestion"}"""
         val invalidId = "11111111-1111-1111-1111-111111111111"
+        val longName = "a".repeat(120) + "🚀"
         for (part in
             listOf(
                 """{"type":"text","text":""}""",
                 """{"type":"chat_thread","threadId":"$invalidId","titleSnapshot":"Room"}""",
                 """{"type":"project","projectId":"$workspace","nameSnapshot":""}""",
+                """{"type":"project","projectId":"$workspace","nameSnapshot":"$longName"}""",
+                """{"type":"remote_device","deviceId":"$id","nameSnapshot":"$longName"}""",
                 """{"type":"project","projectId":"$invalidId","nameSnapshot":"Project"}""",
                 """{"type":"remote_device","deviceId":"$invalidId","nameSnapshot":"Mac"}""",
                 artifact.replace(id, "invalid"),
                 artifact.replace("\"Report🚀\"", "1"),
                 directory.replace("directory", "link"),
+                file.replace("src/main.kt", "f".repeat(4096) + "🚀"),
+                skill.replace("skills/review/SKILL.md", "s".repeat(2048) + "🚀"),
+                skill.replace("\"review\"", "\"$longName\""),
                 skill.replace("personal", "unknown"),
                 skill.replace("review", " "),
                 template("document", """{"documentTemplateId":""}"""),

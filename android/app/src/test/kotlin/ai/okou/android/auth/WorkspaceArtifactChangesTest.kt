@@ -210,7 +210,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 }
                 api.setChatHistory(historyEventWire(id, 42))
                 source.invalidate(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
-                chats.history.uiState.first { it.confirmation?.cursor?.seqId == 42L }
+                ready.history.uiState.first { it.confirmation?.cursor?.seqId == 42L }
                 catalog.first { it.relatedChats.confirmed?.rows()?.isEmpty() == true }
                 assertNotNull(catalog.value.reading)
             }
@@ -287,6 +287,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
 
     private fun TestScope.startRealtime(ready: ReadyWorkspace) = ready.run {
         jobs += chats.viewModelScope.coroutineContext.job
+        jobs += history.viewModelScope.coroutineContext.job
         jobs += sharing.viewModelScope.coroutineContext.job
         jobs += chatArtifacts.viewModelScope.coroutineContext.job
         jobs += artifacts.viewModelScope.coroutineContext.job
@@ -298,8 +299,8 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
     private suspend fun TestScope.openCatalog(ready: ReadyWorkspace) = ready.run {
         startRealtime(ready)
         val list = chats.uiState.first { it.listPhase == ChatReadPhase.Ready }
-        chats.history.open(list.threads.single { it.id == CHAT_PERSONAL })
-        chats.history.uiState.first { it.phase == HistoryPhase.Ready }
+        history.open(list.threads.single { it.id == CHAT_PERSONAL })
+        history.uiState.first { it.phase == HistoryPhase.Ready }
         chatArtifacts.setActive(true, query)
         chatArtifacts.observeCatalog(query).also { catalog ->
             catalog.first {

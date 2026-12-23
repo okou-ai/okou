@@ -42,7 +42,8 @@ class NativeChatListTest {
             val projectName = "Research"
             text(projectName).click()
             text(R.string.chat_project_empty)
-            assertFalse(device.hasObject(app.pkgText(R.string.chat_empty)))
+            // As on iOS, the inbox below the projects waits for its own first chat.
+            text(R.string.chat_empty)
             takeScreenshot().writeToTestStorage("android-list-empty-project")
             text(projectName).longClick()
             text(UiR.string.composer_new).click()

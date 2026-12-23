@@ -9,6 +9,7 @@ import ai.okou.android.R
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.WorkspaceChatFeedback
 import ai.okou.android.assertMissing
+import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.bounds
 import ai.okou.android.completeOnExit
 import ai.okou.android.copyTable
@@ -118,7 +119,8 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         openOkouRoute(thread) { model, list ->
             CompositionLocalProvider(LocalClipboard provides clipboard) {
                 WorkspaceChatFeedback(
-                    chats = model,
+                    chats = model.list,
+                    history = model.history,
                     listState = listState,
                     listSnackbar = remember { SnackbarHostState() },
                     conversationSnackbar = feedback,
@@ -326,10 +328,10 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             promptEvents(1..10, CHAT_PERSONAL) +
                 promptEvent(11, CHAT_PERSONAL, "Run active task", HISTORY_RUN)
         fixture.setHistoryEvents(CHAT_PERSONAL, events)
-        val model = createListModel()
+        val model = createChatModels()
         val controlsModel = createRunControlsModel(model.history)
         compose.setContent {
-            val list = model.uiState.collectAsStateWithLifecycle()
+            val list = model.list.uiState.collectAsStateWithLifecycle()
             val historyState by model.history.uiState.collectAsStateWithLifecycle()
             val output by model.history.output.state.collectAsStateWithLifecycle()
             val presentation =
@@ -423,8 +425,9 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         assertEquals(prompt, text("Input 1").bounds())
         releaseSave.countDown()
         waitIdle("model write rolled back") {
-            model.uiState.value.conversationModelEdits[CHAT_PERSONAL]?.failures?.isNotEmpty() ==
-                true
+            model.list.uiState.value.conversationModelEdits[CHAT_PERSONAL]
+                ?.failures
+                ?.isNotEmpty() == true
         }
         text("Gemini 4 Carbon", substring = true).assertDoesNotExist()
         assertEquals(prompt, text("Input 1").bounds())
@@ -459,7 +462,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
     private fun openOkouRoute(
         threadId: String = CHAT_PERSONAL,
         waitForIdle: Boolean = false,
-        content: @Composable (ChatListModel, State<ChatListUiState>) -> Unit,
+        content: @Composable (WorkspaceChatModels, State<ChatListUiState>) -> Unit,
     ) = openRoute(threadId, waitForIdle) { model, list -> OkouTheme { content(model, list) } }
 
     private fun openNoticeRoute(fontScale: Float = 1f) =
@@ -469,7 +472,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             ) {
                 Column(Modifier.fillMaxSize()) {
                     Button({
-                        model.saveConversationModel(
+                        model.list.saveConversationModel(
                             CHAT_PERSONAL,
                             "next-model",
                             null,
@@ -554,9 +557,13 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             noticeEvent((startSeq + 1).toLong(), run, "run.completed", thread = thread),
         )
 
-    private fun showFeedback(model: ChatListModel, feedback: SnackbarHostState, message: String) {
+    private fun showFeedback(
+        model: WorkspaceChatModels,
+        feedback: SnackbarHostState,
+        message: String,
+    ) {
         compose.runOnIdle {
-            model.viewModelScope.launch {
+            model.list.viewModelScope.launch {
                 feedback.showSnackbar(message, duration = SnackbarDuration.Indefinite)
             }
         }
@@ -576,7 +583,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         threadId: String,
         feedback: SnackbarHostState,
         workflowOverlay: ComposerWorkflowOverlay? = null,
-    ): ChatListModel {
+    ): WorkspaceChatModels {
         fixture.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
         return openOkouRoute(threadId) { model, list ->
             ConversationRoute(

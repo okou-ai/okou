@@ -89,6 +89,7 @@
     <string name="inline_image_no_thumbnail">Thumbnail tidak tersedia</string>
     <string name="inline_image_view_original">Lihat gambar asli</string>
     <string name="inline_image_open_link">Buka tautan</string>
+    <string name="inline_media_thumbnails">Thumbnail media, %1$d dari %2$d</string>
     <string name="chat_options_title">Tambahkan ke chat</string>
     <string name="chat_options_model">Model</string>
     <string name="workflow_creation_prompt">Bantu saya membuat alur kerja privat. Baca panduan terlebih dahulu dengan menjalankan okou workflow guide. Tanyakan tugas apa yang ingin saya ulangi dan tunjukkan petunjuknya untuk dikonfirmasi sebelum menyimpan. Buat otomatisasi hanya jika saya memintanya.</string>

@@ -89,6 +89,7 @@
     <string name="inline_image_no_thumbnail">無縮圖</string>
     <string name="inline_image_view_original">查看原圖</string>
     <string name="inline_image_open_link">開啟連結</string>
+    <string name="inline_media_thumbnails">媒體縮圖，目前為第 %1$d 項，共 %2$d 項</string>
     <string name="chat_options_title">加入對話</string>
     <string name="chat_options_model">模型</string>
     <string name="workflow_creation_prompt">幫我建立私人工作流。先執行 okou workflow guide 閱讀指南，再問我想重複執行什麼任務，並在儲存前讓我確認說明。只有我明確要求時才建立自動化。</string>

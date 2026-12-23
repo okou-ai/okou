@@ -13,9 +13,11 @@ import ai.okou.android.api.httpError
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.auth.workspaceChats
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
@@ -172,6 +174,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
 
     private data class RenderModels(
         val chats: ChatListModel,
+        val history: ConversationHistoryModel,
         val composer: ChatComposerModel,
         val preferences: MemberPreferencesModel,
         val controls: RunControlsModel,
@@ -202,30 +205,25 @@ internal class OkouAppTest : ActivityComposeFixture() {
         namePresentation: WorkspaceNamePresentation? = null,
         onWorkspaceApplied: (() -> Unit)? = null,
         sessionStage: SessionStage = SessionStage.Ready,
-    ): MemberPreferencesModel {
+    ): RenderModels {
         // Before setContent there is no Compose root for runOnIdle to wait for.
         val models = compose.runOnUiThread {
             val app = compose.activity.application as TestOkouApplication
             val shellIdentity =
                 WorkspaceIdentity("https://api.okou.ai", "shell-user", "shell-session", "shell-org")
-            lateinit var chats: ChatListModel
+            val (chats, history) =
+                owners.workspaceChats(
+                    chatService,
+                    chatService,
+                    owners.openChatCache(app.chatCache, shellIdentity),
+                    shellIdentity,
+                    { true },
+                    {},
+                )
             val provider =
                 ViewModelProvider(
                     owners,
                     viewModelFactory {
-                        initializer {
-                            val lease = owners.openChatCache(app.chatCache, shellIdentity)
-                            ChatListModel(
-                                chatService,
-                                historyService = chatService,
-                                cache = lease,
-                                projectCache = lease,
-                                historyCache = lease,
-                                shellIdentity,
-                                { true },
-                                {},
-                            )
-                        }
                         initializer {
                             ChatComposerModel(
                                 TestChatComposerService(),
@@ -270,16 +268,17 @@ internal class OkouAppTest : ActivityComposeFixture() {
                                 ),
                                 app.runControlOwners,
                                 shellIdentity,
-                                chats.history,
+                                history,
                                 { true },
                                 {},
                             )
                         }
                     },
                 )
-            chats = provider[ChatListModel::class.java].apply { refresh() }
+            chats.refresh()
             RenderModels(
                 chats = chats,
+                history = history,
                 composer = provider[ChatComposerModel::class.java],
                 preferences = provider[MemberPreferencesModel::class.java],
                 controls = provider[RunControlsModel::class.java],
@@ -359,6 +358,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
                                 models =
                                     OkouAppModels(
                                         chats = models.chats,
+                                        history = models.history,
                                         composer = models.composer,
                                         controls = models.controls,
                                         defaultModel = defaultModel,
@@ -388,7 +388,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
                 }
             }
         }
-        return models.preferences
+        return models
     }
 
     @After fun clearOwners(): Unit = compose.runOnUiThread { owners.clear() }
@@ -405,12 +405,9 @@ internal class OkouAppTest : ActivityComposeFixture() {
                     return ThreadDetail(null)
                 }
             }
-        render(chatService = service)
+        val history = render(chatService = service).history
         waitExists(hasText("Personal chat"), 5_000)
         text("Personal chat").performClick()
-        val history = compose.runOnIdle {
-            ViewModelProvider(owners, viewModelFactory {})[ChatListModel::class.java].history
-        }
         waitIdle("the conversation to share the opening detail read", 5_000) {
             history.readSessionFor(CHAT_PERSONAL) != null
         }
@@ -478,13 +475,11 @@ internal class OkouAppTest : ActivityComposeFixture() {
                     else Indicators(emptyMap(), emptyMap())
             }
         var workspaceCompositions = 0
-        render(chatService = service, onWorkspaceApplied = { workspaceCompositions++ })
+        val models = render(chatService = service, onWorkspaceApplied = { workspaceCompositions++ })
         waitExists(hasText("Personal chat"), 5_000)
         text("Personal chat").performClick()
-        val chats = compose.runOnIdle {
-            ViewModelProvider(owners, viewModelFactory {})[ChatListModel::class.java]
-        }
-        val output = chats.history.output
+        val chats = models.chats
+        val output = models.history.output
         waitExists(hasText("Stream the reply"), 5_000)
         waitIdle("the visible conversation to subscribe to the run", 5_000) {
             output.target.value?.runId == HISTORY_RUN
@@ -623,26 +618,26 @@ internal class OkouAppTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun settingsReturnUsesTheCurrentModeEvenWhenOverflowReplacesTheButton() =
-        compose.withKeyboardInput {
-            var mode by mutableStateOf(InputMode.Keyboard)
-            var update by mutableStateOf<UpdateUiState?>(null)
-            render(updateState = { update }, inputModeManager = testInputModeManager({ mode }))
-            val settings = desc("Settings")
-            settings.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-            text("Display mode").assertExists()
-            clickBack()
-            settings.assertIsFocused().press(Key.Enter)
-            text("Display mode").assertExists()
-            compose.runOnIdle {
-                mode = InputMode.Touch
-                update = availableUpdate
-            }
-            clickBack()
-            val overflow = desc("More actions").assertIsDisplayed().assertIsNotFocused()
-            compose.runOnIdle { mode = InputMode.Keyboard }
-            overflow.assertIsNotFocused()
+    fun settingsReturnUsesTheCurrentModeEvenWhenAnUpdateArrives() = compose.withKeyboardInput {
+        var mode by mutableStateOf(InputMode.Keyboard)
+        var update by mutableStateOf<UpdateUiState?>(null)
+        render(updateState = { update }, inputModeManager = testInputModeManager({ mode }))
+        val settings = desc("Settings")
+        settings.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+        text("Appearance").assertExists()
+        clickBack()
+        settings.assertIsFocused().press(Key.Enter)
+        text("Appearance").assertExists()
+        compose.runOnIdle {
+            mode = InputMode.Touch
+            update = availableUpdate
         }
+        clickBack()
+        // The update joins the header; Settings keeps its own place.
+        settings.assertIsDisplayed().assertIsNotFocused()
+        compose.runOnIdle { mode = InputMode.Keyboard }
+        settings.assertIsNotFocused()
+    }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -772,7 +767,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
 
     @Test
     fun separatePreferenceRejectionsAreShownInOrder() {
-        val preferences = render(failPreferenceSave = { true })
+        val preferences = render(failPreferenceSave = { true }).preferences
         compose.openChatListSettings()
         selectAppearance("Dark")
         val appearanceFailure = text(str(SettingsR.string.settings_appearance_sync_failed))

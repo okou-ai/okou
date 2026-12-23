@@ -322,6 +322,7 @@ internal fun SessionRoot(
                                 OkouAppModels(
                                     chats = ready?.chats ?: opened?.chats,
                                     cachedStartupChats = cached?.chats,
+                                    history = ready?.history ?: opened?.history ?: cached?.history,
                                     composer = activeComposer,
                                     controls = ready?.controls,
                                     projectExpansion =
