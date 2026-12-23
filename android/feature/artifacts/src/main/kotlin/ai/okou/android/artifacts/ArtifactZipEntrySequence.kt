@@ -1,9 +1,9 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberPreparationSkeleton
