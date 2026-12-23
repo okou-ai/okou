@@ -4,15 +4,17 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { createDeferredPromise } from "../../utils";
 import { mailRoutes } from "../mail";
 import {
   createGmailDraftFixture,
+  gmailConnectTimeout,
   gmailSendApproval,
 } from "./helpers/gmail-draft-fixture";
 
 const context = testContext();
 const raw = setupRawAppRequest({ context, routes: mailRoutes });
-const { as, connectors, mail, linked, gmailMember } =
+const { as, connectors, mail, linked, gmailMember, listThread } =
   createGmailDraftFixture(context);
 const draftId = "draft-id";
 const messageId = "draft-revision";
@@ -42,7 +44,9 @@ interface Tool {
     approval_choice: { content: { approval_choice: string } };
   };
 }
-async function reviewMailbox(respond: (tool: Tool) => object) {
+async function reviewMailbox(
+  respond: (tool: Tool) => object | Promise<object>,
+) {
   const { actor, gmail, thread } = await gmailMember();
   await connectors.updateFeatureSwitches(actor, {
     _googleOAuthRemediation: true,
@@ -65,7 +69,8 @@ async function reviewMailbox(respond: (tool: Tool) => object) {
       expect(request.headers.get("mcp-method")).toBe("tools/call");
       expect(request.headers.get("mcp-name")).toBe(params.name);
       calls.push(params);
-      const result = calls.length === 1 ? complete(draft) : respond(params);
+      const result =
+        calls.length === 1 ? complete(draft) : await respond(params);
       return result instanceof Response
         ? result
         : HttpResponse.json({ id, jsonrpc: "2.0", result });
@@ -252,9 +257,171 @@ test.each(["draft", "sent"])(
   },
 );
 
+const missingDraft = {
+  isError: true,
+  content: [{ type: "text", text: "The requested draft could not be found." }],
+} as const;
+
+test("an externally removed Gmail draft keeps a disabled card and leaves the active mail list", async () => {
+  const box = await reviewMailbox(() => {
+    return missingDraft;
+  });
+  const preview = await accept(box.get(), [200]);
+  expect(preview.body.mailDraft).toMatchObject({
+    status: "deleted",
+    subject: draft.subject,
+    detailAvailable: false,
+    body: "",
+  });
+  const reloaded = await accept(box.get(), [200]);
+  expect(reloaded.body.mailDraft).toStrictEqual(preview.body.mailDraft);
+  const list = await listThread(box.actor, box.thread.id);
+  expect(list.body).toStrictEqual({ mails: [] });
+  expect(
+    box.calls.map((call) => {
+      return call.arguments.messageFormat;
+    }),
+  ).toStrictEqual(["MINIMAL", "FULL_CONTENT"]);
+  expect(box.rest).toStrictEqual([]);
+});
+
+test.each(["before", "during"])(
+  "a preview started %s a send returns the receipt when the draft is gone",
+  async (order) => {
+    const sending = createDeferredPromise<void>(context.signal);
+    const previewStarted = createDeferredPromise<void>(context.signal);
+    const releasePreview = createDeferredPromise<void>(context.signal);
+    const box = await reviewMailbox(async (tool) => {
+      if (tool.name === "send_message") {
+        sending.resolve();
+        await previewStarted.promise;
+        return complete({
+          id: "sent-id",
+          threadId: "sent-thread",
+          subject: "Sent subject",
+        });
+      }
+      if (tool.arguments.messageFormat === "METADATA_ONLY") {
+        return complete(draft);
+      }
+      previewStarted.resolve();
+      await releasePreview.promise;
+      return missingDraft;
+    });
+    const inFlight =
+      order === "during" ? mail.sendReviewedDraft(box.input()) : undefined;
+    if (inFlight) {
+      await sending.promise;
+    }
+    const pending = box.get();
+    await previewStarted.promise;
+    const sent = await accept(
+      inFlight ?? mail.sendReviewedDraft(box.input()),
+      [200],
+    );
+    releasePreview.resolve();
+    const preview = await accept(pending, [200]);
+    expect(preview.body.mailDraft).toMatchObject({
+      status: "sent",
+      sentGmailMessageId: "sent-id",
+      gmailThreadId: "sent-thread",
+      subject: "Sent subject",
+      updatedAt: sent.body.mailDraft.updatedAt,
+      detailAvailable: false,
+    });
+  },
+);
+
+test.each(["missing", "timeout"])(
+  "retains the confirmed sent card when the sent preview fails (%s)",
+  async (failure) => {
+    const box = await reviewMailbox(({ name }) => {
+      if (name === "send_message") {
+        return complete({ id: "sent-id", threadId });
+      }
+      if (name !== "get_message") {
+        return complete(draft);
+      }
+      return failure === "timeout"
+        ? gmailConnectTimeout()
+        : {
+            isError: true,
+            content: [
+              { type: "text", text: "Requested entity was not found." },
+            ],
+          };
+    });
+    await accept(mail.sendReviewedDraft(box.input()), [200]);
+    const preview = await accept(box.get(), [200]);
+    expect(preview.body.mailDraft).toMatchObject({
+      status: "sent",
+      sentGmailMessageId: "sent-id",
+      subject: draft.subject,
+      detailAvailable: false,
+    });
+  },
+);
+
+test.each([401, 403])(
+  "shows the reconnect card on confirmed Gmail MCP authorization loss (%i)",
+  async (status) => {
+    const box = await reviewMailbox(() => {
+      return status === 401
+        ? new HttpResponse(null, { status })
+        : HttpResponse.json(
+            {
+              error: {
+                details: [
+                  {
+                    domain: "googleapis.com",
+                    reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+                  },
+                ],
+              },
+            },
+            { status },
+          );
+    });
+    const preview = await accept(box.get(), [200]);
+    expect(preview.body.mailDraft).toMatchObject({
+      status: "draft",
+      accessStatus: "reconnect",
+      reconnectConnectionId: expect.any(String),
+      detailAvailable: false,
+    });
+  },
+);
+
+test("a Gmail MCP preview timeout allows an explicit retry of the same draft", async () => {
+  const replies = [gmailConnectTimeout()];
+  const box = await reviewMailbox(() => {
+    return replies.shift() ?? complete(draft);
+  });
+  const timeout = await accept(box.get(), [409]);
+  expect(timeout.body.error.code).toBe("GMAIL_DRAFT_READ_TIMEOUT");
+  const retried = await accept(box.get(), [200]);
+  expect(retried.body.mailDraft).toMatchObject({
+    status: "draft",
+    gmailReview: "ready",
+    detailAvailable: true,
+  });
+});
+
 test("reads fail closed for revoked grants, tool errors and mismatched resources", async () => {
   const replies = [
     new HttpResponse(null, { status: 403 }),
+    new HttpResponse(
+      new ReadableStream({
+        start(controller) {
+          controller.error(new TypeError("Interrupted response"));
+        },
+      }),
+      { status: 403 },
+    ),
+    new HttpResponse(null, { status: 404 }),
+    { ...missingDraft, resultType: "input_required" },
+    { ...missingDraft, structuredContent: draft },
+    { isError: true, content: [{ type: "text", text: "Access denied." }] },
     { isError: true },
     complete({ ...draft, id: "other" }),
     complete({ ...draft, messageId: "" }),

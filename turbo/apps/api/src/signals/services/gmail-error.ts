@@ -126,10 +126,25 @@ function requiresReconnect(status: number, body: unknown): boolean {
 
 export async function gmailResponseRequiresReconnect(
   response: Response,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   return requiresReconnect(
     response.status,
-    response.status === 403 ? await readGmailErrorBody(response) : null,
+    response.status === 403 ? await readGmailErrorBody(response, signal) : null,
+  );
+}
+
+export function isGmailReadTimeout(error: unknown): boolean {
+  // The MCP request deadline raises TimeoutError. Node fetch wraps Undici's
+  // connection timeout in a TypeError. Caller cancellation propagates separately.
+  const cause = error instanceof TypeError ? error.cause : error;
+  return (
+    ((cause instanceof DOMException || cause instanceof Error) &&
+      cause.name === "TimeoutError") ||
+    (typeof cause === "object" &&
+      cause !== null &&
+      "code" in cause &&
+      cause.code === "UND_ERR_CONNECT_TIMEOUT")
   );
 }
 
