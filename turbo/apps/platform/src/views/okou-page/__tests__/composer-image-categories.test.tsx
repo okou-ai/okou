@@ -9,7 +9,10 @@ import {
   getAction,
 } from "./connector-integrations-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { mockSmallTemplateCatalog } from "./template-catalog-fixtures.ts";
 import {
+  THREAD_ID,
   createTemplateGalleryHelpers,
   expectInlineTemplate,
   openCreateTab,
@@ -465,11 +468,18 @@ async function chooseHeader() {
   return findAction("button", "Image size · X · 1500 × 500");
 }
 
+// Opening Create can select Presentation first, which would clear the size.
+async function openImageDirectly(brief = "") {
+  await fill(await findComposerEditor(), `${brief} /image`.trimStart());
+  const menu = await screen.findByTestId("slash-workflow-menu");
+  click(await findFastControl("button", /^Image\b/u, menu));
+}
+
 test("a size applies to one image without a template and the next starts on Auto", async () => {
-  const chat = await setupImagePage();
+  mockSmallTemplateCatalog(context);
+  const chat = await setupImagePage(true, `/chats/${THREAD_ID}`);
   const brief = "Introduce the new collection.";
-  await fill(await findComposerEditor(), brief);
-  await openCreateTab("Image");
+  await openImageDirectly(brief);
   await chooseHeader();
   click(await findAction("button", "Send"));
   await waitFor(() => {
@@ -483,7 +493,7 @@ test("a size applies to one image without a template and the next starts on Auto
     );
     expect(screen.queryByLabelText("Remove Image")).not.toBeInTheDocument();
   });
-  await openCreateTab("Image");
+  await openImageDirectly();
   await findAction("button", "Image size · Auto size");
 });
 
