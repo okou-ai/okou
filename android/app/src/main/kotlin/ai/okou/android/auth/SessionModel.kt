@@ -1811,9 +1811,8 @@ class SessionModel(
                                     workflows.realtimeChanged(
                                         automationThreads = changes.automationThreads,
                                         workflowThreads = changes.workflowThreads,
-                                        connectionsChanged =
-                                            changes.connectorSlugs.isNotEmpty() ||
-                                                changes.connectorAccountAccess,
+                                        connectorSlugs = changes.connectorSlugs,
+                                        accountAccessChanged = changes.connectorAccountAccess,
                                         resync = changes.resync,
                                     )
                                 }

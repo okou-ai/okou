@@ -456,16 +456,25 @@ class WorkflowModel(
     fun realtimeChanged(
         automationThreads: Set<String> = emptySet(),
         workflowThreads: Set<String> = emptySet(),
-        connectionsChanged: Boolean = false,
+        connectorSlugs: Set<String> = emptySet(),
+        accountAccessChanged: Boolean = false,
         resync: Boolean = false,
     ) {
-        val rulesChanged = resync || automationThreads.isNotEmpty()
+        val connectionsChanged =
+            resync || accountAccessChanged || connectorSlugs.any { it in workflowConnectors }
+        // Rules carry account-specific fields, including Calendar reconnection warnings.
+        val rulesChanged = connectionsChanged || automationThreads.isNotEmpty()
         val catalogChanged = resync || workflowThreads.isNotEmpty()
-        if (!rulesChanged && !catalogChanged && !connectionsChanged) return
+        if (!rulesChanged && !catalogChanged) return
         if (!authorized()) return
 
-        if (rulesChanged) ruleStore.invalidateChats(automationThreads, resync)
-        if (resync || connectionsChanged) connectionsRead.invalidate()
+        val affectedChats =
+            if (connectionsChanged && !resync) {
+                val connectors = if (accountAccessChanged) workflowConnectors else connectorSlugs
+                automationThreads + ruleStore.chatsUsing(connectors)
+            } else automationThreads
+        ruleStore.invalidateChats(affectedChats, resync)
+        if (connectionsChanged) connectionsRead.invalidate()
         if (!foreground) return
 
         if (visible || searchingCatalog) {
@@ -476,14 +485,16 @@ class WorkflowModel(
                         add(WorkflowReadScope.Rules)
                         add(WorkflowReadScope.Detail)
                     }
-                    if (resync || connectionsChanged) add(WorkflowReadScope.Connections)
+                    if (connectionsChanged) add(WorkflowReadScope.Connections)
                 },
             )
         }
         if (catalogChanged) repository.refreshSuggestions(workflowThreads, resync)
 
         val threadId = chat.value.threadId ?: return
-        if (resync || threadId in automationThreads) {
+        if (
+            resync || threadId in affectedChats || connectionsChanged && chatRead?.isActive == true
+        ) {
             // The chat read also checks connections for the rules it receives.
             invalidateChatAutomations(threadId)
         } else if (connectionsChanged && !visible && chat.value.needsConnections) {
@@ -1620,6 +1631,7 @@ private enum class WorkflowReadScope {
     Connections,
 }
 
+private val workflowConnectors = RuleSource.entries.mapNotNull { it.connector }.toSet()
 private val directoryScopes =
     setOf(WorkflowReadScope.Catalog, WorkflowReadScope.Rules, WorkflowReadScope.Connections)
 private val catalogScope = setOf(WorkflowReadScope.Catalog)

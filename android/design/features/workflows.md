@@ -20,7 +20,8 @@ fields it needs. Only command fields and confirmed recent IDs are cached on disk
 When a chat creates a workflow, refresh the open catalog and that chat's
 active command suggestions. Preserve the [current query and visible order](composer.md#slash-workflow-suggestions).
 Rule changes refresh the open directory and selected detail. Connection and
-account access changes recheck connector availability. On reconnect, refresh
+account access changes recheck connector availability and refresh rules
+that carry account settings or reconnection warnings. On reconnect, refresh
 all active views. Keep edits in place and wait for pending saves before
 refreshing the affected workflow.
 

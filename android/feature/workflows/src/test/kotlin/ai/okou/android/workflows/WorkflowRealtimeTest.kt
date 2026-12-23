@@ -61,14 +61,17 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
                 else -> emptyList()
             }
         }
-        showChat("one")
-        model.realtimeChanged(automationThreads = setOf("two"))
-        runCurrent()
-        assertEquals(listOf("one"), reads)
-        model.realtimeChanged(automationThreads = setOf("one", "two"))
-        runCurrent()
-        assertEquals(listOf(rule.paused()), model.chatAutomations.value.rules)
-        release(late)
+        try {
+            showChat("one")
+            model.realtimeChanged(automationThreads = setOf("two"))
+            runCurrent()
+            assertEquals(listOf("one"), reads)
+            model.realtimeChanged(automationThreads = setOf("one", "two"))
+            runCurrent()
+            assertEquals(listOf(rule.paused()), model.chatAutomations.value.rules)
+        } finally {
+            release(late)
+        }
         assertEquals(listOf(rule.paused()), model.chatAutomations.value.rules)
         model.realtimeChanged(resync = true, automationThreads = setOf("one"))
         runCurrent()
@@ -77,7 +80,7 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun connectorChangesRecheckChatAvailabilityWithoutRereadingRules() = workflowTest {
+    fun accountChangesRecheckOnlyAffectedChatRulesAndConnections() = workflowTest {
         val rule =
             service
                 .gmailRule(null)
@@ -93,17 +96,28 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         showChat("one")
         assertTrue(rule.needsConnection(ui.connections))
         service.connectionsRead = { setOf("gmail") }
-        model.realtimeChanged(connectionsChanged = true)
+        model.realtimeChanged(connectorSlugs = setOf("google-calendar"))
         runCurrent()
         assertFalse(rule.needsConnection(ui.connections))
         assertEquals(1, reads)
         assertEquals(2, service.connectionReads)
-        showChat(null)
-        model.realtimeChanged(connectionsChanged = true)
+        service.chatRead = {
+            reads++
+            listOf(rule.copy(enabled = true))
+        }
+        model.realtimeChanged(connectorSlugs = setOf("gmail"))
         runCurrent()
-        assertEquals(2, service.connectionReads)
+        assertEquals(listOf(rule.copy(enabled = true)), model.chatAutomations.value.rules)
+        assertEquals(2, reads)
+        assertEquals(3, service.connectionReads)
+        showChat(null)
+        model.realtimeChanged(accountAccessChanged = true)
+        runCurrent()
+        assertEquals(2, reads)
+        assertEquals(3, service.connectionReads)
         model.showChatAutomations("one")
         assertNull(ui.connections)
+        assertNull(model.chatAutomations.value.rules)
     }
 
     @Test

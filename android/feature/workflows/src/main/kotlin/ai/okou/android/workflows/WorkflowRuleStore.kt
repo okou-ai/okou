@@ -81,6 +81,13 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
     fun cachedChat(threadId: String, unresolved: Set<String>) =
         chats.getFresh(threadId)?.let { chat(threadId, unresolved) }
 
+    fun chatsUsing(connectors: Set<String>) = buildSet {
+        for (group in groups.values) {
+            val thread = group.threadId ?: continue
+            if (group.chatRows.any { it.source.connector in connectors }) add(thread)
+        }
+    }
+
     // Drop the list receipt only. Detail and directory still own the confirmed rules.
     fun invalidateChats(threads: Set<String>, resync: Boolean) {
         if (resync) chats.clear() else threads.forEach { chats.remove(it) }
