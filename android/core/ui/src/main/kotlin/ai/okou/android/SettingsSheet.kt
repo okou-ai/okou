@@ -326,6 +326,9 @@ fun <P : Any> SettingsSheet(
     contentHandlesHorizontalPadding: Boolean = false,
     content: @Composable ColumnScope.(P) -> Unit,
 ) {
+    // A popup host can stay unmounted until its first message arrives.
+    if (feedback != null)
+        LocalWorkspaceFeedbackRequest.current?.Observe(feedback.state, sheet = true)
     val contentKey = pageKey(page)
     val navigationDepth = pageDepth(page)
     val scroll = pageScroll(page)

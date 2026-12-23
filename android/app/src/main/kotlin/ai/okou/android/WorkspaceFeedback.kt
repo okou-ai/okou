@@ -261,6 +261,7 @@ internal fun WorkspaceChatFeedback(
     val copyError = copyFeedback.firstOrNull { it.value.isError }
     val copyResult = copyFeedback.firstOrNull { !it.value.isError }
     PaneFeedback(
+        snackbar = conversationSnackbar,
         errors =
             listOf(
                 firstSendFailure?.let { error ->
@@ -379,6 +380,7 @@ internal fun WorkspaceChatFeedback(
         } else null
     val listUndo = list.rowUndo?.takeIf { showChatList }
     PaneFeedback(
+        snackbar = listSnackbar.takeIf { showChatList },
         errors =
             listOf(
                 listNavigationError?.let { error ->
@@ -509,12 +511,12 @@ internal fun WorkspaceWorkflowFeedback(
     snackbar: SnackbarHostState,
 ) {
     if (chats == null || workflowId == null) {
-        PaneFeedback(readErrors)
+        PaneFeedback(readErrors, snackbar)
         return
     }
     val error =
         listState.value.rowActionFailures.firstOrNull { it.feedbackWorkflowId == workflowId }
-    PaneFeedback(readErrors + chatRowFailureError(chats, error, snackbar))
+    PaneFeedback(readErrors + chatRowFailureError(chats, error, snackbar), snackbar)
 }
 
 internal fun chatRowFailureError(

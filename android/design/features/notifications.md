@@ -42,11 +42,15 @@ highlights the target run, and returns to that workspace's list on Back.
 - Ordinary user navigation cancels only a pending route for the current
   workspace; an explicit workspace switch takes precedence over an automatic
   notification switch.
-- **Failure feedback:** Show one session Snackbar if automatic workspace
-  switching fails; return to Inbox with its load-failure Snackbar if the chat
-  list read fails; keep the chat open with `This message is unavailable.` if
-  the target run is absent from confirmed history. Keep cancelled, superseded,
-  or incomplete-history taps silent.
+- **Failure feedback:** If automatic workspace switching fails, show one
+  [error Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) in the
+  active pane. Give an open conversation or draft precedence over the adjacent
+  list. Keep the composer clear and leave the other pane's feedback alone.
+  Use the session Snackbar only on the initial workspace chooser.
+  If the chat list read fails, return to Inbox with its load-failure Snackbar.
+  If the target run is absent from confirmed history, keep the chat open with
+  `This message is unavailable.` Keep cancelled, superseded, or incomplete-history
+  taps silent.
 - **Active tray reconciliation:** Reconcile active status-bar notifications
   against server state on foreground resume, local read/mute/archive/delete
   confirmations, and realtime updates (clearing prior-account tray

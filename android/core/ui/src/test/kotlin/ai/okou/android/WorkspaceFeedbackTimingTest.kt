@@ -79,6 +79,32 @@ class WorkspaceFeedbackTimingTest {
     }
 
     @Test
+    fun aDirectPanelFailurePreemptsAResultAndWaitsBehindAnEarlierFailure() {
+        val snackbar = SnackbarHostState()
+        val fail = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme { WorkspaceFeedbackHost(snackbar, Modifier) }
+            LaunchedEffect(snackbar) { snackbar.showFeedbackResult("Saved") }
+            if (fail.value) {
+                LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Could not open") }
+                LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Could not refresh") }
+            }
+        }
+        val result = compose.onNodeWithText("Saved").assertIsDisplayed()
+        compose.runOnIdle { fail.value = true }
+        val first = compose.onNodeWithText("Could not open").assertIsDisplayed()
+        val second = compose.onNodeWithText("Could not refresh")
+        result.assertDoesNotExist()
+        second.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(5_300)
+        first.assertDoesNotExist()
+        second.assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(5_300)
+        second.assertDoesNotExist()
+        result.assertDoesNotExist()
+    }
+
+    @Test
     fun aSuccessThatYieldsToAnErrorDoesNotAppearAgain() {
         val snackbar = SnackbarHostState()
         val result = mutableStateOf<FeedbackReceipt<String>?>(FeedbackReceipt("Copied"))

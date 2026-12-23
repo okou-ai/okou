@@ -91,6 +91,7 @@ fun rememberPaneReadFeedback(
     PaneFeedback(
         notices.mapNotNull { paneReadError(it.order, it.message, announcements, snackbar) } +
             extraErrors(snackbar),
+        snackbar = snackbar,
     )
     WorkspaceFeedbackTimeout(snackbar)
     return snackbar
@@ -144,11 +145,16 @@ fun PaneReadSnackbarHost(
 @Composable
 fun PaneFeedback(
     errors: List<PaneFeedbackError?>,
+    snackbar: SnackbarHostState? = null,
     undo: (@Composable () -> Unit)? = null,
     result: (@Composable () -> Unit)? = null,
 ) {
     if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
-    val firstError = errors.filterNotNull().minByOrNull { it.order }
+    val workspaceError = snackbar?.let { LocalWorkspaceFeedbackRequest.current?.queuedError(it) }
+    val firstError =
+        errors.fold(workspaceError) { first, error ->
+            if (error != null && (first == null || error.order < first.order)) error else first
+        }
     when {
         firstError != null -> key(firstError.order) { firstError.present() }
         undo != null -> undo()

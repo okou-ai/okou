@@ -160,6 +160,19 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         }
 
     @Test
+    fun cachedInboxShowsSwitchFailureBeforeAuthorizationCompletes() {
+        assertEntryAboveChat()
+        tapUnavailableWorkspaceNotification()
+        val failure = str(R.string.auth_switch_workspace_failed)
+        waitExists(hasText(failure) and hasAnyAncestor(hasTestTag("chat_list_feedback")))
+        text(failure).assertIsDisplayed()
+        assertTrue(!forYouApp.authorizationResponse.isCompleted)
+        entry.performClick()
+        waitDesc(str(R.string.for_you_loading))
+        text(failure).assertDoesNotExist()
+    }
+
+    @Test
     fun cachedInboxOpensTheFeedSkeletonBeforeAccessVerification() {
         assertEntryAboveChat()
         entry.performClick()
@@ -432,6 +445,12 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         node(draft).performClick()
         tag("mail-review-panel").assertIsDisplayed()
 
+        tapUnavailableWorkspaceNotification()
+        val failure = str(R.string.auth_switch_workspace_failed)
+        waitExists(hasText(failure) and hasAnyAncestor(hasTestTag("mail-review-panel")))
+        text(failure).assertIsDisplayed()
+        tag("conversation_feedback").assertDoesNotExist()
+
         compose.runOnIdle {
             cardApp.notificationTaps.submit(
                 NotificationDestination(
@@ -447,6 +466,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
 
         waitGone(hasTestTag("mail-review-panel"), 5_000)
         compose.waitUntil(5_000) { cardApp.notificationTaps.pending.value == null }
+        text(failure).assertDoesNotExist()
         node(draft).assertIsDisplayed().performClick()
         tag("mail-review-panel").assertIsDisplayed()
     }

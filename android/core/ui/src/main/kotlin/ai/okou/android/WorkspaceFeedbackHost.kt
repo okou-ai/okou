@@ -27,10 +27,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -54,6 +60,67 @@ private val feedbackStartPadding = 16.dp
 private val feedbackEndPadding = 8.dp
 private val feedbackVerticalPadding = 14.dp
 private const val feedbackDurationMillis = 5_000L
+
+/** One workspace error, bound once to a visible pane even if its host moves into a sheet. */
+class WorkspaceFeedbackRequest(private val message: String, private val dismiss: () -> Unit) {
+    private class Host(val state: SnackbarHostState, val sheet: Boolean)
+
+    private class Origin(val state: SnackbarHostState, val page: Any?)
+
+    private val order = nextPaneFeedbackOrder()
+    private val hosts = mutableStateListOf<Host>()
+    private val queues = mutableStateListOf<SnackbarHostState>()
+    private var origin by mutableStateOf<Origin?>(null)
+
+    @Composable
+    internal fun Observe(state: SnackbarHostState, sheet: Boolean = false) {
+        if (!LocalDestinationInteractive.current) return
+        DisposableEffect(this, state, sheet) {
+            val host = Host(state, sheet)
+            hosts.add(host)
+            onDispose { hosts.remove(host) }
+        }
+    }
+
+    @Composable
+    internal fun queuedError(state: SnackbarHostState): PaneFeedbackError? {
+        DisposableEffect(this, state) {
+            queues.add(state)
+            onDispose { queues.remove(state) }
+        }
+        if (origin?.state !== state) return null
+        return PaneFeedbackError(order) { PaneFeedbackFailure(state, order, message, dismiss) }
+    }
+
+    @Composable
+    fun Present(
+        conversation: SnackbarHostState,
+        workspace: SnackbarHostState,
+        page: (SnackbarHostState) -> Any?,
+    ) {
+        val bound = origin
+        if (bound == null) {
+            val active =
+                hosts.lastOrNull { it.sheet }?.state
+                    ?: hosts.firstOrNull { it.state === conversation }?.state
+                    ?: hosts.lastOrNull { it.state !== workspace }?.state
+                    ?: hosts.firstOrNull()?.state
+                    ?: return
+            val selected = Origin(active, page(active))
+            SideEffect { origin = selected }
+        } else if (
+            bound.page != page(bound.state) ||
+                (bound.state !in queues && hosts.none { it.state === bound.state })
+        ) {
+            LaunchedEffect(this) { dismiss() }
+        } else if (bound.state !in queues) {
+            // Startup and simple panels have a host but no Undo/result arbitration.
+            PaneFeedbackFailure(bound.state, order, message, dismiss)
+        }
+    }
+}
+
+val LocalWorkspaceFeedbackRequest = compositionLocalOf<WorkspaceFeedbackRequest?> { null }
 
 data class ChatFeedbackContent(
     val message: String,
@@ -125,6 +192,7 @@ fun WorkspaceFeedbackHost(
     surfaceModifier: Modifier = Modifier,
     restorePaneFocus: ((String?) -> Unit)? = null,
 ) {
+    LocalWorkspaceFeedbackRequest.current?.Observe(state)
     if (manageTimeout) WorkspaceFeedbackTimeout(state)
     val input = LocalInputModeManager.current
     val focused = remember(state) { mutableStateOf<SnackbarData?>(null) }
@@ -295,12 +363,20 @@ private fun FeedbackLayout(
     }
 }
 
+private class FeedbackResult(override val message: String) : SnackbarVisuals {
+    override val actionLabel: String? = null
+    override val withDismissAction = false
+    override val duration = SnackbarDuration.Indefinite
+}
+
 suspend fun SnackbarHostState.showFeedbackResult(message: String) {
-    showFeedbackMessage(message)
+    showSnackbar(FeedbackResult(message))
 }
 
 suspend fun SnackbarHostState.showFeedbackFailure(message: String) {
-    showFeedbackMessage(message)
+    // Some panels launch feedback directly, without an Undo or a PaneFeedback presenter.
+    currentSnackbarData?.takeIf { it.visuals is FeedbackResult }?.dismiss()
+    showSnackbar(message, duration = SnackbarDuration.Indefinite)
 }
 
 suspend fun SnackbarHostState.showFeedbackAction(
@@ -319,9 +395,4 @@ suspend fun SnackbarHostState.showFeedbackVisuals(visuals: SnackbarVisuals): Sna
         "Workspace feedback visuals must use SnackbarDuration.Indefinite so WorkspaceFeedbackTimeout owns the deadline."
     }
     return showSnackbar(visuals)
-}
-
-// The workspace timeout owns the deadline once the notice is current.
-private suspend fun SnackbarHostState.showFeedbackMessage(message: String) {
-    showSnackbar(message, duration = SnackbarDuration.Indefinite)
 }

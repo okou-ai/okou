@@ -227,6 +227,36 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun switchFailureClearsTheDraftComposerAndKeepsItsDeadlineInTheModelPicker() {
+        val _ = startDraftApp()
+        text("New chat").performClick()
+        val picker = hasTestTag("chat-model-selector") and isEnabled()
+        waitExists(picker)
+        val failure = hasText(str(R.string.auth_switch_workspace_failed))
+        tapUnavailableWorkspaceNotification()
+        waitExists(failure and hasAnyAncestor(hasTestTag("conversation_feedback")))
+        val feedback = tag("conversation_feedback").assertIsDisplayed().bounds()
+        assertTrue(feedback.bottom + 8.dp <= tag("chat_composer").bounds().top)
+        advance(2_000)
+        node(picker).performClick()
+        val inPicker = failure and hasAnyAncestor(hasTestTag("model-picker"))
+        waitExists(inPicker)
+        node(inPicker).assertIsDisplayed()
+        compose.onAllNodes(failure).assertCountEquals(1)
+        node(
+                hasContentDescription("Drag handle") and
+                    SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss),
+            )
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        waitGone(hasTestTag("model-picker"))
+        node(failure and hasAnyAncestor(hasTestTag("conversation_feedback"))).assertIsDisplayed()
+        compose.onAllNodes(failure).assertCountEquals(1)
+        advance(3_500)
+        node(failure).assertDoesNotExist()
+        tag("chat_composer").assertIsDisplayed()
+    }
+
+    @Test
     fun modelBackStaysInSameSheetAndDismissClosesDirectlyWithSnackbarHandoff() {
         val _ =
             startDraftApp(releaseSend = true) { app ->

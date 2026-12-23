@@ -99,6 +99,7 @@ private fun EmailSubscriptionSheet(
                 }
             },
         ),
+        snackbar = snackbar,
     )
     fun close() {
         model?.setPanelOpen(false)

@@ -4423,6 +4423,60 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    fun notificationSwitchFailurePausesOnlyTheRemainingListUndoTime() {
+        archivePersonalChatForUndo()
+        advanceUndoTimeBy(2_000)
+        val failure = str(R.string.auth_switch_workspace_failed)
+        tapUnavailableWorkspaceNotification()
+        waitOne(listFeedback(failure))
+        text(failure).assertIsDisplayed()
+        text("Undo").assertDoesNotExist()
+
+        advance(FEEDBACK_TIMEOUT_MILLIS)
+        node(listFeedback("Undo")).assertIsDisplayed()
+        advance(1_250)
+        text("Undo").assertIsDisplayed()
+        advance(2_750)
+        text("Undo").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun notificationSwitchFailureLeavesTheAdjacentListUndoRunning() {
+        archivePersonalChatForUndo()
+        setResearchExpanded(true)
+        chatRow(CHAT_IN_PROJECT).performClick()
+        waitTag("conversation")
+        advanceUndoTimeBy(2_000)
+        val failure = str(R.string.auth_switch_workspace_failed)
+        tapUnavailableWorkspaceNotification()
+        waitOne(conversationFeedback(failure))
+        text(failure).assertIsDisplayed()
+        node(listFeedback("Undo")).assertIsDisplayed()
+        advance(3_500)
+        text("Undo").assertDoesNotExist()
+        node(conversationFeedback(failure)).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun notificationSwitchFailureDoesNotFollowTheSharedHostToAnotherChat() {
+        startList()
+        setResearchExpanded(true)
+        chatRow().performClick()
+        waitTag("conversation")
+        val failure = str(R.string.auth_switch_workspace_failed)
+        tapUnavailableWorkspaceNotification()
+        waitOne(conversationFeedback(failure))
+        chatRow(CHAT_IN_PROJECT).performClick()
+        awaitHistoryPhase(HistoryPhase.Ready)
+        text(failure).assertDoesNotExist()
+        chatRow().performClick()
+        tag("conversation").assertIsDisplayed()
+        text(failure).assertDoesNotExist()
+    }
+
+    @Test
     fun allRejectedBatchReadsTemporarilyReplaceTheListUndo() {
         chatApp.fixture.installArchiveCommands { request ->
             if (request.lastSegment() == "mark-read") httpStatusResponse(409) else null

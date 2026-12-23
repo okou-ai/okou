@@ -183,6 +183,45 @@ class MailDraftBodyTest {
 @Config(sdk = [35], application = MailTestApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 class MailDraftBodyReviewTest : MailReviewPanelFixture() {
     @Test
+    fun missingLinkHandlersReportEachFailureInsideTheOpenReview() {
+        val links =
+            listOf(
+                "https://example.org/" to "Couldn’t open a browser.",
+                "mailto:team@example.org" to "Couldn’t open an email app.",
+                "tel:+1-202-555-0123" to "Couldn’t open a phone app.",
+            )
+        val html =
+            links
+                .mapIndexed { index, (url, _) ->
+                    """<a href="$url">Link $index</a>"""
+                }
+                .joinToString(" ")
+        val draft = mailDraft().copy(bodyHtml = html)
+        withMailFixture(standalone = true, draft = draft) {
+            waitText(draft.subject)
+            openDraft()
+            val body = text("Link 0", substring = true)
+            waitNode(hasText("Link 0", substring = true))
+            body.performScrollTo()
+            val application = shadowOf(compose.activity.application)
+            application.checkActivities(true)
+            try {
+                links.forEach { (url, _) ->
+                    body.performFirstLinkClick { (it.item as? LinkAnnotation.Url)?.url == url }
+                }
+                links.forEach { (_, failure) ->
+                    panelText(failure).assertIsDisplayed()
+                    compose.mainClock.advanceTimeBy(5_200)
+                    text(failure).assertDoesNotExist()
+                }
+                assertPanelVisible()
+            } finally {
+                application.checkActivities(false)
+            }
+        }
+    }
+
+    @Test
     fun nativeReviewShowsTableAndOrderedLinksAndUsesSystemHandlers() {
         val address = "mailto:team%2Bwork@example.org?subject=Release%20notes"
         val phone = "tel:+1-202-555-0123"
