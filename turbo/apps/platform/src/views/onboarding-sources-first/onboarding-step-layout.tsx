@@ -293,6 +293,7 @@ interface OnboardingStepLayoutProps {
   readonly onPrimary: () => void;
   readonly primaryDisabled?: boolean;
   readonly primaryBusy?: boolean;
+  readonly secondaryDisabled?: boolean;
   readonly secondaryAction?: ReactNode;
   readonly secondaryLabel?: string;
   readonly onSecondary?: () => void;
@@ -320,6 +321,7 @@ export function OnboardingStepLayout({
   onPrimary,
   primaryDisabled = false,
   primaryBusy = false,
+  secondaryDisabled = false,
   secondaryAction,
   secondaryLabel,
   onSecondary,
@@ -368,7 +370,9 @@ export function OnboardingStepLayout({
           secondaryAction={canSkipPreview ? undefined : secondaryAction}
           secondaryLabel={secondaryActionLabel}
           onSecondary={secondaryHandler}
-          secondaryDisabled={canSkipPreview && (skipping || primaryBusy)}
+          secondaryDisabled={
+            secondaryDisabled || (canSkipPreview && (skipping || primaryBusy))
+          }
           secondaryBusy={skipping}
           onBack={onBack}
         />
@@ -419,7 +423,9 @@ export function OnboardingStepLayout({
             secondaryAction={canSkipPreview ? undefined : secondaryAction}
             secondaryLabel={secondaryActionLabel}
             onSecondary={secondaryHandler}
-            secondaryDisabled={canSkipPreview && (skipping || primaryBusy)}
+            secondaryDisabled={
+              secondaryDisabled || (canSkipPreview && (skipping || primaryBusy))
+            }
             secondaryBusy={skipping}
             onBack={onBack}
           />

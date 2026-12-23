@@ -4743,6 +4743,17 @@
         "title": "Choose a format (optional)",
         "tooLong": "Shorten your task to choose another format."
       },
+      "passkey": {
+        "added": "Passkey added",
+        "addedCopy": "Use it to confirm sensitive actions.",
+        "copy": "Your organization requires verification for sensitive actions like granting access. With a passkey, you can use Face ID, your fingerprint, or your device PIN.",
+        "error": "We couldn’t set up your passkey. Try again or choose Maybe later.",
+        "later": "Maybe later",
+        "mobileCopy": "Use Face ID, your fingerprint, or your device PIN to verify sensitive actions like granting access.",
+        "privacy": "Your biometric data stays on your device.",
+        "setup": "Set up a passkey",
+        "title": "Verify with a passkey"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} characters (including output instructions)",
         "connectorsDescription": "Connect your apps to help Okou understand your work.",

@@ -4718,6 +4718,17 @@
         "title": "Pilih format (opsional)",
         "tooLong": "Persingkat tugas untuk memilih format lain."
       },
+      "passkey": {
+        "added": "Kunci sandi ditambahkan",
+        "addedCopy": "Gunakan untuk mengonfirmasi tindakan sensitif.",
+        "copy": "Organisasi Anda mewajibkan verifikasi untuk tindakan sensitif seperti memberikan akses. Dengan kunci sandi, Anda dapat menggunakan Face ID, sidik jari, atau PIN perangkat.",
+        "error": "Kunci sandi tidak dapat disiapkan. Coba lagi atau pilih “Nanti saja”.",
+        "later": "Nanti saja",
+        "mobileCopy": "Gunakan Face ID, sidik jari, atau PIN perangkat untuk mengonfirmasi tindakan sensitif seperti memberikan akses.",
+        "privacy": "Data biometrik Anda tetap tersimpan di perangkat.",
+        "setup": "Siapkan kunci sandi",
+        "title": "Verifikasi dengan kunci sandi"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} karakter (termasuk instruksi output)",
         "connectorsDescription": "Hubungkan aplikasi Anda agar Okou lebih memahami pekerjaan Anda.",

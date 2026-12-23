@@ -4793,6 +4793,17 @@
         "title": "Scegli un formato (facoltativo)",
         "tooLong": "Accorcia il testo dell’attività per scegliere un altro formato."
       },
+      "passkey": {
+        "added": "Passkey aggiunta",
+        "addedCopy": "Usala per confermare le azioni sensibili.",
+        "copy": "La tua organizzazione richiede la verifica dell’identità per azioni sensibili come la concessione dell’accesso. Con una passkey puoi usare Face ID, l’impronta digitale o il PIN del dispositivo.",
+        "error": "Impossibile configurare la passkey. Riprova o scegli «Più tardi».",
+        "later": "Più tardi",
+        "mobileCopy": "Usa Face ID, l’impronta digitale o il PIN del dispositivo per confermare azioni sensibili come la concessione dell’accesso.",
+        "privacy": "I dati biometrici rimangono sul tuo dispositivo.",
+        "setup": "Configura una passkey",
+        "title": "Verifica la tua identità con una passkey"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} caratteri (incluse le istruzioni di output)",
         "connectorsDescription": "Collega le tue app per aiutare Okou a capire meglio il tuo lavoro.",

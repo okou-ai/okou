@@ -48,6 +48,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.OnboardingPasskey]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Offer passkey setup to new members of workspaces that require verification for sensitive actions.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ForYouReflection]: {
     maintainer: "ethan@okou.ai",
     description:
