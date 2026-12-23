@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.OkouColorPalette
+import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.assertColorClose
@@ -9,8 +10,13 @@ import ai.okou.android.resolvePalette
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withTestFontScale
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -19,6 +25,7 @@ import com.clerk.api.network.model.client.Client
 import com.clerk.api.network.model.error.ClerkErrorResponse
 import com.clerk.api.network.serialization.ClerkResult
 import com.clerk.api.session.Session
+import com.clerk.api.session.SessionActivity
 import com.clerk.api.user.User
 import com.clerk.ui.R as ClerkR
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,18 +93,80 @@ class AccountClerkShadow {
         ClerkResult.success(Client(sessions = app.accounts.value))
 }
 
+// Security fetches active devices separately from the accounts signed in on this device.
+@Implements(className = "com.clerk.api.user.UserKt", isInAndroidSdk = false)
+class AccountDevicesShadow {
+    companion object {
+        @JvmStatic
+        @Implementation
+        suspend fun activeSessions(user: User): ClerkResult<List<Session>, ClerkErrorResponse> =
+            ClerkResult.success(
+                List(8) { index ->
+                    val id = "${user.id}-$index"
+                    Session(
+                        id = id,
+                        expireAt = 100,
+                        lastActiveAt = 8L - index,
+                        createdAt = 0,
+                        updatedAt = 0,
+                        latestActivity = SessionActivity(id = id, browserName = "Browser $index"),
+                    )
+                },
+            )
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w360dp-h800dp-384dpi",
     application = AccountProfileApplication::class,
-    shadows = [AccountClerkShadow::class],
+    shadows = [AccountClerkShadow::class, AccountDevicesShadow::class],
 )
 class NativeAccountProfileTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun row(action: String) = compose.onNodeWithTag("clerk.userProfile.row.$action")
+
+    @Test
+    fun securityAndManageAccountUseTheFullHeightAndBackRestoresCompactActions() {
+        compose.setContent {
+            OkouTheme {
+                Box(Modifier.fillMaxSize().safeDrawingPadding().testTag("viewport")) {
+                    OkouNavDisplay(
+                        backStack = listOf("settings", "account"),
+                        onBack = { error("Back left the profile") },
+                    ) { page ->
+                        if (page == "account") NativeAccountProfile {}
+                    }
+                }
+            }
+        }
+        val bottom = compose.onNodeWithTag("viewport").fetchSemanticsNode().boundsInRoot.bottom
+        val addTop = row("addAccount").fetchSemanticsNode().boundsInRoot.top
+        val securityBottom = row("security").fetchSemanticsNode().boundsInRoot.bottom
+        with(compose.density) {
+            val spacing = 16.dp.roundToPx() + 2 * 1.dp.roundToPx()
+            assertEquals(spacing.toFloat(), addTop - securityBottom, 1f)
+        }
+
+        row("security").performClick()
+        val lastDevice = hasText("Browser 7")
+        val devices =
+            compose.onAllNodes(hasScrollAction() and hasAnyDescendant(lastDevice)).onLast()
+        assertEquals(bottom, devices.fetchSemanticsNode().boundsInRoot.bottom, 1f)
+        compose.onNode(lastDevice).assertIsNotDisplayed()
+        compose.onNode(lastDevice).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(addTop, row("addAccount").fetchSemanticsNode().boundsInRoot.top, 1f)
+
+        row("manageAccount").performClick()
+        val details = compose.onNode(hasScrollToIndexAction())
+        assertEquals(bottom, details.fetchSemanticsNode().boundsInRoot.bottom, 1f)
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(addTop, row("addAccount").fetchSemanticsNode().boundsInRoot.top, 1f)
+    }
 
     @Test
     fun tallProfileKeepsActionsTogetherOnTheSettingsBackground() {
@@ -191,10 +260,16 @@ class NativeAccountProfileTest {
         var dismissals = 0
         compose.setContent { OkouTheme { NativeAccountProfile { dismissals++ } } }
         row("signOut").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        row("manageAccount").performScrollTo().performClick()
+        val manage = row("manageAccount").performScrollTo()
+        val position = manage.getUnclippedBoundsInRoot().top
+        manage.performClick()
+        compose
+            .onNodeWithContentDescription(compose.activity.getString(ClerkR.string.back))
+            .assertIsDisplayed()
         compose.onNode(hasScrollToIndexAction()).assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(0, dismissals)
+        assertEquals(position, manage.getUnclippedBoundsInRoot().top)
         row("security").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("clerk.dismissButton").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, dismissals) }
