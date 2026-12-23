@@ -15,7 +15,9 @@ import {
   uuid,
   enum as zEnum,
   unknown as zUnknown,
+  type ZodType,
 } from "zod";
+import type { RuntimeApiRouteBinding } from "../../runtime-api-schema/routes";
 import {
   generatedIosFixtureDirectory,
   generatedSwiftDirectory,
@@ -49,6 +51,49 @@ it("keeps native HTTP fixture operations synchronized with every registered iOS 
       "utf8",
     ),
   ).toBe(renderIosFixtureRoutes());
+});
+
+it("orders fixture operations by path and method without renumbering other API roots", () => {
+  function binding(
+    id: string,
+    method: string,
+    path: string,
+    query?: ZodType,
+  ): RuntimeApiRouteBinding {
+    return { id, owner: "ios", route: { method, path, query, responses: {} } };
+  }
+  const routes = [
+    binding("chat.list", "GET", "/api/chat/threads"),
+    binding("chat.update", "POST", "/api/chat/events"),
+    binding(
+      "web.file",
+      "GET",
+      "/api/web/file-url",
+      object({ file_id: string().min(1) }),
+    ),
+  ];
+  const extra = binding(
+    "chat.watch",
+    "GET",
+    "/api/chat/events",
+    object({ limit: number().int() }),
+  );
+  const groups = array(zUnknown());
+  const before = groups.parse(JSON.parse(renderIosFixtureRoutes(routes)));
+  const after = groups.parse(
+    JSON.parse(renderIosFixtureRoutes([...routes, extra])),
+  );
+  expect(before).toHaveLength(2);
+  expect(after).toEqual([
+    expect.objectContaining({
+      operations: [
+        expect.objectContaining({ method: "GET", path: "/api/chat/events" }),
+        expect.objectContaining({ method: "POST", path: "/api/chat/events" }),
+        expect.objectContaining({ method: "GET", path: "/api/chat/threads" }),
+      ],
+    }),
+    before[1],
+  ]);
 });
 
 describe("renderSwiftConstants", () => {
