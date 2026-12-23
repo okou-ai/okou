@@ -93,7 +93,7 @@ internal class DraftSyncSession {
         val useRemote = !submitted && (!local.dirty || separateEdits)
         val destination =
             if (useRemote) local.copy(resetAfterSend = false).refreshed(remote, snapshot)
-            else if (!sameBase && local.onlyVisualizationChanged) {
+            else if (!sameBase && local.dirty && local.pendingBodyRevision == null) {
                 // A first send can move the choice into a new chat. Read the workspace again
                 // at settlement instead of moving its independent message with that choice.
                 if (pending?.firstInput != null) {
@@ -179,6 +179,7 @@ internal class DraftSyncSession {
         copy(
             dirty = dirty && revision != write.draft.revision,
             resetAfterSend = resetAfterSend && write.lastAcceptedEventId != lastAcceptedEventId,
+            visualizationEdit = visualizationEdit?.savedThrough(write.draft.revision),
         )
 
     // A save can finish during a send or after a subsequent edit. Its snapshot advances the
@@ -188,16 +189,26 @@ internal class DraftSyncSession {
         sent: EditableComposerDraft,
         write: Write,
         snapshot: JsonObject?,
+        refresh: Boolean,
     ): EditableComposerDraft {
         if (write is Write.Patch) {
             loaded(write.draft.draftDocument())
             return current.acknowledged(write)
         }
+        checkNotNull(snapshot)
+        // A refresh in a different epoch reports a replacement we have never read.
+        // Installing its snapshot now would let the next edit bypass hydration.
+        val replaced = refresh && snapshot["epoch"] != sent.sync?.get("epoch")
         val edited = current.revision != sent.revision
         return current.copy(
-            sync = checkNotNull(snapshot),
+            sync = snapshot.takeUnless { replaced },
             resetAfterSend = current.resetAfterSend && !sent.resetAfterSend,
-            dirty = current.dirty && (edited || (sent.resetAfterSend && current.hasContent)),
+            dirty =
+                current.dirty &&
+                    (edited || sent.resetAfterSend && (current.hasContent || replaced)),
+            visualizationEdit =
+                if (sent.resetAfterSend || replaced) current.visualizationEdit
+                else current.visualizationEdit?.savedThrough(sent.revision),
         )
     }
 }

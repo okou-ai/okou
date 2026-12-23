@@ -143,6 +143,9 @@ Back, and returns.
   change before a read succeeds, keep the incoming message, references and
   attachments, including after an offline restart. During a send, apply new
   choices or a clear to a newer draft without bringing back the sent body.
+  If a body save finishes while the user edits the choices, keep only the
+  outstanding edits. When another device has sent the previous draft, read
+  the replacement before applying those choices or clearing them.
   Pause sync and leave the server draft untouched if Android cannot edit
   any part of it, including unknown attachment details or malformed
   references in the body or quote notes. An empty list of parts
@@ -445,8 +448,9 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
 
 - Check chart-only, multiple charts, edit, clear, switching chats, reopen and
   retry with a newer choice. Refresh a draft from another device before and
-  after send confirmation with only a chart edit pending. Verify keyboard
-  return and reachable Send at 200%.
+  after send confirmation with only a chart edit pending. Also change a
+  choice during a save and during a reset that requires a fresh read.
+  Verify keyboard return and reachable Send at 200%.
 
 - Verify regular vs. compact composer bounds, IME inset tracking, voice tap and
   hold-to-record circular reveal (including RTL and 60s cap), and quoted

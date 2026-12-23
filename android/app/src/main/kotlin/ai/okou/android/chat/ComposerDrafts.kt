@@ -27,16 +27,29 @@ data class EditableComposerDraft(
     val sync: JsonObject? = null,
     val resetAfterSend: Boolean = false,
     val visualization: VisualizationSelection? = null,
-    // A later edit to the body, references or attachments advances revision independently.
-    val visualizationOnlyRevision: Long? = null,
+    val visualizationEdit: VisualizationEdit? = null,
 )
+
+// The body may still be saving when a choice is made or explicitly cleared.
+@Serializable
+data class VisualizationEdit(val revision: Long, val pendingBodyRevision: Long? = null) {
+    internal fun savedThrough(saved: Long) =
+        if (revision <= saved) null
+        else copy(pendingBodyRevision = pendingBodyRevision?.takeIf { it > saved })
+}
 
 // A user edit (including an explicit deletion) and an accepted send can both be outstanding.
 internal val EditableComposerDraft.needsSave: Boolean
     get() = dirty || resetAfterSend
 
-internal val EditableComposerDraft.onlyVisualizationChanged: Boolean
-    get() = dirty && visualizationOnlyRevision == revision
+// Text, references and attachments each advance the revision independently.
+internal val EditableComposerDraft.pendingBodyRevision: Long?
+    get() =
+        when {
+            !dirty -> null
+            visualizationEdit?.revision == revision -> visualizationEdit.pendingBodyRevision
+            else -> revision
+        }
 
 internal val EditableComposerDraft.inlineContent: ComposerInlineContent
     get() = ComposerInlineContent(text, mentions, structuredParts)

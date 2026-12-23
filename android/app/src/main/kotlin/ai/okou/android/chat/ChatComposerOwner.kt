@@ -796,15 +796,13 @@ internal class ChatComposerOwner(
         val draft = journal.drafts[key] ?: EditableComposerDraft()
         val selection = change(draft.visualization ?: VisualizationSelection()).nonEmpty()
         if (selection == draft.visualization) return
-        if (key == "new:") journal.followUp?.visualizationEdited = true
         val revision = draft.revision + 1
         val edited =
             draft.copy(
                 visualization = selection,
                 dirty = true,
                 revision = revision,
-                visualizationOnlyRevision =
-                    revision.takeIf { !draft.dirty || draft.onlyVisualizationChanged },
+                visualizationEdit = VisualizationEdit(revision, draft.pendingBodyRevision),
             )
         journal.commitDraftEdit(connection, target, key, edited)
     }
@@ -2288,10 +2286,7 @@ internal class ChatComposerOwner(
         val currentDraft = journal.drafts["new:"] ?: EditableComposerDraft()
         // An explicit clear in the follow-up also supersedes the rejected selection.
         val original =
-            if (
-                pending.firstInput.followUp?.visualizationEdited == true ||
-                    currentDraft.visualization != null
-            )
+            if (currentDraft.visualizationEdit != null || currentDraft.visualization != null)
                 draft.copy(visualization = currentDraft.visualization)
             else draft
         val restored = draftSynchronizer.session("new:").restore(original, currentDraft)

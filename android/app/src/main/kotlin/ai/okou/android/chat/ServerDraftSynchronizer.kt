@@ -232,10 +232,11 @@ internal class ServerDraftSynchronizer(
         val journal = state.value.journal ?: return false
         val latest = journal.drafts[target.key] ?: return false
         val snapshot = receipt?.let { Json.encodeToJsonElement(it.sync).jsonObject }
-        val updated = session.saved(latest, draft, write, snapshot)
+        val needsRefresh = receipt?.refresh == true
+        val updated = session.saved(latest, draft, write, snapshot, needsRefresh)
         if (updated != latest)
             replace(journal.copy(drafts = journal.drafts + (target.key to updated)))
-        if (receipt?.refresh == true) refresh = true
+        if (needsRefresh) refresh = true
         return true
     }
 
