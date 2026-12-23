@@ -57,10 +57,12 @@ keep the localized type and name on the surrounding baseline in Medium weight.
 Use the surrounding role throughout the sentence, normally `bodyLarge`
 (`16/24sp`), including in comments on quotes. Preserve smaller roles in compact
 previews. Center a decorative outlined symbol at 1.125 times the actual scaled
-local font size (`18dp` at default `16sp`) within the existing line. Leave a
-narrow space inside each end and a nonbreaking space on either side of a
-short `1dp` vertical rule between type and name. Center the symbol in its
-reserved space. Keep these spaces visual only.
+local font size (`18dp` at default `16sp`) within the existing line. At default
+size leave about `4dp` on each side of the symbol and `6dp` on each side of
+the short `1dp` vertical rule between type and name. Center both in their
+respective gaps. Above `1.3×` font scale, use the natural width of the enlarged
+spaces without extra padding so short labels still fit with punctuation.
+Keep a thin space after the name. All spacing is visual only.
 
 Use the workspace’s Material 3 `PrimaryContainer` behind the occupied text
 on each line. Use `OnPrimaryContainer` for the symbol, type and name. Leave

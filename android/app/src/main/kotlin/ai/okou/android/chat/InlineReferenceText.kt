@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -76,14 +77,17 @@ private val HistoryInlineReference.kind: ReferenceKind
 // A break belongs before the whole reference. Figure spaces (GL) stay with the type.
 // The direction mark anchors the icon on the LTR side of a mixed-direction boundary.
 private const val ReferenceStart = "\u200b\u2066\u200e"
-private const val IconGap = "$ReferenceStart\u202f\u2007\u2007"
-private const val DividerGap = "\u00a0\u00a0"
 // A breakable thin space lets following prose wrap with its punctuation.
 private const val ReferenceEnd = "\u2009\u2069"
 private const val Decoration = "reference-decoration"
 
-internal class ReferenceMark(val type: String, val painter: Painter) {
-    val prefix = IconGap + type.keepTogether() + DividerGap
+internal class ReferenceMark(val type: String, val painter: Painter, largeText: Boolean) {
+    // One extra nonbreaking space widens each slot by about 4dp at 16sp. At large
+    // sizes the spaces already scale with the type and punctuation needs the room.
+    private val extra = if (largeText) "" else "\u00a0"
+    val iconSlot = "$ReferenceStart\u202f\u2007\u2007$extra"
+    val dividerSlot = "\u00a0$extra\u00a0"
+    val prefix = iconSlot + type.keepTogether() + dividerSlot
 
     fun display(name: String): String {
         // Keep the initial name or path component with the type. Let the native line
@@ -117,7 +121,8 @@ internal fun referenceMarks(kinds: List<ReferenceKind>): Map<ReferenceKind, Refe
     kinds.distinct().associateWith { kind ->
         val type = stringResource(kind.label)
         val icon = painterResource(kind.icon)
-        remember(type, icon) { ReferenceMark(type, icon) }
+        val largeText = LocalDensity.current.fontScale > 1.3f
+        remember(type, icon, largeText) { ReferenceMark(type, icon, largeText) }
     }
 
 internal val ColorScheme.referenceStyle: SpanStyle
@@ -163,11 +168,17 @@ private fun TextLayoutResult.referenceBounds(range: TextRange, height: Float): L
     }
 }
 
+private fun TextLayoutResult.slotCenter(start: Int, end: Int): Offset {
+    val first = getBoundingBox(start)
+    val last = getBoundingBox(end - 1)
+    return Offset((first.left + last.right) / 2, first.center.y)
+}
+
 private class ReferenceDecoration(
     val painter: Painter,
     val lines: List<Rect>,
     val iconCenter: Offset,
-    val divider: Rect,
+    val dividerCenter: Offset,
 )
 
 internal fun Modifier.referenceDecoration(
@@ -194,13 +205,12 @@ internal fun Modifier.referenceDecoration(
                     marks.firstOrNull { input.text.text.startsWith(it.prefix, span.start) }
                         ?: return@mapNotNull null
                 val start = span.start + ReferenceStart.length
-                val edge = result.getBoundingBox(start)
-                val gapEnd = result.getBoundingBox(span.start + IconGap.length - 1)
+                val nameStart = span.start + mark.prefix.length
                 ReferenceDecoration(
                     mark.painter,
                     result.referenceBounds(TextRange(start, span.end - 1), fillHeight),
-                    Offset((edge.left + gapEnd.right) / 2, edge.center.y),
-                    result.getBoundingBox(span.start + mark.prefix.length - 1),
+                    result.slotCenter(start, span.start + mark.iconSlot.length),
+                    result.slotCenter(nameStart - mark.dividerSlot.length, nameStart),
                 )
             }
         // Scroll and selection change independently of the measured text. Keep native
@@ -228,11 +238,11 @@ internal fun Modifier.referenceDecoration(
                                 draw(Size(iconSize, iconSize), colorFilter = tint)
                             }
                         }
-                        val divider = item.divider
+                        val divider = item.dividerCenter
                         drawLine(
                             separator,
-                            Offset(divider.left, divider.center.y - em * .4f),
-                            Offset(divider.left, divider.center.y + em * .4f),
+                            Offset(divider.x, divider.y - em * .4f),
+                            Offset(divider.x, divider.y + em * .4f),
                             1.dp.toPx(),
                         )
                     }

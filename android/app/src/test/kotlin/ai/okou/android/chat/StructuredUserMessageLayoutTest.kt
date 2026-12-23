@@ -285,6 +285,19 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         assertEquals(1, note.lineCount)
         assertEquals(prose.size.height, note.size.height)
         assertEquals(prose.firstBaseline, note.firstBaseline)
+
+        // Measure the actual layout, including the space on both sides of each decoration.
+        val text = note.layoutInput.text.text
+        val typeStart = text.indexOf("Artifact")
+        val typeEnd = typeStart + "Artifact".lastIndex
+        val nameStart = text.indexOf("Weekly")
+        val iconWidth = note.getBoundingBox(typeStart).left - note.getLineLeft(0)
+        val dividerWidth = note.getBoundingBox(nameStart).left - note.getBoundingBox(typeEnd).right
+        with(note.layoutInput.density) {
+            assertEquals(26.dp.toPx(), iconWidth, 2.dp.toPx())
+            assertEquals(12.dp.toPx(), dividerWidth, 2.dp.toPx())
+        }
+
         val displayed = rawText("Literal \u2060 Project 周报").textLayoutResult().layoutInput.text
         assertEquals("Literal \u2060 周报", displayed.withoutReferenceDecorations())
         assertEquals(
