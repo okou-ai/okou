@@ -2000,6 +2000,10 @@
       "title": "Lire les pièces jointes Gmail ?",
       "unavailable": "Téléchargement impossible. Vérifiez le compte Gmail, l’expéditeur, les noms et la taille des fichiers (25 Mo au total)."
     },
+    "holidayTemplates": {
+      "empty": "Les modèles de fêtes arrivent bientôt. Décrivez votre site ci-dessous pour commencer.",
+      "title": "Modèles de fêtes"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Présence validée",

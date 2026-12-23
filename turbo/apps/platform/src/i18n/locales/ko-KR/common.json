@@ -1976,6 +1976,10 @@
       "title": "Gmail 첨부파일을 읽을까요?",
       "unavailable": "파일을 가져오지 못했습니다. Gmail 계정, 보낸 사람, 파일 이름과 크기(총 25MB 이하)를 확인하세요."
     },
+    "holidayTemplates": {
+      "empty": "연말연시 템플릿이 곧 공개됩니다. 아래에 원하는 웹사이트를 설명해 먼저 시작해 보세요.",
+      "title": "연말연시 템플릿"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "출석 완료",

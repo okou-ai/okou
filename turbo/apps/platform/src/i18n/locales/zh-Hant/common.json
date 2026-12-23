@@ -1976,6 +1976,10 @@
       "title": "允許讀取 Gmail 附件嗎？",
       "unavailable": "無法取得附件。請核對 Gmail 帳戶、寄件者與檔名，附件總大小不得超過 25 MB。"
     },
+    "holidayTemplates": {
+      "empty": "節日範本即將推出。你也可以先在下方描述想製作的網站。",
+      "title": "節日範本"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "已簽到",

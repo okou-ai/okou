@@ -1976,6 +1976,10 @@
       "title": "允许读取 Gmail 附件吗？",
       "unavailable": "无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。"
     },
+    "holidayTemplates": {
+      "empty": "节日模板即将上线。也可以先在下方描述你想制作的网站。",
+      "title": "节日模板"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "已签到",
