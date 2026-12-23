@@ -17,6 +17,7 @@ import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.rememberComposerOptions
 import ai.okou.android.state.rememberSettingsChoiceFocus
 import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.WorkflowRepository
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -350,7 +351,7 @@ internal fun ChatConnectorOptionsButton(
 
 @Composable
 private fun ChatOptionsWorkflowPage(
-    catalog: ComposerWorkflowCatalog?,
+    catalog: WorkflowRepository?,
     selectWorkflow: ((ComposerWorkflow) -> Unit)?,
     onDismissToEditor: () -> Unit,
 ) {

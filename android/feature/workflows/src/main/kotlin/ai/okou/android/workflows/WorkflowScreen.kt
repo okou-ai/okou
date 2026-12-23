@@ -113,6 +113,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private const val SECTION_EDITOR_FOCUS = "section"
 private const val RULE_EDITOR_FOCUS_PREFIX = "rule:"
@@ -382,6 +383,7 @@ fun WorkflowDetailHost(
                     )
                 else ->
                     WorkflowDetailPane(
+                        model = model,
                         detail = detail,
                         state = state,
                         tab = tab,
@@ -421,9 +423,7 @@ fun WorkflowDetailHost(
                         handoffPending = handoffPending,
                         actionsEnabled = actionsEnabled,
                         useError = useError,
-                        onUse = { focused ->
-                            onUse(WorkflowUseTarget(detail.id, detail.name), focused)
-                        },
+                        onUse = onUse,
                         restoreUseFocus =
                             !handoffPending && draftFocusAction == WorkflowDraftAction.Use,
                         keepUseFocus =
@@ -1046,6 +1046,7 @@ private fun workflowDetailPadding(wide: Boolean): PaddingValues {
 
 @Composable
 private fun WorkflowDetailPane(
+    model: WorkflowModel,
     detail: WorkflowDetail,
     state: WorkflowState,
     tab: WorkflowTab,
@@ -1065,11 +1066,13 @@ private fun WorkflowDetailPane(
     handoffPending: Boolean,
     actionsEnabled: Boolean,
     useError: Int?,
-    onUse: (Boolean) -> Unit,
+    onUse: (WorkflowUseTarget, Boolean) -> Unit,
     restoreUseFocus: Boolean,
     keepUseFocus: Boolean,
     onUseFocusRestored: () -> Unit,
 ) {
+    val directory = key(model) { model.repository.state.collectAsStateWithLifecycle().value }
+    val command = remember(directory, detail) { directory.commandFor(detail) }
     val listPadding = workflowDetailPadding(wide)
     val bodyFade = Modifier.contentFade(tab)
     val minimumBodyHeight = 48.dp + listPadding.calculateBottomPadding()
@@ -1263,12 +1266,19 @@ private fun WorkflowDetailPane(
             wide = wide,
             enabled =
                 actionsEnabled &&
-                    detail.shadowedBy == null &&
+                    command != null &&
                     (!handoffPending || keepUseFocus) &&
                     !state.writing,
             pending = keepUseFocus,
-            notice = if (detail.shadowedBy != null) R.string.workflow_shadowed else useError,
-            onUse = onUse,
+            notice =
+                when {
+                    command != null -> useError
+                    detail.shadowedBy != null -> R.string.workflow_shadowed
+                    else -> R.string.workflow_command_unavailable
+                },
+            onUse = { focused ->
+                command?.let(model::useTarget)?.let { onUse(it, focused) }
+            },
             restoreFocus = restoreUseFocus,
             onFocusRestored = onUseFocusRestored,
         )

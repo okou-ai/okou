@@ -190,10 +190,13 @@ class WorkflowServiceTest {
         val mark = TimeSource.Monotonic.markNow()
         val item =
             WorkflowCatalogItem(
-                id = workflowId,
-                name = "release-review",
-                displayName = "Release checklist",
-                description = "Check launch",
+                command =
+                    ComposerWorkflow(
+                        workflowId,
+                        "release-review",
+                        "Release checklist",
+                        "Check launch",
+                    ),
                 visibility = WorkflowVisibility.Private,
                 canManage = true,
             )
@@ -219,7 +222,7 @@ class WorkflowServiceTest {
             )
         val variants =
             listOf(
-                base.copy(catalog = emptyList()),
+                WorkflowState(catalog = emptyList(), catalogStartedAt = mark),
                 base.copy(catalogStartedAt = null),
                 base.copy(rules = emptyMap()),
                 base.copy(connections = setOf("gmail")),

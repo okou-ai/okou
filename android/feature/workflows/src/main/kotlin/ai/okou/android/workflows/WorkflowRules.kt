@@ -181,22 +181,15 @@ internal sealed interface WorkflowEdit {
 
     data class Instructions(
         val original: InstructionsFields,
-        val suggestedTitle: String?,
         val value: InstructionsFields = original,
     ) : WorkflowEdit {
-        private val submittedValue
-            get() =
-                if (value.title == suggestedTitle && value.title != original.title)
-                    value.copy(title = original.title)
-                else value
-
         override val changed
-            get() = original != submittedValue
+            get() = original != value
 
         override val canSave
             get() = changed && value.valid
 
-        fun updateRequest() = submittedValue.changesFrom(original)
+        fun updateRequest() = value.changesFrom(original)
     }
 
     data class Rule(
@@ -238,26 +231,19 @@ internal sealed interface WorkflowEdit {
     }
 }
 
-internal fun WorkflowEdit.updateConfirmed(
+internal fun WorkflowEdit.Rule.updateConfirmed(
     detail: WorkflowDetail,
-    keepInput: Boolean = changed,
-): WorkflowEdit? {
+    keepInput: Boolean,
+): WorkflowEdit.Rule? {
     if (!detail.canEdit(this)) return null
-    return when (this) {
-        is WorkflowEdit.Instructions -> {
-            val latest = detail.editableInstructions()
-            // Keep the original suggestion with the displayed input while a draft is retained.
-            if (keepInput) copy(original = latest.original) else latest
-        }
-        is WorkflowEdit.Rule -> {
-            if (id == null) return this
-            val latest =
-                detail.automations.firstOrNull { it.id == id }?.editableRule(original.timezone)
-                    ?: return null
-            if (latest.original == original) copy(enabled = latest.enabled)
-            else if (keepInput) copy(original = latest.original, enabled = latest.enabled)
-            else latest
-        }
+    if (id == null) return this
+    val latest =
+        detail.automations.firstOrNull { it.id == id }?.editableRule(original.timezone)
+            ?: return null
+    return when {
+        latest.original == original -> copy(enabled = latest.enabled)
+        keepInput -> copy(original = latest.original, enabled = latest.enabled)
+        else -> latest
     }
 }
 
@@ -297,7 +283,6 @@ internal fun WorkflowDetail.editableInstructions() =
                 description.orEmpty(),
                 instruction.orEmpty(),
             ),
-        suggestedTitle = name.takeIf { displayName.isNullOrBlank() },
     )
 
 internal enum class EditableTrigger(val source: RuleSource) {

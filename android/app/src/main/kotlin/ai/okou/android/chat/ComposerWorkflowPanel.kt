@@ -16,6 +16,8 @@ import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.WorkflowDirectoryState
+import ai.okou.android.workflows.WorkflowRepository
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -347,7 +349,7 @@ internal fun rememberComposerSuggestionPickerState(
 
 @Composable
 internal fun ComposerWorkflowPickerContent(
-    catalog: ComposerWorkflowCatalog,
+    catalog: WorkflowRepository,
     pickerState: ComposerSuggestionPickerState,
     refreshOnOpen: Boolean = true,
     select: (ComposerWorkflow) -> Unit,
@@ -427,7 +429,7 @@ internal fun ComposerSuggestionPickerLayout(
 
 @Composable
 internal fun ComposerWorkflowRows(
-    state: ComposerWorkflowState,
+    state: WorkflowDirectoryState,
     candidates: WorkflowCandidates,
     position: LazyListState,
     highlighted: String?,
@@ -437,11 +439,12 @@ internal fun ComposerWorkflowRows(
 ) {
     val grouped = candidates.recent.isNotEmpty()
     if (candidates.rows.isEmpty()) {
+        val snapshot = state.snapshot
         val label =
             when {
-                state.snapshot == null && state.failed -> R.string.composer_workflow_read_failed
-                state.snapshot == null -> R.string.composer_workflow_loading
-                state.snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
+                snapshot == null && state.failed -> R.string.composer_workflow_read_failed
+                snapshot == null -> R.string.composer_workflow_loading
+                snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
                 else -> R.string.composer_workflow_no_match
             }
         Text(

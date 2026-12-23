@@ -13,6 +13,8 @@ import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.runAllCleanups
 import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowService
+import ai.okou.android.workflows.ComposerWorkflowSnapshot
+import ai.okou.android.workflows.WorkflowRepository
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -575,12 +577,12 @@ class ComposerJournalRecoveryTest {
     private fun CoroutineScope.workflowCatalog(
         service: ComposerWorkflowService,
         file: File = temporary.newFile(),
-    ) = ComposerWorkflowCatalog(service, file, this, { true }, { throw it })
+    ) = WorkflowRepository(service, file, this, { true }, { throw it })
 
     private suspend fun withWorkflowCatalog(
         service: ComposerWorkflowService,
         file: File = temporary.newFile(),
-        block: suspend CoroutineScope.(ComposerWorkflowCatalog) -> Unit = {},
+        block: suspend CoroutineScope.(WorkflowRepository) -> Unit = {},
     ) = coroutineScope {
         val catalog = workflowCatalog(service, file)
         catalog.refresh()
@@ -615,10 +617,30 @@ class ComposerJournalRecoveryTest {
     }
 
     @Test
+    fun pathsInAcceptedMessagesDoNotRefreshTheWorkflowCatalog() = runTest {
+        val file = temporary.newFile()
+        var reads = 0
+        val service =
+            WorkflowService(recent = { emptyList() }) {
+                reads++
+                listOf(releaseWorkflow)
+            }
+        withWorkflowCatalog(service, file) { catalog ->
+            catalog.state.first { it.snapshot != null }
+            catalog.accepted("Inspect /tmp/build.log")
+            catalog.accepted("/release-check /usr/bin/env")
+        }
+        val saved = Json.decodeFromString<ComposerWorkflowSnapshot>(file.readText())
+        assertEquals(listOf(releaseWorkflow.id), saved.recent)
+        assertEquals(1, reads)
+    }
+
+    @Test
     fun recordsAnAcceptedCommandFromTheCatalogRefreshAlreadyInFlight() = runTest {
         val refreshStarted = CompletableDeferred<Unit>()
         val refreshResponse = CompletableDeferred<List<ComposerWorkflow>>()
         val writes = mutableListOf<List<String>>()
+        var recentReads = 0
         val file = temporary.newFile()
         // Snapshot persisted when the catalog serialized generated API rows directly.
         file.writeText(
@@ -632,9 +654,13 @@ class ComposerJournalRecoveryTest {
         )
         val service =
             WorkflowService(
+                recent = {
+                    recentReads++
+                    listOf(reviewWorkflow.id)
+                },
                 record = { ids ->
                     writes += ids
-                    ids
+                    ids + reviewWorkflow.id
                 },
             ) {
                 refreshStarted.complete(Unit)
@@ -654,6 +680,9 @@ class ComposerJournalRecoveryTest {
             }
         }
         assertEquals(listOf(listOf(releaseWorkflow.id)), writes)
+        assertEquals(0, recentReads)
+        val saved = Json.decodeFromString<ComposerWorkflowSnapshot>(file.readText())
+        assertEquals(listOf(releaseWorkflow.id, reviewWorkflow.id), saved.recent)
     }
 
     @Test
@@ -712,7 +741,7 @@ class ComposerJournalRecoveryTest {
             withWorkflowCatalog(WorkflowService { listOf(item) }, file)
 
             val allowResponse = CompletableDeferred<Unit>()
-            val reads = Channel<Unit>(3)
+            val reads = Channel<Unit>(4)
             val denied = WorkflowService {
                 reads.send(Unit)
                 allowResponse.await()
@@ -734,17 +763,24 @@ class ComposerJournalRecoveryTest {
                         denied,
                         store.workflowCacheFile(identity.copy(authorizationScope = "scope-b")),
                     )
+                val otherWorkspace =
+                    workflowCatalog(
+                        denied,
+                        store.workflowCacheFile(identity.copy(workspaceId = "org-b")),
+                    )
                 reopened.refresh()
+                otherWorkspace.refresh()
                 otherAccount.refresh()
                 otherAccess.refresh()
                 try {
-                    repeat(3) { reads.receive() }
+                    repeat(4) { reads.receive() }
                     val restored = reopened.state.first { it.snapshot != null }
                     assertEquals(
                         ComposerWorkflowSnapshot(listOf(item), listOf(item.id)),
                         restored.snapshot,
                     )
                     assertNull(otherAccount.state.value.snapshot)
+                    assertNull(otherWorkspace.state.value.snapshot)
                     assertNull(otherAccess.state.value.snapshot)
                 } finally {
                     allowResponse.complete(Unit)
