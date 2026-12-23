@@ -3138,7 +3138,7 @@
       "uninstalling": "正在解除安裝…"
     },
     "authorizationWindow": {
-      "description": "身分已驗證。{{connector}} 會在新視窗開啟，登入並完成授權即可。",
+      "description": "{{connector}} 會在新視窗開啟，登入並完成授權即可。",
       "open": "開啟 {{connector}}",
       "titleConnect": "繼續連接 {{connector}}",
       "titleReconnect": "繼續重新連接 {{connector}}"

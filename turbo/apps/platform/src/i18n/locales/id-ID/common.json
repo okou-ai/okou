@@ -3138,7 +3138,7 @@
       "uninstalling": "Mencopot pemasangan..."
     },
     "authorizationWindow": {
-      "description": "Identitas Anda sudah diverifikasi. {{connector}} akan terbuka di jendela baru. Masuk dan setujui akses untuk menyelesaikan.",
+      "description": "{{connector}} akan terbuka di jendela baru. Masuk dan setujui akses untuk menyelesaikan.",
       "open": "Buka {{connector}}",
       "titleConnect": "Lanjutkan menghubungkan {{connector}}",
       "titleReconnect": "Lanjutkan menghubungkan ulang {{connector}}"

@@ -3204,7 +3204,7 @@
       "uninstalling": "Desinstalando..."
     },
     "authorizationWindow": {
-      "description": "Sua identidade foi verificada. {{connector}} abre em uma nova janela. Entre e autorize o acesso para concluir.",
+      "description": "{{connector}} abre em uma nova janela. Entre e autorize o acesso para concluir.",
       "open": "Abrir {{connector}}",
       "titleConnect": "Continuar conectando {{connector}}",
       "titleReconnect": "Continuar reconectando {{connector}}"

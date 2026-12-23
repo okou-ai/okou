@@ -3161,7 +3161,7 @@
       "uninstalling": "Deinstallation..."
     },
     "authorizationWindow": {
-      "description": "Deine Identität ist bestätigt. {{connector}} öffnet sich in einem neuen Fenster. Melde dich an und erlaube den Zugriff, um abzuschließen.",
+      "description": "{{connector}} öffnet sich in einem neuen Fenster. Melde dich an und erlaube den Zugriff, um abzuschließen.",
       "open": "{{connector}} öffnen",
       "titleConnect": "Verbindung mit {{connector}} fortsetzen",
       "titleReconnect": "Neuverbindung mit {{connector}} fortsetzen"

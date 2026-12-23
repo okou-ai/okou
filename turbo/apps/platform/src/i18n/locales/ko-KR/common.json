@@ -3138,7 +3138,7 @@
       "uninstalling": "제거 중..."
     },
     "authorizationWindow": {
-      "description": "본인 확인이 완료되었습니다. {{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
+      "description": "{{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
       "open": "{{connector}} 열기",
       "titleConnect": "{{connector}} 연결 계속하기",
       "titleReconnect": "{{connector}} 다시 연결 계속하기"

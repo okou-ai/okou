@@ -6,20 +6,23 @@ import {
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
+  builtinConnectorAutomaticContract,
   builtinConnectorOpenIdStartContract,
   builtinConnectorOauthStartContract,
   builtinConnectorManualGrantContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { DetachedBrowserContext } from "happy-dom";
 import { test, expect, vi } from "vitest";
 import { setupPage, click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import {
+  captureAuthorizationTabs,
   customConnector,
+  mockOAuthCompletions,
   mockSavedConnectorAccounts,
   getConnectorAction,
   publicStatusItem,
@@ -85,6 +88,122 @@ async function action(name: string) {
   });
   click(button);
 }
+test("a denied opener write lets the member continue the same Wati authorization in an isolated window", async () => {
+  const connector = publicStatusItem({
+    connectorSlug: "wati-mcp",
+    label: "Wati",
+    authMethods: [
+      {
+        id: "automatic",
+        label: "Connect",
+        grantKind: "automatic",
+        description: null,
+        supportsRefresh: true,
+        startOptions: [],
+        manualFields: [],
+      },
+    ],
+  });
+  context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
+    return respond(200, { connector });
+  });
+  const denied = context.mocks.browser.authWindow();
+  Object.defineProperty(denied, "opener", {
+    set() {
+      throw new DOMException("Cross-origin window", "SecurityError");
+    },
+  });
+  const provider = context.mocks.browser.authWindow();
+  provider.opener = window;
+  vi.spyOn(window, "open")
+    .mockReturnValueOnce(denied)
+    .mockReturnValue(provider);
+  const telemetry = context.mocks.sentry();
+  initSentry();
+  context.mocks.http.get("https://api.instatus.com/issues", () => {
+    return Response.json({ activeIncidents: [], activeMaintenances: [] });
+  });
+  const completions = mockOAuthCompletions(context);
+  const saved: ConnectorAccountConnection[] = [];
+  accounts(() => {
+    return saved;
+  });
+  const attempt = crypto.randomUUID();
+  const authorizationUrl = "https://wati.example.test/authorize";
+  const starts: string[] = [];
+  context.mocks.api(
+    builtinConnectorAutomaticContract.start,
+    ({ params, respond }) => {
+      starts.push(params.connectorSlug);
+      return respond(200, {
+        result: "authorization",
+        authorizationUrl,
+        oauthAttemptId: attempt,
+      });
+    },
+  );
+
+  await enter("/connectors/wati-mcp/connect");
+  await action("Connect");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Continue connecting Wati",
+  });
+  expect(denied.closed).toBeTruthy();
+  expect(denied.location.href).toBe("about:blank");
+  click(getConnectorAction("button", "Open Wati", dialog));
+  await waitFor(() => {
+    expect(provider.location.href).toBe(authorizationUrl);
+    expect(
+      context.mocks.ably.hasSubscription("connector:changed"),
+    ).toBeTruthy();
+  });
+  expect(provider.opener).toBeNull();
+  const account = connectorAccountFixture(
+    { kind: "builtin", connectorSlug: connector.slug },
+    { authMethod: "automatic" },
+  );
+  saved.push(account);
+  completions.set(attempt, account.id);
+  context.mocks.ably.trigger("connector:changed", {
+    connectorSlug: connector.slug,
+  });
+  await screen.findByText("Wati connected");
+  expect(starts).toStrictEqual(["wati-mcp"]);
+  expect(
+    telemetry.reports.filter((item) => {
+      return item.type === "exception";
+    }),
+  ).toStrictEqual([]);
+  provider.close();
+});
+
+test("a blocked popup leaves the directed connection ready to retry", async () => {
+  accounts(() => {
+    return [];
+  });
+  const popup = context.mocks.browser.authWindow();
+  vi.spyOn(window, "open").mockReturnValueOnce(null).mockReturnValue(popup);
+  const authorizationUrl = "https://notion.example.test/authorize";
+  context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
+    return respond(200, {
+      authorizationUrl,
+      oauthAttemptId: crypto.randomUUID(),
+    });
+  });
+  mockOAuthCompletions(context);
+  await enter("/connectors/notion/connect");
+  await action("Connect");
+  await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
+    "Failed to open authorization window",
+  );
+  await action("Connect");
+  await waitFor(() => {
+    expect(popup.location.href).toBe(authorizationUrl);
+  });
+  expect(popup.opener).toBeNull();
+  popup.close();
+});
+
 test("directed-connect-page-009 Steam OpenID on the connect route returns the requested prompt to its chat", async () => {
   const chat = chatReturn("Continue the Steam inventory report");
   const attempt = crypto.randomUUID();
@@ -130,20 +249,7 @@ test("directed-connect-page-009 Steam OpenID on the connect route returns the re
       });
     },
   );
-  // Happy DOM exposes a read-only opener. Production clears it before navigating.
-  const nativeOpen = window.open.bind(window);
-  vi.spyOn(window, "open").mockImplementation((...args) => {
-    const popup = nativeOpen(...args);
-    if (popup) {
-      Object.defineProperty(popup, "opener", {
-        value: null,
-        writable: true,
-        configurable: true,
-      });
-    }
-    return popup;
-  });
-  const pages = vi.spyOn(DetachedBrowserContext.prototype, "newPage");
+  const pages = captureAuthorizationTabs();
   await enter("/connectors/steam/connect?" + chat.query.toString());
   await action("Connect");
   await waitFor(() => {

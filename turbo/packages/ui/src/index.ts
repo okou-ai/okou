@@ -169,6 +169,7 @@ export {
 
 // Utilities
 export { cn } from "./lib/utils";
+export { openIsolatedWindow } from "./lib/open-isolated-window";
 export {
   BrandGithub,
   BrandNotion,
