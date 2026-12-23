@@ -177,6 +177,7 @@ export function SplitPane({
   header,
   footer,
   pwaNavigation,
+  sidebar,
   panel,
 }: FrameProps & { readonly panel: WorkspacePanel }) {
   const { open, widthKey = "default", animateEntry = true, fullscreen } = panel;
@@ -209,7 +210,9 @@ export function SplitPane({
         >
           {children}
         </WorkspaceInset>
+        {/* Retire pending width transitions when the chat-list layout changes. */}
         <div
+          key={sidebar ? "with-chat-list" : "without-chat-list"}
           data-testid="chat-thread-sidebar-pane"
           data-sidebar-layout-owner="panel"
           data-sidebar-layout-resizing={workspaceResizing ? "true" : undefined}
