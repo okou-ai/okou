@@ -145,7 +145,7 @@ describe("Okou CLI lazy command loading", () => {
     },
   );
 
-  it.each([[], ["lark:read"], ["lark:write"]])(
+  it.each([[], ["lark:write"]])(
     "shows Lark only with its own capability: %j",
     (...capabilities: string[]) => {
       vi.stubEnv("OKOU_TOKEN", buildOkouToken(capabilities));
@@ -251,7 +251,7 @@ describe("Okou CLI lazy command loading", () => {
     ["slack", "message history"],
     ["imessage", "group list"],
     ["feishu", "message send"],
-    ["lark", "chat list"],
+    ["lark", "message send"],
     ["teams", "message send"],
     ["telegram", "message send"],
     ["phone", "message"],
@@ -261,12 +261,7 @@ describe("Okou CLI lazy command loading", () => {
   ])("routes %s help to an available action", async (channel, action) => {
     vi.stubEnv(
       "OKOU_TOKEN",
-      buildOkouToken([
-        "lark:write",
-        "lark:read",
-        "wechat:read",
-        "wechat:write",
-      ]),
+      buildOkouToken(["lark:write", "wechat:read", "wechat:write"]),
     );
     const root = new Command("okou");
     await registerRequestedCommand(root, ["node", "okou", channel, "--help"]);

@@ -93,6 +93,9 @@ class ChangeSelectionTest(unittest.TestCase):
                     commit()
                     expect(current, "true")
             for path in (
+                ".github/workflows/android-release-apk.yml",
+                ".github/scripts/artifacts/build-okou-android-aab.sh",
+                ".github/scripts/artifacts/sign-okou-android-aab.sh",
                 "android/app/src/play/kotlin/AppUpdateHost.kt",
                 "android/app/src/apk/kotlin/AppUpdateHost.kt",
                 "android/app/src/main/AndroidManifest.xml",

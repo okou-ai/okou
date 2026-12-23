@@ -12,6 +12,7 @@ import ai.okou.android.TestRealtimeService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.HistoryCatchUpRequest
 import ai.okou.android.api.generated.HistorySnapshot
+import ai.okou.android.auth.WorkspaceRealtime
 import ai.okou.android.drainScopeJobs
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
@@ -30,6 +31,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
@@ -248,7 +250,7 @@ class HistoryWarmingTest {
                     val revision = warmingRev
                     resumeWarming()
                     gate.awaitEntered()
-                    model.updates.foreground(false)
+                    updates.foreground(false)
                     assertEquals(ChatReadPhase.Idle, model.warming.state.value.phase)
                     if (retireAuthorization) {
                         allowed.set(false)
@@ -260,7 +262,7 @@ class HistoryWarmingTest {
                                 """{"events":{${recoveringThreads.joinToString(",") { "\"$it\":[]" }}},"notFoundThreads":[]}""",
                             )
                         }
-                        model.updates.foreground(true)
+                        updates.foreground(true)
                         runCurrent()
                     }
                     gate.open()
@@ -657,21 +659,21 @@ class HistoryWarmingTest {
                 firstGate.awaitEntered()
                 history.refresh()
                 history.uiState.first { it.phase == HistoryPhase.Ready }
-                model.updates.foreground(false)
-                model.updates.foreground(true)
+                updates.foreground(false)
+                updates.foreground(true)
                 runCurrent()
                 awaitWarming(revision)
                 firstGate.open()
                 firstGate.awaitAnswered()
-                model.updates.foreground(false)
+                updates.foreground(false)
                 allowed.set(false)
-                model.updates.foreground(true)
+                updates.foreground(true)
                 runCurrent()
                 assertEquals(2, calls.get())
 
-                model.updates.foreground(false)
+                updates.foreground(false)
                 allowed.set(true)
-                model.updates.foreground(true)
+                updates.foreground(true)
                 runCurrent()
                 retiredGate.awaitEntered()
                 allowed.set(false)
@@ -736,11 +738,11 @@ class HistoryWarmingTest {
                 gate.hold()
                 batch(41)
             }
-            model.updates.foreground(false)
-            model.updates.foreground(true)
+            updates.foreground(false)
+            updates.foreground(true)
             runCurrent()
             gate.awaitEntered()
-            model.updates.foreground(true)
+            updates.foreground(true)
             repeat(3) { realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT))) }
             runCurrent()
             gate.open()
@@ -752,8 +754,8 @@ class HistoryWarmingTest {
             batch(52)
         }
         val afterResume = warmingRev
-        model.updates.foreground(false)
-        model.updates.foreground(true)
+        updates.foreground(false)
+        updates.foreground(true)
         awaitWarming(afterResume)
         assertEquals(2, calls.get())
     }
@@ -781,7 +783,7 @@ class HistoryWarmingTest {
 
     @Test
     fun reopeningAfterAccessReturnsShowsWarmedHistoryEvenIfRefreshFails() = withModel {
-        model.updates.foreground(false)
+        updates.foreground(false)
         runCurrent()
         val project = thread(CHAT_IN_PROJECT)
         val rows = api.historyRows
@@ -819,7 +821,7 @@ class HistoryWarmingTest {
 
     @Test
     fun warmThreadCatchesUpBackgroundThreadSkipsSelectedAndEvictsMissingSnapshot() = withModel {
-        model.updates.foreground(false)
+        updates.foreground(false)
         runCurrent()
         var catchUpCalls = 0
         api.historyCatchUp = { request ->
@@ -916,6 +918,7 @@ internal class ReadyChatListModel(
     val api: ChatListApiFixture,
     val model: ChatListModel,
     val realtime: TestRealtimeService,
+    val updates: ChatUpdatesModel,
     val owners: ViewModelStore,
     val cache: ChatCacheStore,
     val workspaceCache: ChatCacheStore.Lease,
@@ -954,7 +957,7 @@ internal fun withReadyChatListModel(
 ) = runTest {
     val dispatcher = StandardTestDispatcher(testScheduler)
     Dispatchers.setMain(dispatcher)
-    var scopeJob: Job? = null
+    val jobs = mutableListOf<Job>()
     try {
         val cache =
             ChatCacheStore(
@@ -971,6 +974,7 @@ internal fun withReadyChatListModel(
                         val errors = mutableListOf<Exception>()
                         val allowed = AtomicBoolean(true)
                         val realtime = TestRealtimeService()
+                        val onFailure: (Exception) -> Unit = onError ?: { errors += it }
                         val lease = owners.openChatCache(cache, api.identity, allowed::get)
                         val model =
                             ChatListModel(
@@ -983,15 +987,26 @@ internal fun withReadyChatListModel(
                                     warmingCache = lease,
                                     api.identity,
                                     allowed::get,
-                                    onError ?: { errors += it },
+                                    onFailure,
                                     dispatcher,
-                                    realtime,
                                     { testScheduler.currentTime },
                                 )
                                 .also {
                                     owners.put("chats", it)
-                                    scopeJob = it.viewModelScope.coroutineContext[Job]
+                                    jobs += it.viewModelScope.coroutineContext.job
                                 }
+                        val workspace = WorkspaceRealtime()
+                        owners.put("realtime", workspace)
+                        jobs += workspace.viewModelScope.coroutineContext.job
+                        val updates =
+                            workspace.attach(
+                                realtime,
+                                model,
+                                allowed::get,
+                                onFailure,
+                                onDraftChanged = {},
+                                onNotificationsMayBeRead = {},
+                            )
                         suspend fun awaitListReady(projects: Boolean = false) =
                             model.uiState.first {
                                 it.listPhase == ChatReadPhase.Ready &&
@@ -1008,7 +1023,7 @@ internal fun withReadyChatListModel(
                                 model.uiState.value.threads.single { it.id == CHAT_PERSONAL },
                             )
                         if (refreshMetadata) {
-                            model.updates.foreground(true)
+                            updates.foreground(true)
                             runCurrent()
                             awaitListReady()
                             model.refreshMetadata()
@@ -1022,7 +1037,7 @@ internal fun withReadyChatListModel(
                             awaitListReady()
                             openPersonal()
                             awaitHistoryReady()
-                            model.updates.foreground(true)
+                            updates.foreground(true)
                             runCurrent()
                             model.warming.state.first { it.phase == ChatReadPhase.Ready }
                             awaitListReady()
@@ -1034,6 +1049,7 @@ internal fun withReadyChatListModel(
                                 api,
                                 model,
                                 realtime,
+                                updates,
                                 owners,
                                 cache,
                                 lease,
@@ -1050,7 +1066,7 @@ internal fun withReadyChatListModel(
                     }
                 }
             } finally {
-                drainScopeJobs(listOfNotNull(scopeJob))
+                drainScopeJobs(jobs)
             }
         } finally {
             withContext(NonCancellable) { cache.close() }

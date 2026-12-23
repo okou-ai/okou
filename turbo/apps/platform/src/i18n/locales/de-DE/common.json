@@ -3161,7 +3161,7 @@
       "uninstalling": "Deinstallation..."
     },
     "authorizationWindow": {
-      "description": "Deine Identität ist bestätigt. {{connector}} öffnet sich in einem neuen Fenster. Melde dich an und erlaube den Zugriff, um abzuschließen.",
+      "description": "{{connector}} öffnet sich in einem neuen Fenster. Melde dich an und erlaube den Zugriff, um abzuschließen.",
       "open": "{{connector}} öffnen",
       "titleConnect": "Verbindung mit {{connector}} fortsetzen",
       "titleReconnect": "Neuverbindung mit {{connector}} fortsetzen"
@@ -3827,11 +3827,7 @@
         "uninstallTitle": "{{provider}}-Bot deinstallieren?"
       },
       "lark": {
-        "guideReference": "Die Screenshots zeigen die Feishu-Konsole als Referenz. Führe diese Schritte in der Lark Developer Console aus.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Erlaube Pop-ups, um dein Lark-Konto zu verbinden."
-        }
+        "guideReference": "Die Screenshots zeigen die Feishu-Konsole als Referenz. Führe diese Schritte in der Lark Developer Console aus."
       },
       "telegram": {
         "loadError": "Telegram-Einstellungen konnten nicht geladen werden.",
@@ -5830,8 +5826,14 @@
       "description": "Diese Tools verbrauchen integrierte Credits, und Okou nutzt sie automatisch bei der Bearbeitung deiner Aufgaben. Wenn du ein Tool deaktivierst, verwendet Okou es nicht.",
       "disabledForCreation": "{{tool}} ist für dich deaktiviert",
       "imageModel": {
+        "flux": "Produktfotos und feine Texturen",
+        "gptImage": "Komplexe Layouts und genaue Vorgaben",
         "label": "Modell",
-        "saveError": "Dein Bildmodell wurde nicht gespeichert."
+        "nanoBanana": "Referenzbilder und gezielte Änderungen",
+        "qwen": "Chinesischer Text, Poster und Grafiken",
+        "recraft": "Bearbeitbare SVG-Icons und Illustrationen",
+        "saveError": "Dein Bildmodell wurde nicht gespeichert.",
+        "seedream": "Realistische Porträts und natürliches Licht"
       },
       "loadError": "Deine Tool-Einstellungen konnten nicht geladen werden.",
       "loading": "Deine Tool-Einstellungen werden geladen…",

@@ -81,12 +81,17 @@ export const idleRunFinished$ = computed((): Promise<boolean> => {
 
 function buildChatThreadRowDrafts(
   activeGroups: readonly ChatEventGroup[],
+  pageByEvent: ReadonlyMap<string, number> | undefined,
   dateDividerFormats: ChatDateDividerFormats,
   includesTail: boolean,
   hasLaterReply: boolean,
 ): ChatThreadRowDraft[] {
   const modelChanges = modelChangesByEventId(activeGroups);
-  const runWorkFolding = buildRunWorkFolding(activeGroups, includesTail);
+  const runWorkFolding = buildRunWorkFolding(
+    activeGroups,
+    pageByEvent,
+    includesTail,
+  );
   const groups = runWorkFolding.visibleGroups;
   const { sectionsByAnchorEventId } = runWorkFolding;
   const { statusRowOwnerId, tailGroup, tailCount } = runWorkFolding;
@@ -330,18 +335,21 @@ export function createChatThreadRows({
   syncRun$,
   includesTail$,
   hasLaterReply$,
+  pageByEvent$,
   renderedGroups$,
   threadScrollPosition$,
 }: {
   readonly syncRun$: Command<void, [boolean]>;
   readonly includesTail$: Computed<boolean>;
   readonly hasLaterReply$: Computed<boolean>;
+  readonly pageByEvent$: Computed<ReadonlyMap<string, number> | undefined>;
   readonly renderedGroups$: Computed<readonly ChatEventGroup[]>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
 }) {
   const rowDrafts$ = computed((get): ChatThreadRowDraft[] => {
     return buildChatThreadRowDrafts(
       get(renderedGroups$),
+      get(pageByEvent$),
       {
         relative: get(relativeTimeFormat$),
         monthDay: get(monthDayFormat$),

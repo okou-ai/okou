@@ -24,6 +24,7 @@ import {
   renderKotlinProductionFiles,
   renderKotlinTypes,
 } from "../generate";
+import { webFilesContract } from "../../contracts/web-files";
 import { mailContract } from "../../contracts/mail";
 import { androidPushRegistrationsContract } from "../../contracts/android-push-registrations";
 import { remoteDevicesContract } from "../../contracts/remote-devices";
@@ -165,6 +166,29 @@ describe("selected Kotlin wire generation", () => {
     expect(api).toContain('@DELETE("/api/chat-threads/{id}")');
   });
 
+  it("checks the attachment input receipt separately from HTTP 200 requiring connection", () => {
+    const files = renderKotlinFiles();
+    expect(files.get("CanonicalApi.kt")).toContain(
+      '@POST("/api/web/chats/{threadId}/gmail-attachments/{sourceEventId}")',
+    );
+    expect(files.get("ApiModels.kt")).toContain(
+      "data class GmailAttachmentReceipt(",
+    );
+    expect(() => {
+      return renderKotlinFiles({
+        routes: [
+          {
+            name: "invalidReceipt",
+            request: "GmailAttachmentApproval",
+            response: "GmailAttachmentConnect",
+            alternateResponse: { status: 201, type: "GmailAttachmentConnect" },
+            route: webFilesContract.continueWithGmailAttachments,
+          },
+        ],
+      });
+    }).toThrow(/expected a canonical 201 response DTO/u);
+  });
+
   it("keeps mixed success bodies status-discriminated and checks the 202 type", () => {
     const files = renderKotlinFiles();
     expect(files.get("CanonicalApi.kt")).toContain(
@@ -179,7 +203,7 @@ describe("selected Kotlin wire generation", () => {
             name: "invalidApproval",
             request: "ReviewedSendRequest",
             response: "MailDraftResponse",
-            acceptedResponse: "MailDraftResponse",
+            alternateResponse: { status: 202, type: "MailDraftResponse" },
             route: mailContract.sendReviewedDraft,
           },
         ],

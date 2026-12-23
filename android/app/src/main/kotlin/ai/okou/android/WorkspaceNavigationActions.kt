@@ -19,6 +19,7 @@ import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.chat.ConversationShareVisit
 import ai.okou.android.chat.HistoryMessage
 import ai.okou.android.chat.ProjectMoveFocus
 import ai.okou.android.chat.ProvisionalChat
@@ -1115,7 +1116,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         state.restoreForYouEntry = false
         chrome.restoreConversationActionsFocus = false
         chrome.restoreShareFocus = false
-        models.chats?.let { owner -> owner.shareVisit.value?.let(owner::closeConversationShare) }
+        models.sharing?.let { owner -> owner.visit.value?.let(owner::close) }
         chrome.restoreSearchFocus = false
         chrome.restoreSettingsFocus = false
         platform.focus.clearFocus()
@@ -1233,13 +1234,12 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
     }
 
-    fun finishShare() {
-        val visit = platform.activeShare ?: return
+    fun finishShare(visit: ConversationShareVisit?) {
+        if (visit == null || models.sharing?.close(visit) != true) return
         if (visit.replyId == null) {
             chrome.restoreConversationActionsFocus = chrome.restoreShareFocus
             chrome.restoreShareFocus = false
         }
-        models.chats?.closeConversationShare(visit)
     }
 
     fun isProjectDraftTargetActive(draft: ComposerTarget): Boolean =
@@ -1490,7 +1490,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         chrome.restoreShareFocus = restoreFocus
         platform.focus.clearFocus()
         platform.keyboard?.hide()
-        models.chats?.shareConversation(threadId)
+        models.sharing?.open(threadId)
     }
 
     fun createWorkflow(focused: Boolean) {

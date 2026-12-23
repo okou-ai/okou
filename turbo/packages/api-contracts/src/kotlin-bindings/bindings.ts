@@ -199,8 +199,11 @@ export interface KotlinRouteBinding {
   readonly domain?: KotlinApiDomain;
   readonly name: string;
   readonly response: string;
-  /** A distinct JSON body on HTTP 202. Decode by status before reading either DTO. */
-  readonly acceptedResponse?: string;
+  /** A distinct JSON body alongside HTTP 200. Decode by status before reading either DTO. */
+  readonly alternateResponse?: {
+    readonly status: 201 | 202;
+    readonly type: string;
+  };
   readonly request?: string;
   /** Native query projection when the canonical route accepts additional provider parameters. */
   readonly querySchema?: ZodType;
@@ -579,6 +582,20 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     domain: "mail",
+    name: "gmailAttachmentAccess",
+    response: "GmailAttachmentAccess",
+    route: webFilesContract.gmailAttachmentAccess,
+  },
+  {
+    domain: "mail",
+    name: "continueWithGmailAttachments",
+    request: "GmailAttachmentApproval",
+    response: "GmailAttachmentConnect",
+    alternateResponse: { status: 201, type: "GmailAttachmentReceipt" },
+    route: webFilesContract.continueWithGmailAttachments,
+  },
+  {
+    domain: "mail",
     name: "mailDraft",
     response: "MailDraftResponse",
     route: mailContract.getDraft,
@@ -600,7 +617,7 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "sendReviewedDraft",
     request: "ReviewedSendRequest",
     response: "MailDraftResponse",
-    acceptedResponse: "GmailApproval",
+    alternateResponse: { status: 202, type: "GmailApproval" },
     route: mailContract.sendReviewedDraft,
   },
   {
@@ -608,7 +625,7 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "trashReviewedDraft",
     request: "ReviewedSendRequest",
     response: "MailDraftResponse",
-    acceptedResponse: "GmailApproval",
+    alternateResponse: { status: 202, type: "GmailApproval" },
     route: mailContract.trashReviewedDraft,
   },
   {
@@ -616,7 +633,7 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "readReviewedDraft",
     request: "ReviewedSendRequest",
     response: "MailDraftResponse",
-    acceptedResponse: "GmailApproval",
+    alternateResponse: { status: 202, type: "GmailApproval" },
     route: mailContract.readReviewedDraft,
   },
   {
@@ -2151,6 +2168,31 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     readSchema: mailContract.getDraft.responses[200].omit({
       mailDraftUrl: true,
     }),
+    direction: "output",
+  },
+  {
+    domain: "mail",
+    name: "GmailAttachmentAccess",
+    schema: webFilesContract.gmailAttachmentAccess.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "mail",
+    name: "GmailAttachmentApproval",
+    schema: webFilesContract.continueWithGmailAttachments.body,
+    direction: "input",
+  },
+  {
+    domain: "mail",
+    name: "GmailAttachmentConnect",
+    schema: webFilesContract.continueWithGmailAttachments.responses[200],
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    domain: "mail",
+    name: "GmailAttachmentReceipt",
+    schema: webFilesContract.continueWithGmailAttachments.responses[201],
     direction: "output",
   },
   {

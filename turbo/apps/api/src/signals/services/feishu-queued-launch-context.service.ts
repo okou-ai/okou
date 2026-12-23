@@ -105,14 +105,8 @@ function feishuInstallerOverrideRows(
         and(
           eq(userFeatureSwitches.orgId, feishuOrgInstallations.orgId),
           isNotNull(ownerId),
-          or(
-            eq(feishuOrgInstallations.platform, "lark"),
-            eq(feishuOrgInstallations.installationType, "official"),
-          ),
-          or(
-            ne(feishuOrgInstallations.installationType, "official"),
-            isNotNull(feishuOrgInstallations.setupCompletedAt),
-          ),
+          eq(feishuOrgInstallations.platform, "lark"),
+          eq(feishuOrgInstallations.installationType, "custom"),
           excludeActor
             ? or(
                 ne(ownerId, args.userId),
@@ -251,13 +245,11 @@ export function createFeishuLaunchContext(
       availability.scope.userId === args.userId
     ) {
       const enabled = isFeishuInstallationFeatureEnabled(
-        availability.scope.installationType,
         await get(actorFeatureSwitches$),
       );
       return enabled ? requiredFeishuLaunchContext(row) : null;
     }
     return isFeishuInstallationFeatureEnabled(
-      availability.scope.installationType,
       featureSwitchContextFromRows(
         availability.scope.orgId,
         availability.scope.userId,

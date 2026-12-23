@@ -3204,7 +3204,7 @@
       "uninstalling": "Desinstalando..."
     },
     "authorizationWindow": {
-      "description": "Tu identidad está verificada. {{connector}} se abrirá en una ventana nueva. Inicia sesión y autoriza el acceso para terminar.",
+      "description": "{{connector}} se abrirá en una ventana nueva. Inicia sesión y autoriza el acceso para terminar.",
       "open": "Abrir {{connector}}",
       "titleConnect": "Continuar conectando {{connector}}",
       "titleReconnect": "Continuar reconectando {{connector}}"
@@ -3874,11 +3874,7 @@
         "uninstallTitle": "¿Desinstalar el bot de {{provider}}?"
       },
       "lark": {
-        "guideReference": "Las capturas muestran la consola de Feishu como referencia. Sigue estos pasos en la consola de desarrolladores de Lark.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Permite las ventanas emergentes para conectar tu cuenta de Lark."
-        }
+        "guideReference": "Las capturas muestran la consola de Feishu como referencia. Sigue estos pasos en la consola de desarrolladores de Lark."
       },
       "telegram": {
         "loadError": "No se pudo cargar la configuración de Telegram.",
@@ -5887,8 +5883,14 @@
       "description": "Estas herramientas consumen créditos integrados y Okou las usa automáticamente mientras trabaja en tus tareas. Si desactivas una herramienta, Okou no la usará.",
       "disabledForCreation": "{{tool}} está desactivado para ti",
       "imageModel": {
+        "flux": "Fotos de producto y texturas detalladas",
+        "gptImage": "Diseños complejos e instrucciones precisas",
         "label": "Modelo",
-        "saveError": "No se ha guardado tu modelo de imagen."
+        "nanoBanana": "Imágenes de referencia y retoques locales",
+        "qwen": "Textos en chino, carteles y gráficos",
+        "recraft": "Iconos e ilustraciones SVG editables",
+        "saveError": "No se ha guardado tu modelo de imagen.",
+        "seedream": "Retratos realistas y luz natural"
       },
       "loadError": "No se pudieron cargar tus ajustes.",
       "loading": "Cargando tus ajustes…",

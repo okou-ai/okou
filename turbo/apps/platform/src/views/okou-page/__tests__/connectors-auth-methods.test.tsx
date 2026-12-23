@@ -93,6 +93,7 @@ test("connectors-auth-methods-003 Mercury identifies its banking partners on the
 });
 
 test("connectors-auth-methods-012 PlayStation presents the provider's instructions alongside code entry", async () => {
+  const opened = context.mocks.browser.open();
   const url = "https://playstation.example.test/authorize";
   catalog("playstation", "PlayStation", {
     id: "cli",
@@ -107,7 +108,10 @@ test("connectors-auth-methods-012 PlayStation presents the provider's instructio
   click(await findButton("Connect PlayStation"));
   click(await findButton("Start PlayStation sign-in"));
   const dialog = screen.getByRole("dialog", { name: "PlayStation" });
-  await findEnabledButton("Open PlayStation sign-in", dialog);
+  click(await findEnabledButton("Open PlayStation sign-in", dialog));
+  expect(opened.calls).toMatchObject([
+    { target: "_blank", features: "noopener,noreferrer" },
+  ]);
   await expect(
     findNamedLink("PlayStation instructions", dialog),
   ).resolves.toHaveAttribute("href", url);
@@ -155,14 +159,19 @@ test("connectors-auth-methods-017 Live mode submits the chosen Stripe device opt
       });
     },
   );
+  const popup = context.mocks.browser.authWindow();
+  popup.opener = window;
+  context.mocks.browser.open(popup);
+  const opened = context.mocks.deferred<void>();
   let pending = true;
   context.mocks.api(
     builtinConnectorOauthDeviceAuthSessionContract.poll,
-    ({ respond }) => {
+    async ({ respond }) => {
       if (pending) {
         pending = false;
         return respond(200, { status: "pending", interval: 5 });
       }
+      await opened.promise;
       return respond(500, {
         error: {
           code: "UNAVAILABLE",
@@ -180,6 +189,10 @@ test("connectors-auth-methods-017 Live mode submits the chosen Stripe device opt
   click(await screen.findByRole("option", { name: "Live" }));
   expect(action).toBeEnabled();
   click(action!);
+  click(await findEnabledButton("Open verification page", form));
+  expect(popup.location.href).toBe("https://stripe.example.test/device");
+  expect(popup.opener).toBeNull();
+  opened.resolve();
   await screen.findByText(/Stripe device authorization is unavailable/);
   expect(selected).toBe("live");
 });

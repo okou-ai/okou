@@ -317,7 +317,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         awaitText("Peer transcript")
 
         duringExit(trigger = { desc("Back").performClick() }) {
-            compose.runOnIdle { assertTrue(ready.chats.shareConversation(CHAT_PERSONAL)) }
+            compose.runOnIdle { assertTrue(ready.sharing.open(CHAT_PERSONAL)) }
             advanceFrame()
             compose.waitForIdle()
             assertEquals(

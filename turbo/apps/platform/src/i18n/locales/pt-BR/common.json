@@ -3204,7 +3204,7 @@
       "uninstalling": "Desinstalando..."
     },
     "authorizationWindow": {
-      "description": "Sua identidade foi verificada. {{connector}} abre em uma nova janela. Entre e autorize o acesso para concluir.",
+      "description": "{{connector}} abre em uma nova janela. Entre e autorize o acesso para concluir.",
       "open": "Abrir {{connector}}",
       "titleConnect": "Continuar conectando {{connector}}",
       "titleReconnect": "Continuar reconectando {{connector}}"
@@ -3874,11 +3874,7 @@
         "uninstallTitle": "Desinstalar o bot do {{provider}}?"
       },
       "lark": {
-        "guideReference": "As capturas mostram o console do Feishu como referência. Siga estas etapas no console de desenvolvedores do Lark.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Permita pop-ups para conectar sua conta Lark."
-        }
+        "guideReference": "As capturas mostram o console do Feishu como referência. Siga estas etapas no console de desenvolvedores do Lark."
       },
       "telegram": {
         "loadError": "Não foi possível carregar as configurações do Telegram.",
@@ -5887,8 +5883,14 @@
       "description": "Estas ferramentas consomem créditos integrados, e o Okou as usa automaticamente enquanto trabalha nas suas tarefas. Desative uma ferramenta para que o Okou não a use.",
       "disabledForCreation": "{{tool}} está desativado para você",
       "imageModel": {
+        "flux": "Fotos de produtos e texturas detalhadas",
+        "gptImage": "Layouts complexos e instruções precisas",
         "label": "Modelo",
-        "saveError": "Seu modelo de imagem não foi salvo."
+        "nanoBanana": "Imagens de referência e retoques locais",
+        "qwen": "Textos em chinês, cartazes e gráficos",
+        "recraft": "Ícones e ilustrações SVG editáveis",
+        "saveError": "Seu modelo de imagem não foi salvo.",
+        "seedream": "Retratos realistas e luz natural"
       },
       "loadError": "Não foi possível carregar suas configurações.",
       "loading": "Carregando suas configurações…",

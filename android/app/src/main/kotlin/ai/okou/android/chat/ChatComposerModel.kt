@@ -72,6 +72,8 @@ class ChatComposerModel(
             ?: service?.voiceService
     private val owner = store.attach(identity, connection)
 
+    internal fun draftChanged(id: String) = owner.draftChanged(connection, id)
+
     internal fun isVoiceAuthorized(): Boolean = connection.current()
 
     internal fun sentVoiceSeconds(fileId: String): Int? = owner.sentVoiceSeconds(fileId)

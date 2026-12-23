@@ -3138,7 +3138,7 @@
       "uninstalling": "アンインストール中..."
     },
     "authorizationWindow": {
-      "description": "本人確認が完了しました。{{connector}} が新しいウィンドウで開きます。サインインしてアクセスを許可すると完了です。",
+      "description": "{{connector}} が新しいウィンドウで開きます。サインインしてアクセスを許可すると完了です。",
       "open": "{{connector}} を開く",
       "titleConnect": "{{connector}} の接続を続ける",
       "titleReconnect": "{{connector}} の再接続を続ける"
@@ -3804,11 +3804,7 @@
         "uninstallTitle": "{{provider}} ボットをアンインストールしますか?"
       },
       "lark": {
-        "guideReference": "スクリーンショットは参考用のFeishuコンソールです。操作はLark開発者コンソールで行ってください。",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Lark アカウントを接続するには、ポップアップを許可してください。"
-        }
+        "guideReference": "スクリーンショットは参考用のFeishuコンソールです。操作はLark開発者コンソールで行ってください。"
       },
       "telegram": {
         "loadError": "Telegram 設定を読み込めませんでした。",
@@ -5800,8 +5796,14 @@
       "description": "これらのツールは組み込みクレジットを消費し、Okou はタスクの実行中に必要に応じて自動で使用します。オフにしたツールは使用されません。",
       "disabledForCreation": "{{tool}}はあなたの設定でオフです",
       "imageModel": {
+        "flux": "素材の質感を生かした商品写真や広告",
+        "gptImage": "複雑な構図や細かなレイアウトの指定",
         "label": "モデル",
-        "saveError": "画像モデルを保存できませんでした。"
+        "nanoBanana": "日常の画像作成、複数画像の参照、部分修正",
+        "qwen": "中国語の文字入りポスターやグラフィック",
+        "recraft": "編集可能な SVG アイコンやベクターイラスト",
+        "saveError": "画像モデルを保存できませんでした。",
+        "seedream": "自然光を生かした写実的な人物写真"
       },
       "loadError": "ツールの設定を読み込めませんでした。",
       "loading": "ツールの設定を読み込み中…",

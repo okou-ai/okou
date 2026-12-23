@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.201.1](https://github.com/okou-ai/okou/compare/android-v0.201.0...android-v0.201.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **android:** refresh the open workspace artifact catalog on realtime changes ([#58848](https://github.com/okou-ai/okou/issues/58848)) ([f96c360](https://github.com/okou-ai/okou/commit/f96c360bf43fdbb0f342e2d7030278c3d81b6020))
+
+
+### CI
+
+* **android:** reuse r8 cache entries across version bumps ([#58852](https://github.com/okou-ai/okou/issues/58852)) ([fd0890d](https://github.com/okou-ai/okou/commit/fd0890d92f3d7727d3c6508cbec0f2029689be1e))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.201.0](https://github.com/okou-ai/okou/compare/android-v0.200.0...android-v0.201.0) (2026-12-23)
 
 
