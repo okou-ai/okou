@@ -20,12 +20,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLastLoadable, useLastResolved } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
 import { Check, Cpu } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -38,7 +34,10 @@ import {
   userModels$,
   v2ModelProviderIconType,
 } from "../../../signals/external/user-models.ts";
-import { selectExplicitModel$ } from "../../../signals/okou-page/model-default-selection";
+import {
+  commitExplicitModelSelection$,
+  type ModelSelectionTarget,
+} from "../../../signals/okou-page/model-default-selection";
 import { pageSignal$ } from "../../../signals/page-signal";
 import { detach, Reason } from "../../../signals/utils";
 import { ProviderIcon } from "./settings/provider-icons";
@@ -311,24 +310,19 @@ export function resolveModelFirstModelPickerState({
   };
 }
 
-export function useExplicitModelSelectionChange(
-  props: Pick<ModelProviderPickerProps, "value" | "onChange">,
-) {
-  const selectModel = useSet(selectExplicitModel$);
+export function useExplicitModelSelectionChange(target: ModelSelectionTarget) {
+  const [result, commit] = useLoadableSet(commitExplicitModelSelection$);
   const pageSignal = useGet(pageSignal$);
-  return (selection: ModelProviderSelection | null) => {
-    detach(
-      (async () => {
-        const result = await selectModel(
-          { selection, previousSelection: props.value },
-          pageSignal,
+  return {
+    selecting: result.state === "loading",
+    select: (selection: ModelProviderSelection | null) => {
+      if (selection) {
+        detach(
+          commit(target, selection.selectedModel, pageSignal),
+          Reason.DomCallback,
         );
-        if (result.kind === "select") {
-          props.onChange(result.selection);
-        }
-      })(),
-      Reason.DomCallback,
-    );
+      }
+    },
   };
 }
 
@@ -339,10 +333,6 @@ function EnabledExplicitModelFirstModelPicker({
   triggerClassName,
 }: ModelProviderPickerProps & { placeholder: string }) {
   const { t } = useTranslation();
-  const handleSelectionChange = useExplicitModelSelectionChange({
-    value,
-    onChange,
-  });
   const modelsLoadable = useLastLoadable(userModels$);
   const modelsResponse = useLastResolved(userModels$);
   const { models } = resolveModelFirstModelPickerState({
@@ -375,13 +365,7 @@ function EnabledExplicitModelFirstModelPicker({
       details.cancel();
       return;
     }
-    // This control only changes the model. The composer's options own Fast
-    // and effort; choosing the current model keeps its existing options.
-    handleSelectionChange(
-      value && sameSelectedModel(value.selectedModel, selectedModel)
-        ? value
-        : { selectedModel },
-    );
+    onChange({ selectedModel });
   };
   const loading = modelsLoadable.state === "loading";
   return (

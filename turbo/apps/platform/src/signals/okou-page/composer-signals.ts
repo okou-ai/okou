@@ -37,6 +37,7 @@ import { i18n } from "../../i18n/index.ts";
 import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { detach, onRef, Reason } from "../utils.ts";
+import { ensurePushSubscription$ } from "../../lib/push-notifications.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import {
   prepareRecentWorkflowUse$,
@@ -208,10 +209,8 @@ interface ComposerDraftSignals extends ReturnType<
   readonly attachmentUploadsReady$: Computed<Promise<boolean>>;
   readonly uploadAttachment$: Command<Promise<void>, [File, AbortSignal]>;
   readonly restoreAttachments$: DraftSignals["restoreAttachments$"];
-  readonly removeAttachment$: Command<void, [ChatAttachment]>;
   readonly voiceClipIds$: Computed<readonly string[]>;
   readonly voicePlayer$: Computed<VoicePlayer | null>;
-  readonly clearVoiceClips$: Command<void, []>;
   readonly dragOver$: Computed<boolean>;
   readonly setDragOver$: Command<void, [boolean]>;
   readonly composerFileInput$: Computed<HTMLInputElement | null>;
@@ -565,6 +564,7 @@ function composerTemplateSignals(
 }
 
 function composerDraftSignals(
+  editor: WorkflowComposerSignals,
   options: CreateComposerSignalsOptions["draft"],
   fileInput: ReturnType<typeof createComposerFileInputSignals>,
 ): ComposerDraftSignals {
@@ -588,11 +588,9 @@ function composerDraftSignals(
     attachmentUploadsReady$: draft.attachmentUploadsReady$,
     uploadAttachment$: draft.uploadAttachment$,
     restoreAttachments$: draft.restoreAttachments$,
-    ...createComposerDraftActions(draft, options.save$),
-    removeAttachment$: draft.removeAttachment$,
+    ...createComposerDraftActions(draft, editor, options.save$),
     voiceClipIds$: draft.voiceClipIds$,
     voicePlayer$,
-    clearVoiceClips$: draft.clearVoiceClips$,
     dragOver$: draft.dragOver$,
     setDragOver$: draft.setDragOver$,
     ...fileInput,
@@ -721,7 +719,11 @@ export function createComposerSignals(
     { voice, create, taskChips },
   );
   const fileInput = createComposerFileInputSignals();
-  const draftSignals = composerDraftSignals(options.draft, fileInput);
+  const draftSignals = composerDraftSignals(
+    workflowComposer,
+    options.draft,
+    fileInput,
+  );
   const annotation = createComposerAttachmentAnnotation(draft, draftSignals);
   const googleDrivePicker = createGoogleDrivePickerSignals({
     threadId: options.threadId,
@@ -1262,6 +1264,15 @@ function createComposerSubmissionSignals(
       if (action === "stop") {
         await set(options.cancelRun$, signal);
         return true;
+      }
+      // Start within the user gesture. Notification permission is optional
+      // and must never hold up a send, including when its prompt stays open.
+      if (action === "send") {
+        detach(
+          set(ensurePushSubscription$, signal),
+          Reason.Daemon,
+          "register push on send",
+        );
       }
       // A member pressing the composer's own button asks for exactly what they
       // typed, so this send adds no context of its own.
