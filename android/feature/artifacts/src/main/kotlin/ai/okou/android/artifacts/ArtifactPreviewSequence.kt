@@ -396,7 +396,7 @@ internal fun ArtifactPreviewPages(
                         onRetryImage =
                             if (
                                 active &&
-                                    entry.annotated &&
+                                    entry.source.isAnnotatedImagePreview() &&
                                     !paging &&
                                     LocalDestinationInteractive.current
                             ) {

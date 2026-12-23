@@ -7,6 +7,7 @@ import okhttp3.HttpUrl
 
 const val ExternalImagePreviewPrefix = "external-image:"
 private const val ChatAttachmentPreviewPrefix = "chat-attachment:"
+private const val AnnotatedImagePreviewPrefix = "chat-annotated-image:"
 
 sealed interface PreviewTarget {
     val rawId: String
@@ -68,9 +69,12 @@ fun externalMediaPreviewId(url: HttpUrl): String = "$ExternalImagePreviewPrefix$
 
 fun externalMediaPreviewId(url: String): String = "$ExternalImagePreviewPrefix$url"
 
-fun ChatAttachmentReference.attachmentPreviewId(): String =
-    ChatAttachmentPreviewPrefix +
+// Saved navigation retains this link but not the in-memory gallery or its entries.
+fun ChatAttachmentReference.attachmentPreviewId(annotated: Boolean = false): String =
+    (if (annotated) AnnotatedImagePreviewPrefix else ChatAttachmentPreviewPrefix) +
         listOf(id, filename, contentType).joinToString("/") { Uri.encode(it) }
+
+internal fun String.isAnnotatedImagePreview(): Boolean = startsWith(AnnotatedImagePreviewPrefix)
 
 fun parsePreviewTarget(
     rawId: String,
@@ -96,8 +100,14 @@ fun parsePreviewTarget(
 }
 
 private fun parseChatAttachment(value: String): ChatAttachmentReference? {
-    if (!value.startsWith(ChatAttachmentPreviewPrefix)) return null
-    val parts = value.removePrefix(ChatAttachmentPreviewPrefix).split('/')
+    val payload =
+        when {
+            value.isAnnotatedImagePreview() -> value.removePrefix(AnnotatedImagePreviewPrefix)
+            value.startsWith(ChatAttachmentPreviewPrefix) ->
+                value.removePrefix(ChatAttachmentPreviewPrefix)
+            else -> return null
+        }
+    val parts = payload.split('/')
     if (parts.size != 3) return null
     val (id, name, type) = parts.map(Uri::decode)
     return if (id.isNotBlank() && name.isNotBlank() && type.isNotBlank()) {

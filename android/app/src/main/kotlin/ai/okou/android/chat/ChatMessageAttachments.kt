@@ -111,6 +111,9 @@ internal fun ChatMessageAttachments(
                 kind == ArtifactKind.Image || kind == ArtifactKind.Video
             }
     val openPreview = actions?.openPreview
+    fun ChatAttachmentReference.previewId(index: Int) =
+        attachmentPreviewId(annotated = attachments[index].annotatedFileId != null)
+
     fun openAttachment(index: Int, selected: ChatAttachmentReference, key: String) {
         if (actions == null) return
         if (openPreview != null) {
@@ -121,7 +124,7 @@ internal fun ChatMessageAttachments(
                 ArtifactPreviewVisit(
                     actions.threadId,
                     ordered.map { (position, file) ->
-                        val id = file.attachmentPreviewId()
+                        val id = file.previewId(position)
                         val kind = file.artifactKind()
                         ArtifactPreviewEntry(
                             id,
@@ -134,7 +137,6 @@ internal fun ChatMessageAttachments(
                                         kind == ArtifactKind.Pdf
                                 },
                             item = ArtifactItem(id, file.filename, kind, null),
-                            annotated = attachments[position].annotatedFileId != null,
                         )
                     },
                     start,
@@ -143,7 +145,7 @@ internal fun ChatMessageAttachments(
                 ),
                 key,
             )
-        } else actions.open(selected.attachmentPreviewId(), key)
+        } else actions.open(selected.previewId(index), key)
     }
     val shape = RoundedCornerShape(8.dp)
     val colors = MaterialTheme.colorScheme
@@ -319,7 +321,7 @@ internal fun ChatAttachmentImage(
             if (images == null) null
             else {
                 val width = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtLeast(1)
-                val source = remember(file) { file.attachmentPreviewId() }
+                val source = remember(file, annotated) { file.attachmentPreviewId(annotated) }
                 remember(threadId, source, width) { InlineImageRequest(threadId, source, width) }
             }
         val remoteState = request?.let { images?.visibleImageState(it, fetch = !hasLocal) }

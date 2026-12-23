@@ -166,8 +166,9 @@ creates no transcript notice.
   the message from link sharing.
 - On failure, keep the tile in place with a `refresh` action labeled
   `Try again`. In the [image viewer](media-viewers.md#image-viewer), offer
-  `Try again` with the failure message. Recheck access to the marked copy
-  only. After a successful viewer retry, restore the thumbnail on Back
+  `Try again` with the failure message, even when Android restores the
+  viewer after process death. Recheck access to the marked copy only.
+  After a successful viewer retry, restore the thumbnail on Back
   without a second tap. Never show an unmarked image while loading or
   recovering.
 - For [one-run Gmail attachments](conversation-cards.md#one-run-gmail-attachments),
@@ -569,8 +570,9 @@ the full-page empty state when no rules deliver here.
   mixed languages, wrapped labels, light/dark themes and large text.
 
 - Reopen an annotated message with its original cached. Check loading,
-  failure, retry, keyboard focus and export. Beside a one-run Gmail file,
-  open a same-name upload and verify paging skips the restricted file.
+  failure, retry, restored preview, keyboard focus and export. Beside a
+  one-run Gmail file, open a same-name upload and verify paging skips the
+  restricted file.
 
 - Compare ordinary and referenced lines, repeated names, mixed scripts,
   long paths and notes under selection and Find across workspace palettes

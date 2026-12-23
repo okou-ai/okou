@@ -3,10 +3,13 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.ComposeTestModels
+import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactSave
+import ai.okou.android.artifacts.ChatArtifactLinkPreview
 import ai.okou.android.artifacts.ChatArtifactSequence
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.artifacts.attachmentPreviewId
@@ -17,16 +20,19 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.node
 import ai.okou.android.releaseLatches
 import ai.okou.android.setOkouContent
+import ai.okou.android.state.WorkspaceTarget
+import ai.okou.android.state.rememberWorkspaceNavigation
 import ai.okou.android.tag
 import ai.okou.android.testPngBytes
 import ai.okou.android.text
 import ai.okou.android.waitExists
 import ai.okou.android.waitIdle
-import ai.okou.android.withViewModel
+import ai.okou.android.withViewModels
 import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -35,6 +41,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import java.io.ByteArrayOutputStream
@@ -147,7 +154,7 @@ internal class SentAttachmentTest : ComposeRuleFixture {
 
     private fun withFiles(
         beforeResponse: () -> Unit = {},
-        test: (ChatListApiFixture, ArtifactCatalogModel) -> Unit,
+        test: ComposeTestModels.(ChatListApiFixture, ArtifactCatalogModel) -> Unit,
     ) {
         val bytes = png
         ChatListApiFixture().use { api ->
@@ -173,11 +180,12 @@ internal class SentAttachmentTest : ComposeRuleFixture {
                     else -> null
                 }
             }
-            compose.withViewModel(
-                "sent attachments",
-                { ArtifactCatalogModel(api.service.artifacts) { throw it } },
-            ) { model ->
-                test(api, model)
+            compose.withViewModels("sent attachments") { models ->
+                val model =
+                    models.create("chat") {
+                        ArtifactCatalogModel(api.service.artifacts) { throw it }
+                    }
+                models.test(api, model)
             }
         }
     }
@@ -246,7 +254,7 @@ internal class SentAttachmentTest : ComposeRuleFixture {
                 assertNull(opened)
                 desc(marked.filename).performClick()
                 val target = checkNotNull(opened).entries.single()
-                assertEquals(marked.attachmentPreviewId(), target.source)
+                assertEquals(marked.attachmentPreviewId(annotated = true), target.source)
                 assertNull(target.localFile)
                 compose.runOnIdle { row = null }
                 tag("chat-message-attachments").assertDoesNotExist()
@@ -293,7 +301,7 @@ internal class SentAttachmentTest : ComposeRuleFixture {
         denied.set(true)
         desc(marked.filename).performClick()
         waitExists(hasText("Try again"))
-        val id = marked.attachmentPreviewId()
+        val id = marked.attachmentPreviewId(annotated = true)
         assertNull(model.observePreview(id).value?.access?.save)
         denied.set(false)
         text("Try again").performClick()
@@ -310,6 +318,72 @@ internal class SentAttachmentTest : ComposeRuleFixture {
         }
         waitExists(thumbnail, useUnmergedTree = true)
         assertTrue(beforeBack >= 4)
+        assertTrue(requests.size > beforeBack)
+        assertEquals(setOf(marked.id), requests.toSet())
+    }
+
+    @Test
+    fun restoredLinkRetriesOnlyTheMarkedImageWithoutTheOriginalGallery() = withFiles { api, first ->
+        attachRobolectricDisplay(compose.activity)
+        val row = ConversationMessage(message(part))
+        val restoration = StateRestorationTester(compose)
+        val restored =
+            create("restored") { ArtifactCatalogModel(api.service.artifacts) { throw it } }
+        var next = first
+        denied.set(false)
+        restoration.setContent {
+            val model = remember { next }
+            var navigation by rememberWorkspaceNavigation(WorkspaceTarget.Chat(CHAT_PERSONAL))
+            val link = navigation.chatArtifactLink
+            val visit = model.previewVisit
+            OkouTheme(false) {
+                when {
+                    link == null ->
+                        ConversationMessageRow(
+                            row,
+                            actions(model) {
+                                model.showArtifactVisit(it)
+                                navigation = navigation.copy(chatArtifactLink = it.initialLink)
+                            },
+                        )
+                    visit != null ->
+                        ChatArtifactSequence(
+                            model,
+                            visit,
+                            false,
+                            {},
+                            rememberArtifactPreviewActions(),
+                        )
+                    else ->
+                        ChatArtifactLinkPreview(
+                            model,
+                            link,
+                            wide = false,
+                            onClose = { navigation = navigation.copy(chatArtifactLink = null) },
+                            actions = rememberArtifactPreviewActions(),
+                            threadId = CHAT_PERSONAL,
+                        )
+                }
+            }
+        }
+        waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
+        desc(marked.filename).performClick()
+        val image = hasTestTag("artifact_image_transform")
+        waitExists(image, useUnmergedTree = true)
+        val beforeRestore = requests.size
+        denied.set(true)
+        next = restored
+        restoration.emulateSavedInstanceStateRestore()
+        waitExists(hasText("Try again"))
+        assertTrue(requests.size > beforeRestore)
+        val beforeRetry = requests.size
+        denied.set(false)
+        text("Try again").performClick()
+        waitExists(image, useUnmergedTree = true)
+        assertTrue(requests.size > beforeRetry)
+        val beforeBack = requests.size
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
         assertTrue(requests.size > beforeBack)
         assertEquals(setOf(marked.id), requests.toSet())
     }
