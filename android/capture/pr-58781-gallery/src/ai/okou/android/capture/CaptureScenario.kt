@@ -109,7 +109,11 @@ class CaptureScenario {
             auth.state.value = testAuthenticationState()
             launchMainAndTrackReadyJobs()
             val nav = CaptureNavigation(instrumentation)
-            nav.reveal(chatListRegion(app), app.pkgText("Personal chat"), requireFullAction = true)
+            nav.reveal(
+                    chatListRegion(app),
+                    app.pkgSelector().clickable(true).hasDescendant(app.pkgText("Personal chat")),
+                    requireFullAction = true,
+                )
                 .click()
             fun strip(index: Int, selected: Boolean) =
                 nav.await(app.pkgSelector().desc("0$index")) {
