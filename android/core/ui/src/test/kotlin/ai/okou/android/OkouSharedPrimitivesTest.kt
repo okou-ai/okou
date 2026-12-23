@@ -347,15 +347,15 @@ class OkouSharedPrimitivesTest {
             }
         }
 
-        assertPillFocusOutline("outline_action_host", "outline_action_btn", defaultColors.onSurface)
+        assertPillFocusOutline("outline_action_btn", "outline_action_host", defaultColors.onSurface)
         assertDrawsFocusOutline("text_action_btn", "text_action_host", defaultColors.onSurface)
 
         val primaryHost = tag("primary_action_host")
         val primaryButton = tag("primary_action_btn")
         val enabledPrimaryBitmap =
             assertPillFocusOutline(
-                "primary_action_host",
                 "primary_action_btn",
+                "primary_action_host",
                 defaultColors.onPrimary,
             )
 
@@ -566,7 +566,7 @@ class OkouSharedPrimitivesTest {
         )
     }
 
-    private fun assertPillFocusOutline(hostTag: String, buttonTag: String, color: Color): Bitmap {
+    private fun assertPillFocusOutline(buttonTag: String, hostTag: String, color: Color): Bitmap {
         val host = tag(hostTag)
         val button = tag(buttonTag)
         val expectedTouchMarginPx = with(compose.density) { 4.dp.roundToPx() }
