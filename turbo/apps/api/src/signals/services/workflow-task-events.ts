@@ -1,4 +1,3 @@
-import { admissionKind, terminalKind, insertProgress } from "./task-progress";
 import { getStartedTaskFacts } from "@okouai/db/schema/get-started-task";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { workflows } from "@okouai/db/schema/workflow";
@@ -12,7 +11,7 @@ import {
 
 const WORKFLOW_TASK_SOURCE_NAMESPACE = "a2fc9d37-2b91-4ed2-a981-5c4b108ac6f1";
 
-function workflowTaskSourceEventId(
+export function workflowTaskSourceEventId(
   stage: "queued" | "run" | "completed",
   id: string,
 ) {
@@ -132,25 +131,16 @@ function linkedSource(
       AND previous.input->>'type' = ${args.stage === "run" ? "workflow.input-queued" : "workflow.run-created"}`;
 }
 
-/** Only the facts actually returned by the guarded INSERT need a refresh. */
-export function workflowAdmissionProgressInsert(source: string) {
-  return insertProgress(
-    admissionKind,
-    sql`SELECT id FROM ${sql.identifier(source)}`,
-  );
-}
-
 /** Only linked Workflow Runs have a creator to notify. A failure refreshes
  * the original creation fact without manufacturing a completion fact. */
-export function workflowProgressInsert(
+export function workflowProgressSource(
   args: WorkflowSourceOwner & { readonly runId: string },
   completed: boolean,
 ) {
   const sourceId = workflowTaskSourceEventId("run", args.runId);
-  const source = completed
+  return completed
     ? sql`SELECT id FROM completion_workflow_source`
     : sql`SELECT ${sourceId}::uuid AS id
         ${linkedSource({ ...args, stage: "completed", sourceId })}
         AND EXISTS (SELECT 1 FROM completion_terminal_runs)`;
-  return insertProgress(terminalKind, source);
 }

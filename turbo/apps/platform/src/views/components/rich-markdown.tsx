@@ -39,6 +39,8 @@ import {
   openThreadMailDraft$,
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { isPresentationUpgradeLink } from "../../signals/chat-page/plan-upgrade-block.ts";
+import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { browserExactDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
@@ -57,6 +59,7 @@ import {
 import type { SharedThreadArtifactSignals } from "../../signals/shared-thread-page/shared-thread-rich-content.ts";
 import { FilePreviewIcon } from "../okou-page/file-preview-icon.tsx";
 import { ArtifactLinkHoverCard } from "../okou-page/artifact-link-hover-card.tsx";
+import { ChatMediaGalleryView } from "../okou-page/chat-media-gallery.tsx";
 import {
   fallbackHtmlPreviewTitle,
   shouldUseNativeAnchorNavigation,
@@ -289,6 +292,33 @@ function ArtifactLinkIcon({
   );
 }
 
+function PresentationUpgradeLink({ children, ...props }: MarkdownAnchorProps) {
+  const { t } = useTranslation();
+  const pageSignal = useGet(pageSignal$);
+  const openPlans = useSet(openSettingsBillingPlansDialog$);
+  return (
+    <PlainLink
+      {...props}
+      onClick={(event) => {
+        if (shouldUseNativeAnchorNavigation(event)) {
+          return;
+        }
+        event.preventDefault();
+        detach(
+          openPlans("presentation_prompt_limit", pageSignal),
+          Reason.DomCallback,
+        );
+      }}
+    >
+      {children === props.href
+        ? t(($) => {
+            return $.chat.billing.comparePlans;
+          })
+        : children}
+    </PlainLink>
+  );
+}
+
 function MailDraftBatchLink({
   card,
   ...props
@@ -361,6 +391,13 @@ function MediaLink({
 }: MediaLinkProps) {
   const openMailDraft = useSet(openThreadMailDraft$);
   const card = rest.node?.data?.card;
+  if (!card && href && isPresentationUpgradeLink(href)) {
+    return (
+      <PresentationUpgradeLink href={href} {...rest}>
+        {children}
+      </PresentationUpgradeLink>
+    );
+  }
   if (card?.kind === "mail-draft-batch") {
     return (
       <MailDraftBatchLink card={card} href={href} {...rest}>
@@ -907,6 +944,9 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
   // A card slot enters the tree as a paragraph and leaves it as this div, so it
   // carries the block spacing the paragraph would have had — without it two
   // consecutive cards sit border-to-border.
+  if (data?.mediaGallery) {
+    return <ChatMediaGalleryView gallery={data.mediaGallery} />;
+  }
   if (data?.workflowRecap) {
     return (
       <div

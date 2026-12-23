@@ -38,7 +38,7 @@ final class BrowserUserActionStore {
   private let didContinue: @MainActor () async -> Void
   private let didRetainInteraction: @MainActor (BrowserUserActionStore) -> Void
   private var readTask: Task<ChatBrowserUserActionLookup, Error>?
-  private var operation: Task<Void, Never>?
+  private var operation: Task<ChatBrowserUserAction.State?, Never>?
   private var generation = UUID()
   private var closed = false
 
@@ -150,8 +150,8 @@ final class BrowserUserActionStore {
     }
   }
 
-  func submit(values: [ChatBrowserUserActionSubmission]) async {
-    await runOperation { [self] in
+  func submit(values: [ChatBrowserUserActionSubmission]) async -> Bool {
+    let result = await runOperation { [self] in
       let updated = try await client.applyBrowserUserAction(link, values: values)
       try checkOwner(generation)
       if updated.state == .succeeded && updated.callbackDelivered != true {
@@ -159,16 +159,13 @@ final class BrowserUserActionStore {
           thread: thread, text: link.callbackPrompt,
           clientEventID: updated.callbackIds.success.clientEventId.lowercased())
       }
-      try checkOwner(generation)
-      invalidate()
-      _ = try await read()
-      try checkOwner(generation)
-      await didContinue()
+      return updated.state
     }
+    return result == .succeeded
   }
 
   func cancelRequest() async {
-    await runOperation { [self] in
+    _ = await runOperation { [self] in
       let updated = try await client.cancelBrowserUserAction(link)
       try checkOwner(generation)
       if updated.state == .cancelled && updated.callbackDelivered != true {
@@ -176,24 +173,22 @@ final class BrowserUserActionStore {
           thread: thread, text: Self.cancellationPrompt,
           clientEventID: updated.callbackIds.cancellation.clientEventId.lowercased())
       }
-      try checkOwner(generation)
-      invalidate()
-      _ = try await read()
-      try checkOwner(generation)
-      await didContinue()
+      return updated.state
     }
   }
 
-  private func runOperation(_ body: @escaping @MainActor () async throws -> Void) async {
-    guard isActive, !closed, operation == nil, !Task.isCancelled else { return }
+  private func runOperation(
+    _ body: @escaping @MainActor () async throws -> ChatBrowserUserAction.State
+  ) async -> ChatBrowserUserAction.State? {
+    guard isActive, !closed, operation == nil, !Task.isCancelled else { return nil }
     didRetainInteraction(self)
     update {
       $0.isWorking = true
       $0.error = nil
     }
     let generation = generation
-    let task = Task { @MainActor [weak self] in
-      guard let self else { return }
+    let task = Task<ChatBrowserUserAction.State?, Never> { @MainActor [weak self] in
+      guard let self else { return nil }
       defer {
         if self.generation == generation {
           update { $0.isWorking = false }
@@ -201,17 +196,28 @@ final class BrowserUserActionStore {
         }
       }
       do {
-        try await body()
+        let result = try await body()
+        try checkOwner(generation)
+        invalidate()
+        let refreshed = try await read()
+        try checkOwner(generation)
+        await didContinue()
+        guard case .action(let action) = refreshed, action.state == result else { return nil }
+        return result
       } catch is CancellationError {
+        return nil
       } catch {
-        guard !closed, self.generation == generation, !Task.isCancelled else { return }
+        guard !closed, self.generation == generation, !Task.isCancelled else { return nil }
         update { $0.error = ChatRequestFailure.message(for: error) }
         didFail(error)
         invalidate()
+        return nil
       }
     }
     operation = task
-    await task.value
+    let result = await task.value
+    guard self.generation == generation, !Task.isCancelled else { return nil }
+    return result
   }
 
   private func read() async throws -> ChatBrowserUserActionLookup {

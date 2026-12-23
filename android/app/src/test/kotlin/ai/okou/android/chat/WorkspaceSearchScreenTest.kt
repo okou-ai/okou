@@ -9,9 +9,14 @@ import ai.okou.android.advance
 import ai.okou.android.advanceFrame
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.assertDisplayed
+import ai.okou.android.assertMissing
+import ai.okou.android.bounds
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.desc
+import ai.okou.android.focus
+import ai.okou.android.node
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
@@ -55,7 +60,6 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -98,12 +102,19 @@ internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
             ComposeUiTestConfig(TestMotionDurationScale(animationScale)),
         )
 
+    protected val inResults = hasAnyAncestor(hasTestTag("chat_search_results"))
+
     protected fun typeTab(type: String) = tag("search_type_$type")
 
-    protected fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
+    protected fun directoryCard(name: String) = tag("search_directory_$name")
 
-    protected fun SemanticsNodeInteraction.requestFocus() =
-        performSemanticsAction(SemanticsActions.RequestFocus)
+    protected fun resultText(
+        label: String,
+        substring: Boolean = false,
+        useUnmergedTree: Boolean = true,
+    ) = node(hasText(label, substring = substring) and inResults, useUnmergedTree = useUnmergedTree)
+
+    protected fun clickableText(label: String) = node(hasText(label) and hasClickAction())
 
     protected fun updateFrame(notify: Boolean = false, block: () -> Unit) {
         compose.runOnIdle {
@@ -132,6 +143,33 @@ internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
         messagesReadStartedAt: TimeMark? = null,
     ) = WorkspaceSearchResults(keyword, messages, artifacts, messagesReadStartedAt)
 
+    protected fun chatState(chats: List<ConfirmedChat>, confirmedAt: Long = 1) =
+        ChatListUiState(confirmedAt = confirmedAt, threadsByRecency = chats)
+
+    protected fun chatState(vararg chats: ConfirmedChat, confirmedAt: Long = 1) =
+        chatState(chats.toList(), confirmedAt)
+
+    protected fun workflowHit(
+        id: String,
+        name: String = id,
+        displayName: String? = null,
+        description: String? = null,
+        personal: Boolean = false,
+    ) = SearchWorkflowHit(id, name, displayName, description, canUse = true, personal = personal)
+
+    protected fun messageHit(
+        threadId: String,
+        seqId: Long,
+        content: String,
+        range: IntRange = 0..5,
+    ) = SearchMessageHit(threadId, seqId, content, listOf(range))
+
+    protected fun artifactHit(
+        id: String,
+        title: String,
+        kind: ArtifactKind = ArtifactKind.File,
+    ) = SearchArtifactHit(id, title, kind)
+
     protected fun connectorHit(
         slug: String,
         name: String,
@@ -148,19 +186,28 @@ internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
 
     protected fun setSearchContent(
         search: ChatSearchState,
-        state: () -> ChatListUiState = { ChatListUiState(confirmedAt = 1) },
-        focusOnEntry: Boolean = false,
+        state: () -> ChatListUiState = { chatState() },
+        directory: Boolean = false,
+        focusOnEntry: Boolean = directory,
         onClose: () -> Unit = {},
         resolveMessageChats: suspend (Set<String>) -> Set<String> = { it },
         remote: () -> WorkspaceSearchResults? = { null },
         workflowResults: () -> SearchRead<SearchWorkflowHit>? = { null },
         connectorResults: SearchRead<SearchConnectorHit>? = null,
         computerResults: SearchRead<SearchComputerHit>? = null,
+        recentlyOpened: List<String> = emptyList(),
         restoreResultFocus: () -> Boolean = { true },
-        onOpenWorkflow: ((SearchWorkflowHit) -> Unit)? = null,
-        onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)? = null,
-        onOpenConnector: ((SearchConnectorHit) -> Unit)? = null,
+        onOpenWorkflow: ((SearchWorkflowHit) -> Unit)? = if (directory) ({}) else null,
+        onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)? =
+            if (directory) ({ _, _ -> }) else null,
+        artifactsAvailable: () -> Boolean = { true },
+        onOpenConnector: ((SearchConnectorHit) -> Unit)? = if (directory) ({}) else null,
         onOpenComputer: ((SearchComputerHit) -> Unit)? = null,
+        workflowCount: () -> Int? = { null },
+        connectedCount: () -> Int? = { null },
+        computerCount: () -> Int? = { null },
+        typesEnabled: Boolean = true,
+        onSelectType: (WorkspaceSearchType) -> Boolean = { true },
         visible: () -> Boolean = { true },
         width: () -> Dp? = { null },
         height: () -> Dp? = { null },
@@ -185,11 +232,17 @@ internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
                                 workflowResults = workflowResults(),
                                 connectorResults = connectorResults,
                                 computerResults = computerResults,
+                                recentlyOpened = recentlyOpened,
                                 restoreResultFocus = restoreResultFocus(),
                                 onOpenWorkflow = onOpenWorkflow,
-                                onOpenArtifact = onOpenArtifact,
+                                onOpenArtifact = onOpenArtifact.takeIf { artifactsAvailable() },
                                 onOpenConnector = onOpenConnector,
                                 onOpenComputer = onOpenComputer,
+                                workflowCount = workflowCount(),
+                                connectedServiceCount = connectedCount(),
+                                computerCount = computerCount(),
+                                typesEnabled = typesEnabled,
+                                onSelectType = onSelectType,
                             )
                         }
                         val w = width()
@@ -245,7 +298,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         }
         assertSurface()
 
-        field.requestFocus().assertIsFocused()
+        field.focus(assertSuccess = false).assertIsFocused()
         assertEquals(bounds, field.bounds())
         assertEquals(barBounds, bar.bounds())
         assertSurface()
@@ -265,12 +318,12 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         val keyword = "发布排期图"
         val content = "背景".repeat(15) + keyword + "已更新"
         val start = content.indexOf(keyword)
-        val hit = SearchMessageHit("chat", 23L, content, listOf(start until start + keyword.length))
+        val hit = messageHit("chat", 23L, content, start until start + keyword.length)
         val search = ChatSearchState(keyword, type = WorkspaceSearchType.Messages)
         val chat = confirmedChat(title = "Release checklist", date = "2026-11-26T00:00:00Z")
         setSearchContent(
             search,
-            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)) },
+            state = { chatState(chat) },
             remote = { remoteResults(keyword, readyOf(hit)) },
             width = { 288.dp },
             fontScale = { 2f },
@@ -285,22 +338,14 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         val keyword = "发布排期图"
         val search = ChatSearchState(keyword)
         val lateMatch =
-            SearchWorkflowHit(
-                id = "release-review",
-                name = "release-review",
+            workflowHit(
+                "release-review",
                 displayName = "上线复核",
                 description = "背景".repeat(30) + keyword + "已更新",
-                canUse = true,
             )
         val ordinaryPurpose = "汇总上线待办"
         val titleMatch =
-            SearchWorkflowHit(
-                id = "release-plan",
-                name = "release-plan",
-                displayName = keyword,
-                description = ordinaryPurpose,
-                canUse = true,
-            )
+            workflowHit("release-plan", displayName = keyword, description = ordinaryPurpose)
         setSearchContent(
             search,
             workflowResults = { readyOf(lateMatch, titleMatch) },
@@ -314,14 +359,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
     }
 
     private fun assertVisibleExcerptMatch(keyword: String, contains: String = keyword) {
-        val layout =
-            compose
-                .onNode(
-                    hasText(contains, substring = true) and
-                        hasAnyAncestor(hasTestTag("chat_search_results")),
-                    useUnmergedTree = true,
-                )
-                .textLayoutResult()
+        val layout = resultText(contains, substring = true).textLayoutResult()
         val text = layout.layoutInput.text
         val match = text.text.indexOf(keyword)
         assertTrue(layout.lineCount in 1..2)
@@ -343,50 +381,9 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         )
     }
 
-    private fun setDirectoryContent(
-        search: ChatSearchState,
-        chats: List<ConfirmedChat> = emptyList(),
-        workflowCount: () -> Int? = { null },
-        connectedCount: () -> Int? = { null },
-        computerCount: () -> Int? = { null },
-        enabled: Boolean = true,
-        artifactsAvailable: () -> Boolean = { true },
-        computersAvailable: Boolean = false,
-        width: Dp? = null,
-        dark: Boolean = false,
-        onSelectType: (WorkspaceSearchType) -> Boolean = { true },
-    ) {
-        compose.setContent {
-            OkouTheme(dark) {
-                val screen: @Composable () -> Unit = {
-                    WorkspaceSearchScreen(
-                        state = ChatListUiState(confirmedAt = 1, threadsByRecency = chats),
-                        search = search,
-                        focusOnEntry = true,
-                        onFocused = {},
-                        onClose = {},
-                        onOpen = {},
-                        recentlyOpened = chats.map { it.id },
-                        onOpenWorkflow = {},
-                        onOpenArtifact = if (artifactsAvailable()) ({ _, _ -> }) else null,
-                        onOpenConnector = {},
-                        onOpenComputer = if (computersAvailable) ({ _ -> }) else null,
-                        workflowCount = workflowCount(),
-                        connectedServiceCount = connectedCount(),
-                        computerCount = computerCount(),
-                        typesEnabled = enabled,
-                        onSelectType = onSelectType,
-                    )
-                }
-                if (width != null) Box(Modifier.width(width)) { screen() } else screen()
-            }
-        }
-    }
-
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun compactCardsAboveRecentsKeepTheirBoundsWhenCountsArrive() {
-        val search = ChatSearchState()
         var workflowCount by mutableStateOf<Int?>(null)
         var connectedCount by mutableStateOf<Int?>(null)
         val recent =
@@ -395,15 +392,17 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
                 title = "Release checklist",
                 date = "2026-12-08T00:00:00Z",
             )
-        setDirectoryContent(
-            search,
-            chats = listOf(recent),
+        setSearchContent(
+            ChatSearchState(),
+            state = { chatState(recent) },
+            directory = true,
+            recentlyOpened = listOf(recent.id),
             workflowCount = { workflowCount },
             connectedCount = { connectedCount },
         )
-        val workflows = tag("search_directory_Workflows")
-        val connectors = tag("search_directory_Connectors")
-        val artifacts = tag("search_directory_Artifacts")
+        val workflows = directoryCard("Workflows")
+        val connectors = directoryCard("Connectors")
+        val artifacts = directoryCard("Artifacts")
         workflows.assertIsDisplayed().assertTextContains("Yours & shared")
         connectors.assertIsDisplayed().assertTextContains("Apps & MCP")
         artifacts.assertIsDisplayed().assertTextContains("Files & sites")
@@ -434,8 +433,13 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
     fun stackedDarkDirectoryRowsAtTwoHundredPercentFitLocalizedText() =
         withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
             assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
-            val search = ChatSearchState()
-            setDirectoryContent(search, enabled = false, width = 320.dp, dark = true)
+            setSearchContent(
+                ChatSearchState(),
+                directory = true,
+                typesEnabled = false,
+                width = { 320.dp },
+                dark = { true },
+            )
             val categories =
                 listOf(
                     Triple("Workflows", "工作流", "个人与共享"),
@@ -444,16 +448,15 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
                 )
             val bounds = categories.map { (name, title, subtitle) ->
                 val tagName = "search_directory_$name"
-                val row = tag(tagName).assertIsDisplayed().assertIsNotEnabled()
+                val row = directoryCard(name).assertIsDisplayed().assertIsNotEnabled()
                 for (label in listOf(title, subtitle)) {
-                    val node =
-                        compose
-                            .onNode(
+                    val labelNode =
+                        node(
                                 hasText(label) and hasAnyAncestor(hasTestTag(tagName)),
                                 useUnmergedTree = true,
                             )
                             .assertIsDisplayed()
-                    val layout = node.textLayoutResult()
+                    val layout = labelNode.textLayoutResult()
                     // String text can reconstruct a semantics paragraph wider than its measured
                     // node. Check the actual lines and the visible viewport for clipping.
                     assertFalse("$label overflowed vertically", layout.didOverflowHeight)
@@ -465,7 +468,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
                                 layout.getLineRight(line) <= layout.size.width + 1f,
                         )
                     }
-                    val visible = node.fetchSemanticsNode().boundsInRoot
+                    val visible = labelNode.fetchSemanticsNode().boundsInRoot
                     assertEquals(
                         "$label width was clipped",
                         layout.size.width.toFloat(),
@@ -491,11 +494,11 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
 
     @Test
     fun cardsUseCategorySelectionAndHideForCommittedQueries() {
-        val search = ChatSearchState()
         var artifactsAvailable by mutableStateOf(true)
         val selected = mutableListOf<WorkspaceSearchType>()
-        setDirectoryContent(
-            search,
+        setSearchContent(
+            ChatSearchState(),
+            directory = true,
             artifactsAvailable = { artifactsAvailable },
             onSelectType = {
                 selected += it
@@ -510,7 +513,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
                 WorkspaceSearchType.Connectors,
                 WorkspaceSearchType.Artifacts,
             )) {
-            val entry = tag("search_directory_${type.name}")
+            val entry = directoryCard(type.name)
             entry.assertIsDisplayed().performClick()
             typeTab(type.name).assertIsSelected()
             field.assertIsNotFocused()
@@ -530,46 +533,44 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
             selected,
         )
 
-        field.requestFocus().performTextInput("release")
-        val workflows = tag("search_directory_Workflows")
+        field.focus(assertSuccess = false).performTextInput("release")
+        val workflows = directoryCard("Workflows")
         workflows.assertDoesNotExist()
         desc("Clear search").performClick()
         workflows.assertIsDisplayed()
         compose.runOnIdle { artifactsAvailable = false }
-        tag("search_directory_Artifacts").assertDoesNotExist()
+        directoryCard("Artifacts").assertDoesNotExist()
         workflows.assertIsDisplayed()
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun fourDirectoryCardsFormTwoByTwoGridAndKeepBoundsWhenCountsArrive() {
-        val search = ChatSearchState()
         var computerCount by mutableStateOf<Int?>(null)
-        setDirectoryContent(
-            search,
-            computersAvailable = true,
+        setSearchContent(
+            ChatSearchState(),
+            directory = true,
+            onOpenComputer = {},
             computerCount = { computerCount },
         )
-        val workflows = tag("search_directory_Workflows")
-        val connectors = tag("search_directory_Connectors")
-        val artifacts = tag("search_directory_Artifacts")
+        val workflows = directoryCard("Workflows")
+        val connectors = directoryCard("Connectors")
+        val artifacts = directoryCard("Artifacts")
         val computerCard = hasTestTag("search_directory_Computers")
-        val computers = compose.onNode(computerCard)
+        val computers = node(computerCard)
         computers.assertIsDisplayed().assertTextContains("Cloud & devices")
 
         val centerX = computers.fetchSemanticsNode().boundsInRoot.center.x
         fun assertCentered(label: String) {
-            val node =
-                compose.onNode(
-                    hasText(label) and hasAnyAncestor(computerCard),
-                    useUnmergedTree = true,
-                )
-            assertEquals(label, centerX, node.fetchSemanticsNode().boundsInRoot.center.x, 1f)
+            val labelNode =
+                node(hasText(label) and hasAnyAncestor(computerCard), useUnmergedTree = true)
+            assertEquals(label, centerX, labelNode.fetchSemanticsNode().boundsInRoot.center.x, 1f)
         }
         assertCentered("Computers")
         assertCentered("Cloud & devices")
 
-        val bounds = listOf(workflows, connectors, artifacts, computers).map { it.bounds() }
+        val cards = listOf(workflows, connectors, artifacts, computers)
+        val bounds = cards.map { it.bounds() }
         assertEquals(bounds[0].top, bounds[1].top)
         assertTrue(bounds[0].right < bounds[1].left)
         assertEquals(bounds[2].top, bounds[3].top)
@@ -580,16 +581,13 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         compose.runOnIdle { computerCount = 2 }
         computers.assertTextContains("2 computers")
         assertCentered("2 computers")
-        assertEquals(
-            bounds,
-            listOf(workflows, connectors, artifacts, computers).map { it.bounds() },
-        )
+        assertEquals(bounds, cards.map { it.bounds() })
     }
 
     @Test
     fun aLateResultDoesNotTakeFocusFromTheSearchField() {
         val search = ChatSearchState("Release", type = WorkspaceSearchType.All)
-        val hit = SearchArtifactHit("report", "Release report", ArtifactKind.File)
+        val hit = artifactHit("report", "Release report")
         var artifacts by mutableStateOf<SearchRead<SearchArtifactHit>>(SearchRead.Loading)
         search.returnToResult("artifact:report", InputMode.Touch)
         setSearchContent(
@@ -600,7 +598,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
 
         val input = tag("chat_search_query")
         compose.runOnIdle { checkNotNull(search.returnFocus.pending) }
-        input.requestFocus().assertIsFocused()
+        input.focus(assertSuccess = false).assertIsFocused()
         compose.runOnIdle { artifacts = readyOf(hit) }
 
         text(hit.title).assertIsDisplayed()
@@ -613,15 +611,12 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         val search = ChatSearchState("Release", anchor = anchor)
         search.returnToResult(anchor.key, InputMode.Touch)
         val chats = (1..2).map { confirmedChat("chat-$it", "Release chat $it") }
-        val messages =
-            (1..2).map {
-                SearchMessageHit("chat-2", it.toLong(), "Release note $it", listOf(0..6))
-            }
-        val hit = SearchArtifactHit("report", "Release report", ArtifactKind.File)
+        val messages = (1..2).map { messageHit("chat-2", it.toLong(), "Release note $it", 0..6) }
+        val hit = artifactHit("report", "Release report")
         var artifacts by mutableStateOf<SearchRead<SearchArtifactHit>>(SearchRead.Loading)
         setSearchContent(
             search,
-            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = chats) },
+            state = { chatState(chats) },
             remote = {
                 remoteResults("Release", messages = ready(messages), artifacts = artifacts)
             },
@@ -651,18 +646,9 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
     fun touchReturnToADelayedArtifactRestoresOffsetWithoutFocus() {
         val search = ChatSearchState("Release", type = WorkspaceSearchType.All)
         val chats = (1..3).map { confirmedChat("chat-$it", "Release chat $it") }
-        val messages =
-            (1..3).map {
-                SearchMessageHit("chat-$it", it.toLong(), "Release note $it", listOf(0..6))
-            }
-        val workflows =
-            (1..3).map {
-                SearchWorkflowHit("wf-$it", "release-$it", "Release workflow $it", null, true)
-            }
-        val hits =
-            (1..3).map {
-                SearchArtifactHit("artifact-$it", "Release brief $it", ArtifactKind.File)
-            }
+        val messages = (1..3).map { messageHit("chat-$it", it.toLong(), "Release note $it", 0..6) }
+        val workflows = (1..3).map { workflowHit("wf-$it", "release-$it", "Release workflow $it") }
+        val hits = (1..3).map { artifactHit("artifact-$it", "Release brief $it") }
         val connectors =
             (1..3).map {
                 connectorHit(
@@ -677,7 +663,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         var previewOpen by mutableStateOf(false)
         setSearchContent(
             search,
-            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = chats) },
+            state = { chatState(chats) },
             remote = {
                 remoteResults("Release", messages = ready(messages), artifacts = artifacts)
             },
@@ -708,9 +694,9 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
     @Test
     fun returningFromARemovedArtifactFocusesTheNearestArtifactResult() = compose.withKeyboardInput {
         val search = ChatSearchState("Release", type = WorkspaceSearchType.All)
-        val first = SearchArtifactHit("plan", "Release plan", ArtifactKind.File)
-        val opened = SearchArtifactHit("report", "Release report", ArtifactKind.File)
-        val next = SearchArtifactHit("website", "Release website", ArtifactKind.Website)
+        val first = artifactHit("plan", "Release plan")
+        val opened = artifactHit("report", "Release report")
+        val next = artifactHit("website", "Release website", ArtifactKind.Website)
         var artifacts by mutableStateOf(listOf(first, opened, next))
         var previewOpen by mutableStateOf(false)
         setSearchContent(
@@ -772,24 +758,13 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
                 remoteResults(
                     "Git",
                     messages = SearchRead.Failed,
-                    artifacts =
-                        readyOf(
-                            SearchArtifactHit("file", "Git notes", ArtifactKind.File),
-                            nextCursor = "next",
-                        ),
+                    artifacts = readyOf(artifactHit("file", "Git notes"), nextCursor = "next"),
                 )
             },
             workflowResults = {
                 readyOf(
-                    SearchWorkflowHit("shared", "git-sync", "Git sync", null, true),
-                    SearchWorkflowHit(
-                        "personal",
-                        "git",
-                        "Personal Git",
-                        null,
-                        true,
-                        personal = true,
-                    ),
+                    workflowHit("shared", "git-sync", "Git sync"),
+                    workflowHit("personal", "git", "Personal Git", personal = true),
                 )
             },
             connectorResults = readyOf(connector),
@@ -798,34 +773,25 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             onOpenConnector = { openedConnector = it },
         )
 
-        compose
-            .onNode(
-                hasText("Top match") and hasAnyAncestor(hasTestTag("chat_search_results")),
-                useUnmergedTree = true,
-            )
-            .assertIsDisplayed()
+        resultText("Top match").assertIsDisplayed()
         text("GitHub").assertIsDisplayed().performClick()
-        text("Connector").assertIsDisplayed()
-        text("Personal Git").assertIsDisplayed()
+        assertDisplayed(text("Connector"), text("Personal Git"))
         desc("View all Artifacts").performScrollTo().assertIsDisplayed()
-        typeTab("Artifacts")
-            .assert(
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    "At least 1 results",
-                ),
-            )
-        typeTab("Messages")
-            .assert(
-                SemanticsMatcher("No count for failed results") {
-                    it.config.getOrNull(SemanticsProperties.StateDescription) == null
+        fun assertStateDesc(tab: String, expected: String?, scroll: Boolean = false) {
+            val target = typeTab(tab).let { if (scroll) it.performScrollTo() else it }
+            target.assert(
+                if (expected != null) {
+                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, expected)
+                } else {
+                    SemanticsMatcher("No count for failed results") {
+                        it.config.getOrNull(SemanticsProperties.StateDescription) == null
+                    }
                 },
             )
-        typeTab("Connectors")
-            .performScrollTo()
-            .assert(
-                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Results: 1"),
-            )
+        }
+        assertStateDesc("Artifacts", "At least 1 results")
+        assertStateDesc("Messages", null)
+        assertStateDesc("Connectors", "Results: 1", scroll = true)
         assertEquals(connector, openedConnector)
 
         compose.runOnIdle { search.clearQuery() }
@@ -849,7 +815,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         val chats = List(12) { index -> confirmedChat("chat-$index", "Thread $index") }
         setSearchContent(
             search,
-            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = chats) },
+            state = { chatState(chats) },
             focusOnEntry = true,
             width = { 400.dp },
             height = { 320.dp },
@@ -860,32 +826,27 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         tag("chat_search_results").performTouchInput { swipeUp() }
         query.assertIsNotFocused()
 
-        typeTab("Messages").performScrollTo().performClick()
-        query.assertIsFocused()
-
-        typeTab("Chats").performScrollTo().performClick()
-        query.assertIsNotFocused()
-
-        typeTab("Messages").performScrollTo().performClick()
-        query.assertIsFocused()
-
-        typeTab("Workflows").performScrollTo().performClick()
-        query.assertIsNotFocused()
+        for ((tab, focused) in
+            listOf(
+                "Messages" to true,
+                "Chats" to false,
+                "Messages" to true,
+                "Workflows" to false,
+            )) {
+            typeTab(tab).performScrollTo().performClick()
+            if (focused) query.assertIsFocused() else query.assertIsNotFocused()
+        }
     }
 
     @Test
     fun shortcutsKeepTheKeywordAndMoveFocusToTheDestinationFilter() = compose.withKeyboardInput {
         val search = ChatSearchState("Launch")
         val chats = List(5) { confirmedChat("chat-$it", "Archive note $it") }
-        val messages =
-            List(5) {
-                SearchMessageHit("chat-$it", it.toLong(), "Launch message $it", listOf(0..5))
-            }
-        val artifacts =
-            List(5) { SearchArtifactHit("file-$it", "Launch file $it", ArtifactKind.File) }
+        val messages = List(5) { messageHit("chat-$it", it.toLong(), "Launch message $it") }
+        val artifacts = List(5) { artifactHit("file-$it", "Launch file $it") }
         setSearchContent(
             search,
-            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = chats) },
+            state = { chatState(chats) },
             remote = {
                 val keyword = search.keyword
                 remoteResults(
@@ -903,13 +864,8 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         val artifactTab = typeTab("Artifacts")
         val query = tag("chat_search_query")
         assertTrue(artifactTab.bounds().right > 224.dp)
-        val row =
-            compose.onNode(hasText("Launch message 1") and hasClickAction()).assertIsDisplayed()
-        val title =
-            compose.onNode(
-                hasText("Archive note 1") and hasAnyAncestor(hasTestTag("chat_search_results")),
-                useUnmergedTree = true,
-            )
+        val row = clickableText("Launch message 1").assertIsDisplayed()
+        val title = resultText("Archive note 1")
         assertEquals(all.bounds().left, row.bounds().left)
         assertEquals(all.bounds().left + 48.dp, title.bounds().left)
         text("Launch message 2").assertDoesNotExist()
@@ -936,9 +892,9 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
 
         compose.runOnIdle { search.selectType(WorkspaceSearchType.All) }
         val viewAllMessages = desc("View all Messages").performScrollTo()
-        val viewAllMessagesLabel =
-            compose.onAllNodes(hasText("View all"), useUnmergedTree = true)[0]
-        assertDefaultActionTypography(viewAllMessagesLabel)
+        assertDefaultActionTypography(
+            compose.onAllNodes(hasText("View all"), useUnmergedTree = true)[0],
+        )
         viewAllMessages.performClick()
         query.assertTextContains("Launch")
         messagesTab.assertIsSelected().assertIsFocused()
@@ -947,7 +903,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         compose.runOnIdle { search.restoreQuery("Missing") }
         text("No matching messages").assertIsDisplayed()
         assertDefaultActionTypography(text("Search all types", useUnmergedTree = true))
-        val recover = compose.onNode(hasText("Search all types") and hasClickAction())
+        val recover = clickableText("Search all types")
         val recoveryBounds = recover.bounds()
         assertTrue(recoveryBounds.bottom - recoveryBounds.top >= 48.dp)
         assertTrue(recoveryBounds.right - recoveryBounds.left >= 48.dp)
@@ -967,23 +923,23 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
 
         val all = typeTab("All")
         val artifactTab = typeTab("Artifacts")
-        all.requestFocus()
-        artifactTab.requestFocus().assertIsFocused()
+        all.focus(assertSuccess = false)
+        artifactTab.focus(assertSuccess = false).assertIsFocused()
         assertTrue(artifactTab.bounds().right <= 264.dp)
         typeTab("Connectors").performScrollTo().assertIsDisplayed()
         val connectorLayout = text("Connectors", useUnmergedTree = true).textLayoutResult()
         assertEquals(1, connectorLayout.lineCount)
         assertEquals("Connectors".length, connectorLayout.getLineEnd(0, visibleEnd = true))
         assertTrue(connectorLayout.size.width >= connectorLayout.multiParagraph.maxIntrinsicWidth)
-        artifactTab.requestFocus().assertIsFocused()
+        artifactTab.focus(assertSuccess = false).assertIsFocused()
         compose.runOnIdle { width = 256.dp }
         all.assertIsSelected()
         artifactTab.assertIsFocused()
         assertTrue(artifactTab.bounds().right <= 240.dp)
 
-        all.requestFocus()
+        all.focus(assertSuccess = false)
         val workflowTab = typeTab("Workflows")
-        workflowTab.requestFocus().assertIsFocused()
+        workflowTab.focus(assertSuccess = false).assertIsFocused()
         val end = workflowTab.bounds().right
         assertTrue("The focused filter ends inside the fade at $end", end <= 240.dp)
     }
@@ -995,20 +951,18 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         var chats by mutableStateOf(emptyList<ConfirmedChat>())
         setSearchContent(
             search,
-            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = chats) },
+            state = { chatState(chats) },
             remote = {
                 remoteResults(
                     "Launch",
                     messages = ready(),
-                    artifacts =
-                        readyOf(SearchArtifactHit("file", "Launch brief", ArtifactKind.File)),
+                    artifacts = readyOf(artifactHit("file", "Launch brief")),
                 )
             },
             onOpenArtifact = { _, _ -> },
         )
 
-        val results = hasAnyAncestor(hasTestTag("chat_search_results"))
-        val firstArtifactHeading = compose.onNode(hasText("Artifacts") and results)
+        val firstArtifactHeading = resultText("Artifacts", useUnmergedTree = false)
         val firstHeadingBounds = firstArtifactHeading.bounds()
         val resultsTop = tag("chat_search_results").bounds().top
         val filterTouchBottom =
@@ -1019,9 +973,9 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         assertEquals(8.dp, firstHeadingBounds.top - resultsTop)
 
         compose.runOnIdle { chats = listOf(chat) }
-        val firstChatHeading = compose.onNode(hasText("Chats") and results)
+        val firstChatHeading = resultText("Chats", useUnmergedTree = false)
         assertEquals(firstHeadingBounds.top, firstChatHeading.bounds().top)
-        val chatRow = compose.onNode(hasText("Launch plan") and hasClickAction()).bounds()
+        val chatRow = clickableText("Launch plan").bounds()
         val chatTitle = text("Launch plan", useUnmergedTree = true).bounds()
         assertEquals(56.dp, chatRow.bottom - chatRow.top)
         assertEquals(48.dp, chatTitle.left - chatRow.left)
@@ -1032,7 +986,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             tag("chat_search_results").bounds().right - firstChatHeading.bounds().right,
         )
         assertEquals(12.dp, firstArtifactHeading.bounds().top - chatRow.bottom)
-        val artifact = compose.onNode(hasText("Launch brief") and hasClickAction()).bounds()
+        val artifact = clickableText("Launch brief").bounds()
         assertTrue(artifact.bottom - artifact.top >= 72.dp)
     }
 
@@ -1049,6 +1003,10 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
                 ),
             )
         var workflows by mutableStateOf<SearchRead<SearchWorkflowHit>>(SearchRead.Failed)
+        fun setChats(next: ChatListUiState) = compose.runOnIdle { chats = next }
+        fun setMessages(next: SearchRead<SearchMessageHit>) = compose.runOnIdle {
+            remote = remote.copy(messages = next)
+        }
         setSearchContent(
             search,
             state = { chats },
@@ -1067,30 +1025,23 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         desc("Loading chats…").assertIsDisplayed()
         failure.assertDoesNotExist()
 
-        compose.runOnIdle {
-            chats = ChatListUiState(listReadFailure = ChatListReadFailure.NeedsRetry)
-        }
+        setChats(ChatListUiState(listReadFailure = ChatListReadFailure.NeedsRetry))
         failure
             .assertIsDisplayed()
             .assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
             )
-        retry.assertDoesNotExist()
-        desc("Loading chats…").assertDoesNotExist()
-        partial.assertDoesNotExist()
+        assertMissing(retry, desc("Loading chats…"), partial)
 
-        compose.runOnIdle { chats = ChatListUiState(confirmedAt = 1) }
+        setChats(chatState())
         failure.assertIsDisplayed()
         text("No matching results").assertDoesNotExist()
         all.assertIsSelected()
         query.assertTextContains("Missing")
 
-        compose.runOnIdle {
-            chats = chats.copy(listReadFailure = ChatListReadFailure.NeedsRetry)
-        }
+        setChats(chats.copy(listReadFailure = ChatListReadFailure.NeedsRetry))
         typeTab("Chats").performClick()
-        text("No matching chats").assertDoesNotExist()
-        partial.assertDoesNotExist()
+        assertMissing(text("No matching chats"), partial)
         compose.runOnIdle {
             chats = chats.copy(listReadFailure = null)
             remote = remoteResults("Missing", messages = ready(), artifacts = ready())
@@ -1105,70 +1056,49 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         val emptyMessages = text("No matching messages")
         val emptyArt = tag("content-empty-illustration")
         val skeleton = desc("Searching…")
-        compose.runOnIdle {
-            remote = remote.copy(messages = ready(refresh = SearchRefresh.Scheduled))
-        }
+        setMessages(ready(refresh = SearchRefresh.Scheduled))
         typeTab("Messages").performClick()
         advance(320)
-        emptyMessages.assertDoesNotExist()
-        emptyArt.assertDoesNotExist()
-        skeleton.assertDoesNotExist()
-        compose.runOnIdle {
-            remote = remote.copy(messages = ready(refresh = SearchRefresh.Reading))
-        }
+        assertMissing(emptyMessages, emptyArt, skeleton)
+        setMessages(ready(refresh = SearchRefresh.Reading))
         emptyMessages.assertDoesNotExist()
         advance(280)
         skeleton
             .assertIsDisplayed()
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ProgressBarRangeInfo))
-        compose.runOnIdle {
-            remote = remote.copy(messages = ready(refresh = SearchRefresh.Failed))
-        }
-        emptyMessages.assertDoesNotExist()
+        setMessages(ready(refresh = SearchRefresh.Failed))
         failure.assertIsDisplayed()
-        partial.assertDoesNotExist()
-        skeleton.assertDoesNotExist()
+        assertMissing(emptyMessages, partial, skeleton)
 
         typeTab("Chats").performClick()
         partial.assertDoesNotExist()
         typeTab("Messages").performClick()
         failure.assertIsDisplayed()
 
-        compose.runOnIdle { remote = remote.copy(messages = ready()) }
-        emptyMessages.assertIsDisplayed()
-        emptyArt.assertIsDisplayed()
+        setMessages(ready())
+        assertDisplayed(emptyMessages, emptyArt)
         partial.assertDoesNotExist()
         val progress =
-            compose.onNode(
+            node(
                 hasContentDescription("Searching…") and
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
             )
-        compose.runOnIdle {
-            remote = remote.copy(messages = ready(refresh = SearchRefresh.Reading))
-        }
+        setMessages(ready(refresh = SearchRefresh.Reading))
         progress.assertDoesNotExist()
         advance(280)
-        emptyMessages.assertIsDisplayed()
-        emptyArt.assertIsDisplayed()
-        progress.assertIsDisplayed()
+        assertDisplayed(emptyMessages, emptyArt, progress)
         failure.assertDoesNotExist()
-        compose.runOnIdle {
-            remote = remote.copy(messages = ready(refresh = SearchRefresh.Failed))
-        }
-        emptyMessages.assertDoesNotExist()
-        emptyArt.assertDoesNotExist()
+        setMessages(ready(refresh = SearchRefresh.Failed))
         failure.assertIsDisplayed()
-        partial.assertDoesNotExist()
-        skeleton.assertDoesNotExist()
+        assertMissing(emptyMessages, emptyArt, partial, skeleton)
         typeTab("Messages").assertIsSelected()
         query.assertTextContains("Missing")
 
-        compose.runOnIdle { remote = remote.copy(messages = ready()) }
+        setMessages(ready())
         emptyMessages.assertIsDisplayed()
         failure.assertDoesNotExist()
-        compose.runOnIdle { remote = remote.copy(messages = SearchRead.AccessLost) }
-        emptyMessages.assertDoesNotExist()
-        partial.assertDoesNotExist()
+        setMessages(SearchRead.AccessLost)
+        assertMissing(emptyMessages, partial)
     }
 
     @Test
@@ -1191,8 +1121,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         val skeleton = desc("Searching…")
         val empty = text("No matching messages")
         advance(320)
-        skeleton.assertDoesNotExist()
-        empty.assertDoesNotExist()
+        assertMissing(skeleton, empty)
 
         compose.runOnIdle {
             startedAt = readClock.markNow()
@@ -1214,8 +1143,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             startedAt = readClock.markNow()
             messages = SearchRead.Loading
         }
-        skeleton.assertDoesNotExist()
-        empty.assertDoesNotExist()
+        assertMissing(skeleton, empty)
         advance(280)
         skeleton.assertIsDisplayed()
     }
@@ -1242,23 +1170,22 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             )
         readClock += 260.milliseconds
         compose.runWithManualClock {
-            setSearchContent(
-                search,
-                state = { ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)) },
-                remote = { remote },
-            )
+            setSearchContent(search, state = { chatState(chat) }, remote = { remote })
             advanceFrame()
             val feedback = desc("Searching…")
+            fun assertFeedbackDelayed(checkRow: Boolean = false) {
+                feedback.assertDoesNotExist()
+                advance(192)
+                if (checkRow) text("Launch plan").assertIsDisplayed()
+                feedback.assertDoesNotExist()
+                advance(128)
+                feedback.assertIsDisplayed()
+            }
             feedback.assertIsDisplayed()
 
             updateFrame(notify = true) { search.selectType(WorkspaceSearchType.All) }
             typeTab("All").assertIsSelected()
-            feedback.assertDoesNotExist()
-            advance(192)
-            text("Launch plan").assertIsDisplayed()
-            feedback.assertDoesNotExist()
-            advance(128)
-            feedback.assertIsDisplayed()
+            assertFeedbackDelayed(checkRow = true)
 
             val all = typeTab("All")
             val chats = typeTab("Chats")
@@ -1274,11 +1201,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             }
             all.assertIsSelected()
             text("Launch plan").assertIsDisplayed()
-            feedback.assertDoesNotExist()
-            advance(192)
-            feedback.assertDoesNotExist()
-            advance(128)
-            feedback.assertIsDisplayed()
+            assertFeedbackDelayed()
 
             updateFrame(notify = true) {
                 readClock += 320.milliseconds
@@ -1312,8 +1235,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             advanceFrame()
             val progress = desc("Searching…")
             val row = text("Launch plan")
-            row.assertIsDisplayed()
-            progress.assertIsDisplayed()
+            assertDisplayed(row, progress)
 
             updateFrame { search.selectType(WorkspaceSearchType.Chats) }
             row.assertIsDisplayed()
@@ -1329,8 +1251,8 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
     fun theSkeletonStaysVisibleWhileResolvingChatsForMessageHits() {
         val search = ChatSearchState("Launch", type = WorkspaceSearchType.Messages)
         val readClock = TestTimeSource()
-        val hit = SearchMessageHit("chat", 23L, "Launch brief is ready", listOf(0..5))
-        var chats by mutableStateOf(ChatListUiState(confirmedAt = 1))
+        val hit = messageHit("chat", 23L, "Launch brief is ready")
+        var chats by mutableStateOf(chatState())
         var remote by
             mutableStateOf(
                 remoteResults(
@@ -1365,10 +1287,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             }
             skeleton.assertIsDisplayed()
 
-            val chat = confirmedChat(id = hit.threadId)
-            updateFrame {
-                chats = ChatListUiState(confirmedAt = 2, threadsByRecency = listOf(chat))
-            }
+            updateFrame { chats = chatState(confirmedChat(id = hit.threadId), confirmedAt = 2) }
             text(hit.content, useUnmergedTree = true).assertIsDisplayed()
             skeleton.assertDoesNotExist()
         }
@@ -1442,7 +1361,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         var artifacts by mutableStateOf<SearchRead<SearchArtifactHit>>(SearchRead.Failed)
         setSearchContent(
             search,
-            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)) },
+            state = { chatState(chat) },
             remote = { remoteResults("Launch", messages, artifacts) },
             workflowResults = { ready() },
             onOpenWorkflow = {},
@@ -1457,8 +1376,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         val viewport = tag("chat_search_results")
         val viewportBounds = viewport.bounds()
         advance(320)
-        progress.assertDoesNotExist()
-        partial.assertDoesNotExist()
+        assertMissing(progress, partial)
         compose.runOnIdle { messages = SearchRead.Loading }
         progress.assertDoesNotExist()
         advance(160)
@@ -1518,8 +1436,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
                 remoteResults(
                     "Launch",
                     messages = SearchRead.Retrying,
-                    artifacts =
-                        readyOf(SearchArtifactHit("file", "Launch brief", ArtifactKind.File)),
+                    artifacts = readyOf(artifactHit("file", "Launch brief")),
                 )
             },
             onOpenArtifact = { _, _ -> },

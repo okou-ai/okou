@@ -498,16 +498,6 @@ import { iosNotificationsContract as OriginalIosNotificationsContract } from "..
 import { iosNotificationsContract } from "./ios-notifications";
 import { iosPushRegistrationsContract as OriginalIosPushRegistrationsContract } from "../contracts/ios-push-registrations";
 import { iosPushRegistrationsContract } from "./ios-push-registrations";
-import { larkOfficialReadContract as OriginalLarkOfficialReadContract } from "../contracts/lark-official-read";
-import { larkOfficialReadContract } from "./lark-official-read";
-import {
-  larkOfficialContract as OriginalLarkOfficialContract,
-  larkOfficialEventsContract as OriginalLarkOfficialEventsContract,
-} from "../contracts/lark-official";
-import {
-  larkOfficialContract,
-  larkOfficialEventsContract,
-} from "./lark-official";
 import { linkApprovalWorkflowContract as OriginalLinkApprovalWorkflowContract } from "../contracts/link-approval-workflow";
 import { linkApprovalWorkflowContract } from "./link-approval-workflow";
 import { mailContract as OriginalMailContract } from "../contracts/mail";
@@ -1219,9 +1209,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [iosLiveActivitiesContract, OriginalIosLiveActivitiesContract],
   [iosNotificationsContract, OriginalIosNotificationsContract],
   [iosPushRegistrationsContract, OriginalIosPushRegistrationsContract],
-  [larkOfficialReadContract, OriginalLarkOfficialReadContract],
-  [larkOfficialContract, OriginalLarkOfficialContract],
-  [larkOfficialEventsContract, OriginalLarkOfficialEventsContract],
   [linkApprovalWorkflowContract, OriginalLinkApprovalWorkflowContract],
   [mailContract, OriginalMailContract],
   [mcpProjectChatSearchContract, OriginalMcpProjectChatSearchContract],

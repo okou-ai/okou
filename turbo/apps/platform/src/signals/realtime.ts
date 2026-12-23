@@ -621,8 +621,6 @@ const connectRealtimeClient$ = command(
     const createClient = get(apiClient$);
     let closed = false;
     const ably: AblyRealtime = createAblyRealtime({
-      // See lib/ably-auth.ts for why every invocation must fetch a fresh
-      // token.
       authCallback: createAblyAuthCallback(() => {
         return createClient(platformRealtimeTokenContract);
       }, signal),

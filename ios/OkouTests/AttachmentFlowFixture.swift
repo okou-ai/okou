@@ -38,7 +38,8 @@ final class AttachmentFlowFixture: Sendable {
     fileChecks: [String: HTTPResponseGate] = [:],
     threadList: ChatHTTPFixture.Handler? = nil,
     feed: ChatHTTPFixture.Handler? = nil,
-    computerDirectory: ChatHTTPFixture.Handler? = nil
+    computerDirectory: ChatHTTPFixture.Handler? = nil,
+    mentionCandidates: ChatHTTPFixture.Handler? = nil
   ) {
     let state = self.state
     http = ChatHTTPFixture.api { request in
@@ -52,7 +53,8 @@ final class AttachmentFlowFixture: Sendable {
       }
       if request.httpMethod == "GET",
         let response = try await Self.supportResponse(
-          request, id: id, computerDirectory: computerDirectory)
+          request, id: id, computerDirectory: computerDirectory,
+          mentionCandidates: mentionCandidates)
       {
         return response
       }
@@ -86,8 +88,8 @@ final class AttachmentFlowFixture: Sendable {
         guard await creation() else {
           throw URLError(.cannotConnectToHost)
         }
-        return ChatHTTPResponse(
-          status: 201, body: "{\"id\":\"\(Self.threadID)\",\"createdAt\":\"2026-10-19T10:00:00Z\"}")
+        return try ChatHTTPResponse.createdThread(
+          id: Self.threadID, createdAt: "2026-10-19T10:00:00Z")
       case "/api/chat-threads/\(id)/event-snapshot"
       where request.httpMethod == "GET" && request.url?.query == nil:
         return missingHistorySnapshot()
@@ -166,11 +168,13 @@ final class AttachmentFlowFixture: Sendable {
 
   /// Shared navigation/metadata responses, independent of uploads, drafts and delivery.
   private static func supportResponse(
-    _ request: URLRequest, id: String, computerDirectory: ChatHTTPFixture.Handler?
+    _ request: URLRequest, id: String, computerDirectory: ChatHTTPFixture.Handler?,
+    mentionCandidates: ChatHTTPFixture.Handler?
   ) async throws -> ChatHTTPResponse? {
+    if request.url?.path.hasSuffix("/artifact-mention-candidates") == true {
+      return try await mentionCandidates?(request)
+    }
     switch request.url?.path {
-    case "/api/feature-switches/enabled" where computerDirectory != nil:
-      return ChatHTTPResponse(body: #"{"enabled":["iosComputerMentions"]}"#)
     case "/api/remote-devices/directory":
       return try await computerDirectory?(request)
     case "/api/remotes/overview":
@@ -181,10 +185,7 @@ final class AttachmentFlowFixture: Sendable {
     case "/api/feature-switches/enabled": return ChatHTTPResponse(body: #"{"enabled":[]}"#)
     case "/api/v2/models": return userModelsResponse()
     case "/api/chat-threads/\(id)/metadata":
-      return ChatHTTPResponse(
-        body:
-          "{\"id\":\"\(id)\",\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
-      )
+      return ChatHTTPResponse.threadMetadata(id: id)
     default: return nil
     }
   }
@@ -234,7 +235,7 @@ final class AttachmentFlowFixture: Sendable {
       return $0.accepted.contains { $0.message.clientEventId == message.clientEventId }
     }
     guard accepted else {
-      return ChatHTTPResponse(status: 404, body: #"{"error":{"message":"Not found"}}"#)
+      return ChatHTTPResponse(status: 404, errorCode: "NOT_FOUND", message: "Not found")
     }
     return ChatHTTPResponse(
       body: """
@@ -258,7 +259,10 @@ final class AttachmentFlowFixture: Sendable {
       let message = messages[index]
       let document = try JSONEncoder().encodeString(message.userMessage)
       return """
-        {"id":"\(message.clientEventId.uuidString.lowercased())","chatThreadId":"\(threadID)","seqId":\(index + 1),"eventType":"input.prompt","createdAt":"2026-10-19T10:00:00Z","payload":{"userMessage":\(document)}}
+        {"id":"\(message.clientEventId.uuidString.lowercased())","chatThreadId":"\(threadID)",
+         "seqId":\(index + 1),"eventType":"input.prompt","createdAt":"2026-10-19T10:00:00Z",
+         "runId":null,"revokesEventId":null,"contextType":"web","contextId":null,
+         "runEventSequenceNumber":null,"runEventId":null,"payload":{"userMessage":\(document)}}
         """
     }
     let lastID =
@@ -285,7 +289,8 @@ final class AttachmentFlowFixture: Sendable {
         UUID(uuidString: first) != nil
       else { throw URLError(.unsupportedURL) }
       guard await creation() else {
-        return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Creation failed"}}"#)
+        return ChatHTTPResponse(
+          status: 503, errorCode: "EVENT_DELIVERY_UNAVAILABLE", message: "Creation failed")
       }
       state.value.withLock { $0.firstThreadID = first }
     }

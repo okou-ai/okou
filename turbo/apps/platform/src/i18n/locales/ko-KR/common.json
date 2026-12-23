@@ -1976,6 +1976,53 @@
       "title": "Gmail 첨부파일을 읽을까요?",
       "unavailable": "파일을 가져오지 못했습니다. Gmail 계정, 보낸 사람, 파일 이름과 크기(총 25MB 이하)를 확인하세요."
     },
+    "gmailTrigger": {
+      "authorize": "연결 후 만들기",
+      "create": "트리거 만들기",
+      "created": "Gmail 트리거를 만들었습니다",
+      "followup": "Gmail 트리거가 활성화되어 있는지 확인하고 계속하세요.",
+      "wrongMailbox": "표시된 Gmail 계정을 선택하고 다시 시도하세요."
+    },
+    "holidayTemplates": {
+      "aurora": {
+        "description": "거울을 돌려 등불을 모두 밝혀 보세요.",
+        "sample": "어린이용 거울 퍼즐을 만들어 줘. 등불을 하나씩 켤 때마다 다른 동물이 나타나게 해 줘.",
+        "title": "오로라 거울"
+      },
+      "booth": {
+        "description": "사진 네 장을 레트로 네 컷 사진으로 만들어 보세요.",
+        "sample": "신혼부부에게 메시지를 남기고 결혼 날짜가 적힌 사진을 저장할 수 있는 웨딩 포토 부스를 만들어 주세요.",
+        "title": "크리스마스 포토 부스"
+      },
+      "cards": "카드 만들기",
+      "fill": "예시 입력",
+      "fireworks": {
+        "description": "사진과 소원을 담은 불꽃을 쏘아 올려 보세요.",
+        "sample": "항구를 배경으로 새해 카운트다운을 만들어 줘. 자정에 불꽃과 함께 팀 사진과 새해 소원을 보여 줘.",
+        "title": "소원 불꽃놀이"
+      },
+      "hint": "어떤 부분을 바꾸고 싶으세요?",
+      "open": "웹사이트 열기",
+      "reference": "{{title}}({{url}})을 참고해 웹사이트를 만들어 주세요.",
+      "request": "요청 사항",
+      "title": "크리스마스 공방",
+      "together": {
+        "description": "눈 위에 글을 쓰고 친구와 함께 트리를 밝혀 보세요.",
+        "sample": "동생과 함께 놀 눈밭을 만들어 줘. 두 사람이 동시에 버튼을 길게 누르면 어린 시절 살던 집에 불이 켜지게 해 줘.",
+        "title": "함께 눈놀이"
+      },
+      "train": {
+        "description": "2027년행 표에 소원을 담아 보세요.",
+        "sample": "친구의 생일 열차로 바꿔 주세요. 역마다 한 해의 사진을 보여 주고 종착역에서 편지를 열어 주세요.",
+        "title": "2026년의 마지막 열차"
+      },
+      "tree": {
+        "description": "트리에 사진을 걸고 메시지를 남겨 보세요.",
+        "sample": "매달 찍은 가족사진을 한 장씩 트리에 걸어 줘. 사진을 누르면 그달의 추억을 짧게 보여 줘.",
+        "title": "별빛 트리"
+      },
+      "tryIt": "체험하기"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "출석 완료",
@@ -2085,6 +2132,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "허용하고 계속하기",
+      "attachmentsFailed": "첨부파일을 불러올 수 없습니다. 다시 시도하거나 Gmail에서 메일을 열어 보세요.",
       "batch": {
         "bouncedCount_other": "{{count}}통 반송됨",
         "collapseAll": "모두 접기",
@@ -2128,6 +2177,9 @@
       "bounceShowLess": "접기",
       "cc": "참조",
       "closeDetails": "이메일 세부정보 닫기",
+      "connectedAccountNotice": "허용하면 {{email}} 계정이 Okou에 계속 연결됩니다.",
+      "connectForAttachment": "아직 ‘{{filename}}’의 내용을 볼 수 없어요. Gmail에서 이 파일을 불러와도 될까요?",
+      "connectForAttachments": "아직 이 이메일에 어떤 파일이 첨부되어 있는지 볼 수 없어요. Gmail에서 확인해도 될까요?",
       "deleted": "이 초안은 삭제되었습니다.",
       "deletedEmail": "삭제된 이메일: {{subject}}",
       "details": "이메일 세부정보",
@@ -2140,6 +2192,7 @@
       "gmailTrashDescription": "Google에서 Gmail 임시보관 메일을 휴지통으로 이동하기 전에 각각 확인을 요청합니다. 선택한 다른 임시보관 메일은 삭제됩니다.",
       "gmailTrashed": "휴지통으로 이동됨",
       "gmailTrashUnknown": "Gmail에서 임시보관 메일이 휴지통으로 이동했는지 확인하세요. 다시 시도하지 마세요.",
+      "loadAttachments": "첨부파일 불러오기",
       "loadFailed": "임시보관 메일을 불러오지 못했습니다",
       "loadingDetails": "이메일 세부정보 로딩 중",
       "manager": {
@@ -2178,6 +2231,7 @@
         "title": "이메일"
       },
       "needReconnect": "다시 연결 필요",
+      "noAttachments": "첨부파일 없음",
       "noMessage": "(메시지 없음)",
       "noRecipient": "수신자 없음",
       "noSubject": "(제목 없음)",
@@ -2367,6 +2421,7 @@
       "keepGoing": "계속 진행",
       "keepGoingAt": "계속 진행 · {{timestamp}}",
       "modelChangedTo": "모델을 {{model}}로 변경했습니다",
+      "modelWorkedFor": "{{model}} · {{duration}} 동안 작업 완료",
       "relatedArtifactCount_one": "{{formattedCount}}개의 아티팩트",
       "relatedArtifactCount_other": "{{formattedCount}}개의 아티팩트",
       "relatedArtifacts": "관련 아티팩트",
@@ -3127,7 +3182,7 @@
       "uninstalling": "제거 중..."
     },
     "authorizationWindow": {
-      "description": "본인 확인이 완료되었습니다. {{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
+      "description": "{{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
       "open": "{{connector}} 열기",
       "titleConnect": "{{connector}} 연결 계속하기",
       "titleReconnect": "{{connector}} 다시 연결 계속하기"
@@ -3793,11 +3848,7 @@
         "uninstallTitle": "{{provider}} 봇을 제거하시겠습니까?"
       },
       "lark": {
-        "guideReference": "스크린샷은 참고용 Feishu 콘솔입니다. Lark 개발자 콘솔에서 이 단계를 진행하세요.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Lark 계정을 연결하려면 팝업을 허용하세요."
-        }
+        "guideReference": "스크린샷은 참고용 Feishu 콘솔입니다. Lark 개발자 콘솔에서 이 단계를 진행하세요."
       },
       "telegram": {
         "loadError": "Telegram 설정을 불러올 수 없습니다.",
@@ -4467,7 +4518,7 @@
         "industry": "분야 선택",
         "ready": "첫 작업",
         "skills": "스킬 가져오기",
-        "sources": "업무 연결"
+        "sources": "업무 도구 연결"
       },
       "experience": {
         "copy": "Okou로 바로 시작하거나 기존 Codex 또는 Claude Code 요금제를 연결하세요.",
@@ -4554,7 +4605,7 @@
         "planCopy": "기존 구독으로 작업을 실행하세요.",
         "promptTitle": "무엇을 하고 싶으세요?",
         "readyTitle": "첫 작업 시작하기",
-        "skillsCopy": "{{provider}}에 스킬이 있나요? 컴퓨터에서 가져오거나 나중에 진행하세요.",
+        "skillsCopy": "{{provider}}에 저장한 스킬을 컴퓨터에서 가져올 수 있습니다. 지금은 건너뛰고 나중에 가져와도 됩니다.",
         "skillsTitle": "스킬 가져오기",
         "sourcesCopy": "도구 하나를 연결하거나, 건너뛰고 나중에 연결하세요.",
         "startTask": "작업 시작"
@@ -4718,6 +4769,17 @@
         "title": "결과 형식 선택 (선택 사항)",
         "tooLong": "다른 형식을 선택하려면 작업 내용을 줄여 주세요."
       },
+      "passkey": {
+        "added": "패스키가 추가되었습니다",
+        "addedCopy": "다음 본인 확인부터 이 패스키를 사용할 수 있습니다.",
+        "copy": "관리자가 액세스 권한 부여 등 민감한 작업을 하기 전에 본인 확인을 하도록 설정했습니다. 패스키를 설정하면 Face ID, 지문 또는 기기 PIN으로 인증할 수 있습니다.",
+        "error": "패스키를 설정하지 못했습니다. 다시 시도하거나 ‘나중에’를 선택하세요.",
+        "later": "나중에",
+        "mobileCopy": "관리자 설정에 따라 민감한 작업에는 본인 확인이 필요합니다. 패스키를 설정하면 Face ID, 지문 또는 PIN으로 인증할 수 있습니다.",
+        "privacy": "생체 인식 정보는 기기에만 저장됩니다.",
+        "setup": "패스키 설정",
+        "title": "패스키로 본인 확인"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}}자 (출력 지침 포함)",
         "connectorsDescription": "앱을 연결하면 Okou가 업무를 더 잘 이해할 수 있어요.",
@@ -4737,11 +4799,11 @@
           "claudeCode": {
             "openApp": "Claude 앱을 열고 {{control}} 탭으로 전환하기",
             "openAppNote": "Code는 컴퓨터에서 실행되므로 스킬 폴더를 읽을 수 있습니다.",
-            "stayLocal": "세션을 {{control}}에 두기",
+            "stayLocal": "세션이 {{control}} 모드인지 확인하기",
             "stayLocalNote": "Chat과 클라우드 세션은 컴퓨터의 파일을 볼 수 없습니다."
           },
           "codex": {
-            "keepOpen": "아래에 스킬이 나타날 때까지 열어 두기",
+            "keepOpen": "아래에 스킬이 표시될 때까지 Codex를 열어 두기",
             "openApp": "Codex 앱을 열고 {{control}} 시작하기",
             "openAppNote": "스킬 폴더를 읽을 수 있도록 컴퓨터에 설치된 앱을 사용하세요."
           },
@@ -4764,19 +4826,19 @@
         },
         "hideFullPrompt": "전체 프롬프트 숨기기",
         "importedCopy": "Okou 워크플로로 가져왔습니다.",
-        "importedCount_other": "{{count}}개 가져옴 · 더 기다리는 중",
+        "importedCount_other": "스킬 {{count}}개 가져옴 · 다음 스킬 대기 중",
         "importedLabel": "가져온 스킬",
         "importedTitle": "Okou로 스킬을 가져왔습니다",
         "loadingResults": "가져온 스킬 불러오는 중…",
-        "preparing": "가져오기 세션을 여는 중…",
-        "promptCopy": "내 컴퓨터의 스킬을 읽어 Okou에 씁니다.",
+        "preparing": "가져오기 준비 중…",
+        "promptCopy": "컴퓨터에 저장된 스킬을 읽어 Okou로 가져옵니다.",
         "promptLabel": "스킬 가져오기 프롬프트",
-        "promptTitle": "{{provider}}에서 실행하세요",
+        "promptTitle": "{{provider}}에서 이 프롬프트를 실행하세요",
         "resultsError": "가져온 스킬을 불러오지 못했습니다.",
         "showFullPrompt": "전체 프롬프트 보기",
-        "startError": "가져오기 세션을 열지 못했습니다.",
+        "startError": "가져오기를 시작할 수 없습니다.",
         "title": "기존 스킬을 Okou로 가져오세요",
-        "waiting": "가져온 스킬은 도착하는 대로 여기에 표시됩니다."
+        "waiting": "가져온 스킬이 여기에 표시됩니다."
       },
       "slack": {
         "add": "Slack에 추가",
@@ -5677,6 +5739,12 @@
         "codexGroup": "내 ChatGPT 요금제",
         "codexPlans": "Plus, Pro 또는 Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "계정",
+          "plan": "요금제",
+          "remaining": "남은 할당량",
+          "resets": "초기화 횟수"
+        },
         "connect": "연결",
         "connectAccount": "계정 연결",
         "creditsBalance": "{{value}} {{provider}} 크레딧",
@@ -5772,8 +5840,14 @@
       "description": "이 도구들은 기본 제공 크레딧을 사용하며, Okou가 작업 중 필요에 따라 자동으로 사용합니다. 도구를 끄면 Okou가 해당 도구를 사용하지 않습니다.",
       "disabledForCreation": "{{tool}} 기능이 내 설정에서 꺼져 있습니다",
       "imageModel": {
+        "flux": "소재의 질감을 살린 제품 사진과 광고",
+        "gptImage": "복잡한 구도와 세밀한 레이아웃 지시",
         "label": "모델",
-        "saveError": "이미지 모델이 저장되지 않았습니다."
+        "nanoBanana": "일상 이미지 제작, 여러 이미지 참조와 부분 수정",
+        "qwen": "중국어 문구가 들어간 포스터와 그래픽",
+        "recraft": "편집 가능한 SVG 아이콘과 벡터 일러스트",
+        "saveError": "이미지 모델이 저장되지 않았습니다.",
+        "seedream": "자연광을 살린 사실적인 인물 사진"
       },
       "loadError": "도구 설정을 불러올 수 없습니다.",
       "loading": "도구 설정을 불러오는 중…",
@@ -6141,6 +6215,9 @@
         "invitationSent": "{{email}} 님께 초대장이 전송되었습니다",
         "invitationUnavailable": "더 이상 사용할 수 없는 초대입니다.",
         "left": "워크스페이스를 나갔습니다",
+        "logoDecodeFailed": "이미지를 읽을 수 없습니다. 파일이 손상되었는지 확인해 주세요.",
+        "logoRejected": "이미지 업로드에 실패했습니다. 다른 이미지로 다시 시도해 주세요.",
+        "logoUnsupportedType": "지원하지 않는 이미지 형식입니다. PNG, JPEG, GIF 또는 WebP를 사용해 주세요.",
         "memberRemoved": "{{email}} 님이 제거되었습니다",
         "membershipRequestAccepted": "멤버십 요청이 승인되었습니다",
         "membershipRequestRejected": "멤버십 요청이 거부되었습니다",
@@ -6578,8 +6655,11 @@
         "addMessageTitle": "Gmail 자동화 추가",
         "allInboundMessages": "모든 수신 메시지",
         "anyMessageRule": "Gmail 메시지가 도착하면",
+        "authorize": "허용하고 계속",
         "conditionField": "조건 {{number}} 필드",
         "conditionOperator": "조건 {{number}} 연산자",
+        "confirmMailbox": "이 받은편지함에서 사용",
+        "connect": "조건에 맞는 메일을 확인하려면 Gmail 접근 권한이 필요해요. 이 계정은 Okou에 계속 연결돼요.",
         "editLabel": "라벨 편집",
         "editMatch": "일치 조건 편집",
         "enterValue": "값 입력",
@@ -6597,6 +6677,7 @@
         "labelNotFound": "연결된 Gmail 계정에서 라벨을 찾을 수 없습니다. 라벨 이름과 연결된 계정을 확인하세요.",
         "labelPlaceholder": "지원",
         "labelSummary": "라벨 {{label}}",
+        "mailbox": "어떤 받은편지함을 확인할까요?",
         "messageMatchesRule": "Gmail 메시지가 {{summary}}와(과) 일치할 때",
         "newMessageDescription": "일치하는 이메일에서 이 워크플로를 실행합니다.",
         "newMessageTitle": "Gmail 새 메시지",
@@ -6606,6 +6687,7 @@
           "doesNotContain": "포함하지 않음",
           "is": "일치"
         },
+        "reconnect": "조건에 맞는 메일을 확인할 수 있도록 이 Gmail 계정을 다시 연결해 주세요.",
         "removeCondition": "조건 {{number}} 제거",
         "saveLabel": "라벨 저장",
         "saveMatch": "일치 조건 저장",
@@ -6616,6 +6698,7 @@
           "doesNotContainAny": "{{field}}에 {{value}} 중 어느 것도 포함하지 않음",
           "threadId": "스레드 ID는 {{value}}입니다"
         },
+        "unavailable": "지금은 이 받은편지함에 접근할 수 없어요. Gmail 연결을 확인하고 다시 시도해 주세요.",
         "updateLabelAria": "Gmail 라벨 자동화 업데이트",
         "updateMessageAria": "Gmail 새 메시지 자동화 업데이트"
       },
@@ -6905,7 +6988,7 @@
     },
     "skillImport": {
       "action": "스킬 가져오기",
-      "description": "스킬이 있는 곳에서 이 프롬프트를 실행하세요. 각 스킬은 비공개 워크플로가 됩니다.",
+      "description": "스킬을 저장한 앱에서 이 프롬프트를 실행하세요. 스킬마다 비공개 워크플로가 하나씩 만들어집니다.",
       "emptyAction": "Claude Code 또는 Codex에서 가져오기",
       "providerLabel": "가져올 곳",
       "source": {

@@ -5,6 +5,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { setupPage, startPage, click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import {
   browserAuthMethod,
   catalogConnector,
@@ -331,6 +332,8 @@ test("a saved Android callback result reopens Android via nativeAppPlatform", as
 });
 
 test("connector-oauth-receipts-001 closing the pending Stripe authorization returns to a usable connection action", async () => {
+  const telemetry = context.mocks.sentry();
+  initSentry();
   mockPublicConnectorStatus(context, [
     catalogConnector({
       slug: "stripe",
@@ -374,6 +377,11 @@ test("connector-oauth-receipts-001 closing the pending Stripe authorization retu
   await expect(
     findEnabledButton("Connect Stripe"),
   ).resolves.toBeInTheDocument();
+  expect(
+    telemetry.reports.filter((item) => {
+      return item.type === "exception";
+    }),
+  ).toStrictEqual([]);
 });
 
 test("connector-redirect-pages-001 identifies Mercury and its partner banks to signed-out visitors", async () => {

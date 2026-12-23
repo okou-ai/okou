@@ -14,7 +14,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { chatResponseFeedbackRoutes } from "../chat-response-feedback";
 import { sharedThreadRoutes } from "../shared-threads";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -117,7 +116,6 @@ async function completeResponseRun(
       sandboxHeaders,
       [200],
     );
-    await flushApiTasksForTest();
     const page = await chat.listThreadEvents(owned.actor, run.threadId);
     const event = page.events.find((candidate) => {
       return (
@@ -304,7 +302,6 @@ describe("chat response feedback", () => {
           [200],
         );
         expect(resaved.body).toStrictEqual(restored.body);
-        await flushApiTasksForTest();
         expect(
           (await chat.listThreadEvents(actor, fixture.threadId)).events,
         ).toStrictEqual(fixture.events);

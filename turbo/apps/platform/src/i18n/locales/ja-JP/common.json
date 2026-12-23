@@ -1976,6 +1976,53 @@
       "title": "Gmail の添付ファイルを読み取りますか？",
       "unavailable": "取得できませんでした。Gmail アカウント、送信者、ファイル名、サイズ（合計 25 MB 以内）をご確認ください。"
     },
+    "gmailTrigger": {
+      "authorize": "接続して作成",
+      "create": "トリガーを作成",
+      "created": "Gmail トリガーを作成しました",
+      "followup": "Gmail トリガーが有効になっていることを確認して続けてください。",
+      "wrongMailbox": "表示されている Gmail アカウントを選んで、もう一度お試しください。"
+    },
+    "holidayTemplates": {
+      "aurora": {
+        "description": "鏡を回してすべてのランタンに光を届けよう。",
+        "sample": "子ども向けの鏡のパズルを作って。ランタンが点灯するたびに違う動物が現れるようにして。",
+        "title": "オーロラミラー"
+      },
+      "booth": {
+        "description": "4 枚の写真をレトロなフォトストリップに。",
+        "sample": "新郎新婦にメッセージを残し、挙式日入りの写真を保存できる結婚式用フォトブースを作ってください。",
+        "title": "クリスマスフォトブース"
+      },
+      "cards": "カードを作る",
+      "fill": "例を入力",
+      "fireworks": {
+        "description": "写真と願いを込めた花火を夜空に打ち上げよう。",
+        "sample": "港での年越しカウントダウンを作って。午前0時に花火と一緒にチームの写真と新年の願いを表示して。",
+        "title": "願いの花火"
+      },
+      "hint": "どのようなサイトにしたいですか？",
+      "open": "サイトを開く",
+      "reference": "「{{title}}」（{{url}}）を参考にサイトを作ってください。",
+      "request": "ご要望",
+      "title": "クリスマス工房",
+      "together": {
+        "description": "雪にメッセージを書いて、二人でツリーを点灯。",
+        "sample": "妹と遊べる雪の広場を作って。二人で同時に長押しすると、子どもの頃に住んでいた家に明かりがつくようにして。",
+        "title": "一緒に雪遊び"
+      },
+      "train": {
+        "description": "2027 年行きの切符に願いを込めましょう。",
+        "sample": "友人の誕生日を祝う列車にして、各駅で一年分の写真を見せ、終点で手紙を開くようにしてください。",
+        "title": "2026 年の最終列車"
+      },
+      "tree": {
+        "description": "ツリーに写真を飾って、メッセージを添えよう。",
+        "sample": "家族の写真を月ごとに1枚ずつ、計12枚ツリーに飾って。写真をタップするとその月の思い出が読めるようにして。",
+        "title": "星降るツリー"
+      },
+      "tryIt": "試してみる"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "チェックイン済み",
@@ -2085,6 +2132,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "許可して続ける",
+      "attachmentsFailed": "添付ファイルを読み込めませんでした。もう一度試すか、Gmail でメールを開いてください。",
       "batch": {
         "bouncedCount_other": "配信失敗 {{count}} 通",
         "collapseAll": "すべて折りたたむ",
@@ -2128,6 +2177,9 @@
       "bounceShowLess": "折りたたむ",
       "cc": "cc",
       "closeDetails": "メールの詳細を閉じる",
+      "connectedAccountNotice": "許可すると、{{email}} は Okou に接続されたままになります。",
+      "connectForAttachment": "まだ「{{filename}}」の中身を確認できません。Gmail からこのファイルを読み込んでもいいですか？",
+      "connectForAttachments": "このメールの添付ファイルがまだ見えません。Gmail で確認してもいいですか？",
       "deleted": "この下書きは削除されました。",
       "deletedEmail": "削除されたメール: {{subject}}",
       "details": "メールの詳細",
@@ -2140,6 +2192,7 @@
       "gmailTrashDescription": "Gmail の下書きをゴミ箱に移動する前に、Google が 1 件ずつ確認します。選択した他の下書きは削除されます。",
       "gmailTrashed": "ゴミ箱に移動しました",
       "gmailTrashUnknown": "下書きがゴミ箱に移動したか Gmail で確認してください。再試行しないでください。",
+      "loadAttachments": "添付ファイルを読み込む",
       "loadFailed": "下書きを読み込めませんでした",
       "loadingDetails": "メールの詳細を読み込んでいます",
       "manager": {
@@ -2178,6 +2231,7 @@
         "title": "メール"
       },
       "needReconnect": "再接続が必要です",
+      "noAttachments": "添付ファイルはありません",
       "noMessage": "(メッセージなし)",
       "noRecipient": "受信者がいません",
       "noSubject": "(件名なし)",
@@ -2367,6 +2421,7 @@
       "keepGoing": "続ける",
       "keepGoingAt": "続ける · {{timestamp}}",
       "modelChangedTo": "モデルを{{model}}に変更しました",
+      "modelWorkedFor": "{{model}} の作業時間は {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} 個のアーティファクト",
       "relatedArtifactCount_other": "{{formattedCount}} 個のアーティファクト",
       "relatedArtifacts": "関連するアーティファクト",
@@ -3127,7 +3182,7 @@
       "uninstalling": "アンインストール中..."
     },
     "authorizationWindow": {
-      "description": "本人確認が完了しました。{{connector}} が新しいウィンドウで開きます。サインインしてアクセスを許可すると完了です。",
+      "description": "{{connector}} が新しいウィンドウで開きます。サインインしてアクセスを許可すると完了です。",
       "open": "{{connector}} を開く",
       "titleConnect": "{{connector}} の接続を続ける",
       "titleReconnect": "{{connector}} の再接続を続ける"
@@ -3793,11 +3848,7 @@
         "uninstallTitle": "{{provider}} ボットをアンインストールしますか?"
       },
       "lark": {
-        "guideReference": "スクリーンショットは参考用のFeishuコンソールです。操作はLark開発者コンソールで行ってください。",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Lark アカウントを接続するには、ポップアップを許可してください。"
-        }
+        "guideReference": "スクリーンショットは参考用のFeishuコンソールです。操作はLark開発者コンソールで行ってください。"
       },
       "telegram": {
         "loadError": "Telegram 設定を読み込めませんでした。",
@@ -4467,7 +4518,7 @@
         "industry": "分野を選ぶ",
         "ready": "最初のタスク",
         "skills": "スキルをインポート",
-        "sources": "仕事をつなぐ"
+        "sources": "仕事で使うツールを接続"
       },
       "experience": {
         "copy": "Okou ですぐに始めるか、お持ちの Codex または Claude Code のプランを接続できます。",
@@ -4534,7 +4585,7 @@
         }
       },
       "industry": {
-        "copy": "どのようなお仕事をしていますか？仕事に合った最初のタスクを提案します。",
+        "copy": "お仕事の内容に合わせて、最初に試すタスクをご提案します。",
         "title": "どんな仕事をしていますか？"
       },
       "mobile": {
@@ -4554,7 +4605,7 @@
         "planCopy": "契約中のプランでタスクを実行。",
         "promptTitle": "何をしたいですか？",
         "readyTitle": "最初のタスクを始める",
-        "skillsCopy": "{{provider}} にスキルはありますか？パソコンからインポートするか、後で行えます。",
+        "skillsCopy": "{{provider}} に保存したスキルは、パソコンからインポートできます。後からでも構いません。",
         "skillsTitle": "スキルをインポート",
         "sourcesCopy": "ツールを1つ接続するか、スキップして後から接続できます。",
         "startTask": "タスクを開始"
@@ -4718,6 +4769,17 @@
         "title": "形式を選択（任意）",
         "tooLong": "別の形式を選ぶには、タスクを短くしてください。"
       },
+      "passkey": {
+        "added": "パスキーを追加しました",
+        "addedCopy": "次回の本人確認からこのパスキーを使えます。",
+        "copy": "管理者の設定により、アクセス権の付与などの重要な操作の前に本人確認が必要です。パスキーを設定すると、Face ID、指紋、デバイスの PIN で本人確認ができます。",
+        "error": "パスキーを設定できませんでした。もう一度試すか、「後で」を選んでください。",
+        "later": "後で",
+        "mobileCopy": "管理者の設定により、重要な操作には本人確認が必要です。パスキーを設定すると、Face ID、指紋、PIN が使えます。",
+        "privacy": "生体認証データがデバイスの外に送信されることはありません。",
+        "setup": "パスキーを設定",
+        "title": "パスキーで本人確認"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} 文字（出力指示を含む）",
         "connectorsDescription": "アプリを接続すると、Okou があなたの仕事をより深く理解できます。",
@@ -4730,18 +4792,18 @@
       },
       "skills": {
         "copied": "コピーしました",
-        "copy": "{{provider}} に保存したスキルがあれば、インポートしていつもの仕事の進め方を Okou でも使えます。スキップして後からインポートすることもできます。",
+        "copy": "{{provider}} に保存したスキルをインポートすると、Okou でもいつもの手順で作業できます。このステップをスキップして、後からインポートすることもできます。",
         "copyError": "プロンプトをコピーできませんでした。",
         "copyPrompt": "プロンプトをコピー",
         "guide": {
           "claudeCode": {
             "openApp": "Claude アプリを開き、{{control}} タブに切り替える",
             "openAppNote": "Code はお使いのコンピューター上で動くため、スキルのフォルダを読み取れます。",
-            "stayLocal": "セッションを {{control}} のままにする",
+            "stayLocal": "セッションが {{control}} に設定されていることを確認する",
             "stayLocalNote": "Chat やクラウドのセッションからは、お使いのコンピューター上のファイルは見えません。"
           },
           "codex": {
-            "keepOpen": "スキルが下に表示されるまで開いたままにする",
+            "keepOpen": "下にスキルが表示されるまで Codex を開いたままにする",
             "openApp": "Codex アプリを開き、{{control}} を始める",
             "openAppNote": "スキルのフォルダを読み取れるよう、お使いのコンピューター上のアプリを使ってください。"
           },
@@ -4764,19 +4826,19 @@
         },
         "hideFullPrompt": "プロンプト全文を隠す",
         "importedCopy": "Okou のワークフローとしてインポートしました。",
-        "importedCount_other": "{{count}} 件インポート済み · 続きを待っています",
+        "importedCount_other": "{{count}} 件インポート済み · 次のスキル待ち",
         "importedLabel": "インポートしたスキル",
         "importedTitle": "スキルを Okou にインポートしました",
         "loadingResults": "インポートしたスキルを読み込み中…",
-        "preparing": "インポートセッションを開いています…",
-        "promptCopy": "手元のスキルを読み取り、Okou に書き込みます。",
+        "preparing": "インポートの準備中…",
+        "promptCopy": "パソコンに保存されているスキルを読み取り、Okou にインポートします。",
         "promptLabel": "スキルインポート用プロンプト",
-        "promptTitle": "{{provider}} で実行してください",
+        "promptTitle": "{{provider}} でこのプロンプトを実行",
         "resultsError": "インポートしたスキルを読み込めませんでした。",
         "showFullPrompt": "プロンプト全文を表示",
-        "startError": "インポートセッションを開けませんでした。",
+        "startError": "インポートを開始できませんでした。",
         "title": "作成済みのスキルを Okou に取り込む",
-        "waiting": "インポートされたスキルは、届き次第ここに表示されます。"
+        "waiting": "インポートしたスキルをここに表示"
       },
       "slack": {
         "add": "Slack に追加",
@@ -4800,7 +4862,7 @@
           "skip": "今はスキップ",
           "title": "ツールを接続せずに始めますか？"
         },
-        "title": "仕事のツールを接続"
+        "title": "仕事で使うツールを接続"
       },
       "startingPrompt": {
         "exact": {
@@ -5677,6 +5739,12 @@
         "codexGroup": "ChatGPTのプラン",
         "codexPlans": "Plus、Pro、Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "アカウント",
+          "plan": "プラン",
+          "remaining": "残りの利用枠",
+          "resets": "リセット回数"
+        },
         "connect": "接続",
         "connectAccount": "アカウントを接続",
         "creditsBalance": "{{provider}} クレジット {{value}}",
@@ -5772,8 +5840,14 @@
       "description": "これらのツールは組み込みクレジットを消費し、Okou はタスクの実行中に必要に応じて自動で使用します。オフにしたツールは使用されません。",
       "disabledForCreation": "{{tool}}はあなたの設定でオフです",
       "imageModel": {
+        "flux": "素材の質感を生かした商品写真や広告",
+        "gptImage": "複雑な構図や細かなレイアウトの指定",
         "label": "モデル",
-        "saveError": "画像モデルを保存できませんでした。"
+        "nanoBanana": "日常の画像作成、複数画像の参照、部分修正",
+        "qwen": "中国語の文字入りポスターやグラフィック",
+        "recraft": "編集可能な SVG アイコンやベクターイラスト",
+        "saveError": "画像モデルを保存できませんでした。",
+        "seedream": "自然光を生かした写実的な人物写真"
       },
       "loadError": "ツールの設定を読み込めませんでした。",
       "loading": "ツールの設定を読み込み中…",
@@ -6141,6 +6215,9 @@
         "invitationSent": "招待状が {{email}} に送信されました",
         "invitationUnavailable": "この招待はもう利用できません。",
         "left": "ワークスペースを離れました",
+        "logoDecodeFailed": "画像を読み取れません。ファイルが破損していないか確認してください。",
+        "logoRejected": "画像をアップロードできませんでした。別の画像でやり直してください。",
+        "logoUnsupportedType": "未対応の画像形式です。PNG、JPEG、GIF、WebP のいずれかを使用してください。",
         "memberRemoved": "{{email}} を削除しました",
         "membershipRequestAccepted": "メンバーシップリクエストを受け付けました",
         "membershipRequestRejected": "メンバーシップリクエストが拒否されました",
@@ -6578,8 +6655,11 @@
         "addMessageTitle": "Gmail オートメーションを追加",
         "allInboundMessages": "すべての受信メッセージ",
         "anyMessageRule": "Gmail メッセージが到着したとき",
+        "authorize": "許可して続ける",
         "conditionField": "条件 {{number}} フィールド",
         "conditionOperator": "条件 {{number}} 演算子",
+        "confirmMailbox": "この受信トレイで有効にする",
+        "connect": "条件に合うメールを確認するには Gmail へのアクセス許可が必要です。このアカウントは Okou に接続されたままになります。",
         "editLabel": "ラベルを編集する",
         "editMatch": "マッチを編集",
         "enterValue": "値を入力してください",
@@ -6597,6 +6677,7 @@
         "labelNotFound": "接続中の Gmail アカウントにラベルが見つかりません。ラベル名と接続中のアカウントを確認してください。",
         "labelPlaceholder": "サポート",
         "labelSummary": "ラベル {{label}}",
+        "mailbox": "どの受信トレイを確認しますか？",
         "messageMatchesRule": "Gmail メッセージが {{summary}} と一致する場合",
         "newMessageDescription": "一致するメールからこのワークフローを実行します。",
         "newMessageTitle": "Gmail 新しいメッセージ",
@@ -6606,6 +6687,7 @@
           "doesNotContain": "含まれていない",
           "is": "です"
         },
+        "reconnect": "条件に合うメールを確認できるよう、この Gmail アカウントを再接続してください。",
         "removeCondition": "条件 {{number}} を削除します",
         "saveLabel": "ラベルを保存",
         "saveMatch": "試合を保存する",
@@ -6616,6 +6698,7 @@
           "doesNotContainAny": "{{field}} には {{value}} が含まれていません",
           "threadId": "スレッド ID は {{value}} です"
         },
+        "unavailable": "この受信トレイにアクセスできません。Gmail の接続を確認して、もう一度お試しください。",
         "updateLabelAria": "Gmail ラベルのオートメーションを更新する",
         "updateMessageAria": "Gmail の新しいメッセージオートメーションを更新します"
       },
@@ -6905,7 +6988,7 @@
     },
     "skillImport": {
       "action": "スキルをインポート",
-      "description": "スキルがある環境でこのプロンプトを実行してください。各スキルは非公開のワークフローになります。",
+      "description": "スキルを保存したアプリでこのプロンプトを実行してください。スキルごとに非公開のワークフローが作成されます。",
       "emptyAction": "Claude Code または Codex からインポート",
       "providerLabel": "インポート元",
       "source": {

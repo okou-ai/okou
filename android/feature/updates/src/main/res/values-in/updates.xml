@@ -1,12 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="updates_title">Pembaruan aplikasi</string>
-    <string name="updates_installed">Versi saat ini: %1$s</string>
     <string name="updates_current">Anda menggunakan versi terbaru</string>
     <string name="updates_preparing">Menyiapkan…</string>
     <string name="updates_installing">Menginstal…</string>
     <string name="updates_check">Periksa pembaruan</string>
-    <string name="updates_toolbar">Perbarui</string>
     <string name="updates_download">Unduh pembaruan</string>
     <string name="updates_download_failed">Pengunduhan gagal</string>
     <string name="updates_check_compatible">Periksa versi</string>
@@ -14,10 +11,7 @@
     <string name="updates_newer_android_required">Pembaruan ini memerlukan versi Android yang lebih baru.</string>
     <string name="updates_required_incompatible_description">Versi Okou ini sudah tidak didukung. Perbarui Android, lalu periksa versi yang tersedia.</string>
     <string name="updates_required_incompatible_short">Tidak dapat memperbarui</string>
-    <string name="updates_required_short">Pembaruan diperlukan</string>
     <string name="updates_ready">Lanjutkan instalasi</string>
-    <string name="updates_required">Perbarui Okou untuk melanjutkan</string>
-    <string name="updates_required_description">Versi ini sudah tidak didukung. Perbarui aplikasi untuk melanjutkan pekerjaan.</string>
     <string name="updates_downloading">Mengunduh · %1$s</string>
     <string name="updates_needed">Versi baru tersedia</string>
     <string name="updates_not_needed">Versi terbaru</string>
@@ -36,4 +30,7 @@
     <string name="updates_waiting_to_install">Menunggu pemasangan</string>
     <string name="updates_retry_download">Coba unduh lagi</string>
     <string name="updates_retry_check">Periksa lagi</string>
+    <string name="updates_later">Nanti</string>
+    <string name="updates_allow_install">Izinkan pemasangan pembaruan</string>
+    <string name="updates_permission">Android memerlukan izin untuk menginstal pembaruan ini. Izinkan Okou sebagai sumber pemasangan di Setelan, lalu kembali untuk menginstal.</string>
 </resources>

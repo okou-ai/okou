@@ -35,6 +35,7 @@ jobs:
       skip: ${{ steps.release.outputs.skip }}
       needed: ${{ steps.changes.outputs.needed }}
       shallow-discovery: ${{ steps.changes.outputs.shallow-discovery }}
+      play-needed: ${{ steps.changes.outputs.play-needed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        shard: [0, 1, 2, 3, 4, 5]
     env:
       SHARD_INDEX: ${{ matrix.shard }}
       SHARD_COUNT: ${{ strategy.job-total }}
@@ -88,20 +89,10 @@ jobs:
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-provider: external
-      - &android-cache-checksum
-        name: Restore trusted Android dependency checksum
-        id: gradle-checksum
-        continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.gradle/android-r2.sha256
-          key: android-gradle-r2-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: android-gradle-r2-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-
       - &restore-android-r2
         name: Restore Android dependencies from R2
         id: gradle-r2
         if: >-
-          (steps.gradle-checksum.outputs.cache-matched-key != '' || github.event_name == 'push') &&
           github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
@@ -208,7 +199,6 @@ jobs:
       - *android-checkout
       - *android-java
       - *android-gradle
-      - *android-cache-checksum
       - *restore-android-r2
       - *start-r2-gradle-cache
       - name: Verify dependency discovery with shallow history
@@ -218,18 +208,7 @@ jobs:
           android/gradlew -p android :app:dependencies --configuration debugCompileClasspath --no-daemon
       - *android-complete-history
       - *android-sdk
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
-        with:
-          node-version-file: .node-version
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: android/scripts/theme/package.json
-      - name: Verify generated Android palette
-        working-directory: android
-        run: |
-          pnpm --dir scripts/theme install --frozen-lockfile --ignore-scripts
-          node scripts/theme/generate.mjs --check
-      - name: Run source checks and module tests
+      - name: Run Spotless and module tests
         working-directory: android
         run: bash scripts/check.sh --ci-build --no-daemon --stacktrace
       - name: Check core and feature JVM test class size
@@ -259,6 +238,7 @@ jobs:
           android/feature/browser/build/test-results/testDebugUnitTest
           android/feature/connectors/build/test-results/testDebugUnitTest
           android/feature/mail/build/test-results/testDebugUnitTest
+          android/feature/play-updates/build/test-results/testDebugUnitTest
           android/feature/remote-devices/build/test-results/testDebugUnitTest
           android/feature/settings/build/test-results/testDebugUnitTest
           android/feature/updates/build/test-results/testDebugUnitTest
@@ -274,12 +254,22 @@ jobs:
       - *android-checkout
       - *android-java
       - *android-gradle
-      - *android-cache-checksum
       - *restore-android-r2
       - *start-r2-gradle-cache
       - *android-complete-history
       - *android-sdk
-      - name: Run Debug lint
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: android/scripts/theme/package.json
+      - name: Verify generated Android palette
+        working-directory: android
+        run: |
+          pnpm --dir scripts/theme install --frozen-lockfile --ignore-scripts
+          node scripts/theme/generate.mjs --check
+      - name: Run source checks and Debug lint
         working-directory: android
         run: bash scripts/check.sh --ci-lint --no-daemon --stacktrace
       - *report-r2-gradle-cache
@@ -321,21 +311,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-provider: external
-      - *android-cache-checksum
       - *restore-android-r2
       - *start-r2-gradle-cache
-      - name: Restore the Instrumentation emulator snapshot receipt
-        id: gmd-avd-receipt
-        continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/gmd-avd-receipt
-          key: android-gmd-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: android-gmd-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh') }}-
       - name: Authorize a single Instrumentation emulator snapshot download
         id: authorize-gmd-avd
         if: >-
-          steps.gmd-avd-receipt.outputs.cache-matched-key != '' &&
           github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
@@ -346,13 +326,13 @@ jobs:
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AVD_KEY: ${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh') }}
         run: |
           set -euo pipefail
           umask 077
-          read -r digest _ < "$RUNNER_TEMP/gmd-avd-receipt"
           [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
-          [[ "$digest" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
-          url=$(aws s3 presign "s3://$R2_BUCKET_NAME/android-gradle-dependencies/gmd-avd-v1/$digest.tar.zst" \
+          [[ "$AVD_KEY" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          url=$(aws s3 presign "s3://$R2_BUCKET_NAME/android-gradle-dependencies/gmd-avd-v1/pixel2-api35-$AVD_KEY.tar.zst" \
             --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --expires-in 600)
           echo "::add-mask::$url"
           printf 'url = "%s"\n' "$url" > "$RUNNER_TEMP/gmd-avd-url"
@@ -411,7 +391,6 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
-
       - name: Refresh Android dependencies in R2
         id: publish-gradle
         if: matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle-r2.outputs.refresh == 'true'
@@ -422,13 +401,6 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           GRADLE_INPUTS: ${{ steps.gradle-r2.outputs.inputs }}
         run: python3 -I android/scripts/gradle-cache.py publish
-      - name: Save the checksum for the published R2 seed
-        if: matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.publish-gradle.outputs.published == 'true'
-        continue-on-error: true
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.gradle/android-r2.sha256
-          key: ${{ steps.gradle-checksum.outputs.cache-primary-key }}
       - *report-r2-gradle-cache
 
   release-smoke:
@@ -436,15 +408,29 @@ jobs:
     if: needs.detect.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      OKOU_ANDROID_CI_VERSION_CODE: "1"
     outputs:
       refresh-avd: ${{ steps.release-smoke.outputs.refresh-avd }}
       retrace-artifact-id: ${{ steps.release-smoke.outcome == 'failure' && steps.release-artifacts.outcome == 'success' && steps.smoke-evidence.outputs.artifact-id || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Fetch complete history for versioned builds
-        run: >-
-          git -c protocol.version=2 fetch --no-tags --no-recurse-submodules
-          --unshallow --filter=tree:0 origin "$GITHUB_SHA"
+      - &android-ci-version
+        name: Set stable Android CI version
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import re
+          from pathlib import Path
+
+          path = Path("android/version.txt")
+          if path.is_symlink():
+              raise SystemExit("Refusing to overwrite a symlink at android/version.txt")
+          version = path.read_bytes().rstrip(b"\n")
+          if len(version) > 64 or not re.fullmatch(rb"[0-9]+\.[0-9]+\.[0-9]+", version):
+              raise SystemExit("Android version.txt must contain a stable x.y.z version of at most 64 characters")
+          path.write_bytes(b"0.0.1\n")
+          PY
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -452,21 +438,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-provider: external
-      - *android-cache-checksum
       - *restore-android-r2
       - *start-r2-gradle-cache
-      - name: Restore the Release emulator snapshot receipt
-        id: avd-receipt
-        continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/avd-receipt
-          key: android-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: android-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}-
       - name: Authorize a single Release emulator snapshot download
         id: authorize-avd
         if: >-
-          steps.avd-receipt.outputs.cache-matched-key != '' &&
           github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
@@ -477,13 +453,13 @@ jobs:
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AVD_KEY: ${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}
         run: |
           set -euo pipefail
           umask 077
-          read -r digest _ < "$RUNNER_TEMP/avd-receipt"
           [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
-          [[ "$digest" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
-          url=$(aws s3 presign "s3://$R2_BUCKET_NAME/android-gradle-dependencies/avd-v1/$digest.tar.zst" \
+          [[ "$AVD_KEY" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          url=$(aws s3 presign "s3://$R2_BUCKET_NAME/android-gradle-dependencies/avd-v1/pixel2-api35-$AVD_KEY.tar.zst" \
             --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --expires-in 600)
           echo "::add-mask::$url"
           printf 'url = "%s"\n' "$url" > "$RUNNER_TEMP/avd-url"
@@ -546,37 +522,27 @@ jobs:
 
   play-bundle:
     needs: [detect, node]
-    if: needs.detect.outputs.shallow-discovery == 'true'
+    if: needs.detect.outputs.play-needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      OKOU_ANDROID_CI_VERSION_CODE: "1"
     steps:
       - *android-checkout
+      - *android-ci-version
       - *android-java
       - *android-gradle
-      - *android-cache-checksum
       - *restore-android-r2
       - *start-r2-gradle-cache
-      - *android-complete-history
       - *android-sdk
       - *node-jni
       - name: Verify the unsigned Play bundle
-        working-directory: android
         env:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
-        run: |
-          set -euo pipefail
-          ./gradlew :app:bundlePlay --no-daemon
-          test -s app/build/outputs/mapping/play/mapping.txt
-          bundle=app/build/outputs/bundle/play/app-play.aab
-          abis=(arm64-v8a armeabi-v7a x86_64)
-          files=(base/manifest/AndroidManifest.xml base/dex/classes.dex)
-          for abi in "${abis[@]}"; do
-            files+=("base/lib/$abi/libokou_node_android.so")
-          done
-          unzip -tq "$bundle" "${files[@]}"
-          # Dependencies can add native libraries for other ABIs.
-          unzip -Z1 "$bundle" 'base/lib/*/*.so' | cut -d/ -f3 | sort -u |
-            diff -u <(printf '%s\n' "${abis[@]}") -
+          GRADLE_OPTS: >-
+            ${{ env.GRADLE_OPTS }}
+            -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false
+        run: bash .github/scripts/artifacts/build-okou-android-aab.sh
       - *report-r2-gradle-cache
 
   # Refresh only from a clean main runner that never installs the app. Cache
@@ -610,21 +576,17 @@ jobs:
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AVD_KEY: ${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}
           AWS_MAX_ATTEMPTS: "1"
           AWS_REQUEST_CHECKSUM_CALCULATION: WHEN_REQUIRED
         run: |
           set -euo pipefail
-          read -r digest _ < "$RUNNER_TEMP/avd-receipt"
+          read -r inputs < "$RUNNER_TEMP/okou-release/avd-inputs"
           [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
-          [[ "$digest" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          [[ "$AVD_KEY" =~ ^[a-f0-9]{64}$ && "$inputs" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
           aws s3api put-object --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" \
-            --bucket "$R2_BUCKET_NAME" --key "android-gradle-dependencies/avd-v1/$digest.tar.zst" \
-            --body "$RUNNER_TEMP/okou-release/avd.tar.zst" >/dev/null
-      - name: Trust the published emulator snapshot
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/avd-receipt
-          key: android-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+            --bucket "$R2_BUCKET_NAME" --key "android-gradle-dependencies/avd-v1/pixel2-api35-$AVD_KEY.tar.zst" \
+            --metadata "inputs=$inputs" --body "$RUNNER_TEMP/okou-release/avd.tar.zst" >/dev/null
 
   # Refresh only from a clean main runner that never installs the app. Cache
   # maintenance is outside the Android validation gate.
@@ -638,7 +600,6 @@ jobs:
       - *android-checkout
       - *android-java
       - *android-gradle
-      - *android-cache-checksum
       - *restore-android-r2
       - *android-complete-history
       - *android-sdk
@@ -669,21 +630,17 @@ jobs:
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AVD_KEY: ${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh') }}
           AWS_MAX_ATTEMPTS: "1"
           AWS_REQUEST_CHECKSUM_CALCULATION: WHEN_REQUIRED
         run: |
           set -euo pipefail
-          read -r digest _ < "$RUNNER_TEMP/gmd-avd-receipt"
+          read -r inputs < "$RUNNER_TEMP/okou-gmd/avd-inputs"
           [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
-          [[ "$digest" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          [[ "$AVD_KEY" =~ ^[a-f0-9]{64}$ && "$inputs" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
           aws s3api put-object --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" \
-            --bucket "$R2_BUCKET_NAME" --key "android-gradle-dependencies/gmd-avd-v1/$digest.tar.zst" \
-            --body "$RUNNER_TEMP/okou-gmd/avd.tar.zst" >/dev/null
-      - name: Trust the published Instrumentation emulator snapshot
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/gmd-avd-receipt
-          key: android-gmd-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
+            --bucket "$R2_BUCKET_NAME" --key "android-gradle-dependencies/gmd-avd-v1/pixel2-api35-$AVD_KEY.tar.zst" \
+            --metadata "inputs=$inputs" --body "$RUNNER_TEMP/okou-gmd/avd.tar.zst" >/dev/null
 
   retrace-failure:
     needs: release-smoke
@@ -756,7 +713,7 @@ jobs:
           NODE: ${{ needs.node.result }}
           INSTRUMENTATION: ${{ needs.instrumentation.result }}
           RELEASE_SMOKE: ${{ needs.release-smoke.result }}
-          PLAY_NEEDED: ${{ needs.detect.outputs.shallow-discovery }}
+          PLAY_NEEDED: ${{ needs.detect.outputs.play-needed }}
           PLAY_BUNDLE: ${{ needs.play-bundle.result }}
         run: |
           if [ "$DETECT" != success ]; then

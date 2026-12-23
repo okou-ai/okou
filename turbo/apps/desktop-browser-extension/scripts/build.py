@@ -1,4 +1,4 @@
-"""Build the unpacked Desktop extension and its standalone release archive."""
+"""Build the unpacked Desktop extension and the Desktop and Web Store archives."""
 
 import argparse
 import base64
@@ -10,7 +10,7 @@ from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = (
-    "worker.js", "driver.js", "activity.js", "popup.html", "popup.js", "icon.png",
+    "worker.js", "driver.js", "agent-browser.js", "activity.js", "popup.html", "popup.js", "icon.png",
     "actions.js", "catalog.js", "pages.js", "files.js", "common.js",
     "panel.html", "panel.css", "panel.js", "offscreen.html", "offscreen.js",
 )
@@ -56,6 +56,22 @@ def extension_files(development: bool) -> tuple[str, str, dict[str, bytes]]:
     return version, extension_id(manifest["key"]), files
 
 
+def write_archive(path: Path, files: dict[str, bytes], *, web_store: bool) -> None:
+    with ZipFile(path, "w") as output:
+        for name in sorted(files):
+            # Fixed timestamps keep reruns byte-identical across checkouts.
+            entry = ZipInfo(name)
+            data = files[name]
+            if web_store:
+                entry.external_attr = 0o100644 << 16
+                if name == "manifest.json":
+                    # Google signs the item and rejects the unpacked build's key.
+                    manifest = json.loads(data)
+                    del manifest["key"]
+                    data = (json.dumps(manifest, indent=2) + "\n").encode()
+            output.writestr(entry, data)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -83,11 +99,8 @@ def main() -> None:
             raise ValueError(f"Invalid unpacked extension asset: {name}")
 
     if not (args.unpacked or args.verify):
-        archive = dist / f"desktop-browser-extension-{version}.zip"
-        with ZipFile(archive, "w") as output:
-            for name in sorted(files):
-                # Fixed timestamps keep reruns byte-identical across checkouts.
-                output.writestr(ZipInfo(name), files[name])
+        write_archive(dist / f"desktop-browser-extension-{version}.zip", files, web_store=False)
+        write_archive(dist / f"okou-chrome-webstore-{version}.zip", files, web_store=True)
     print(origin)
 
 

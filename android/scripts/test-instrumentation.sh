@@ -87,7 +87,7 @@ trap 'exit 143' TERM
 # Only the device installer writes to device_sdk while Gradle builds APKs against
 # the original ANDROID_HOME, preventing sdkmanager package-metadata races.
 install_emulator() {
-  local start=$SECONDS attempt status
+  local start=$SECONDS attempt status package archive
   for attempt in 1 2; do
     mkdir -p "$device_sdk/cmdline-tools"
     cp -R "$ANDROID_HOME/cmdline-tools/13114758" "$device_sdk/cmdline-tools/"
@@ -99,12 +99,19 @@ install_emulator() {
     else
       status=$?
     fi
-    if (( status != 1 )) || ! grep -Fq 'System Image: Error on ZipFile unknown archive' "$work/sdkmanager.log"; then
+    if (( status != 1 )); then return "$status"; fi
+    if grep -Fq 'SDK package Android Emulator: Error on ZipFile unknown archive' "$work/sdkmanager.log"; then
+      package='Android Emulator'
+      archive='emulator-linux_x64-*.zip'
+    elif grep -Fq 'System Image: Error on ZipFile unknown archive' "$work/sdkmanager.log"; then
+      package='Android system image'
+      archive='x86_64-35_r*.zip'
+    else
       return "$status"
     fi
-    find "$device_sdk" -type f -name 'x86_64-35_r*.zip' -exec wc -c {} +
+    find "$device_sdk" -type f -name "$archive" -exec wc -c {} +
     if (( attempt == 2 )); then return "$status"; fi
-    echo "::warning::Unreadable Android system image archive, retrying once with a clean device SDK"
+    echo "::warning::Unreadable $package archive, retrying once with a clean device SDK"
     rm -rf "$device_sdk"
   done
   echo "Instrumentation emulator packages installed in $((SECONDS - start))s"

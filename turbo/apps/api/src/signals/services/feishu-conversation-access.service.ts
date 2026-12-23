@@ -323,13 +323,9 @@ async function requireFeishuChatBotMembership(
     token: string;
     base: string;
     chat: zInfer<typeof chatSchema>;
-    groupOnly?: boolean;
   },
   signal: AbortSignal,
 ): Promise<void> {
-  if (args.groupOnly && args.chat.chat_mode === "p2p") {
-    return denied();
-  }
   // Reading chat metadata with a tenant token does not prove the bot joined.
   if (args.chat.chat_mode !== "p2p") {
     const present = parseAccessData(
@@ -354,7 +350,6 @@ interface FeishuConversationAccessArgs {
   readonly chat?: string;
   readonly messageId?: string;
   readonly write: boolean;
-  readonly groupOnly?: boolean;
 }
 
 const requireFeishuAccessBinding$ = command(
@@ -452,10 +447,7 @@ export const requireFeishuConversationAccess$ = command(
       chatSchema,
       await readAccessData({ token, url: infoUrl }, signal),
     );
-    await requireFeishuChatBotMembership(
-      { token, base, chat, groupOnly: args.groupOnly },
-      signal,
-    );
+    await requireFeishuChatBotMembership({ token, base, chat }, signal);
     if (
       args.write &&
       chat.chat_mode === "p2p" &&

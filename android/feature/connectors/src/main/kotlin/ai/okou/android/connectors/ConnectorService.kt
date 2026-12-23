@@ -447,7 +447,6 @@ data class ConnectorBrowse(val entries: List<ConnectorEntry>, val categories: Se
 data class ConnectorServiceDetail(
     val entry: ConnectorEntry,
     val methods: List<ConnectorAuthMethod>,
-    val googleSecurityWarning: Boolean,
     val hasPermissions: Boolean,
     val customDefinition: CustomConnectorDefinition? = null,
 )
@@ -751,7 +750,6 @@ class ConnectorService(
             connector.authMethods.mapNotNull(
                 ConnectorDetailConnectorAuthMethodsItem::toDomainOrNull,
             ),
-            connector.connectNotice != null,
             connector.permissionSummary.hasPermissions,
         )
     }
@@ -767,7 +765,6 @@ class ConnectorService(
         return ConnectorServiceDetail(
             entry = definition.toConnectorEntry(),
             methods = emptyList(),
-            googleSecurityWarning = false,
             hasPermissions = false,
             customDefinition = definition,
         )
@@ -1692,7 +1689,7 @@ class ConnectorService(
             .connectionId
 }
 
-private fun memberPolicy(
+internal fun memberPolicy(
     allowed: Boolean,
     enabled: Boolean,
     expiresAt: String?,

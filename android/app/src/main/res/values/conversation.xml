@@ -48,7 +48,8 @@
     </plurals>
     <string name="conversation_find_attachment">Attachment</string>
     <string name="conversation_link_unavailable">This conversation link is unavailable.</string>
-    <string name="chat_model_save_failed">Couldn’t confirm the model change for this chat.</string>
+    <string name="chat_model_save_failed">Couldn’t save the model change for this chat.</string>
+    <string name="chat_model_save_unconfirmed">Couldn’t confirm the model change for this chat.</string>
     <string name="conversation_feedback_suggestion">Suggestion</string>
     <string name="conversation_feedback_email_draft">an email draft</string>
     <string name="conversation_feedback_sent_email">a sent email</string>

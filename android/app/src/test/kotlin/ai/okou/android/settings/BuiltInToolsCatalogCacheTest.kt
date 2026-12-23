@@ -575,12 +575,13 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
     }
 
     @Test
-    fun billingRealtimeInvalidationRefreshesOnlyImagePlanWhileResyncRefreshesAllSlots() {
+    fun preferenceAndBillingNoticesRefreshIndependentImageResourcesUnlessResyncing() {
         var catalogReads = 0
         var disabledReads = 0
         var imageReads = 0
         var planReads = 0
         var paidModels = false
+        var image = "gpt-image-2"
         val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
         runWorkspaceTest(
             realtimeInvalidations = invalidations,
@@ -600,7 +601,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
 
                             override suspend fun imageModel(): String {
                                 imageReads++
-                                return "gpt-image-2"
+                                return image
                             }
 
                             override suspend fun paidImageModelsAvailable(): Boolean {
@@ -629,13 +630,75 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
             assertEquals(2, planReads)
             assertEquals(true, tools.state.value.paidImageModelsAvailable)
 
+            val preference = WorkspaceSettingsRealtimeInvalidation(defaultImageModel = true)
+            image = "ideogram/v4"
+            invalidations.emit(preference)
+            runCurrent()
+            assertEquals(image, tools.state.value.displayedImage)
+            assertEquals(1, catalogReads)
+            assertEquals(1, disabledReads)
+            assertEquals(2, imageReads)
+            assertEquals(2, planReads)
+
             // Resync refreshes all four slots.
-            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(resync = true))
+            invalidations.emit(preference.copy(resync = true))
             runCurrent()
             assertEquals(2, catalogReads)
             assertEquals(2, disabledReads)
-            assertEquals(2, imageReads)
+            assertEquals(3, imageReads)
             assertEquals(3, planReads)
+
+            tools.setForeground(false)
+            invalidations.emit(preference)
+            runCurrent()
+            tools.hidePage()
+            tools.setForeground(true)
+            invalidations.emit(preference)
+            runCurrent()
+            assertEquals(3, imageReads)
+        }
+    }
+
+    @Test
+    fun imageNoticeCannotRollBackAChoiceConfirmedDuringItsRead() {
+        val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+        val release = gate()
+        var image = "ideogram/v4"
+        var reads = 0
+        runWorkspaceTest(
+            realtimeInvalidations = invalidations,
+            wrap = { api ->
+                object : WorkspaceSession by api.service {
+                    override val builtInTools =
+                        object : FixtureService() {
+                            override suspend fun imageModel(): String {
+                                val snapshot = image
+                                if (++reads == 2) release.await()
+                                return snapshot
+                            }
+
+                            override suspend fun selectImageModel(id: String) = id.also {
+                                image = it
+                            }
+                        }
+                }
+            },
+        ) { _, ws, _, _ ->
+            val tools = checkNotNull(ws.builtInTools)
+            step { tools.show() }
+            val choice = "google/gemini-nano-banana-3"
+            try {
+                invalidations.emit(WorkspaceSettingsRealtimeInvalidation(defaultImageModel = true))
+                runCurrent()
+                assertEquals(2, reads)
+                step { tools.chooseImage(choice) }
+                assertEquals(choice, tools.state.value.confirmedImage)
+            } finally {
+                release.complete(Unit)
+            }
+            runCurrent()
+            assertEquals(3, reads)
+            assertEquals(choice, tools.state.value.displayedImage)
         }
     }
 

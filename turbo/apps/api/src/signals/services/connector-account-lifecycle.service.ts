@@ -1,3 +1,4 @@
+import { pinGmailAutomations$ } from "./gmail-automation-account.service";
 import { publishCustomConnectorChanged$ } from "./connector-client-invalidation.service";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
@@ -922,6 +923,12 @@ const prepareConnectorDefaultProjections$ = command(
     }
     const plan = workflowAutomationOwnerProjectionReadPlan(args);
     if (!plan) {
+      return [];
+    }
+    if (
+      plan.connectorSlug === "gmail" &&
+      (await set(pinGmailAutomations$, args, signal))
+    ) {
       return [];
     }
     const automations = await db

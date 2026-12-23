@@ -7,11 +7,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface WorkflowsApi {
@@ -55,6 +57,25 @@ interface WorkflowsApi {
         @Body body: UpdateWorkflowRequest,
     ): Response<WorkflowDetail>
 
+    @DELETE("/api/workflows/{workflowId}")
+    suspend fun `deleteWorkflow`(
+        @Header("Authorization") token: String,
+        @Path("workflowId") `pathWorkflowId`: String,
+    ): Response<Unit>
+
+    @GET("/api/workflows/{workflowId}/access")
+    suspend fun `workflowAccess`(
+        @Header("Authorization") token: String,
+        @Path("workflowId") `pathWorkflowId`: String,
+    ): Response<WorkflowAccess>
+
+    @PATCH("/api/workflows/{workflowId}/access")
+    suspend fun `updateWorkflowAccess`(
+        @Header("Authorization") token: String,
+        @Path("workflowId") `pathWorkflowId`: String,
+        @Body body: UpdateWorkflowAccessRequest,
+    ): Response<WorkflowAccess>
+
     @GET("/api/chat-threads/{threadId}/workflow-automations")
     suspend fun `chatWorkflowAutomations`(
         @Header("Authorization") token: String,
@@ -83,6 +104,8 @@ interface WorkflowsApi {
         @Header("Authorization") token: String,
         @Path("workflowId") `pathWorkflowId`: String,
         @Body body: CreateWorkflowAutomationRequest,
+        @Query("gmailSourceId") `queryGmailSourceId`: String? = null,
+        @Query("gmailConnectionId") `queryGmailConnectionId`: String? = null,
     ): Response<WorkflowAutomation>
 
     @PATCH("/api/workflow-automations/{id}")
@@ -92,10 +115,18 @@ interface WorkflowsApi {
         @Body body: UpdateWorkflowAutomationRequest,
     ): Response<WorkflowAutomation>
 
+    @DELETE("/api/workflow-automations/{id}")
+    suspend fun `deleteWorkflowAutomation`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<Unit>
+
     @POST("/api/workflow-automations/{id}/enable")
     suspend fun `enableWorkflowAutomation`(
         @Header("Authorization") token: String,
         @Path("id") `pathId`: String,
+        @Query("gmailSourceId") `queryGmailSourceId`: String? = null,
+        @Query("gmailConnectionId") `queryGmailConnectionId`: String? = null,
     ): Response<WorkflowAutomation>
 
     @POST("/api/workflow-automations/{id}/disable")

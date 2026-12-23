@@ -6,13 +6,11 @@ import {
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { command, computed } from "ccstate";
-import { logger } from "../../lib/log";
 import { apiStartTime$, authorization$, setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { requestIO } from "../context/request-io";
 import type { RouteEntry } from "../route-entry";
-import { operationKey } from "../services/api-continuation-input";
-import { consumeContinuation } from "../services/api-continuation.service";
+import { handleChatTerminalRun$ } from "../services/internal-chat-run-callback.service";
 import { dispatchCompleteSideEffects$ } from "../services/agent-run-lifecycle.service";
 import { scheduleReleasedSlotPicks$ } from "../services/pick-chat-run.service";
 import {
@@ -21,13 +19,11 @@ import {
 } from "../services/agent-webhook-complete.service";
 import { createRunPhaseCallback } from "../services/run-phase-callback.service";
 import { warmCommittedMemoryPeers$ } from "../services/runner-memory-warm.service";
-import { bestEffort, settleIncludingAbort, tapError } from "../utils";
+import { settleIncludingAbort } from "../utils";
 import {
   getSandboxAuthForRun,
   unauthorizedRunMismatch,
 } from "./agent-webhook-auth";
-
-const L = logger("webhook:complete");
 
 function createAuthorizedCompletion(runId: string) {
   return computed((get) => {
@@ -97,60 +93,56 @@ const dispatchCompletion$ = command(
         result.sideEffects.status === "completed";
       // Resolve the timing switch alongside delivery. A failed mark cannot
       // prevent the terminal event or hold up the released slots.
-      const phaseMark = firstSuccessfulCompletion
-        ? settleIncludingAbort(
-            set(
-              phaseCallback.record$,
-              new Date(get(apiStartTime$)),
-              AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-            ),
-          )
-        : undefined;
-
-      // The terminal marker, slot release and both obligations committed
-      // together. Start promptly while connected. A disconnected request
-      // leaves any unclaimed work for the scheduled Workflow scan.
-      const { runId } = result.sideEffects;
-      for (const kind of [
-        "terminal-delivery",
-        "terminal-settlement",
-      ] as const) {
-        const outcome = await settleIncludingAbort(() => {
-          return consumeContinuation(
-            AbortSignal.timeout(90_000),
-            operationKey(kind, runId),
-            requestIO().wake,
-          );
-        });
-        signal.throwIfAborted();
-        if (!outcome.ok || outcome.value === "failed") {
-          L.error("Terminal task requires reconciliation", { runId, kind });
-        }
+      if (firstSuccessfulCompletion) {
+        requestIO().telemetry(
+          set(
+            phaseCallback.record$,
+            new Date(get(apiStartTime$)),
+            AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+          ),
+        );
       }
 
-      // The archive query starts as soon as we call set(). Give the terminal
-      // chat callback and released-slot picks first access to the pool.
+      const { runId, status, runSnapshot } = result.sideEffects;
+      // Publish the terminal event before starting the next queued turn.
+      // Even a failed delivery must allow the independent settlement to run.
+      const delivery = await settleIncludingAbort(
+        set(
+          handleChatTerminalRun$,
+          {
+            runId,
+            status,
+            runSnapshot,
+          },
+          signal,
+        ),
+      );
+      signal.throwIfAborted();
+      set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
+      await set(
+        dispatchCompleteSideEffects$,
+        {
+          ...result.sideEffects,
+          skipChatCallback: true,
+        },
+        signal,
+      );
       if (firstSuccessfulCompletion && result.memoryWarmSource) {
+        // An interrupted peer warm must not cancel an unfinished delivery.
+        await requestIO().finishRequired();
+        signal.throwIfAborted();
         requestIO().hint(
           set(warmCommittedMemoryPeers$, result.memoryWarmSource, signal),
         );
       }
-      await phaseMark;
-    } else {
-      set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
-      if (result.sideEffects) {
-        await bestEffort(
-          tapError(
-            set(dispatchCompleteSideEffects$, result.sideEffects, signal),
-            (error) => {
-              L.error("dispatchCompleteSideEffects failed", {
-                runId: result.sideEffects?.runId,
-                error,
-              });
-            },
-          ),
-        );
+      if (!delivery.ok) {
+        throw delivery.error;
       }
+      return;
+    }
+    set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
+    if (result.sideEffects) {
+      await set(dispatchCompleteSideEffects$, result.sideEffects, signal);
     }
   },
 );

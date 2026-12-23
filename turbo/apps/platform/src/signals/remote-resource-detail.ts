@@ -1,4 +1,5 @@
 import type { RemoteDeviceConnectionKind } from "@okouai/api-contracts/contracts/remote-devices";
+import { computerUseHostKindSchema } from "@okouai/api-contracts/validators/computer-use";
 import { command, computed } from "ccstate";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
 export function remoteResourceSearchParams(
@@ -16,7 +17,8 @@ export const remoteResource$ = computed((get) => {
   const [kind, id] = (get(searchParams$).get("remoteResource") ?? "").split(
     ":",
   );
-  return id && kind === "desktop" ? ({ kind, id } as const) : undefined;
+  const result = computerUseHostKindSchema.safeParse(kind);
+  return id && result.success ? { kind: result.data, id } : undefined;
 });
 
 export const closeRemoteResource$ = command(({ get, set }) => {

@@ -1,4 +1,4 @@
-"""Fail closed on public entries in the actual pinned SDK/app merged manifest."""
+"""Fail closed on public entries and APK installation permissions in the actual pinned SDK/app merged manifest."""
 
 from pathlib import Path
 import sys
@@ -23,6 +23,10 @@ WIDGET_PROVIDERS = {
     WIDGET_STATUS_CHATS: "@xml/widget_status_chats_info",
 }
 WIDGET_REMOTE_VIEWS_SERVICE = "ai.okou.android.widget.StatusChatsWidgetRemoteViewsService"
+APK_PERMISSIONS = {
+    "android.permission.REQUEST_INSTALL_PACKAGES",
+    "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION",
+}
 SDK_INIT_PROVIDERS = {
     "com.google.firebase.provider.FirebaseInitProvider",
     "io.sentry.android.core.SentryInitProvider",
@@ -35,13 +39,20 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def audit(path, package):
+def audit(path, package, build_type):
     content = Path(path).read_text()
     require("<!DOCTYPE" not in content and "<!ENTITY" not in content,
             "Manifest DTD/entity declarations are not supported")
     root = ET.fromstring(content)
     require(package in {"ai.okou.android", "ai.okou.android.debug"}, "Unexpected package")
     require(root.get("package") == package, "Unexpected application package")
+    require(build_type in {"debug", "release", "play"}, "Unexpected Android build type")
+    permissions = {
+        node.get(A + "name") for node in root if node.tag.startswith("uses-permission")
+    }
+    expected_installs = set() if build_type == "play" else APK_PERMISSIONS
+    require(permissions & APK_PERMISSIONS == expected_installs,
+            f"Unexpected APK installation permissions for {build_type}: {permissions & APK_PERMISSIONS}")
     app = root.find("application")
     require(app is not None, "Missing application")
     require(app.get(A + "allowBackup") == "false", "Credentials must not enter app backup")
@@ -264,7 +275,7 @@ def audit(path, package):
 
 if __name__ == "__main__":
     try:
-        audit(Path(sys.argv[1]), sys.argv[2])
+        audit(Path(sys.argv[1]), sys.argv[2], sys.argv[3])
     except (ValueError, OSError, ET.ParseError) as error:
         sys.exit(f"Android authentication manifest audit failed: {error}")
-    print("Merged Android authentication entries audited")
+    print("Merged Android authentication entries and APK permissions audited")

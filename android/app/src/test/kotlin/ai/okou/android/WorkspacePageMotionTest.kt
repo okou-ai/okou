@@ -9,6 +9,7 @@ import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberWorkspacePageState
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
@@ -75,9 +77,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
 
     @get:Rule
     override val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
-    private val page = mutableStateOf(false)
-    private val hostEnabled = mutableStateOf(true)
-    @Volatile private var activeDetail = false
 
     @Test
     fun reversingAfterATitleUpdateKeepsTheLatestDepartingTitle() {
@@ -159,7 +158,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
 
     @Test
     fun retainedPageKeepsStateAcrossTransitionsAndClosedPageDiscardsStateOnDetach() {
-        page.value = true
+        val page = mutableStateOf(true)
         val keepSaved = mutableStateOf(true)
         compose.setContent {
             val showing = page.value
@@ -206,16 +205,70 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
 
     @Test
     fun disabledHostSettlesImmediatelyAndResumesAnimatingWhenEnabled() {
-        hostEnabled.value = false
-        withRenderedMotion { settled ->
+        val detail = mutableStateOf(false)
+        val hostEnabled = mutableStateOf(false)
+        var activeDetail = false
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+                Column {
+                    BooleanNavDisplay(
+                        detail.value,
+                        modifier =
+                            Modifier.size(320.dp, 240.dp)
+                                .background(Color.White)
+                                .testTag("motion viewport"),
+                        enabled = hostEnabled.value,
+                    ) { isDetail ->
+                        val interactive = LocalDestinationInteractive.current
+                        SideEffect { if (interactive) activeDetail = isDetail }
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier.size(12.dp)
+                                    .background(if (isDetail) Color.Blue else Color.Red),
+                            )
+                        }
+                    }
+                    PageToggle("change page") { detail.value = !detail.value }
+                }
+            }
+        }
+        val settled = checkNotNull(marker(detail = false))
+        fun navigate(toDetail: Boolean) {
+            tag("change page").performClick()
+            advanceUntil("detail=$toDetail, requested=${detail.value}") {
+                compose.runOnIdle { activeDetail == toDetail }
+            }
+        }
+        fun assertSettled(isDetail: Boolean) {
+            assertEquals(Marker(settled.center, 1f), marker(detail = isDetail))
+            assertNull(marker(detail = !isDetail))
+        }
+        compose.runWithManualClock {
             navigate(toDetail = true)
             advanceFrame()
-            assertSettled(detail = true, expected = Marker(settled.center, 1f))
-            resumeMotionAndCheck(detail = true, settled.center) { hostEnabled.value = true }
+            assertSettled(isDetail = true)
+
+            compose.runOnIdle { hostEnabled.value = true }
+            compose.waitForIdle()
+            pumpFrames(1)
+            assertEquals(Marker(settled.center, 1f), marker(detail = true))
+
             navigate(toDetail = false)
-            assertOpaqueRightOf(settled.center, label = "pop opaque exiting detail")
+            var sample: Marker? = null
+            repeat(16) {
+                if (sample == null) {
+                    val current = marker(detail = true)
+                    if (current != null && current.center != settled.center) sample = current
+                    else advanceFrame()
+                }
+            }
+            val moving = checkNotNull(sample) { "No intermediate frame for pop exiting detail" }
+            assertTrue(
+                "Expected pop opaque exiting detail right of ${settled.center}, saw $moving",
+                moving.center > settled.center && moving.strength > 0.98f,
+            )
             advance(250)
-            assertSettled(detail = false, expected = Marker(settled.center, 1f))
+            assertSettled(isDetail = false)
         }
     }
 
@@ -374,7 +427,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         }
         val start = text("New chat").bounds().left
         assertEquals(64.dp, start)
-        val initial = pixels("bar")
+        val initial = bitmap("bar")
 
         compose.runWithManualClock {
             compose.runOnIdle { title.value = "Release notes" }
@@ -384,13 +437,13 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 .assertIsDisplayed()
                 .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
 
-            val frames = sampleFrames("bar")
+            val frames = sampleBitmaps("bar")
             advance(300)
-            val settled = pixels("bar")
-            assertFalse(initial.samePixelsAs(settled))
+            val settled = bitmap("bar")
+            assertFalse(initial.sameAs(settled))
             assertTrue(
                 "Expected animated intermediate title frames",
-                frames.any { !it.samePixelsAs(initial) && !it.samePixelsAs(settled) },
+                frames.any { !it.sameAs(initial) && !it.sameAs(settled) },
             )
             assertEquals(start, text("Release notes").bounds().left)
 
@@ -407,8 +460,11 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             compose.waitForIdle()
             advanceFrame()
             compose.waitForIdle()
-            val reversed = pixels("bar")
-            assertTrue(settled.diffSummary(reversed), settled.samePixelsAs(reversed))
+            val reversed = bitmap("bar")
+            assertTrue(
+                "Expected reversed top bar pixels to match settled",
+                settled.sameAs(reversed),
+            )
 
             compose.runOnIdle {
                 motion.scaleFactor = 0f
@@ -417,11 +473,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             advanceUntil("top bar settles Final title at zero scale") {
                 hasAny(hasText("Final title"))
             }
-            val immediate = pixels("bar")
-            advance(300)
-            val reducedSettled = pixels("bar")
-            assertFalse(settled.samePixelsAs(reducedSettled))
-            assertTrue(immediate.samePixelsAs(reducedSettled))
+            assertInstantBitmapChange("bar", settled)
         }
     }
 
@@ -438,7 +490,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 )
             }
         }
-        val initial = pixels("bar")
+        val initial = bitmap("bar")
 
         compose.runWithManualClock {
             compose.runOnIdle {
@@ -446,11 +498,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 title.value = "Second chat"
             }
             advanceUntil("top bar snaps to Second chat") { hasAny(hasText("Second chat")) }
-            val immediate = pixels("bar")
-            advance(300)
-            val settled = pixels("bar")
-            assertFalse(initial.samePixelsAs(settled))
-            assertTrue(immediate.samePixelsAs(settled))
+            assertInstantBitmapChange("bar", initial)
         }
     }
 
@@ -460,7 +508,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         compose.setOkouContent { TestChatListScreen(state = uiState.value) }
         val rowTag = "chat_$TITLE_CHAT_A"
         tag(rowTag).assertIsDisplayed().assertTextContains("New chat")
-        val initial = pixels(rowTag)
+        val initial = bitmap(rowTag)
 
         compose.runWithManualClock {
             val updated = hasTestTag(rowTag) and hasText("Build status")
@@ -469,13 +517,13 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             tag(rowTag).assertIsDisplayed().assertTextContains("Build status")
             node(hasTestTag(rowTag) and hasText("New chat")).assertDoesNotExist()
 
-            val frames = sampleFrames(rowTag)
+            val frames = sampleBitmaps(rowTag)
             advance(300)
-            val settled = pixels(rowTag)
-            assertFalse(initial.samePixelsAs(settled))
+            val settled = bitmap(rowTag)
+            assertFalse(initial.sameAs(settled))
             assertTrue(
                 "Expected animated intermediate list-row title frames",
-                frames.any { !it.samePixelsAs(initial) && !it.samePixelsAs(settled) },
+                frames.any { !it.sameAs(initial) && !it.sameAs(settled) },
             )
 
             val renamed = hasTestTag(rowTag) and hasText("Renamed chat")
@@ -484,11 +532,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 uiState.value = titleListState(title = "Renamed chat")
             }
             advanceUntil("chat row settles Renamed chat at zero scale") { hasAny(renamed) }
-            val immediate = pixels(rowTag)
-            advance(300)
-            val reducedSettled = pixels(rowTag)
-            assertFalse(settled.samePixelsAs(reducedSettled))
-            assertTrue(immediate.samePixelsAs(reducedSettled))
+            assertInstantBitmapChange(rowTag, settled)
         }
     }
 
@@ -538,9 +582,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         }
     }
 
-    private val viewportModifier =
-        Modifier.size(320.dp, 240.dp).background(Color.White).testTag("motion viewport")
-
     @Composable
     private fun BooleanNavDisplay(
         detail: Boolean,
@@ -563,44 +604,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         )
 
     @Composable
-    private fun MarkerDot(color: Color) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(12.dp).background(color))
-        }
-    }
-
-    @Composable
     private fun PageToggle(tag: String, onClick: () -> Unit) =
         Box(Modifier.size(48.dp).testTag(tag).clickable(onClick = onClick))
-
-    private fun render() = compose.setContent {
-        val detail = page.value
-        MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
-            Column {
-                BooleanNavDisplay(
-                    detail,
-                    modifier = viewportModifier,
-                    enabled = hostEnabled.value,
-                ) {
-                    Page(it)
-                }
-                PageToggle("change page") { page.value = !detail }
-            }
-        }
-    }
-
-    @Composable
-    private fun Page(detail: Boolean) {
-        val interactive = LocalDestinationInteractive.current
-        SideEffect { if (interactive) activeDetail = detail }
-        MarkerDot(color = if (detail) Color.Blue else Color.Red)
-    }
-
-    private fun withRenderedMotion(block: (Marker) -> Unit) {
-        render()
-        val settled = checkNotNull(marker(detail = false))
-        compose.runWithManualClock { block(settled) }
-    }
 
     private fun pumpFrames(count: Int) =
         repeat(count) {
@@ -608,48 +613,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             compose.waitForIdle()
         }
 
-    private fun assertSettled(detail: Boolean, expected: Marker) {
-        assertEquals(expected, marker(detail = detail))
-        assertNull(marker(detail = !detail))
-    }
-
-    private fun assertOpaqueRightOf(center: Float, label: String) {
-        val sample = markerInMotion(detail = true, center)
-        assertTrue(
-            "Expected $label right of $center, saw $sample",
-            sample.center > center && sample.strength > 0.98f,
-        )
-    }
-
-    private fun resumeMotionAndCheck(detail: Boolean, center: Float, update: () -> Unit) {
-        compose.runOnIdle(update)
-        compose.waitForIdle()
-        pumpFrames(1)
-        assertEquals(Marker(center, 1f), marker(detail))
-    }
-
-    private fun navigate(toDetail: Boolean) {
-        tag("change page").performClick()
-        repeat(6) {
-            advanceFrame()
-            compose.waitForIdle()
-            if (activeDetail == toDetail) return
-        }
-        error("Expected detail=$toDetail, requested=${page.value}, active=$activeDetail")
-    }
-
     private data class Marker(val center: Float, val strength: Float)
-
-    private fun markerInMotion(detail: Boolean, settledCenter: Float): Marker {
-        var last: Marker? = null
-        repeat(16) {
-            val sample = marker(detail)
-            if (sample != null && sample.center != settledCenter) return sample
-            last = sample
-            advanceFrame()
-        }
-        error("No intermediate frame for detail=$detail, settled center=$settledCenter, last=$last")
-    }
 
     private fun marker(detail: Boolean): Marker? {
         val frame = pixels("motion viewport")
@@ -663,11 +627,21 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         else Marker(samples.map { it.first }.average().toFloat(), samples.maxOf { it.second })
     }
 
-    private fun sampleFrames(tag: String) = buildList {
+    private fun bitmap(tag: String): Bitmap = tag(tag).captureToImage().asAndroidBitmap()
+
+    private fun sampleBitmaps(tag: String) = buildList {
         repeat(14) {
             advanceFrame()
-            add(pixels(tag))
+            add(bitmap(tag))
         }
+    }
+
+    private fun assertInstantBitmapChange(tag: String, before: Bitmap) {
+        val immediate = bitmap(tag)
+        advance(300)
+        val settled = bitmap(tag)
+        assertFalse(before.sameAs(settled))
+        assertTrue(immediate.sameAs(settled))
     }
 
     private fun titleListState(title: String?) =
@@ -703,33 +677,4 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
     private fun pixels(tag: String): PixelMap = tag(tag).captureToImage().toPixelMap()
 
     private fun PixelMap.center(): Color = this[width / 2, height / 2]
-
-    private fun PixelMap.samePixelsAs(other: PixelMap): Boolean {
-        if (width != other.width || height != other.height) return false
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                if (this[x, y] != other[x, y]) return false
-            }
-        }
-        return true
-    }
-
-    private fun PixelMap.diffSummary(other: PixelMap): String {
-        if (width != other.width || height != other.height) {
-            return "PixelMap size mismatch: ${width}x$height vs ${other.width}x${other.height}"
-        }
-        var diffs = 0
-        var first = ""
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                val a = this[x, y]
-                val b = other[x, y]
-                if (a != b) {
-                    if (diffs == 0) first = " first@($x,$y) $a vs $b"
-                    diffs++
-                }
-            }
-        }
-        return "Expected identical pixels, found $diffs differences.$first"
-    }
 }

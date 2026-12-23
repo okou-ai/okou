@@ -51,6 +51,7 @@ import {
   capturePaidOnboardingCheckoutCreated$,
   capturePaidOnboardingRedirectToStripe$,
 } from "../bootstrap/paid-funnel-telemetry.ts";
+import { createAccountRead } from "../external/account-reads.ts";
 import { refreshOrgMembers$ } from "../external/org-members.ts";
 import { invalidateUserModels$ } from "../external/user-models.ts";
 import { monthDayYearFormat$ } from "../locale-formatters.ts";
@@ -170,7 +171,6 @@ function downgradeSuccessToastMessage(
 // ---------------------------------------------------------------------------
 
 const billingReload$ = state(0);
-const accountMenuBillingStatusReload$ = state(0);
 const accountMenuUsagePackCreditsReload$ = state(0);
 const usagePackManagementReload$ = state(0);
 const usagePackMigrationReload$ = state(0);
@@ -347,13 +347,20 @@ export const setConcurrencyTargetQuantity$ = command(
     });
   },
 );
-export const billingStatusAsync$ = computed(async (get) => {
-  get(billingReload$);
-  get(accountMenuBillingStatusReload$);
+
+const loadBillingStatus$ = command(async ({ get }, signal: AbortSignal) => {
   const client = get(apiClient$)(billingStatusContract);
-  const result = await accept(client.get(), [200]);
+  const result = await accept(
+    client.get({ fetchOptions: { signal } }),
+    [200],
+    signal,
+  );
+  signal.throwIfAborted();
   return result.body;
 });
+
+export const { prepare$: prepareBillingStatus$, data$: billingStatusAsync$ } =
+  createAccountRead(loadBillingStatus$);
 
 export const isFreeBillingPlan$ = computed(async (get) => {
   if (!get(authenticatedSessionKey$)) {
@@ -419,6 +426,7 @@ export const usagePackMigrationAsync$ = computed(
 // ---------------------------------------------------------------------------
 
 const bumpBillingReload$ = command(({ set }) => {
+  set(prepareBillingStatus$);
   set(billingReload$, (x) => {
     return x + 1;
   });
@@ -437,9 +445,7 @@ export const reloadAccountMenuCreditBalances$ = command(
     const isAdmin = await get(isOrgAdmin$);
     signal.throwIfAborted();
     if (isAdmin) {
-      set(accountMenuBillingStatusReload$, (value) => {
-        return value + 1;
-      });
+      set(prepareBillingStatus$);
     }
     set(accountMenuUsagePackCreditsReload$, (value) => {
       return value + 1;

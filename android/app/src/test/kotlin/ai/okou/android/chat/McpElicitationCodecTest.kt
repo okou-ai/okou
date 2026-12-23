@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
+import ai.okou.android.historyEventWire
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.test.runTest
@@ -140,31 +141,9 @@ class McpElicitationCodecTest {
     @Test
     fun parseMemberConfirmationPayloadAcceptsToolContextAndRejectsConfirmationFlag() {
         val raw =
-            Json.parseToJsonElement(
-                    """
-                    {
-                      "v": 1,
-                      "source": "google-drive",
-                      "title": "Share file?",
-                      "toolContext": "  google-drive · share · user@example.com  ",
-                      "message": "Share launch plan with team@example.com?",
-                      "requestedSchema": {
-                        "type": "object",
-                        "properties": {
-                          "approval_choice": {
-                            "type": "string",
-                            "title": "File access",
-                            "enum": ["ALLOW_ONCE", "DENY_ONCE"],
-                            "enumNames": ["Allow once", "Don't allow"]
-                          }
-                        },
-                        "required": ["approval_choice"]
-                      }
-                    }
-                    """
-                        .trimIndent(),
-                )
-                .jsonObject
+            json(
+                """{"v":1,"source":"google-drive","title":"Share file?","toolContext":"  google-drive · share · user@example.com  ","message":"Share launch plan with team@example.com?","requestedSchema":{"type":"object","properties":{"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","DENY_ONCE"],"enumNames":["Allow once","Don't allow"]}},"required":["approval_choice"]}}""",
+            )
         val parsed = parseMemberConfirmationPayload(raw)
         assertTrue(parsed.requiresMemberConfirmation)
         assertEquals("google-drive", parsed.source)
@@ -174,17 +153,15 @@ class McpElicitationCodecTest {
         assertEquals(setOf("approval_choice"), parsed.schema.required)
 
         val blankContext =
-            Json.parseToJsonElement(
-                    """{"v":1,"toolContext":"   ","message":"Confirm","requestedSchema":{"type":"object","properties":{}}}""",
-                )
-                .jsonObject
+            json(
+                """{"v":1,"toolContext":"   ","message":"Confirm","requestedSchema":{"type":"object","properties":{}}}""",
+            )
         assertNull(parseMemberConfirmationPayload(blankContext).toolContext)
 
         val withConfirmation =
-            Json.parseToJsonElement(
-                    """{"v":1,"confirmation":"member","message":"Confirm","requestedSchema":{"type":"object","properties":{}}}""",
-                )
-                .jsonObject
+            json(
+                """{"v":1,"confirmation":"member","message":"Confirm","requestedSchema":{"type":"object","properties":{}}}""",
+            )
         assertThrows(IllegalArgumentException::class.java) {
             parseMemberConfirmationPayload(withConfirmation)
         }
@@ -304,46 +281,32 @@ class McpElicitationCodecTest {
 
     @Test
     fun rejectsInvalidValuesWithFieldSpecificErrors() {
-        val request = elicitationFixtureRequest(ElicitationFixtureFields, """"choice","tags"""")
-        val cases =
-            listOf(
-                Triple("""{"choice":"none"}""", "choice", ElicitationIssueCode.InvalidOption),
-                Triple(
-                    """{"tags":["work","work"]}""",
-                    "tags",
-                    ElicitationIssueCode.DuplicateOptions,
-                ),
-                Triple("""{"tags":[]}""", "tags", ElicitationIssueCode.SelectAtLeastOne),
-                Triple("""{"include":"false"}""", "include", ElicitationIssueCode.InvalidBoolean),
-                Triple("""{"limit":"abc"}""", "limit", ElicitationIssueCode.InvalidNumber),
-                Triple("""{"limit":"1.25"}""", "limit", ElicitationIssueCode.InvalidInteger),
-                Triple("""{"limit":"-1"}""", "limit", ElicitationIssueCode.NumberTooSmall),
-                Triple("""{"limit":"11"}""", "limit", ElicitationIssueCode.NumberTooLarge),
-                Triple(
-                    """{"reference":"/not-absolute"}""",
-                    "reference",
-                    ElicitationIssueCode.InvalidFormat,
-                ),
-                Triple(
-                    """{"reference":"https://999.999.999.999/"}""",
-                    "reference",
-                    ElicitationIssueCode.InvalidFormat,
-                ),
-                Triple(
-                    """{"when":"2026-01-01T12:00Z"}""",
-                    "when",
-                    ElicitationIssueCode.InvalidFormat,
-                ),
-                Triple(
-                    """{"when":"2026-02-29T12:00:00Z"}""",
-                    "when",
-                    ElicitationIssueCode.InvalidFormat,
-                ),
+        val schema =
+            elicitationFixtureRequest(ElicitationFixtureFields, """"choice","tags"""")
+                .payload
+                .schema
+        fun expect(input: String, key: String, expected: ElicitationIssueCode) =
+            assertEquals(
+                input,
+                expected,
+                validateElicitationDraft(schema, json(input)).issues[key]?.code,
             )
-        for ((input, key, expected) in cases) {
-            val result = validateElicitationDraft(request.payload.schema, json(input))
-            assertEquals(input, expected, result.issues[key]?.code)
-        }
+        expect("""{"choice":"none"}""", "choice", ElicitationIssueCode.InvalidOption)
+        expect("""{"tags":["work","work"]}""", "tags", ElicitationIssueCode.DuplicateOptions)
+        expect("""{"tags":[]}""", "tags", ElicitationIssueCode.SelectAtLeastOne)
+        expect("""{"include":"false"}""", "include", ElicitationIssueCode.InvalidBoolean)
+        expect("""{"limit":"abc"}""", "limit", ElicitationIssueCode.InvalidNumber)
+        expect("""{"limit":"1.25"}""", "limit", ElicitationIssueCode.InvalidInteger)
+        expect("""{"limit":"-1"}""", "limit", ElicitationIssueCode.NumberTooSmall)
+        expect("""{"limit":"11"}""", "limit", ElicitationIssueCode.NumberTooLarge)
+        expect("""{"reference":"/not-absolute"}""", "reference", ElicitationIssueCode.InvalidFormat)
+        expect(
+            """{"reference":"https://999.999.999.999/"}""",
+            "reference",
+            ElicitationIssueCode.InvalidFormat,
+        )
+        expect("""{"when":"2026-01-01T12:00Z"}""", "when", ElicitationIssueCode.InvalidFormat)
+        expect("""{"when":"2026-02-29T12:00:00Z"}""", "when", ElicitationIssueCode.InvalidFormat)
     }
 
     @Test
@@ -555,15 +518,7 @@ class McpElicitationCodecTest {
                     """"notes":{"type":"string","title":"Notes"}""",
                 """"choice","confirm"""",
             )
-        val content =
-            JsonObject(
-                mapOf(
-                    "choice" to JsonPrimitive("high"),
-                    "tags" to JsonArray(listOf(JsonPrimitive("ops"), JsonPrimitive("dev"))),
-                    "confirm" to JsonPrimitive(true),
-                    "count" to Json.parseToJsonElement("3"),
-                ),
-            )
+        val content = json("""{"choice":"high","tags":["ops","dev"],"confirm":true,"count":3}""")
         val labels = ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过")
         val document =
             checkNotNull(
@@ -585,28 +540,13 @@ class McpElicitationCodecTest {
         assertEquals(5, envelope["items"]?.jsonArray?.size)
 
         val expectedText =
-            listOf(
-                    "Priority\nHigh priority",
-                    "Tags\nOperations\nEngineering",
-                    "Notify team\n是",
-                    "Copies\n3",
-                    "Notes\n已跳过",
-                )
-                .joinToString("\n\n")
+            "Priority\nHigh priority\n\nTags\nOperations\nEngineering\n\nNotify team\n是\n\nCopies\n3\n\nNotes\n已跳过"
         assertEquals(expectedText, text.text)
 
         // Round-trip through decoder matches Web readQuestionAnswer exactly.
         val decoded =
             checkNotNull(
-                readChatQuestionAnswer(
-                    JsonObject(
-                        mapOf(
-                            "type" to JsonPrimitive("additional_info"),
-                            "text" to JsonPrimitive(additional.text),
-                        ),
-                    ),
-                    text.text,
-                ),
+                readChatQuestionAnswer(part("additional_info", additional.text), text.text),
             )
         assertEquals(ElicitationTestId, decoded.elicitationId)
         assertEquals(
@@ -659,44 +599,24 @@ class McpElicitationCodecTest {
             """{"type":"ai_question_answer","elicitationId":"$ElicitationTestId","items":[{"key":"k","question":"Q","answers":["A"]}],"action":"accept","content":{"k":"a"}}"""
         val validContext = additionalInfo(validJson)
         assertNotNull(readChatQuestionAnswer(validContext, "Q\nA"))
-        // Mismatched adjacent text fails closed.
-        assertNull(readChatQuestionAnswer(validContext, "Q\nTampered"))
-        // Wrong prefix / wrong part type fails closed.
-        assertNull(
-            readChatQuestionAnswer(
-                JsonObject(mapOf("type" to JsonPrimitive("text"), "text" to JsonPrimitive("Q\nA"))),
-                "Q\nA",
-            ),
-        )
-        // Non-UUID elicitationId fails closed.
-        assertNull(
-            readChatQuestionAnswer(
+        val invalidCases =
+            listOf(
+                validContext to "Q\nTampered", // Mismatched adjacent text.
+                part("text", "Q\nA") to "Q\nA", // Wrong prefix / wrong part type.
                 additionalInfo(
                     """{"type":"ai_question_answer","elicitationId":"not-a-uuid","items":[{"key":"k","question":"Q","answers":["A"]}]}""",
-                ),
-                "Q\nA",
-            ),
-        )
-        // Empty items fails closed.
-        assertNull(
-            readChatQuestionAnswer(
+                ) to "Q\nA", // Non-UUID elicitationId.
                 additionalInfo(
                     """{"type":"ai_question_answer","elicitationId":"$ElicitationTestId","items":[]}""",
-                ),
-                "",
-            ),
-        )
-        // Non-string answer entry fails closed.
-        assertNull(
-            readChatQuestionAnswer(
+                ) to "", // Empty items.
                 additionalInfo(
                     """{"type":"ai_question_answer","elicitationId":"$ElicitationTestId","items":[{"key":"k","question":"Q","answers":[123]}]}""",
-                ),
-                "Q\n123",
-            ),
-        )
-        // Invalid JSON fails closed.
-        assertNull(readChatQuestionAnswer(additionalInfo("{broken"), "Q\nA"))
+                ) to "Q\n123", // Non-string answer entry.
+                additionalInfo("{broken") to "Q\nA", // Invalid JSON.
+            )
+        for ((context, adjacentText) in invalidCases) {
+            assertNull(readChatQuestionAnswer(context, adjacentText))
+        }
     }
 
     @Test
@@ -704,39 +624,17 @@ class McpElicitationCodecTest {
         val envelope =
             """{"type":"ai_question_answer","elicitationId":"$ElicitationTestId","items":[{"key":"env","question":"Target environment","answers":["Staging"]},{"key":"notify","question":"Send alert","answers":["No"]}],"action":"accept","content":{"env":"staging","notify":false}}"""
         val plain = "Target environment\nStaging\n\nSend alert\nNo"
-        val userDoc =
-            JsonObject(
-                mapOf(
-                    "version" to JsonPrimitive(1),
-                    "parts" to
-                        JsonArray(
-                            listOf(
-                                additionalInfo(envelope),
-                                JsonObject(
-                                    mapOf(
-                                        "type" to JsonPrimitive("text"),
-                                        "text" to JsonPrimitive(plain),
-                                    ),
-                                ),
-                            ),
-                        ),
-                ),
-            )
+        val userDoc = questionDoc(envelope, plain)
         val row =
             HistoryEvent.decode(
-                JsonObject(
-                        mapOf(
-                            "id" to JsonPrimitive(ElicitationTestId),
-                            "chatThreadId" to JsonPrimitive(CHAT_PERSONAL),
-                            "seqId" to JsonPrimitive(1),
-                            "eventType" to JsonPrimitive("input.prompt"),
-                            "runId" to JsonPrimitive("22222222-2222-4222-8222-222222222222"),
-                            "revokesEventId" to JsonPrimitive(null as String?),
-                            "createdAt" to JsonPrimitive("2026-12-20T04:00:00Z"),
-                            "payload" to JsonObject(mapOf("userMessage" to userDoc)),
-                        ),
-                    )
-                    .toString(),
+                historyEventWire(
+                    id = ElicitationTestId,
+                    seq = 1,
+                    type = "input.prompt",
+                    payload = """{"userMessage":$userDoc}""",
+                    run = "22222222-2222-4222-8222-222222222222",
+                    createdAt = "2026-12-20T04:00:00Z",
+                ),
             )
         val transcript =
             projectHistory(
@@ -754,27 +652,21 @@ class McpElicitationCodecTest {
         assertEquals(2, block.questionAnswer?.items?.size)
         assertEquals(plain, message.blocks.userSummaryText())
         assertTrue(message.eligibleForConversationShare(transcript))
-        assertFalse(message.hasIncompleteSharePreview())
 
-        val keywordHits =
+        suspend fun find(keyword: String) =
             conversationFindResults(
                 messages = transcript.messages,
                 rows = listOf(row),
                 artifactCards = false,
                 imageNames = emptyMap(),
-                keyword = "Staging",
+                keyword = keyword,
             )
+
+        val keywordHits = find("Staging")
         assertEquals(1, keywordHits.size)
         assertEquals(ElicitationTestId, keywordHits.single().id)
 
-        val promptPreview =
-            conversationFindResults(
-                messages = transcript.messages,
-                rows = listOf(row),
-                artifactCards = false,
-                imageNames = emptyMap(),
-                keyword = "",
-            )
+        val promptPreview = find("")
         assertEquals(1, promptPreview.size)
         assertTrue(promptPreview.single().text.contains("Target environment"))
     }
@@ -783,26 +675,8 @@ class McpElicitationCodecTest {
     fun mismatchedQuestionAnswerFallsBackToPlainTextBlockInHistoryProjection() {
         val envelope =
             """{"type":"ai_question_answer","elicitationId":"$ElicitationTestId","items":[{"key":"env","question":"Target","answers":["Prod"]}]}"""
-        val userDoc =
-            JsonObject(
-                mapOf(
-                    "version" to JsonPrimitive(1),
-                    "parts" to
-                        JsonArray(
-                            listOf(
-                                additionalInfo(envelope),
-                                JsonObject(
-                                    mapOf(
-                                        "type" to JsonPrimitive("text"),
-                                        "text" to JsonPrimitive("Unrelated manual text"),
-                                    ),
-                                ),
-                            ),
-                        ),
-                ),
-            )
-        val blocks = projectUserMessageBlocks(userDoc)
-        val block = blocks.single()
+        val block =
+            projectUserMessageBlocks(questionDoc(envelope, "Unrelated manual text")).single()
         assertEquals(HistoryBlockKind.Text, block.kind)
         assertEquals("Unrelated manual text", block.text)
         assertNull(block.questionAnswer)
@@ -810,11 +684,17 @@ class McpElicitationCodecTest {
 
     private fun json(input: String) = Json.parseToJsonElement(input).jsonObject
 
+    private fun part(type: String, text: String) =
+        JsonObject(mapOf("type" to JsonPrimitive(type), "text" to JsonPrimitive(text)))
+
     private fun additionalInfo(json: String) =
+        part("additional_info", QuestionAnswerContextPrefix + json)
+
+    private fun questionDoc(envelope: String, text: String) =
         JsonObject(
             mapOf(
-                "type" to JsonPrimitive("additional_info"),
-                "text" to JsonPrimitive(QuestionAnswerContextPrefix + json),
+                "version" to JsonPrimitive(1),
+                "parts" to JsonArray(listOf(additionalInfo(envelope), part("text", text))),
             ),
         )
 

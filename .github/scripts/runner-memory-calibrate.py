@@ -23,6 +23,7 @@ MAX_CHILDREN = 256
 MAX_SAMPLES = 12000
 MAX_LOG_BYTES = 16 * 1024 * 1024
 MAX_U64 = (1 << 64) - 1
+CANCELLATION_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 
 
 class FixtureCancelled(Exception):
@@ -263,6 +264,19 @@ def signal_owned(owned, sig):
             os.close(fd)
 
 
+def poll_driver(driver, *, timeout=0):
+    # An asynchronous exception can strand Popen's wait lock or lose the
+    # status between waitpid and recording the return code. Deliver pending
+    # cancellation only after subprocess has finished that operation.
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, CANCELLATION_SIGNALS)
+    try:
+        if timeout:
+            return driver.wait(timeout=timeout)
+        return driver.poll()
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
 def reap_adopted(driver_pid, waits):
     for pid in child_pids(os.getpid()):
         if pid == driver_pid:
@@ -431,8 +445,7 @@ def collect(
                 if now >= deadline:
                     timed_out = True
                     break
-                code = driver.poll()
-                if code is not None:
+                if poll_driver(driver) is not None:
                     break
                 for key, _ in selector.select(
                     min(interval, max(0, next_sample - time.monotonic()))
@@ -464,12 +477,12 @@ def collect(
                     # Give the driver its saving/export grace before signalling
                     # its VMs or accepted-I/O children directly.
                     generation = owned.get(driver.pid)
-                    if generation is not None and driver.poll() is None:
+                    if generation is not None and poll_driver(driver) is None:
                         signal_owned({driver.pid: generation}, signal.SIGTERM)
                 cleanup_deadline = time.monotonic() + grace
                 while time.monotonic() < cleanup_deadline:
                     discover_for_cleanup()
-                    driver.poll()
+                    poll_driver(driver)
                     reap_adopted(driver.pid, waits)
                     if not child_pids(os.getpid()):
                         break
@@ -483,7 +496,7 @@ def collect(
                         child_pids(os.getpid())
                         and time.monotonic() < descendant_deadline
                     ):
-                        driver.poll()
+                        poll_driver(driver)
                         reap_adopted(driver.pid, waits)
                         time.sleep(0.02)
                     if child_pids(os.getpid()):
@@ -495,7 +508,7 @@ def collect(
             # An inventory/signal error cannot skip the independent bounded wait
             # for the driver Popen already owns. It never proves VM exit or relief.
             try:
-                driver.wait(timeout=grace)
+                poll_driver(driver, timeout=grace)
             except (OSError, FixtureCancelled, subprocess.TimeoutExpired) as error:
                 cleanup_errors.append(str(error))
                 errors.append(f"driver wait uncertain: {error}")
@@ -575,8 +588,8 @@ def interrupted(signum, _frame):
 
 
 def main():
-    signal.signal(signal.SIGTERM, interrupted)
-    signal.signal(signal.SIGINT, interrupted)
+    for sig in CANCELLATION_SIGNALS:
+        signal.signal(sig, interrupted)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True)
     parser.add_argument(

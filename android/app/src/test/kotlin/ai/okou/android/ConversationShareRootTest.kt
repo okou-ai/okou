@@ -38,6 +38,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -135,32 +136,27 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         val created = sharing.creates.single()
         assertEquals(listOf(SHARE_QUESTION_ID, SHARE_ANSWER_ID), created.eventIds)
         assertEquals(CreateConversationShareRequestAudience.PRIVATE, created.audience)
+        val replyVisit = compose.runOnIdle { checkNotNull(ready.sharing.visit.value) }
         closeToDraft()
         assertEquals(bounds, reply.bounds())
         startShareSelection()
+        compose.runOnIdle { assertFalse(ready.sharing.close(replyVisit)) }
+        text("Selected: 0").assertIsDisplayed()
         listOf("Share reply", "Copy reply", "Good response", "Bad response").forEach {
             desc(it).assertDoesNotExist()
         }
     }
 
     @Test
-    fun bothPreviewsShowLiteralWorkspacePathsAndCopyDisclosures() =
-        checkWorkspacePreviews(unsupportedNote = false)
-
-    @Test
-    fun bothPreviewsWarnAboutSelectedUnsupportedNotesAlongsideWorkspacePaths() =
-        checkWorkspacePreviews(unsupportedNote = true)
-
-    private fun checkWorkspacePreviews(unsupportedNote: Boolean) {
+    fun bothSharePreviewsShowScopeAndVisibleContentWithUnsupportedNotes() {
         val sharing = ConversationShareApiFixture(app.fixture)
         val path = "Reports/artifacts/ab12cd34ef.pdf"
         val part =
             """{"type":"workspace_file","workspaceId":"$CHAT_PERSONAL","entryKind":"file","path":"$path"}"""
         val skill =
             """{"type":"workspace_skill","workspaceId":"$CHAT_PERSONAL","scope":"workspace","path":"internal/SKILL.md","name":"review"}"""
-        val extra = if (unsupportedNote) """,{"type":"future","data":"hidden"}""" else ""
         val feedback =
-            """{"type":"feedback","quote":"Next steps","note":[{"type":"text","text":"Use "},$skill$extra]}"""
+            """{"type":"feedback","quote":"Next steps","note":[{"type":"text","text":"Use "},$skill,{"type":"future","data":"hidden"}]}"""
         val payload = """{"userMessage":{"version":1,"parts":[$part,$feedback]}}"""
         app.fixture.setHistoryEvents(
             CHAT_PERSONAL,
@@ -172,11 +168,9 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         )
         openConversation()
         assertShown("@$path", "Use /review")
-        val warning = text(str(R.string.conversation_share_incomplete))
         fun checkPreview() {
             awaitText("Who can view")
             text("Only me").assertIsSelected()
-            if (unsupportedNote) warning.assertIsDisplayed() else warning.assertDoesNotExist()
             assertPreviewMessages(
                 str(R.string.conversation_share_snapshot_hint),
                 "@$path",
@@ -197,7 +191,8 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         tag("conversation_share_choice_$SHARE_QUESTION_ID").performClick()
         review.performClick()
         awaitText("Who can view")
-        warning.assertDoesNotExist()
+        node(hasText("@$path") and inPanel).assertDoesNotExist()
+        node(hasText("Use /review") and inPanel).assertDoesNotExist()
         assertTrue(sharing.creates.isEmpty())
     }
 

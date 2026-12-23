@@ -112,4 +112,11 @@
     <string name="okou_name_required">Gib einen Namen ein.</string>
     <string name="okou_expanded">Ausgeklappt</string>
     <string name="okou_collapsed">Eingeklappt</string>
+    <string name="updates_title">App-Updates</string>
+    <string name="updates_installed">Aktuelle Version: %1$s</string>
+    <string name="updates_toolbar">Update</string>
+    <string name="updates_required_short">Update erforderlich</string>
+    <string name="updates_required">Aktualisiere Okou, um fortzufahren</string>
+    <string name="updates_required_description">Diese Version wird nicht mehr unterstützt. Aktualisiere die App, um weiterzuarbeiten.</string>
+    <string name="okou_action_select">Auswählen</string>
 </resources>

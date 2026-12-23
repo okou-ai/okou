@@ -14,7 +14,9 @@ import plistlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -66,6 +68,43 @@ def verify_symbols(app, symbols):
     return verified
 
 
+def dmg_is_attached(dmg):
+    # A device can exist even if its filesystem never mounted.
+    info = subprocess.check_output(["hdiutil", "info", "-plist"])
+    images = plistlib.loads(info)["images"]
+    if not isinstance(images, list):
+        raise TypeError("Invalid hdiutil image inventory")
+    return any(os.path.samefile(dmg, image["image-path"]) for image in images)
+
+
+def attach_dmg(dmg, mount):
+    command = [
+        "hdiutil",
+        "attach",
+        str(dmg),
+        "-nobrowse",
+        "-readonly",
+        "-mountpoint",
+        str(mount),
+    ]
+    unavailable = "hdiutil: attach failed - Resource temporarily unavailable"
+    for delay in (0.5, 1.0, None):
+        result = subprocess.run(command, check=False, stderr=subprocess.PIPE, text=True)
+        if result.stderr:
+            print(result.stderr, file=sys.stderr, end="", flush=True)
+        if (
+            delay is not None
+            and result.returncode == 1
+            and result.stderr.splitlines() == [unavailable]
+        ):
+            time.sleep(delay)
+            if not mount.is_mount() and not dmg_is_attached(dmg):
+                print(f"Retrying DMG attachment: {dmg}", file=sys.stderr, flush=True)
+                continue
+        result.check_returncode()
+        return
+
+
 def verify_packages(symbols, app_name, archive=None, dmg=None):
     if archive:
         with tempfile.TemporaryDirectory(prefix="okou-symbols-zip-") as directory:
@@ -75,18 +114,7 @@ def verify_packages(symbols, app_name, archive=None, dmg=None):
         # Do not recursively remove a mount point if detaching fails.
         mount = Path(tempfile.mkdtemp(prefix="okou-symbols-dmg-"))
         try:
-            subprocess.run(
-                [
-                    "hdiutil",
-                    "attach",
-                    str(dmg),
-                    "-nobrowse",
-                    "-readonly",
-                    "-mountpoint",
-                    str(mount),
-                ],
-                check=True,
-            )
+            attach_dmg(dmg, mount)
             verify_symbols(mount / app_name, symbols)
         finally:
             if mount.is_mount():

@@ -6,19 +6,24 @@ public struct ChatProject: Codable, Equatable, Identifiable, Sendable {
   public let createdAt: Date
   public let updatedAt: Date
   public let sortOrder: String?
+  public let connectionId: UUID?
+  public let path: String?
   let archived: Bool?
   public let lastArchivedAt: Date?
   public var isArchived: Bool { archived ?? false }
 
   init(
     id: String, name: String, createdAt: Date, updatedAt: Date, sortOrder: String? = nil,
-    archived: Bool? = nil, lastArchivedAt: Date? = nil
+    archived: Bool? = nil, lastArchivedAt: Date? = nil, connectionId: UUID? = nil,
+    path: String? = nil
   ) {
     self.id = id
     self.name = name
     self.createdAt = createdAt
     self.updatedAt = updatedAt
     self.sortOrder = sortOrder
+    self.connectionId = connectionId
+    self.path = path
     self.archived = archived
     self.lastArchivedAt = lastArchivedAt
   }

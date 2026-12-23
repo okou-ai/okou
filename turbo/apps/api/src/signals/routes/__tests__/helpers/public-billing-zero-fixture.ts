@@ -8,7 +8,6 @@ import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { env, mockEnv, mockOptionalEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
-import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import {
   mockStripeClient,
   type StripeSubscription,
@@ -75,7 +74,6 @@ export function createPublicBillingZeroFixture(
         IsTruncated: false,
       });
       context.mocks.ably.publish.mockResolvedValue(undefined);
-      const flushed = await settleIncludingAbort(flushApiTasksForTest);
       const additional = await settleIncludingAbort(() => {
         return options.beforeOrganizationCleanup?.() ?? Promise.resolve();
       });
@@ -128,17 +126,10 @@ export function createPublicBillingZeroFixture(
         // Immutable financial receipts remain under this unique owner. Do not
         // authenticate the deleted identity to observe them after deletion.
       });
-      const completed = await settleIncludingAbort(flushApiTasksForTest);
       const released = await settleIncludingAbort(() => {
         return options.afterOrganizationCleanup?.() ?? Promise.resolve();
       });
-      const errors = [
-        flushed,
-        additional,
-        deleted,
-        completed,
-        released,
-      ].flatMap((result) => {
+      const errors = [additional, deleted, released].flatMap((result) => {
         return result.ok ? [] : [result.error];
       });
       if (errors.length === 1) {
@@ -225,7 +216,6 @@ export function createPublicBillingZeroFixture(
             run,
           );
         }
-        await flushApiTasksForTest();
         expect((await readStatus()).body).toMatchObject({
           tier: options.plan.tier,
           status: "active",

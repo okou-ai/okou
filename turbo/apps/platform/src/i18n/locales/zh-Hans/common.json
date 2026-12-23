@@ -1976,6 +1976,53 @@
       "title": "允许读取 Gmail 附件吗？",
       "unavailable": "无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。"
     },
+    "gmailTrigger": {
+      "authorize": "授权并创建",
+      "create": "创建触发器",
+      "created": "已创建 Gmail 触发器",
+      "followup": "Gmail 触发器已创建，请检查是否已启用并继续。",
+      "wrongMailbox": "请用卡片上的 Gmail 邮箱授权后重试。"
+    },
+    "holidayTemplates": {
+      "aurora": {
+        "description": "转动镜子，让光线点亮所有灯笼。",
+        "sample": "做一个给小朋友玩的反射解谜游戏，每点亮一盏灯笼，就出现一只不同的小动物。",
+        "title": "极光魔镜"
+      },
+      "booth": {
+        "description": "给四连拍加上圣诞贴纸，印出复古大头贴。",
+        "sample": "做一个婚礼拍照亭，让宾客拍完照后给新人留言，再下载印有婚礼日期的照片条。",
+        "title": "圣诞拍照亭"
+      },
+      "cards": "制作贺卡",
+      "fill": "填入示例",
+      "fireworks": {
+        "description": "轻点夜空，让照片和心愿随烟花绽放。",
+        "sample": "做一个海港跨年倒计时，零点时让团队合照和大家的新年愿望随烟花一起出现。",
+        "title": "许愿烟花"
+      },
+      "hint": "想把这个网站改成什么样？",
+      "open": "打开此网站",
+      "reference": "参考《{{title}}》制作网站（{{url}}）。",
+      "request": "你的需求",
+      "title": "圣诞创作工厂",
+      "together": {
+        "description": "在雪地写下留言，和朋友一起点亮圣诞树。",
+        "sample": "做一个我和妹妹的雪地乐园。两个人一起长按时，点亮我们小时候住过的小屋。",
+        "title": "一起看雪"
+      },
+      "train": {
+        "description": "把照片和心愿印在开往 2027 的车票上。",
+        "sample": "改成送给好友的生日专列，每一站展示一年的合照，终点打开一封生日信。",
+        "title": "2026 年的末班车"
+      },
+      "tree": {
+        "description": "把照片挂上树，写一封圣诞寄语。",
+        "sample": "做一棵家庭回忆树，挂上十二个月的合照。点开每张照片，都能读到当月的一段故事。",
+        "title": "星光圣诞树"
+      },
+      "tryIt": "试玩"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "已签到",
@@ -2085,6 +2132,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "授权并继续",
+      "attachmentsFailed": "无法加载附件。请重试或在 Gmail 中打开邮件。",
       "batch": {
         "bouncedCount_other": "已退信 {{count}} 封",
         "collapseAll": "全部收起",
@@ -2128,6 +2177,9 @@
       "bounceShowLess": "收起",
       "cc": "抄送",
       "closeDetails": "关闭邮件详情",
+      "connectedAccountNotice": "授权后，{{email}} 会与 Okou 保持连接。",
+      "connectForAttachment": "我还看不到「{{filename}}」的内容。可以授权我从 Gmail 读取它吗？",
+      "connectForAttachments": "我还看不到这封邮件有哪些附件。可以授权我去 Gmail 看看吗？",
       "deleted": "这封草稿已删除。",
       "deletedEmail": "已删除的邮件：{{subject}}",
       "details": "邮件详情",
@@ -2140,6 +2192,7 @@
       "gmailTrashDescription": "Google 会在每封 Gmail 草稿移入回收站前单独请求确认。其他选中的草稿将被删除。",
       "gmailTrashed": "已移入回收站",
       "gmailTrashUnknown": "请前往 Gmail 核实这封草稿是否已移入回收站。请勿重试。",
+      "loadAttachments": "加载附件",
       "loadFailed": "草稿加载失败",
       "loadingDetails": "正在加载邮件详情",
       "manager": {
@@ -2178,6 +2231,7 @@
         "title": "邮件"
       },
       "needReconnect": "需要重新连接",
+      "noAttachments": "没有附件",
       "noMessage": "（无正文）",
       "noRecipient": "无收件人",
       "noSubject": "（无主题）",
@@ -2367,6 +2421,7 @@
       "keepGoing": "继续",
       "keepGoingAt": "继续 · {{timestamp}}",
       "modelChangedTo": "模型已切换为{{model}}",
+      "modelWorkedFor": "{{model}} 用时 {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} 个成果",
       "relatedArtifactCount_other": "{{formattedCount}} 个成果",
       "relatedArtifacts": "相关成果",
@@ -3127,7 +3182,7 @@
       "uninstalling": "正在卸载…"
     },
     "authorizationWindow": {
-      "description": "身份已验证。{{connector}} 会在新窗口打开，登录并完成授权即可。",
+      "description": "{{connector}} 会在新窗口打开，登录并完成授权即可。",
       "open": "打开 {{connector}}",
       "titleConnect": "继续连接 {{connector}}",
       "titleReconnect": "继续重新连接 {{connector}}"
@@ -3793,11 +3848,7 @@
         "uninstallTitle": "卸载{{provider}}机器人？"
       },
       "lark": {
-        "guideReference": "截图以飞书后台为参考。请在 Lark 开发者后台按这些步骤操作。",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "请允许弹出窗口以连接 Lark 账号。"
-        }
+        "guideReference": "截图以飞书后台为参考。请在 Lark 开发者后台按这些步骤操作。"
       },
       "telegram": {
         "loadError": "无法加载 Telegram 设置。",
@@ -4467,12 +4518,12 @@
         "industry": "选择你的领域",
         "ready": "你的第一个任务",
         "skills": "导入你的技能",
-        "sources": "连接你的工作"
+        "sources": "连接常用工具"
       },
       "experience": {
-        "copy": "直接使用 Okou 开始，或连接你已有的 Codex、Claude Code 订阅。",
-        "no": "使用 Okou 开始",
-        "noCopy": "让 Okou 帮你开始第一个任务。",
+        "copy": "你可以直接使用 Okou，也可以连接已有的 Codex 或 Claude Code 订阅。",
+        "no": "直接使用 Okou",
+        "noCopy": "让 Okou 帮你完成第一个任务。",
         "title": "你想怎样开始使用 Okou？",
         "trust": "连接订阅后，任务会使用该订阅的额度，而非 Okou 积分。可以稍后连接，原订阅的用量限制仍然适用。"
       },
@@ -4534,7 +4585,7 @@
         }
       },
       "industry": {
-        "copy": "告诉我们你从事什么工作，Okou 会推荐一件适合你先尝试的任务。",
+        "copy": "告诉我们你平时做什么，Okou 会根据你的工作推荐第一个任务。",
         "title": "你主要做哪类工作？"
       },
       "mobile": {
@@ -4547,14 +4598,14 @@
         "industryCopy": "我们会推荐适合你的首个任务。",
         "industryTitle": "选择你的工作领域",
         "instructions": "操作说明",
-        "newCopy": "帮你开始第一个任务。",
-        "newTitle": "从 Okou 开始",
+        "newCopy": "让 Okou 帮你完成第一个任务。",
+        "newTitle": "直接使用 Okou",
         "pasteIntoProvider": "粘贴到 {{provider}} 并发送。",
         "permissionsLabel": "权限与隐私",
         "planCopy": "用现有订阅运行任务。",
         "promptTitle": "你想完成什么？",
         "readyTitle": "开始你的第一个任务",
-        "skillsCopy": "在 {{provider}} 中有保存的技能？可以从电脑导入，也可以稍后再做。",
+        "skillsCopy": "你可以从电脑导入保存在 {{provider}} 里的技能，也可以稍后再导入。",
         "skillsTitle": "导入你的技能",
         "sourcesCopy": "先连接一个工具，也可以跳过，稍后再连接。",
         "startTask": "开始任务"
@@ -4718,10 +4769,21 @@
         "title": "选择结果格式（可选）",
         "tooLong": "请缩短任务内容，以选择其他产出形式。"
       },
+      "passkey": {
+        "added": "已添加通行密钥",
+        "addedCopy": "下次需要验证身份时，就可以用通行密钥了。",
+        "copy": "管理员要求你在授予访问权限等敏感操作前验证身份。设置通行密钥后，你可以用面容 ID、指纹或设备 PIN 码完成验证。",
+        "error": "未能设置通行密钥。请重试或选择“稍后再说”。",
+        "later": "稍后再说",
+        "mobileCopy": "管理员要求你在敏感操作前验证身份。设置通行密钥后，你可以用面容 ID、指纹或 PIN 码验证。",
+        "privacy": "你的生物识别数据只保存在设备上。",
+        "setup": "设置通行密钥",
+        "title": "使用通行密钥验证身份"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} 个字符（含输出指令）",
         "connectorsDescription": "连接应用，让 Okou 更了解你的工作。",
-        "connectorsTitle": "连接你的工作工具",
+        "connectorsTitle": "连接常用工具",
         "fileTooLarge": "{{filename}} 超过 10 MB 上限。粘贴的文本仍保留在提示词中。",
         "intro": "连接应用，让结果更贴合需求，并选择输出格式。",
         "tooLong": "请缩短提示词或取消选择输出格式后继续。输出指令也计入字符数上限。",
@@ -4730,20 +4792,20 @@
       },
       "skills": {
         "copied": "已复制",
-        "copy": "如果你在 {{provider}} 中保存过技能，可以导入，让 Okou 沿用你的工作方式。也可以跳过，稍后再导入。",
+        "copy": "把保存在 {{provider}} 里的技能导入 Okou，就能沿用你熟悉的工作方式。你也可以跳过这一步，稍后再导入。",
         "copyError": "无法复制提示词。",
         "copyPrompt": "复制提示词",
         "guide": {
           "claudeCode": {
             "openApp": "打开 Claude 应用，切换到 {{control}} 标签页",
             "openAppNote": "Code 在你的电脑上运行，所以能读取你的技能文件夹。",
-            "stayLocal": "保持会话为 {{control}}",
-            "stayLocalNote": "Chat 和云端会话看不到你电脑上的文件。"
+            "stayLocal": "确认会话模式为 {{control}}",
+            "stayLocalNote": "使用 Chat 或云端会话时，Claude 无法读取你电脑上的文件。"
           },
           "codex": {
-            "keepOpen": "保持打开，直到技能出现在下方",
+            "keepOpen": "技能出现在下方之前，请不要关闭 Codex",
             "openApp": "打开 Codex 应用，点击 {{control}}",
-            "openAppNote": "请使用你电脑上的应用，这样它才能读取你的技能文件夹。"
+            "openAppNote": "请使用 Codex 桌面应用，以便读取电脑上的技能文件夹。"
           },
           "controls": {
             "codeTab": "Code",
@@ -4763,20 +4825,20 @@
           }
         },
         "hideFullPrompt": "收起完整提示词",
-        "importedCopy": "已导入为 Okou 工作流。",
-        "importedCount_other": "已导入 {{count}} 个 · 继续等待",
+        "importedCopy": "已保存为 Okou 工作流。",
+        "importedCount_other": "已导入 {{count}} 个技能 · 等待后续导入",
         "importedLabel": "已导入的技能",
-        "importedTitle": "工作流已导入 Okou",
+        "importedTitle": "技能已导入 Okou",
         "loadingResults": "正在加载已导入的技能…",
-        "preparing": "正在打开导入会话…",
-        "promptCopy": "它会读取你本机上的技能，并写入 Okou。",
+        "preparing": "正在准备导入…",
+        "promptCopy": "运行后，应用会读取电脑上的技能并将其导入 Okou。",
         "promptLabel": "技能导入提示词",
-        "promptTitle": "在{{provider}}中运行",
+        "promptTitle": "在 {{provider}} 中运行这段提示词",
         "resultsError": "无法加载已导入的技能。",
         "showFullPrompt": "查看完整提示词",
-        "startError": "无法打开导入会话。",
-        "title": "把你已有的技能导入 Okou",
-        "waiting": "导入的技能会在到达后显示在这里。"
+        "startError": "无法开始导入。",
+        "title": "将已有技能导入 Okou",
+        "waiting": "导入的技能会逐一显示在这里。"
       },
       "slack": {
         "add": "添加到 Slack",
@@ -4791,16 +4853,16 @@
         "otherTelegram": "Telegram"
       },
       "sources": {
-        "copy": "连接一个日常工具，让第一个任务贴近你的实际工作；也可以跳过，稍后再连接。",
+        "copy": "连接一个常用工具，Okou 就能根据你的日常工作推荐第一个任务。你也可以跳过这一步，稍后再连接。",
         "permissions": "Okou 会用少量信息推荐你的第一个任务。开启建议后，同一份信息还可用于生成一张「为你推荐」卡片。你决定 Okou 能访问什么、授权多久。",
         "securityLink": "了解 Okou 如何保护你的数据",
         "skipDialog": {
-          "connect": "继续连接",
-          "description": "你现在就可以开始一个任务。需要 Okou 使用邮件、文档或数据时，再连接相应工具。",
-          "skip": "仍然跳过",
-          "title": "先不连接工具，继续开始？"
+          "connect": "返回选择工具",
+          "description": "暂时不连接工具也能开始任务。等需要 Okou 处理邮件、文档或其他数据时，再连接相应的工具。",
+          "skip": "暂时跳过",
+          "title": "先不连接工具，直接开始吗？"
         },
-        "title": "连接一个工作工具"
+        "title": "连接常用工具"
       },
       "startingPrompt": {
         "exact": {
@@ -5677,6 +5739,12 @@
         "codexGroup": "你的 ChatGPT 套餐",
         "codexPlans": "Plus、Pro 或 Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "账号",
+          "plan": "套餐",
+          "remaining": "剩余额度",
+          "resets": "重置次数"
+        },
         "connect": "连接",
         "connectAccount": "连接账号",
         "creditsBalance": "{{value}} {{provider}} 积分",
@@ -5772,8 +5840,14 @@
       "description": "这些工具会消耗内置积分，Okou 在执行任务时会按需自动使用。关闭后，Okou 在执行过程中就不会再使用该工具。",
       "disabledForCreation": "{{tool}}已在你的内置工具设置中关闭。",
       "imageModel": {
+        "flux": "产品摄影、材质细节与商业视觉",
+        "gptImage": "复杂构图、精细排版与指令还原",
         "label": "模型",
-        "saveError": "图片模型没有保存成功。"
+        "nanoBanana": "日常创作、多图参考与局部修改",
+        "qwen": "中文文字、海报与图文设计",
+        "recraft": "生成可编辑的 SVG 图标和矢量插画",
+        "saveError": "图片模型没有保存成功。",
+        "seedream": "写实人像、自然光影与生活摄影"
       },
       "loadError": "无法加载你的工具设置。",
       "loading": "正在加载你的工具设置…",
@@ -6141,6 +6215,9 @@
         "invitationSent": "邀请已发送至{{email}}",
         "invitationUnavailable": "此邀请已失效。",
         "left": "你已退出该工作区",
+        "logoDecodeFailed": "无法解析图片，请检查图片是否损坏。",
+        "logoRejected": "图片上传失败，请更换图片后重试。",
+        "logoUnsupportedType": "不支持该图片格式，请使用 PNG、JPEG、GIF 或 WebP。",
         "memberRemoved": "已移除{{email}}",
         "membershipRequestAccepted": "已通过加入申请",
         "membershipRequestRejected": "已拒绝加入申请",
@@ -6578,8 +6655,11 @@
         "addMessageTitle": "添加 Gmail 自动化",
         "allInboundMessages": "所有收到的邮件",
         "anyMessageRule": "当收到任意 Gmail 邮件时",
+        "authorize": "授权并继续",
         "conditionField": "条件 {{number}} 的字段",
         "conditionOperator": "条件 {{number}} 的运算符",
+        "confirmMailbox": "用这个邮箱启用",
+        "connect": "我还看不到这个邮箱里的邮件。授权后，我就能帮你留意符合条件的邮件了。邮箱会与 Okou 保持连接。",
         "editLabel": "编辑标签",
         "editMatch": "编辑匹配条件",
         "enterValue": "输入一个值",
@@ -6597,6 +6677,7 @@
         "labelNotFound": "当前绑定的 Gmail 账户中找不到该标签，请检查标签名称和账户。",
         "labelPlaceholder": "客服",
         "labelSummary": "标签{{label}}",
+        "mailbox": "你想让我留意哪个邮箱？",
         "messageMatchesRule": "当 Gmail 邮件匹配{{summary}}时",
         "newMessageDescription": "由匹配的邮件触发此工作流。",
         "newMessageTitle": "Gmail 新邮件",
@@ -6606,6 +6687,7 @@
           "doesNotContain": "不包含",
           "is": "等于"
         },
+        "reconnect": "请重新授权这个 Gmail 邮箱，我才能继续留意符合条件的邮件。",
         "removeCondition": "移除条件 {{number}}",
         "saveLabel": "保存标签",
         "saveMatch": "保存匹配条件",
@@ -6616,6 +6698,7 @@
           "doesNotContainAny": "{{field}}不包含{{value}}中的任何一项",
           "threadId": "会话 ID 为{{value}}"
         },
+        "unavailable": "我暂时无法查看这个邮箱，请检查 Gmail 连接后重试。",
         "updateLabelAria": "更新 Gmail 标签自动化",
         "updateMessageAria": "更新 Gmail 新邮件自动化"
       },
@@ -6905,7 +6988,7 @@
     },
     "skillImport": {
       "action": "导入技能",
-      "description": "在你的技能所在的地方运行这段提示词。每个技能都会成为一个私有工作流。",
+      "description": "在保存技能的应用中运行这段提示词。每个技能都会在 Okou 中保存为一个私有工作流。",
       "emptyAction": "从 Claude Code 或 Codex 导入",
       "providerLabel": "导入来源",
       "source": {

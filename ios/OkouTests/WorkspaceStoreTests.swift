@@ -70,10 +70,8 @@ final class WorkspaceStoreTests: XCTestCase {
       case "/api/indicators":
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
       case "/api/chat-threads/\(storeThreadID)/metadata":
-        return ChatHTTPResponse(
-          body: """
-            {"id":"\(storeThreadID)","title":"Existing chat","selectedModel":"gpt-5.6-sol","computerUseHostId":null,"cloudBrowserEnabled":false}
-            """)
+        return ChatHTTPResponse.threadMetadata(
+          id: storeThreadID, title: "Existing chat", selectedModel: "gpt-5.6-sol")
       case "/api/chat/events":
         // History below replays this input, so only a write to this chat may be recorded.
         try requireChatEventTarget(request, threadID: storeThreadID)

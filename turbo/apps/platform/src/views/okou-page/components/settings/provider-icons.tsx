@@ -15,16 +15,18 @@ const PROVIDER_ICONS: Readonly<
 
 export function ProviderIcon({
   type,
-  size = 28,
+  size,
+  className,
 }: {
   type: ModelProviderType;
   size?: number;
+  className?: string;
 }) {
   const icon = PROVIDER_ICONS[type];
   if (!icon) {
-    return <DefaultIcon size={size} />;
+    return <DefaultIcon size={size ?? 28} />;
   }
-  return <ConnectorIcon icon={icon} size={size} />;
+  return <ConnectorIcon icon={icon} size={size} className={className} />;
 }
 
 function DefaultIcon({ size }: { size: number }) {

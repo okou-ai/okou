@@ -20,19 +20,29 @@ workspaces. After changing the switch, bring Desktop back to the foreground
 to refresh it. Turning it off closes the viewer and hides the tab and its
 menu shortcut. Hosting on this Mac is independent of the switch.
 
-After signing in and selecting a workspace, open **Computers** (⌘4) and
-select an owned or shared computer. You can connect without going online
-as a host or enabling Screen Recording on this Mac. **View only**
-starts the live preview without sending input. **Take control** enables the
-mouse and keyboard after the first decoded frame. Press Escape to return to
-view-only mode. Disconnect or close the viewer to end the stream. Opening
-a different computer replaces the current session. Terminal opens in the
-browser with the selected connection.
+The View menu numbers shortcuts in toolbar order. With Computers visible,
+⌘1–⌘4 open Status, Computers, Logs and Settings. With Computers hidden,
+⌘2 opens Logs and ⌘3 opens Settings.
 
-While the viewer has keyboard focus, **System shortcuts** routes ⌘Tab and
-⌘Space individually. Disable either shortcut to keep it local. The toolbar
-buttons can still send each combination once if macOS blocks interception.
-⌘W and ⌘Q stay local. Input is released on focus loss or display changes.
+After signing in and selecting a workspace, open **Computers** (⌘2) and
+select an owned or shared computer. Its dashboard shows live metrics when
+the computer supports monitoring. **Terminal** opens the selected connection
+in the browser. **View only** and **Take control** open a separate window,
+leaving the dashboard visible. Use **Show window** to return to that viewer.
+
+You can connect without going online as a host or enabling Screen Recording
+on this Mac. **View only** sends no input. **Take control** enables the mouse
+and keyboard after the first decoded frame. Press Escape to return to
+view-only mode. Disconnect or close the viewer to end the stream. Starting
+a remote desktop session on a different computer replaces the current one.
+
+In the viewer’s **Shortcuts** menu, choose **This Mac** to keep ⌘Tab and
+⌘Space local or **Remote computer** to forward them while controlling a
+focused screen. Forwarding requires Accessibility permission on this Mac.
+Use **Computers → Shortcut exceptions** to keep either shortcut local in
+remote mode. These preferences apply across computers and survive mode
+changes. ⌘W and ⌘Q stay local. Input is released on focus loss, changes to
+shortcut routing, or display changes.
 These actions do not change agent grants or pause or resume a running task.
 
 The viewer uses the bundled node's private iroh mux and a separate single-use
@@ -46,7 +56,8 @@ configured preview host. Never bundle the value or pass it in arguments.
 ## Okou Chrome Extension
 
 1. Install Desktop in Applications, sign in, grant Screen Recording and
-   Accessibility, and go online. Enable `okouChromeExtension` for your account.
+   Accessibility, and go online. The `okouChromeExtension` beta is on by
+   default in staff workspaces. In other workspaces, enable it in Lab.
 2. In Desktop, open **Settings → Chrome → Install Chrome Extension**. Finder
    selects the bundled `ChromeExtension` folder. Leave it in place.
 3. In the Chrome profile you want to connect, open `chrome://extensions`,
@@ -66,6 +77,12 @@ Okou and Okou Dev bundle separate extension IDs and connect to separate Native
 Messaging hosts (`ai.okou.chrome` and `ai.okou.chrome.dev`). Keep their public
 keys stable across builds so Chrome retains profile settings.
 
+The production host also accepts the Chrome Web Store item
+(`bmognlenmkabmphpncckgpgihdapkief`) on the same local connection as the
+bundled extension (`poamihhgpdaecnbkadnjdbnnbbcjbjbc`). Chrome keeps storage
+separate for each ID. Enable one copy per Chrome profile. When switching
+copies, check the new profile code in Desktop before selecting it for a task.
+
 Chrome shows the debugger banner during use. Use the short profile codes to
 distinguish identical names. Desktop can rename a profile or stop its work.
 Use the extension popup to mark an existing tab. A blue and violet glow marks
@@ -80,14 +97,19 @@ and file transfers. The extension uses the same expiration and revocation
 without asking for each action. Requested content may reach the agent.
 Use temporary profiles and synthetic data for tests. The extension
 only runs with a connected bundled helper. It needs no remote debugging port.
-Hidden tabs use a DOM click for ordinary controls. Check the result and stop if the site
-requires a trusted gesture or the outcome is ambiguous.
+A hidden tab can accept mouse commands without delivering the click. The
+extension requests a compositor frame before the final hit test and checks
+delivery where available. Check the page effect and stop on an uncertain
+outcome. A click receipt alone does not prove a successful submission.
 
 The [Desktop browser extension](../turbo/apps/desktop-browser-extension)
 has its own Release Please version. Each extension release also ships a new
 Desktop build. A Desktop-only update leaves the extension version unchanged.
 Run `pnpm test` and `pnpm test:chrome` in that package for the worker, packaging
-and browser tests. Verify the signed helper path after moving or updating Desktop.
+and browser tests. With a matching Playwright Chromium installed (or
+`CHROME_BIN` set to Chrome for Testing), run `pnpm test:agent-browser` to
+exercise the upstream executable against a disposable profile. Verify the
+signed helper path after moving or updating Desktop.
 
 ### Browser actions
 
@@ -96,20 +118,23 @@ When Chrome requests site access,
 only enable the sites you want Okou to use. The public Chrome Web Store
 publication flow is separate from this developer installation.
 
-Use an authorized agent run and select the exact computer and profile. Start
-with the current manifest, operation fields, permission state and limits.
+The Runner registers the Okou command plugin with upstream agent-browser
+for the agent process. It uses the packaged CLI and the existing Desktop
+Computer Control grant. No plugin installation or profile configuration
+changes are needed. Read `okou browser --help` for the interface on the
+installed Runner. Use an authorized run and select the exact device and profile.
 
 ```sh
 okou browser profiles --connection-id "$device" --json
-profile_args=(--connection-id "$device" --profile-id "$profile")
-okou browser action capabilities.get "${profile_args[@]}"
-okou browser action history.search "${profile_args[@]}" --args '{"query":"Design","limit":5}'
-okou browser action tabs.create "${profile_args[@]}" --args '{"ref":"<history result ref>"}'
-okou browser action tabs.search "${profile_args[@]}" --args '{"query":"Design","icons":true}'
-okou browser action tabs.readMany "${profile_args[@]}" --args '{"tabs":["<first>","<second>"]}'
-okou browser action changes.preview "${profile_args[@]}" --args '{"op":"tabs.group","args":{"tabs":["<first>","<second>"],"title":"Design"}}'
-okou browser action changes.apply "${profile_args[@]}" --args '{"preview":"<preview>"}'
-okou browser action changes.list "${profile_args[@]}"
+agent-browser plugin run okou help
+profile=$(jq -nc --arg c "$device" --arg p "$profileId" '{connectionId:$c,profileId:$p}')
+agent-browser plugin run okou capabilities.get --payload "$profile"
+agent-browser plugin run okou history.search --payload "$(jq '.args={query:"Design",limit:5}' <<<"$profile")"
+agent-browser plugin run okou tabs.create --payload "$(jq '.args={ref:"<history ref>"}' <<<"$profile")"
+agent-browser plugin run okou tabs.search --payload "$(jq '.args={query:"Design",icons:true}' <<<"$profile")"
+agent-browser plugin run okou changes.preview --payload "$(jq '.args={op:"tabs.group",args:{tabs:["<first>","<second>"],title:"Design"}}' <<<"$profile")"
+agent-browser plugin run okou changes.apply --payload "$(jq '.args={preview:"<preview>"}' <<<"$profile")"
+agent-browser plugin run okou changes.list --payload "$profile"
 ```
 
 - Open the extension side panel to inspect the selected profile, continue a
@@ -118,42 +143,40 @@ okou browser action changes.list "${profile_args[@]}"
   after a disconnect.
 - Reference IDs are local to this run and profile. They expire after ten
   minutes or on disconnect. Relist tabs after navigation.
-- Use `browser use --tab` to claim a tab for interaction. For `element.*`,
-  select by role and text or a simple tag, class or ID selector. Use
-  `page.frames` to select a subframe. Synthetic events require checking the
-  resulting state. Leave fields the user is editing alone and continue with
-  other targets. If a trusted gesture is required, ask the user to do it
-  directly on the same page. Use `tabs.release` or `task.finish` when done.
-- For numeric inputs, use `agent-browser fill` or `element.fill` with the
-  complete value. Incremental `type` is rejected before the first character.
-  If the page changes the number during input, inspect it before continuing.
-- On a held tab, use `element.openBackground` with a link locator to open
-  its HTTP(S) address in the background in the source window and task group.
-  Plain new-tab links take this path on click too. This skips page click
-  handlers and may omit the original referrer. Check `ready` and use
-  `browser use --tab` with the returned `tab` to continue. For an
-  `agent-browser` click, `task.status` lists the latest verified result for
-  each held source in `opened`. Links with special navigation attributes,
-  recognized popup handlers and new-window form submissions can be blocked.
-  Arbitrary script-driven popups cannot be predicted. Inspect any uncertain
-  outcome before continuing and never replay it.
-- Use `--out` with screenshots, `content.export` (text or PDF),
-  `assets.bundle` (JSON with base64 items) and `downloads.deliver`. Output
-  files are created exclusively and limited to 32 MiB. Element screenshots
-  require the element to fit inside the main viewport. PDF support depends
-  on the target browser.
+- Use `okou browser use` with the same `--connection-id` and `--profile-id`.
+  Pass an explicit `--tab` or `--new-tab`. For both Cloud Browser and Mac Chrome, operate the
+  page through `agent-browser --session "$session"` with the returned session
+  name. Start with `snapshot -i` and use current references for `get text`,
+  `fill`, `check`, `select` and `click`. Reinspect after navigation. On Mac,
+  `close` detaches and leaves the tab open. Stop on takeover or loss of access.
+- Use `fill` with the complete number for numeric inputs. Incremental `type`
+  is rejected before the first character. Leave user edits alone. If a page
+  changes the number during input, inspect the result before continuing.
+- Plain new-tab links open in the background in the source window and task
+  group. This skips page click handlers and may omit the original referrer.
+  Inspect `task.status` for the latest verified result in `opened` and use
+  `browser use --tab` with the returned tab ID. Links with special navigation
+  attributes, recognized popups and new-window form submissions can be blocked.
+- Use `agent-browser --session "$session" screenshot output.png` for captures,
+  including `--full` when needed. Bound replies are limited to 16 MiB of JSON.
+  Use the plugin with a top-level `out` path for `content.export` (text or PDF),
+  `assets.bundle` (JSON with base64 items) and `downloads.deliver`. These
+  output files are created exclusively and limited to 32 MiB. PDF support
+  depends on the target browser.
 - `downloads.save` and `media.save` start a Chrome download from a listed
   resource. Use its download ID for status, waiting, cancellation and
-  delivery. For a completed download, the CLI reads the file through the same
-  Mac's Computer Control file service. Only the task that started the download
-  can resolve its ID. Direct asset delivery reads a same-origin linked resource.
+  delivery. Upstream allows 60 seconds per plugin invocation. Use
+  `downloads.wait` for at most 30 seconds (30000 ms), then check
+  `downloads.status` with the same ID. For a completed download, the CLI reads
+  the file through the same Mac's Computer Control file service. Only the task
+  that started the download can resolve its ID. Direct asset delivery reads a same-origin linked resource.
   Opening a download requires a user click and optional Chrome permission.
-  To attach a file, select a field with `uploads.choose` and use `uploads.attach --file`.
+  To attach a file, select a field with `uploads.choose`, then call
+  `uploads.attach` with a top-level `file` path alongside `args`.
   An attachment may cause the website to upload immediately.
-- Clipboard text is local to the task. Developer logs contain event metadata.
-  Temporary network rules can block images, media or fonts on the bound tab
-  only. Passing an empty block list clears them. Release restores the
-  viewport and clears rules. `task.finish` leaves the tabs open.
+- Clipboard text is local to the task. `task.finish` leaves the tabs open.
+  Use the plugin only for profile, tab, task and file operations. Never
+  replay a page operation through the plugin.
 
 ## Development
 

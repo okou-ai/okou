@@ -1,24 +1,17 @@
 package ai.okou.android.updates
 
-import ai.okou.android.EntryBrand
-import ai.okou.android.EntryContentGutter
-import ai.okou.android.EntryContentWidth
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.RequiredUpdateLayout
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
-import ai.okou.android.entrySpacing
-import ai.okou.android.entryTitleStyle
-import ai.okou.android.entryTopPadding
 import ai.okou.android.feature.updates.R
 import ai.okou.android.isShortWindowHeight
-import ai.okou.android.keyboardReadingScroll
-import ai.okou.android.measureEntryBrandHeight
 import ai.okou.android.state.rememberUpdateWorkspaceState
 import ai.okou.android.updateFocusOutline
 import android.text.format.Formatter
@@ -42,15 +35,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -79,7 +69,6 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -174,7 +163,7 @@ fun updateToolbarAction(
             UpdateToolbarAction(
                 stringResource(
                     if (state.requiresNewerAndroid) R.string.updates_android_unsupported
-                    else R.string.updates_toolbar,
+                    else UiR.string.updates_toolbar,
                 ),
                 openDetails,
                 opensDetails = true,
@@ -187,7 +176,7 @@ fun UpdateToolbarButton(action: UpdateToolbarAction, height: Dp) {
     val shape = RoundedCornerShape(12.dp)
     val colors = MaterialTheme.colorScheme
     val focus = rememberUpdateControlFocus(away = action.activate == null || action.detailsOpen)
-    val detailsLabel = stringResource(R.string.updates_title)
+    val detailsLabel = stringResource(UiR.string.updates_title)
     val inputMode = LocalInputModeManager.current
     val maxTextSize = with(LocalDensity.current) { 16.dp.toSp() }
     WithButtonFocusOutline(if (action.activate != null) colors.onPrimary else colors.onSurface) {
@@ -304,7 +293,7 @@ fun AppUpdateSettings(
         }
     }
     SettingsRow(
-        stringResource(R.string.updates_title),
+        stringResource(UiR.string.updates_title),
         leading = { SettingsIcon(UiR.drawable.okou_ic_update) },
         modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
         value = status?.let { stringResource(it) },
@@ -346,7 +335,7 @@ fun UpdateSheet(
             (bodyLineHeight.roundToPx() * 2 + resultSpacing.roundToPx()).toDp()
         }
     SettingsSheet(
-        title = stringResource(R.string.updates_title),
+        title = stringResource(UiR.string.updates_title),
         onDismiss = close,
         modifier = Modifier.testTag("update-sheet"),
         actions = {
@@ -379,7 +368,7 @@ fun UpdateSheet(
         compactActionHeight = { measureActions(it).height },
     ) {
         UpdateCopy(
-            stringResource(R.string.updates_installed, state.installedVersion),
+            stringResource(UiR.string.updates_installed, state.installedVersion),
             muted = true,
         )
         Column(
@@ -416,146 +405,61 @@ private fun RequiredUpdateScreen(
     install: (UpdateRelease) -> Unit,
     @StringRes installProgress: Int?,
 ) {
-    val windowHeight = currentWindowSizeDp().height
-    val compact = isShortWindowHeight(windowHeight)
-    val groupSpacing = entrySpacing(compact)
-    val base = with(LocalDensity.current) { 16.sp.toDp() }
     val requiresNewerAndroid = state.requiresNewerAndroid
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        BoxWithConstraints(
-            Modifier.fillMaxSize().safeDrawingPadding(),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            val shortTitle = maxHeight < base * 13
-            val actionWidth = (maxWidth - EntryContentGutter * 2).coerceIn(0.dp, EntryContentWidth)
-            val actionHeight = updateActionSizer(required = true)(actionWidth).height
-            Column(
-                Modifier.padding(horizontal = EntryContentGutter)
-                    .widthIn(max = EntryContentWidth)
-                    .fillMaxSize()
-                    .padding(
-                        top = entryTopPadding(windowHeight),
-                        bottom = groupSpacing,
-                    ),
-            ) {
-                RequiredUpdateContent(
-                    state,
-                    title =
-                        stringResource(
-                            when {
-                                requiresNewerAndroid && shortTitle ->
-                                    R.string.updates_required_incompatible_short
-                                requiresNewerAndroid -> R.string.updates_required_incompatible
-                                shortTitle -> R.string.updates_required_short
-                                else -> R.string.updates_required
-                            },
-                        ),
-                    compact = compact,
-                    shortTitle = shortTitle,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                UpdateAction(
-                    state,
-                    check,
-                    download,
-                    install,
-                    installProgress,
-                    Modifier.fillMaxWidth().heightIn(min = actionHeight),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RequiredUpdateContent(
-    state: UpdateUiState,
-    title: String,
-    compact: Boolean,
-    shortTitle: Boolean,
-    modifier: Modifier,
-) {
-    val groupSpacing = entrySpacing(compact)
-    val titleGap = 8.dp
-    val titleStyle = entryTitleStyle(compact)
-    val bodyStyle = MaterialTheme.typography.bodyMedium
-    // The details and the complete page have different scroll origins.
-    val detailsScroll = rememberScrollState()
-    val pageScroll = rememberScrollState()
-    BoxWithConstraints(modifier) {
-        val measurer = rememberTextMeasurer()
-        val brandHeight = measureEntryBrandHeight(compact, maxWidth, measurer)
-        val (titleHeight, bodyLineHeight) =
-            with(LocalDensity.current) {
-                measurer
-                    .measure(
-                        title,
-                        titleStyle,
-                        constraints = Constraints(maxWidth = maxWidth.roundToPx()),
-                    )
-                    .size
-                    .height
-                    .toDp() to bodyStyle.lineHeight.toDp()
-            }
-        // In the shortest windows, let the heading scroll so there is room to read the details.
-        val scrollHeading =
-            maxHeight < brandHeight + groupSpacing + titleHeight + titleGap + bodyLineHeight
-        Column(
-            Modifier.fillMaxWidth()
-                .then(if (scrollHeading) Modifier.keyboardReadingScroll(pageScroll) else Modifier),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            EntryBrand(compact)
-            Spacer(Modifier.height(groupSpacing))
-            Text(
-                title,
-                style = titleStyle,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() },
+    RequiredUpdateLayout(
+        title = { short ->
+            stringResource(
+                when {
+                    requiresNewerAndroid && short -> R.string.updates_required_incompatible_short
+                    requiresNewerAndroid -> R.string.updates_required_incompatible
+                    short -> UiR.string.updates_required_short
+                    else -> UiR.string.updates_required
+                },
             )
-            Spacer(Modifier.height(titleGap))
-            val details = Modifier.fillMaxWidth()
-            Column(
-                if (scrollHeading) details
-                else details.weight(1f).keyboardReadingScroll(detailsScroll),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                val requiresNewerAndroid = state.requiresNewerAndroid
-                if (requiresNewerAndroid) {
-                    UpdateStatusText(
-                        R.string.updates_newer_android_required,
-                        Modifier.padding(bottom = 8.dp),
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                Text(
-                    stringResource(
-                        if (requiresNewerAndroid) R.string.updates_required_incompatible_description
-                        else R.string.updates_required_description,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = bodyStyle,
+        },
+        details = { shortTitle ->
+            if (requiresNewerAndroid) {
+                UpdateStatusText(
+                    R.string.updates_newer_android_required,
+                    Modifier.padding(bottom = 8.dp),
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(if (shortTitle) 12.dp else 16.dp))
-                FlowRow(
-                    horizontalArrangement =
-                        Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    UpdateCopy(
-                        stringResource(R.string.updates_installed, state.installedVersion),
-                        muted = true,
-                    )
-                    state.offeredRelease?.let { UpdateMetadata(it) }
-                }
-                // New feedback follows the existing content so it cannot shift what is being read.
-                state.updateProblemMessage(requiresNewerAndroid)?.let {
-                    UpdateStatusText(it, Modifier.padding(top = 8.dp), textAlign = TextAlign.Center)
-                }
             }
-        }
+            Text(
+                stringResource(
+                    if (requiresNewerAndroid) R.string.updates_required_incompatible_description
+                    else UiR.string.updates_required_description,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(if (shortTitle) 12.dp else 16.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                UpdateCopy(
+                    stringResource(UiR.string.updates_installed, state.installedVersion),
+                    muted = true,
+                )
+                state.offeredRelease?.let { UpdateMetadata(it) }
+            }
+            // New feedback follows the existing content so it cannot shift what is being read.
+            state.updateProblemMessage(requiresNewerAndroid)?.let {
+                UpdateStatusText(it, Modifier.padding(top = 8.dp), textAlign = TextAlign.Center)
+            }
+        },
+    ) { width ->
+        val actionHeight = updateActionSizer(required = true)(width).height
+        UpdateAction(
+            state,
+            check,
+            download,
+            install,
+            installProgress,
+            Modifier.fillMaxWidth().heightIn(min = actionHeight),
+        )
     }
 }
 

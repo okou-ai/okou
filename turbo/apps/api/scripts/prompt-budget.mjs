@@ -46,7 +46,6 @@ function measure(surface, framework, limited) {
         dataRouterEnabled: channel !== "proactive",
         bankingEnabled: true,
         larkEnabled: true,
-        larkOfficialEnabled: true,
         wechatEnabled: true,
         artifactThreePointTimingEnabled: true,
         markdownHtmlPreviewEnabled: true,

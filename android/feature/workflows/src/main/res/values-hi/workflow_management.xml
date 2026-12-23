@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_delete_workflow">वर्कफ़्लो हटाएँ</string>
+    <string name="workflow_delete_impact">“%1$s” हटाने से इसकी फ़ाइलें और सभी सदस्यों के इससे जुड़े ऑटोमेशन हमेशा के लिए हट जाएँगे। चैट और शुरू हुए रन बने रहेंगे।</string>
+    <string name="workflow_sharing">शेयर करने की सेटिंग</string>
+    <string name="workflow_workspace_viewers">सदस्य देख सकते हैं</string>
+    <string name="workflow_workspace_editors">सदस्य संपादित कर सकते हैं</string>
+    <string name="workflow_sharing_note">दर्शक वर्कफ़्लो चला सकते हैं। संपादक निर्देश और फ़ाइलें भी बदल सकते हैं।</string>
+    <string name="workflow_unshare_note">दूसरे सदस्य इस वर्कफ़्लो का उपयोग नहीं कर पाएँगे।</string>
+    <string name="workflow_files">फ़ाइलें</string>
+    <string name="workflow_upload">फ़ाइल जोड़ें</string>
+    <string name="workflow_edit_file">फ़ाइल संपादित करें</string>
+    <string name="workflow_file_path">सापेक्ष पथ</string>
+    <string name="workflow_content">फ़ाइल की सामग्री</string>
+    <string name="workflow_file_limit">UTF-8 टेक्स्ट इस्तेमाल करें। अधिकतम 500 फ़ाइलें और कुल 5 MiB।</string>
+    <string name="workflow_file_failed">यह फ़ाइल नहीं जोड़ी जा सकी। 5 MiB तक की UTF-8 टेक्स्ट फ़ाइल चुनें या फिर कोशिश करें।</string>
+    <string name="workflow_invalid_path">.. या खाली खंड के बिना सापेक्ष पथ दें। SKILL.md आरक्षित है।</string>
+    <string name="workflow_file_segment_limit">हर नाम अधिकतम 255 बाइट का हो।</string>
+    <string name="workflow_file_path_conflict">फ़ाइल और फ़ोल्डर का पथ अलग रखें।</string>
+    <string name="workflow_files_missing">कुछ फ़ाइलें लोड नहीं हुईं। बदलाव से पहले वर्कफ़्लो फिर खोलें।</string>
+    <string name="workflow_delete_file">फ़ाइल हटाएँ</string>
+    <string name="workflow_delete_file_note">इस वर्कफ़्लो से “%1$s” हमेशा के लिए हटाएँ?</string>
+    <string name="workflow_replace_file">मौजूदा फ़ाइल बदलें?</string>
+    <string name="workflow_replace">बदलें</string>
+    <string name="workflow_shared_editable">वर्कस्पेस में शेयर किया गया · बदलाव कर सकते हैं</string>
+    <string name="workflow_edit_unavailable">अभी बदलाव नहीं कर सकते। आपके बदलाव सुरक्षित हैं।</string>
+</resources>

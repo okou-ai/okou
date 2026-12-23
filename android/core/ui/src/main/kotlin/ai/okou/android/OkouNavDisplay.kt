@@ -159,6 +159,7 @@ private class OkouNavLayerState<T : Any>(
     var animateCurrentTransition by mutableStateOf(true)
     var lastEntryContentKeys: List<Any> = emptyList()
     var canSeekGesture: Boolean = true
+    var interruptedGesture = false
     var hostLifecycleOwner by mutableStateOf(initialHostLifecycleOwner)
     var dragging by mutableStateOf(false)
     var dragProgress by mutableFloatStateOf(0f)
@@ -213,6 +214,12 @@ private class OkouNavLayerState<T : Any>(
         val settledZ = zIndexFor(settledKey)
         sceneZIndices.clear()
         sceneZIndices[settledKey] = settledZ
+    }
+
+    fun cancelBackGesture() {
+        interruptedGesture = false
+        previewCommitted = false
+        previewCancelled = true
     }
 
     fun clearPreviewState() {
@@ -860,18 +867,19 @@ fun <T : Any> OkouNavDisplay(
         previousScene.routeKey()?.let { layerState.routesBySceneKey[previousSceneKey] = it }
     }
 
-    val backEnabled =
-        onBack != null &&
+    // Register a returning page's handlers parent first, then child. Keep that order across
+    // an app pause so resuming the parent does not give it priority over a mounted child.
+    val activeBackTarget =
+        hostInteractive &&
+            onBack != null &&
             previousSceneKey != null &&
-            previousSceneKey != currentSceneKey &&
-            rememberDestinationResumed()
-    // Disabling a handler only affects new gestures. Replace its registration when either active
-    // scene changes or the page loses RESUMED so an in-progress drag is retired cleanly.
+            previousSceneKey != currentSceneKey
+    val backEnabled = activeBackTarget && rememberDestinationResumed()
     val backRegistration =
         remember(
-            currentSceneKey.takeIf { backEnabled },
-            previousSceneKey.takeIf { backEnabled },
-            backVisitKey.takeIf { backEnabled },
+            currentSceneKey.takeIf { activeBackTarget },
+            previousSceneKey.takeIf { activeBackTarget },
+            backVisitKey.takeIf { activeBackTarget },
         ) {
             Any()
         }
@@ -884,15 +892,21 @@ fun <T : Any> OkouNavDisplay(
         }
     val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
     val previousTransition =
-        remember(rawNavigationEventState, dispatcher) {
+        remember(rawNavigationEventState, dispatcher, backEnabled) {
             if (!backEnabled) null else dispatcher?.transitionState?.value
         }
 
     val allowPreviewDrag = backEnabled && animate && !imeVisible
     val rawBackEvent = rawNavigationEventState.transitionState.workspaceBackEvent()
     if (rawBackEvent == null) {
+        layerState.interruptedGesture = false
         layerState.canSeekGesture =
             allowPreviewDrag && layerState.settledSceneKey == currentSceneKey
+    } else if (!backEnabled) {
+        // AndroidX still delivers this gesture's release to its original handler. Discard it
+        // even if we resume first, without re-registering ahead of a mounted child.
+        layerState.interruptedGesture = true
+        layerState.canSeekGesture = false
     }
     val seekPreview = allowPreviewDrag && layerState.canSeekGesture
     // 3-button Back (and non-edge programmatic Back) reports EDGE_NONE, including with non-zero
@@ -905,11 +919,11 @@ fun <T : Any> OkouNavDisplay(
         NavigationBackHandler(
             state = rawNavigationEventState,
             isBackEnabled = backEnabled,
-            onBackCancelled = {
-                layerState.previewCommitted = false
-                layerState.previewCancelled = true
-            },
+            onBackCancelled = layerState::cancelBackGesture,
             onBackCompleted = {
+                if (layerState.interruptedGesture)
+                    return@NavigationBackHandler layerState.cancelBackGesture()
+
                 // NavigationEventHandler publishes Idle to Compose state before invoking us,
                 // while the dispatcher still holds the release event for short gestures that
                 // started and completed between rendered frames.

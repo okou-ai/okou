@@ -15,20 +15,26 @@ class DeviceShardFilter(arguments: Bundle) : AbstractFilter() {
     }
 
     override fun evaluateTest(description: Description): Boolean {
-        // Keep the long chat-list journey off the shard running the update installation.
-        if (
-            count == 3 &&
-                description.className == NativeChatListTest::class.java.name &&
+        // Keep both cases off the shard running the update installation.
+        if (count == 3 && runsOnShardTwo(description)) return index == 2
+        // Match AndroidJUnitRunner's partition, widening before abs to handle Int.MIN_VALUE.
+        return (abs(description.hashCode().toLong()) % count).toInt() == index
+    }
+
+    private fun runsOnShardTwo(description: Description): Boolean =
+        when (description.className) {
+            NativeChatListTest::class.java.name ->
                 description.methodName ==
                     NativeChatListTest::
                             pendingTransportAllowsSettingsAndLoadedProjectsSurviveActivityRecreation
                         .name
-        ) {
-            return index == 2
+            NativePdfPreviewTest::class.java.name ->
+                description.methodName ==
+                    NativePdfPreviewTest::
+                            sandboxedPdfLoaderOpensMultiPagePdfInIsolatedProcessAndCachesAcrossSignatureRotation
+                        .name
+            else -> false
         }
-        // Match AndroidJUnitRunner's partition, widening before abs to handle Int.MIN_VALUE.
-        return (abs(description.hashCode().toLong()) % count).toInt() == index
-    }
 
     override fun describe(): String = "Device shard $index of $count"
 }

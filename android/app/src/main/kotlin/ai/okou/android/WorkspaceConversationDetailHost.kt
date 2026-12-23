@@ -476,7 +476,7 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
             },
         canShare = {
             frame.workspaceReady &&
-                actionableThread?.id?.let { models.chats?.canShareConversation(it) } == true
+                actionableThread?.id?.let { models.sharing?.canShare(it) } == true
         },
         onShare =
             actionableThread?.let { selected ->
@@ -543,8 +543,9 @@ internal fun WorkspaceDetailBarHost(
                 if (conversationTitle) detailBarMetrics.conversationTitleStyle
                 else MaterialTheme.typography.titleLarge,
             onBack =
-                if (sharing) actions::finishShare
-                else if (showsBack) {
+                if (sharing) {
+                    { actions.finishShare(visit) }
+                } else if (showsBack) {
                     {
                         platform.focus.clearFocus()
                         platform.keyboard?.hide()
@@ -988,7 +989,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 pageReplyShare,
                 models.workspaceName,
                 chatFormsEnabled = models.chatFormsEnabled,
-                onDone = state.actions::finishShare,
+                onDone = { state.actions.finishShare(pageReplyShare) },
             )
         }
         WorkspaceConversationBottomBar(
@@ -1110,12 +1111,14 @@ private fun WorkspaceConversationTranscriptHost(
                             it.destination?.isRun == true
                     }
                 val activeListOwner = checkNotNull(models.listOwner)
+                val sharing = models.sharing
                 val hasArtifactActions = chatTarget == null || pageThread != null
                 val chatArtifacts = models.chatArtifacts
                 val chatArtifactFocusKey = frame.navigation.chatArtifactFocusKey
                 val artifactActions =
                     remember(
                         hasArtifactActions,
+                        models.mediaGalleryEnabled,
                         chatArtifacts,
                         threadId,
                         chatArtifactFocusKey,
@@ -1128,6 +1131,7 @@ private fun WorkspaceConversationTranscriptHost(
                                     restoreKey = chatArtifactFocusKey,
                                     restored = actions::clearChatArtifactFocus,
                                     images = model.inlineImages,
+                                    mediaGalleryEnabled = models.mediaGalleryEnabled,
                                     threadId = threadId,
                                     openPreview = { visit, key ->
                                         actions.openChatArtifact(visit.initialLink, key, visit)
@@ -1217,16 +1221,13 @@ private fun WorkspaceConversationTranscriptHost(
                     actionOrgId = models.actionOrgId,
                     actionUserId = models.actionUserId,
                     shareVisit = pageContext.pageShareVisit,
-                    isSharing = { activeListOwner.shareVisit.value != null },
+                    isSharing = { sharing?.visit?.value != null },
                     onShareReply =
                         if (
-                            chatTarget != null &&
-                                frame.workspaceReady &&
-                                activeListOwner.conversationSharingAvailable
+                            chatTarget != null && frame.workspaceReady && sharing?.available == true
                         ) {
                             { replyId ->
-                                activeListOwner.shareConversation(threadId, replyId).also { opened
-                                    ->
+                                sharing.open(threadId, replyId).also { opened ->
                                     if (opened) state.platform.cancelNotificationRouting()
                                 }
                             }
@@ -1412,7 +1413,7 @@ private fun WorkspaceConversationBottomBar(
                     visit,
                     models.workspaceName,
                     chatFormsEnabled = models.chatFormsEnabled,
-                    onDone = actions::finishShare,
+                    onDone = { actions.finishShare(visit) },
                 )
             }
         } else if (pageContext.hasComposer && composer != null && composerTarget != null) {

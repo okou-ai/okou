@@ -4,6 +4,7 @@ import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.ReadyWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.updates.R as UpdatesR
@@ -13,7 +14,10 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Point
+import android.graphics.Rect
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -33,12 +37,14 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicReference
+import java.util.regex.Pattern
 import kotlin.math.roundToInt
 import kotlin.reflect.KMutableProperty0
 import kotlinx.coroutines.Job
@@ -128,8 +134,8 @@ class NativeShellTest {
                         .hasDescendant(label(id)),
                     app.getString(id),
                 )
-            fun option(id: Int, firstChoice: Int) =
-                reveal(appearanceOption(id).enabled(true), app.getString(id), firstChoice)
+            fun option(id: Int) =
+                reveal(appearanceOption(id).enabled(true), app.getString(id), inPicker = true)
             fun openPicker(row: Int, selected: Int) {
                 button(row).click()
                 await(
@@ -147,21 +153,21 @@ class NativeShellTest {
             }
             launch()
             device.openChatListSettings(app)
-            button(UpdatesR.string.updates_title).click()
+            button(UiR.string.updates_title).click()
             text(UpdatesR.string.updates_check)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             await("Update details are dismissed") {
                 findCurrent(label(UpdatesR.string.updates_check)) == null
             }
             openPicker(SettingsR.string.preference_color_theme, SettingsR.string.palette_default)
-            option(SettingsR.string.palette_blue_horizon, SettingsR.string.palette_default).click()
+            option(SettingsR.string.palette_blue_horizon).click()
             openPicker(
                 SettingsR.string.preference_color_theme,
                 SettingsR.string.palette_blue_horizon,
             )
             dismissPicker(SettingsR.string.palette_blue_horizon)
             openPicker(SettingsR.string.language_en_us, SettingsR.string.language_en_us)
-            option(SettingsR.string.language_zh_hant, SettingsR.string.language_en_us).click()
+            option(SettingsR.string.language_zh_hant).click()
             awaitActivity("Traditional Chinese is applied by Android") {
                 it.resources.configuration.locales[0].toLanguageTag() == "zh-Hant"
             }
@@ -337,19 +343,30 @@ class NativeShellTest {
         return device.findObject(target)
     }
 
-    private fun reveal(target: BySelector, value: String, firstChoice: Int? = null): UiObject2 {
-        if (findCurrent(target) == null) {
-            val selector = app.pkgSelector().scrollable(true)
-            if (firstChoice != null) selector.hasDescendant(appearanceOption(firstChoice))
-            fun container() = requireNotNull(device.waitObject(selector))
-            val visible = Condition<UiObject2, Boolean> { _ -> findCurrent(target) != null }
-            // The sheet starts at the first choice. The overview can retain a scroll.
-            if (firstChoice != null || !container().scrollUntil(Direction.UP, visible)) {
-                container().scrollUntil(Direction.DOWN, visible)
-            }
-        }
-        return requireNotNull(device.waitFor { findCurrent(target) }) {
-            "Native preference control not reachable: $value"
+    private fun reveal(target: BySelector, value: String, inPicker: Boolean = false): UiObject2 {
+        val selector = app.pkgSelector().scrollable(true)
+        // The first choice can leave the lazy list after a swipe.
+        if (inPicker) selector.hasDescendant(app.pkgSelector().checkable(true))
+        val scroll = SettingsScroll(device)
+        var direction = if (inPicker) Direction.DOWN else Direction.UP
+        return requireNotNull(
+            device.waitFor {
+                try {
+                    val item = findCurrent(target)
+                    if (item != null && !item.visibleBounds.isEmpty) return@waitFor item
+                    val container = findObject(selector) ?: return@waitFor null
+                    // The overview can retain a scroll. Search back to the top first.
+                    if (direction == Direction.UP && !container.canScroll(Direction.UP)) {
+                        direction = Direction.DOWN
+                    }
+                    if (container.canScroll(direction)) scroll.swipe(container, direction, 0.8f)
+                } catch (_: StaleObjectException) {
+                    // Re-read the current window within the same deadline.
+                }
+                null
+            },
+        ) {
+            "Native preference control not reachable: $value (direction=$direction)"
         }
     }
 
@@ -787,6 +804,40 @@ internal fun Context.pkgText(id: Int): BySelector = pkgText(getString(id))
 internal fun Context.pkgDesc(desc: String): BySelector = By.pkg(packageName).desc(desc)
 
 internal fun Context.pkgDesc(id: Int): BySelector = pkgDesc(getString(id))
+
+internal fun UiObject2.canScroll(direction: Direction): Boolean {
+    val actionId =
+        if (direction == Direction.DOWN) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+    return accessibilityNodeInfo.actionList.any { it.id == actionId }
+}
+
+/** One search in the Settings overview or a choice sheet. Callers refresh the tree each pass. */
+internal class SettingsScroll(private val device: UiDevice) {
+    private val label = By.text(Pattern.compile(".+"))
+    private var previousPosition: Pair<String?, Rect>? = null
+
+    fun swipe(container: UiObject2, direction: Direction, fraction: Float): Boolean {
+        // Compose can move without the event UiObject2.scroll waits for. Only send another
+        // gesture once the first visible label or its bounds have changed.
+        val first = container.findObject(label) ?: return false
+        val position = first.text to first.visibleBounds
+        if (position == previousPosition) return false
+        val bounds = container.visibleBounds
+        if (bounds.isEmpty) return false
+        // Center the drag within the same 10% top and bottom margins as UiObject2.scroll.
+        val offset = (bounds.height() * 0.4f * fraction).roundToInt()
+        val top = Point(bounds.centerX(), bounds.centerY() - offset)
+        val bottom = Point(bounds.centerX(), bounds.centerY() + offset)
+        val (start, end) = if (direction == Direction.DOWN) bottom to top else top to bottom
+        // Finish the same touch in place to avoid flinging past the row.
+        check(device.swipe(arrayOf(start, end, end), 10)) {
+            "Settings swipe failed: $start to $end in $bounds"
+        }
+        previousPosition = position
+        return true
+    }
+}
 
 internal fun UiDevice.waitCondition(
     timeoutMs: Long = NATIVE_WAIT_MS,

@@ -18,6 +18,7 @@ interface WorkflowAutomationAccountScope {
   readonly userId: string;
   readonly workflowId: string;
   readonly connectorSlug: ConnectorSlug;
+  readonly confirmedGmailId?: string;
 }
 
 export const readWorkflowAutomationConnectorAccount$ = command(
@@ -50,6 +51,7 @@ export interface WorkflowAutomationConnectorQueryScope {
   readonly workflowId: SQL;
   readonly connectorSlug: string;
   readonly nextDefault?: SQL;
+  readonly confirmedGmailId?: string;
 }
 
 function eligibleWorkflowAutomationAccounts(
@@ -98,7 +100,10 @@ export function workflowAutomationConnectorSelectionSql(
     args.nextDefault === undefined
       ? desc(connectors.isDefault)
       : sql`(${eq(connectors.id, args.nextDefault)}) DESC NULLS LAST`;
-  const selected = eligibleWorkflowAutomationAccounts(args)
+  const selected = eligibleWorkflowAutomationAccounts(
+    args,
+    args.confirmedGmailId ? sql`${args.confirmedGmailId}::uuid` : undefined,
+  )
     .leftJoin(
       workflowUserAutomationThreads,
       and(

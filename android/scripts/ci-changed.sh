@@ -3,7 +3,7 @@ set -euo pipefail
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 case "${EVENT_NAME:?EVENT_NAME is required}" in
-  workflow_dispatch) printf 'needed=true\nshallow-discovery=true\n'; exit 0 ;;
+  workflow_dispatch) printf 'needed=true\nshallow-discovery=true\nplay-needed=true\n'; exit 0 ;;
   pull_request) base=$(bash .github/scripts/checks/changed-base-ref.sh) ;;
   merge_group) base=${MERGE_GROUP_BASE_SHA:?MERGE_GROUP_BASE_SHA is required} ;;
   push) base=${PUSH_BEFORE_SHA:?PUSH_BEFORE_SHA is required} ;;
@@ -19,6 +19,7 @@ trap 'rm -f "$changed_files"' EXIT
 git diff --no-renames --name-only -z "$base" HEAD > "$changed_files"
 needed=false
 shallow_discovery=false
+play_needed=false
 while IFS= read -r -d '' path; do
   case "$path" in
     rust-toolchain.toml | crates/Cargo.toml | crates/Cargo.lock | crates/okou-node-android/* | \
@@ -27,8 +28,8 @@ while IFS= read -r -d '' path; do
       needed=true
       ;;
     android/* | .node-version | docs/android/* | docs/docs.md | \
-      .github/workflows/android.yml | .github/workflows/android-node.yml | \
-      .github/scripts/artifacts/*okou-android-apk.sh | \
+      .github/workflows/android.yml | .github/workflows/android-node.yml | .github/workflows/android-release-apk.yml | \
+      .github/scripts/artifacts/*okou-android-apk.sh | .github/scripts/artifacts/*okou-android-aab.sh | \
       .github/scripts/checks/changed-base-ref.sh | .github/scripts/checks/android_launcher.py | \
       ios/Okou/Resources/Fonts/* | turbo/packages/api-contracts/src/validators/fixtures/*)
       needed=true
@@ -40,7 +41,17 @@ while IFS= read -r -d '' path; do
       android/ndk-version.txt | android/scripts/version-code.sh | android/scripts/ci-changed.sh | \
       .github/scripts/checks/changed-base-ref.sh | .github/workflows/android.yml)
       shallow_discovery=true
+      play_needed=true
+      ;;
+    .github/workflows/android-release-apk.yml | .github/scripts/artifacts/*okou-android-aab.sh | \
+      android/app/src/play/* | android/app/src/apk/* | android/app/src/main/AndroidManifest.xml | \
+      android/app/src/main/*/MainActivity.kt | android/app/src/main/*/OkouApplication.kt | \
+      android/app/src/main/*/AppUpdateControls.kt | \
+      android/feature/updates/* | android/feature/play-updates/* | \
+      android/core/ui/src/main/kotlin/ai/okou/android/RequiredUpdateLayout.kt | \
+      android/scripts/check-auth-manifest.py)
+      play_needed=true
       ;;
   esac
 done < "$changed_files"
-printf 'needed=%s\nshallow-discovery=%s\n' "$needed" "$shallow_discovery"
+printf 'needed=%s\nshallow-discovery=%s\nplay-needed=%s\n' "$needed" "$shallow_discovery" "$play_needed"

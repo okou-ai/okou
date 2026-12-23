@@ -112,4 +112,11 @@
     <string name="okou_name_required">請輸入名稱。</string>
     <string name="okou_expanded">已展開</string>
     <string name="okou_collapsed">已摺疊</string>
+    <string name="updates_title">應用程式更新</string>
+    <string name="updates_installed">目前版本 %1$s</string>
+    <string name="updates_toolbar">更新</string>
+    <string name="updates_required_short">需要更新</string>
+    <string name="updates_required">請更新 Okou 後繼續</string>
+    <string name="updates_required_description">目前版本已不受支援。請更新至新版本以繼續工作。</string>
+    <string name="okou_action_select">確定</string>
 </resources>

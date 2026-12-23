@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_actions">Actions pour %1$s</string>
+    <string name="workflow_cron">Cron personnalisé</string>
+    <string name="workflow_date">Date</string>
+    <string name="workflow_once">Une fois</string>
+    <string name="workflow_future_time">Choisissez une date et une heure valides dans le futur.</string>
+    <string name="workflow_time_gap">Cette heure n’existe pas dans ce fuseau horaire. Choisissez une autre heure ou un autre fuseau.</string>
+    <string name="workflow_time_overlap">Cette heure se répète. Choisissez un décalage UTC.</string>
+    <string name="workflow_interval">Intervalle</string>
+    <string name="workflow_interval_summary">Intervalle · %1$d s</string>
+    <string name="workflow_interval_help">La première exécution peut démarrer immédiatement. L’intervalle commence à la fin de chaque exécution.</string>
+    <string name="workflow_duration_error">Saisissez une durée entière entre 1 et 2 147 483 647 secondes.</string>
+    <string name="workflow_unit">Unité</string>
+    <string name="workflow_seconds">Secondes</string>
+    <string name="workflow_minutes">Minutes</string>
+    <string name="workflow_hours">Heures</string>
+    <string name="workflow_add_condition">Ajouter une condition</string>
+    <string name="workflow_add_term">Ajouter un terme</string>
+    <string name="workflow_remove">Retirer</string>
+    <string name="workflow_all_mail">Tous les e-mails entrants</string>
+    <string name="workflow_choose_condition">Choisir un filtre</string>
+    <string name="workflow_mail_help">Toutes les conditions doivent être remplies. Laissez l’objet vide pour l’ignorer.</string>
+    <string name="workflow_change_failed">Action non confirmée. Vérifiez le résultat avant de réessayer.</string>
+    <string name="workflow_delete_automation">Supprimer l’automatisation</string>
+    <string name="workflow_delete_rule_note">Supprimer « %1$s » et annuler les déclenchements en attente ? Les discussions et exécutions démarrées seront conservées.</string>
+</resources>

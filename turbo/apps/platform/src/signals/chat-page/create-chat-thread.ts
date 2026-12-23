@@ -1,3 +1,5 @@
+import { gmailTriggerLink } from "@okouai/api-contracts/validators/gmail-trigger";
+import { createGmailTriggerRegistry } from "./gmail-trigger.ts";
 import {
   gmailAttachmentRequest,
   isGmailRunFile,
@@ -47,6 +49,7 @@ import {
   createTranscriptPages,
   createTranscriptWindow,
 } from "./chat-transcript-pages.ts";
+import { modelSelectionFromUserMessage } from "./run-model-changes.ts";
 import { createChatThreadRows } from "./chat-thread-rows.ts";
 import { createThreadDraftLoad } from "./chat-thread-draft.ts";
 import {
@@ -208,6 +211,7 @@ import {
   type MailDraftBatchCardSignalsRegistry,
 } from "./mail-draft-batch.ts";
 import { embedMarkdownArtifacts$ } from "./markdown-artifacts.ts";
+import { createChatMediaGalleries } from "./chat-media-gallery.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
 import { embedMarkdownMailDrafts$ } from "./markdown-mail-drafts.ts";
 import { runOptionsFromModelProviderSelection } from "./model-selection-request.ts";
@@ -222,7 +226,6 @@ import { createPermissionBatchCardSignalsRegistry } from "./permission-batch-sig
 import { createGmailAttachmentRegistry } from "./gmail-attachment.ts";
 import { createSubscriptionResetCardSignalsRegistry } from "./subscription-reset-block.ts";
 import { createPlanUpgradeCardSignalsRegistry } from "./plan-upgrade-block.ts";
-import { createPresentationPaywallNotification } from "./presentation-paywall-notification.ts";
 import { serverUnreadAt$ } from "./sidebar-unread-threads.ts";
 import {
   createThreadActivitySummarySignals,
@@ -527,6 +530,7 @@ function withPendingAssistantGroup(
     ...groups.slice(0, activeCount),
     {
       beginEventId: replyTurnKey(lastActive),
+      runModel: lastActive?.events.at(-1)?.runModel,
       role: "assistant",
       events: [],
     },
@@ -570,11 +574,13 @@ function createRenderedChatGroups(
     // Storage has already reconciled optimistic and persisted rows by ID.
     // Keep the same turns as the status and follow-up projections.
     const { activeGroups, allGroups } = get(semanticGroups$);
+    // Resolve each run before windowing can separate a reply from its prompt.
+    const modelsByRun = new Map<string, string>();
     const groups = allGroups.map(({ role, events }) => {
       return {
         beginEventId: events[0]!.event.id,
         role,
-        events: enrichedChatEventsFromSemantic(events),
+        events: enrichedChatEventsFromSemantic(events, modelsByRun),
       };
     });
     return withPendingAssistantGroup(
@@ -729,11 +735,23 @@ const registerUserMessageRenderDocument$ = command(
 
 function enrichedChatEventsFromSemantic(
   entries: readonly SemanticChatEventState[],
+  modelsByRun: Map<string, string>,
 ): EnrichedChatEvent[] {
   return entries.map((entry) => {
     const { event, isQueued, inputCreatedAt, inputOriginId } = entry;
+    const { runId } = event;
+    let runModel = runId === undefined ? undefined : modelsByRun.get(runId);
+    if (runModel === undefined && "userMessage" in event) {
+      runModel = modelSelectionFromUserMessage(
+        event.userMessage,
+      )?.selectedModel;
+      if (runId !== undefined && runModel !== undefined) {
+        modelsByRun.set(runId, runModel);
+      }
+    }
     return {
       ...event,
+      runModel,
       tree: undefined,
       isQueued,
       inputCreatedAt,
@@ -839,6 +857,7 @@ function latestRunFinishCreatedAtFromRaw(
 }
 
 interface EventTreeRegistries {
+  readonly gmailTriggers: ReturnType<typeof createGmailTriggerRegistry>;
   readonly gmailAttachments: ReturnType<typeof createGmailAttachmentRegistry>;
   readonly chatActionContext: ChatActionContext;
   readonly subscriptionResetCardSignals: ReturnType<
@@ -900,33 +919,25 @@ function createCardRefRegistrar(
       { type: kind, descriptor }: CardDescriptorBlock,
     ): MarkdownCardRef => {
       switch (kind) {
+        case "gmail-trigger": {
+          const { register$ } = cards.gmailTriggers;
+          return { kind, signals: set(register$, descriptor) };
+        }
         case "gmail-attachment": {
           const signals = set(cards.gmailAttachments.register$, descriptor);
           return { kind, signals };
         }
         case "subscription-reset": {
-          return {
-            kind,
-            signals: set(
-              cards.subscriptionResetCardSignals.register$,
-              descriptor,
-            ),
-          };
+          const { register$ } = cards.subscriptionResetCardSignals;
+          return { kind, signals: set(register$, descriptor) };
         }
         case "connector-action": {
-          return {
-            kind,
-            signals: set(cards.connectorCardSignals.register$, descriptor),
-          };
+          const { register$ } = cards.connectorCardSignals;
+          return { kind, signals: set(register$, descriptor) };
         }
         case "connector-account-action": {
-          return {
-            kind,
-            signals: set(
-              cards.connectorAccountActionCardSignals.register$,
-              descriptor,
-            ),
-          };
+          const { register$ } = cards.connectorAccountActionCardSignals;
+          return { kind, signals: set(register$, descriptor) };
         }
         case "remote-device-approval": {
           const { register$ } = cards.remoteDeviceApprovalSignals;
@@ -1026,7 +1037,8 @@ interface EventBodyIdentity {
   /** Finalizing the same text can complete a URL or enable code highlighting. */
   readonly streaming: boolean;
   readonly chatFormsEnabled: boolean;
-  readonly gmailAttachmentEnabled: boolean;
+  readonly mediaGalleryEnabled: boolean;
+  readonly gmailActionsEnabled: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
 }
 
@@ -1051,7 +1063,8 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry.workflowRecap === body.workflowRecap &&
     entry.streaming === body.streaming &&
     entry.chatFormsEnabled === body.chatFormsEnabled &&
-    entry.gmailAttachmentEnabled === body.gmailAttachmentEnabled &&
+    entry.mediaGalleryEnabled === body.mediaGalleryEnabled &&
+    entry.gmailActionsEnabled === body.gmailActionsEnabled &&
     entry.htmlPreview === body.htmlPreview
   );
 }
@@ -1066,6 +1079,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
     imageLoads,
   } = registries;
   const registerCardRef$ = createCardRefRegistrar(registries);
+  const embedGalleries$ = createChatMediaGalleries(chatActionContext.threadId);
   return command(
     (
       { get, set },
@@ -1142,8 +1156,17 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       embedImageLoadSignals(tree, (url) => {
         return set(imageLoads.register$, url);
       });
+      if (plan.body.mediaGalleryEnabled) {
+        set(embedGalleries$, tree, plan.eventId);
+      }
       return { tree, diagramCodes, previews };
     },
+  );
+}
+
+function mayContainMedia(event: ChatEvent, content: string) {
+  return (
+    event.eventType === "output.message" && /[<\]]|https?:\/\//i.test(content)
   );
 }
 
@@ -1153,6 +1176,8 @@ function needsTreeFeatures(event: ChatEvent): boolean {
     !content ||
     !(
       hasChatFormContent(event, content) ||
+      mayContainMedia(event, content) ||
+      content.includes("#gmail-trigger?") ||
       content.includes("#gmail-attachment") ||
       (event.eventType === "output.message" && content.includes("html-preview"))
     )
@@ -1186,7 +1211,7 @@ function hasChatFormContent(event: ChatEvent, content: string) {
   );
 }
 
-function allowsGmailAttachment(
+function allowsGmailAction(
   threadId: string,
   event: ChatEvent,
   features: Readonly<Record<FeatureSwitchKey, boolean>> | undefined,
@@ -1195,7 +1220,12 @@ function allowsGmailAttachment(
   return (
     features?.[FeatureSwitchKey.GoogleOAuthRemediation] === true &&
     event.eventType === "output.message" &&
-    gmailAttachmentRequest(content, threadId) !== null
+    !(
+      content.includes("#gmail-attachment?") &&
+      content.includes("#gmail-trigger?")
+    ) &&
+    (gmailAttachmentRequest(content, threadId) !== null ||
+      gmailTriggerLink(content, threadId) !== null)
   );
 }
 
@@ -1224,14 +1254,12 @@ function planEventTreeUpdates(
       chatFormsEnabled:
         features?.[FeatureSwitchKey.ChatForms] === true &&
         hasChatFormContent(event, content),
-      gmailAttachmentEnabled:
+      mediaGalleryEnabled:
+        features?.[FeatureSwitchKey.ChatMediaGallery] === true &&
+        mayContainMedia(event, content),
+      gmailActionsEnabled:
         !streaming &&
-        allowsGmailAttachment(
-          chatActionContext.threadId,
-          event,
-          features,
-          content,
-        ),
+        allowsGmailAction(chatActionContext.threadId, event, features, content),
       htmlPreview:
         features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
         event.eventType === "output.message" &&
@@ -1244,7 +1272,7 @@ function planEventTreeUpdates(
     const plan = planChatEventBody(
       body,
       eventId,
-      body.gmailAttachmentEnabled
+      body.gmailActionsEnabled
         ? chatActionContext
         : { threadId: chatActionContext.threadId },
     );
@@ -1567,6 +1595,7 @@ function createPagedEventResources({
   const { eventTrees$, ensureEventTrees$, diagramCodesForEvents$ } =
     createEventTreeSignals({
       chatActionContext,
+      gmailTriggers: createGmailTriggerRegistry(receipts$),
       gmailAttachments: createGmailAttachmentRegistry(
         receipts$,
         threadConnectors,
@@ -1829,10 +1858,8 @@ function createChatEventPresentationLifecycle({
   syncVisibleEventTrees$,
   enableSidebarEntryAnimations$,
   initialEventsReady$,
-  latestRunId$,
 }: {
   readonly chatEvents: ChatEventSignals;
-  readonly latestRunId$: Computed<string | null>;
   readonly eventChangeHandler: ChatEventChangeHandler;
   readonly syncVisibleEventTrees$: Command<
     Promise<void>,
@@ -1841,8 +1868,6 @@ function createChatEventPresentationLifecycle({
   readonly enableSidebarEntryAnimations$: Command<void, []>;
   readonly initialEventsReady$: State<boolean>;
 }) {
-  const setupPresentationPaywallNotification$ =
-    createPresentationPaywallNotification(chatEvents, latestRunId$);
   const setup$ = command(
     async ({ set }, signal: AbortSignal): Promise<void> => {
       set(
@@ -1851,7 +1876,6 @@ function createChatEventPresentationLifecycle({
         eventChangeHandler,
         signal,
       );
-      set(setupPresentationPaywallNotification$, signal);
       await set(syncVisibleEventTrees$, false, signal);
       set(enableSidebarEntryAnimations$);
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
@@ -2032,7 +2056,6 @@ function createChatThreadMessagePipeline({
     syncVisibleEventTrees$: renderWindow.ensureVisibleEventTrees$,
     enableSidebarEntryAnimations$: effects.sidebar.enableEntryAnimations$,
     initialEventsReady$,
-    latestRunId$: projections.latestRunId$,
   });
   // Recovery belongs to the latest run even while its rows are outside the window.
   const assistantErrorRecovery = createAssistantErrorRecoverySignals({
@@ -2430,6 +2453,9 @@ function createChatRenderWindow({
     allSemanticChatGroups$,
     threadScrollPosition$,
   );
+  const pageByEvent$ = computed((get) => {
+    return get(transcriptWindow.index$)?.pageByEvent;
+  });
   const includesTail$ = computed((get) => {
     const range = get(transcriptWindow.range$);
     return !range || range.end === get(allSemanticChatGroups$).length;
@@ -2471,6 +2497,7 @@ function createChatRenderWindow({
     syncRun$,
     includesTail$,
     hasLaterReply$: transcriptWindow.hasLaterReply$,
+    pageByEvent$,
     renderedGroups$: renderedVisibleChatGroups$,
     threadScrollPosition$,
   });
@@ -2544,6 +2571,7 @@ function createChatRenderWindow({
 
   return {
     transcriptPages,
+    pageByEvent$,
     visibleRows$,
     syncVisibleRows$,
     ensureVisibleEventTrees$,
@@ -2900,12 +2928,15 @@ function createChatThreadComposerSignals(
   const { modelSelection, messageActions } = options;
   const composerModelSelection$ = computed(
     async (get): Promise<ModelProviderSelection> => {
-      const selectedModel = await get(modelSelection.effectiveSelectedModel$);
-      const modelSettings = get(modelSelection.modelSettings$);
+      // Both mounted computations refresh together when the identity changes.
+      const [selectedModel, codexServiceTier] = await Promise.all([
+        get(modelSelection.effectiveSelectedModel$),
+        get(modelSelection.codexServiceTier$),
+      ]);
       return {
         selectedModel,
-        codexServiceTier: await get(modelSelection.codexServiceTier$),
-        modelSettings,
+        codexServiceTier,
+        modelSettings: get(modelSelection.modelSettings$),
       };
     },
   );
@@ -3138,7 +3169,7 @@ export function createChatPanelSignals(
   const messages = createChatThreadMessagePipeline({
     chatActionContext: {
       threadId,
-      gmailAttachmentEnabled: true,
+      gmailActionsEnabled: true,
     },
     chatEvents,
     activity,
@@ -3167,6 +3198,7 @@ export function createChatPanelSignals(
     threadId,
     messages.scroll,
     messages.allSemanticChatGroups$,
+    messages.pageByEvent$,
     feedback.close$,
   );
   const locator = createChatConversationLocatorSignals({

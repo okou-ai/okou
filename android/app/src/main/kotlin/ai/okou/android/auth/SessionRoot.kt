@@ -26,6 +26,7 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.UpdateToolbarContent
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.api.generated.OrganizationRole
@@ -74,7 +75,6 @@ import ai.okou.android.state.rememberSettingsReturnFocus
 import ai.okou.android.state.rememberWorkspacePresentationState
 import ai.okou.android.state.rememberWorkspaceSwitchTarget
 import ai.okou.android.updateFocusOutline
-import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.web.AuthenticatedWebSessionScope
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import ai.okou.android.web.rememberAuthenticatedWebOpener
@@ -149,10 +149,10 @@ internal fun SessionRoot(
     createWorkspace: () -> Unit = {},
     refreshWorkspaceChooser: () -> Unit = {},
     account: NativeAccount? = null,
-    appUpdates: @Composable (() -> Unit)? = null,
+    appUpdates: @Composable ((SnackbarHostState) -> Unit)? = null,
     notifications: @Composable (() -> Unit)? = null,
     pushDiagnostics: @Composable (() -> Unit)? = null,
-    updateToolbarAction: UpdateToolbarAction? = null,
+    updateToolbarAction: UpdateToolbarContent? = null,
     incomingShare: IncomingShare? = null,
     consumeIncomingShare: (String) -> IncomingShare? = { null },
     notificationTaps: NotificationTapInbox? = null,
@@ -230,7 +230,7 @@ internal fun SessionRoot(
                 val presentation = rememberWorkspacePresentationState()
                 val actionCards = ready?.actionCards ?: opened?.actionCards
                 val workspaceContent: @Composable () -> Unit = {
-                    if (ready != null) WorkspaceRealtimeLifecycle(ready.chats.updates)
+                    if (ready != null) WorkspaceRealtimeLifecycle(ready.updates)
                     val snackbar = remember { SnackbarHostState() }
                     val settingsReturn =
                         WorkspaceSettingsReturn(
@@ -306,6 +306,7 @@ internal fun SessionRoot(
                                         ?: opened?.projectExpansion
                                         ?: cached?.projectExpansion,
                                 recovery = ready?.recovery,
+                                sharing = ready?.sharing,
                                 artifacts = entries?.artifacts,
                                 chatArtifacts = entries?.chatArtifacts,
                                 workspaceSearch = entries?.search,
@@ -427,6 +428,7 @@ internal fun SessionRoot(
                                 debugRunLinksEnabled = switches?.debug == true,
                                 htmlPreviewEnabled = switches?.markdownHtmlPreview == true,
                                 chatFormsEnabled = switches?.chatForms == true,
+                                mediaGalleryEnabled = switches?.chatMediaGallery == true,
                                 actionOrgId = identity.workspaceId,
                                 actionUserId = identity.userId,
                                 workspaceName = ready?.organization?.name ?: workspace?.name,
@@ -628,7 +630,7 @@ private fun WorkspaceSettingsContent(
     refreshWorkspaceChooser: () -> Unit,
     account: NativeAccount?,
     signOut: () -> Unit,
-    appUpdates: @Composable (() -> Unit)?,
+    appUpdates: @Composable ((SnackbarHostState) -> Unit)?,
     notifications: @Composable (() -> Unit)?,
     pushDiagnostics: @Composable (() -> Unit)?,
     snackbar: SnackbarHostState,
@@ -865,7 +867,11 @@ private fun WorkspaceSettingsContent(
             val instructionsOpen = destination == SettingsDestination.Instructions
             val preferenceModel = ready?.preferences
             SettingsScreen(
-                appUpdates = appUpdates,
+                appUpdates =
+                    if (appUpdates == null) null
+                    else {
+                        { appUpdates(snackbar) }
+                    },
                 notifications = notifications,
                 workspacePreferences = {
                     MemberPreferencesSettings(preferenceModel, state.cachedPreferences)

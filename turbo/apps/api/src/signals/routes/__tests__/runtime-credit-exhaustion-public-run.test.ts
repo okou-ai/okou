@@ -6,7 +6,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { now } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { imageIoGenerateRoutes } from "../image-io-generate";
 import { createFirewallApi } from "./helpers/api-bdd-firewall";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -103,7 +102,6 @@ async function verifyActiveRunAtBalance(balance: 0 | -1) {
       [200],
     );
     await fixture.completeChatRunOk(artwork.runId, sandboxHeaders);
-    await flushApiTasksForTest();
     await expect(fixture.api.readBillingStatus(actor)).resolves.toMatchObject({
       credits: balance,
     });

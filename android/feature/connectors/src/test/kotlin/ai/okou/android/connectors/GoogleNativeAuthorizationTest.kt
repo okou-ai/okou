@@ -356,176 +356,69 @@ internal class NativeAuthorizationSheetTest {
 
     @Test
     fun sheetLaunchesGoogleNativeAuthorizerOnceAndCompletesAuthorization() {
-        val authorizeCalls = AtomicInteger()
-        runSheetScenario(
-            authorizer =
-                FakeGoogleNativeAuthorizer(
-                    onAuthorize = {
-                        authorizeCalls.incrementAndGet()
-                        GoogleNativeAuthOutcome.Authorized(CONNECTOR_GOOGLE_NATIVE_CODE)
-                    },
-                ),
-        ) { fixture, model ->
-            clickContinueToProvider()
-
-            awaitCondition("google native authorization to complete") {
-                model.uiState.value.action?.result == ConnectorResult.Authorized
-            }
-            assertEquals(1, authorizeCalls.get())
-            assertEquals(1, fixture.googleNativeCallbackRequests.size)
-            assertEquals(CONNECTOR_GMAIL_ACCOUNT, model.uiState.value.action?.target?.connectionId)
+        val authorizer =
+            FakeGoogleNativeAuthorizer(
+                onAuthorize = { GoogleNativeAuthOutcome.Authorized(CONNECTOR_GOOGLE_NATIVE_CODE) },
+            )
+        runSheetScenario(authorizer = authorizer) { fixture, model ->
+            assertGoogleNativeAuthorized(fixture, model, authorizer)
         }
     }
 
     @Test
     fun sheetSkipsNativeNegotiationWhenPlayServicesUnavailable() {
-        val authorizeCalls = AtomicInteger()
-        runSheetScenario(
-            authorizer =
-                FakeGoogleNativeAuthorizer(
-                    available = false,
-                    onAuthorize = {
-                        authorizeCalls.incrementAndGet()
-                        GoogleNativeAuthOutcome.FallbackToBrowser
-                    },
-                ),
-        ) { fixture, model ->
-            clickContinueToProvider()
-
-            val browserStep =
-                awaitBrowserStep(
-                    model,
-                    "browser step to open directly when Play Services is unavailable",
-                )
-            assertEquals(CONNECTOR_FALLBACK_OAUTH_ATTEMPT, browserStep.attemptId)
-            assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
-            assertEquals(0, authorizeCalls.get())
-            assertEquals(listOf("gmail" to null), fixture.oauthStartNativeAuthorizations.toList())
-            assertEquals(0, fixture.googleNativeCallbackRequests.size)
+        val authorizer = FakeGoogleNativeAuthorizer(available = false)
+        runSheetScenario(authorizer = authorizer) { fixture, model ->
+            assertBrowserFallback(fixture, model, listOf("gmail" to null))
+            assertEquals(0, authorizer.authorizeCalls.get())
         }
     }
 
     @Test
     fun sheetSkipsNativeAvailabilityChecksForNonNativeConnector() {
-        val googleChecks = AtomicInteger()
-        val googleAuthorizes = AtomicInteger()
-        val stravaChecks = AtomicInteger()
-        val stravaLaunches = AtomicInteger()
-        runSheetScenario(
-            authorizer =
-                FakeGoogleNativeAuthorizer(
-                    onCheckAvailable = {
-                        googleChecks.incrementAndGet()
-                        true
-                    },
-                    onAuthorize = {
-                        googleAuthorizes.incrementAndGet()
-                        GoogleNativeAuthOutcome.FallbackToBrowser
-                    },
-                ),
-            stravaAuthorizer =
-                FakeStravaNativeAuthorizer(
-                    onCheckAvailable = {
-                        stravaChecks.incrementAndGet()
-                        true
-                    },
-                    onLaunch = {
-                        stravaLaunches.incrementAndGet()
-                        true
-                    },
-                ),
-            slug = "slack",
-            includeStravaExample = true,
-        ) { fixture, model ->
-            clickContinueToProvider()
-
-            val browserStep =
-                awaitBrowserStep(model, "browser step to open directly for non-native connector")
-            assertEquals(CONNECTOR_OAUTH_ATTEMPT, browserStep.attemptId)
-            assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
-            assertEquals(0, googleChecks.get())
-            assertEquals(0, googleAuthorizes.get())
-            assertEquals(0, stravaChecks.get())
-            assertEquals(0, stravaLaunches.get())
-            assertEquals(listOf("slack" to null), fixture.oauthStartNativeAuthorizations.toList())
-            assertEquals(0, fixture.googleNativeCallbackRequests.size)
+        val google = FakeGoogleNativeAuthorizer()
+        val strava = FakeStravaNativeAuthorizer()
+        runSheetScenario(authorizer = google, stravaAuthorizer = strava, slug = "slack") {
+            fixture,
+            model ->
+            assertBrowserFallback(fixture, model, listOf("slack" to null), CONNECTOR_OAUTH_ATTEMPT)
+            assertEquals(0, google.checkCalls.get())
+            assertEquals(0, google.authorizeCalls.get())
+            assertEquals(0, strava.checkCalls.get())
+            assertEquals(0, strava.launchCalls.get())
         }
     }
 
     @Test
     fun sheetReturnsToRetryableFormOnGoogleNativeCancellationWithoutOpeningBrowser() {
-        val authorizeCalls = AtomicInteger()
-        runSheetScenario(
-            authorizer =
-                FakeGoogleNativeAuthorizer(
-                    onAuthorize = {
-                        authorizeCalls.incrementAndGet()
-                        GoogleNativeAuthOutcome.Cancelled
-                    },
-                ),
-        ) { fixture, model ->
-            val submit = clickContinueToProvider()
-
-            awaitCondition("google native cancellation to reset sheet") {
-                authorizeCalls.get() == 1 && model.uiState.value.action == null
-            }
-            submit.assertIsEnabled()
-            assertEquals(0, fixture.googleNativeCallbackRequests.size)
-            assertEquals(0, fixture.oauthCompletionRequests.get())
+        val authorizer =
+            FakeGoogleNativeAuthorizer(onAuthorize = { GoogleNativeAuthOutcome.Cancelled })
+        runSheetScenario(authorizer = authorizer) { fixture, model ->
+            assertGoogleNativeCancelled(fixture, model, authorizer.authorizeCalls)
         }
     }
 
     @Test
     fun sheetFallsBackToFreshBrowserAttemptOnGoogleNativeFallbackOutcome() {
-        val authorizeCalls = AtomicInteger()
-        runSheetScenario(
-            authorizer =
-                FakeGoogleNativeAuthorizer(
-                    onAuthorize = {
-                        authorizeCalls.incrementAndGet()
-                        GoogleNativeAuthOutcome.FallbackToBrowser
-                    },
-                ),
-        ) { fixture, model ->
-            clickContinueToProvider()
-
-            val browserStep = awaitBrowserStep(model, "google native fallback to open browser step")
-            assertEquals(CONNECTOR_FALLBACK_OAUTH_ATTEMPT, browserStep.attemptId)
-            assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
-            assertEquals(1, authorizeCalls.get())
-            assertEquals(
-                listOf("gmail" to "android", "gmail" to null),
-                fixture.oauthStartNativeAuthorizations.toList(),
-            )
-            assertEquals(0, fixture.googleNativeCallbackRequests.size)
+        val authorizer = FakeGoogleNativeAuthorizer()
+        runSheetScenario(authorizer = authorizer) { fixture, model ->
+            assertBrowserFallback(fixture, model)
+            assertEquals(1, authorizer.authorizeCalls.get())
         }
     }
 
     @Test
     fun sheetLaunchesStravaNativeAuthorizerOnceAndCompletesOnAppLinkReturn() {
-        val launchCalls = AtomicInteger()
-        val launchedUrl = AtomicReference<HttpUrl>()
-        runSheetScenario(
-            stravaAuthorizer =
-                FakeStravaNativeAuthorizer(
-                    available = true,
-                    onLaunch = { url ->
-                        launchCalls.incrementAndGet()
-                        launchedUrl.set(url)
-                        true
-                    },
-                ),
-            slug = "strava",
-            includeStravaExample = true,
-        ) { fixture, model ->
+        val strava = FakeStravaNativeAuthorizer()
+        runSheetScenario(stravaAuthorizer = strava, slug = "strava") { fixture, model ->
             clickContinueToProvider()
 
             awaitCondition("Strava native app to launch once") {
                 val action = model.uiState.value.action
                 action?.authorization is ConnectorAuthorization.StravaNative && action.browserOpened
             }
-            assertEquals(1, launchCalls.get())
-            assertEquals(CONNECTOR_STRAVA_MOBILE_URL, launchedUrl.get()?.toString())
+            assertEquals(1, strava.launchCalls.get())
+            assertEquals(CONNECTOR_STRAVA_MOBILE_URL, strava.launchedUrl.get()?.toString())
             assertEquals(
                 listOf("strava" to "android"),
                 fixture.oauthStartNativeAuthorizations.toList(),
@@ -545,105 +438,51 @@ internal class NativeAuthorizationSheetTest {
 
     @Test
     fun sheetFallsBackToFreshBrowserAttemptWhenStravaLaunchFails() {
-        val launchCalls = AtomicInteger()
-        runSheetScenario(
-            stravaAuthorizer =
-                FakeStravaNativeAuthorizer(
-                    available = true,
-                    onLaunch = {
-                        launchCalls.incrementAndGet()
-                        false
-                    },
-                ),
-            slug = "strava",
-            includeStravaExample = true,
-        ) { fixture, model ->
-            clickContinueToProvider()
-
-            val browserStep =
-                awaitBrowserStep(model, "fallback browser attempt after Strava launch failure")
-            assertEquals(1, launchCalls.get())
-            assertEquals(CONNECTOR_FALLBACK_OAUTH_ATTEMPT, browserStep.attemptId)
-            assertEquals(
-                listOf("strava" to "android", "strava" to null),
-                fixture.oauthStartNativeAuthorizations.toList(),
-            )
+        val strava = FakeStravaNativeAuthorizer(onLaunch = { false })
+        runSheetScenario(stravaAuthorizer = strava, slug = "strava") { fixture, model ->
+            assertBrowserFallback(fixture, model, listOf("strava" to "android", "strava" to null))
+            assertEquals(1, strava.launchCalls.get())
         }
     }
 
     @Test
     fun sheetHandlesNeedsResolutionOkViaActivityResultRegistry() {
-        val authorizeCalls = AtomicInteger()
-        val parseCalls = AtomicInteger()
         val launchCalls = AtomicInteger()
         runResolutionScenario(
-            onAuthorize = { authorizeCalls.incrementAndGet() },
             onLaunch = { requestCode ->
                 launchCalls.incrementAndGet()
                 dispatchResult(requestCode, Activity.RESULT_OK, Intent())
             },
             onParseResolution = { resultCode, _ ->
-                parseCalls.incrementAndGet()
                 if (resultCode == Activity.RESULT_OK) {
                     GoogleNativeAuthOutcome.Authorized(CONNECTOR_GOOGLE_NATIVE_CODE)
                 } else {
                     GoogleNativeAuthOutcome.Cancelled
                 }
             },
-        ) { fixture, model ->
-            clickContinueToProvider()
-
-            awaitCondition("google native authorization to complete") {
-                model.uiState.value.action?.result == ConnectorResult.Authorized
-            }
-            assertEquals(1, authorizeCalls.get())
+        ) { fixture, model, authorizer ->
+            assertGoogleNativeAuthorized(fixture, model, authorizer)
             assertEquals(1, launchCalls.get())
-            assertEquals(1, parseCalls.get())
-            assertEquals(1, fixture.googleNativeCallbackRequests.size)
-            assertEquals(CONNECTOR_GMAIL_ACCOUNT, model.uiState.value.action?.target?.connectionId)
+            assertEquals(1, authorizer.parseCalls.get())
         }
     }
 
     @Test
-    fun sheetHandlesNeedsResolutionCancelViaActivityResultRegistry() {
-        val parseCalls = AtomicInteger()
-        runResolutionScenario(
-            onLaunch = { requestCode ->
-                dispatchResult(requestCode, Activity.RESULT_CANCELED, null)
-            },
-            onParseResolution = { _, _ ->
-                parseCalls.incrementAndGet()
-                GoogleNativeAuthOutcome.Cancelled
-            },
-        ) { fixture, model ->
-            val submit = clickContinueToProvider()
-
-            awaitCondition("google native resolution cancellation to reset sheet") {
-                parseCalls.get() == 1 && model.uiState.value.action == null
-            }
-            submit.assertIsEnabled()
-            assertEquals(0, fixture.googleNativeCallbackRequests.size)
-            assertEquals(0, fixture.oauthCompletionRequests.get())
+    fun sheetHandlesNeedsResolutionCancelViaActivityResultRegistry() =
+        runResolutionScenario(onLaunch = { dispatchResult(it, Activity.RESULT_CANCELED, null) }) {
+            fixture,
+            model,
+            authorizer ->
+            assertGoogleNativeCancelled(fixture, model, authorizer.parseCalls)
         }
-    }
 
     @Test
-    fun sheetFallsBackToBrowserWhenResolutionLaunchThrows() {
+    fun sheetFallsBackToBrowserWhenResolutionLaunchThrows() =
         runResolutionScenario(
             onLaunch = { throw ActivityNotFoundException("Resolution unavailable") },
-        ) { fixture, model ->
-            clickContinueToProvider()
-
-            val browserStep = awaitBrowserStep(model, "google native fallback to open browser step")
-            assertEquals(CONNECTOR_FALLBACK_OAUTH_ATTEMPT, browserStep.attemptId)
-            assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
-            assertEquals(
-                listOf("gmail" to "android", "gmail" to null),
-                fixture.oauthStartNativeAuthorizations.toList(),
-            )
-            assertEquals(0, fixture.googleNativeCallbackRequests.size)
+        ) { fixture, model, _ ->
+            assertBrowserFallback(fixture, model)
         }
-    }
 
     @Test
     fun basicAuthHelperSyncsBase64RejectsColonClearsOnDirectSecretEditAndClearsOnDispose() =
@@ -731,26 +570,74 @@ internal class NativeAuthorizationSheetTest {
         override val lifecycle = LifecycleRegistry(this)
     }
 
+    private fun assertGoogleNativeAuthorized(
+        fixture: ConnectorApiFixture,
+        model: ConnectorModel,
+        authorizer: FakeGoogleNativeAuthorizer,
+    ) {
+        clickContinueToProvider()
+        awaitCondition("google native authorization to complete") {
+            model.uiState.value.action?.result == ConnectorResult.Authorized
+        }
+        assertEquals(1, authorizer.authorizeCalls.get())
+        assertEquals(1, fixture.googleNativeCallbackRequests.size)
+        assertEquals(CONNECTOR_GMAIL_ACCOUNT, model.uiState.value.action?.target?.connectionId)
+    }
+
+    private fun assertGoogleNativeCancelled(
+        fixture: ConnectorApiFixture,
+        model: ConnectorModel,
+        calls: AtomicInteger,
+    ) {
+        val submit = clickContinueToProvider()
+        awaitCondition("google native cancellation to reset sheet") {
+            calls.get() == 1 && model.uiState.value.action == null
+        }
+        submit.assertIsEnabled()
+        assertEquals(0, fixture.googleNativeCallbackRequests.size)
+        assertEquals(0, fixture.oauthCompletionRequests.get())
+    }
+
+    private fun assertBrowserFallback(
+        fixture: ConnectorApiFixture,
+        model: ConnectorModel,
+        expectedNativeStarts: List<Pair<String, String?>> =
+            listOf("gmail" to "android", "gmail" to null),
+        expectedAttemptId: String = CONNECTOR_FALLBACK_OAUTH_ATTEMPT,
+    ) {
+        clickContinueToProvider()
+        awaitCondition("browser fallback step") {
+            val action = model.uiState.value.action
+            action?.authorization is ConnectorAuthorization.Browser &&
+                (action.browserOpened || action.problem == ConnectorProblem.BrowserUnavailable)
+        }
+        val browserStep =
+            model.uiState.value.action?.authorization as ConnectorAuthorization.Browser
+        assertEquals(expectedAttemptId, browserStep.attemptId)
+        assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
+        assertEquals(expectedNativeStarts, fixture.oauthStartNativeAuthorizations.toList())
+        assertEquals(0, fixture.googleNativeCallbackRequests.size)
+    }
+
     private fun runResolutionScenario(
-        onAuthorize: () -> Unit = {},
         onLaunch: ActivityResultRegistry.(Int) -> Unit,
         onParseResolution: (Int, Intent?) -> GoogleNativeAuthOutcome = { _, _ ->
             GoogleNativeAuthOutcome.Cancelled
         },
-        exercise: (ConnectorApiFixture, ConnectorModel) -> Unit,
-    ) =
+        exercise: (ConnectorApiFixture, ConnectorModel, FakeGoogleNativeAuthorizer) -> Unit,
+    ) {
+        val authorizer =
+            FakeGoogleNativeAuthorizer(
+                onAuthorize = { GoogleNativeAuthOutcome.NeedsResolution(testIntentSender()) },
+                onParseResolution = onParseResolution,
+            )
         runSheetScenario(
-            authorizer =
-                FakeGoogleNativeAuthorizer(
-                    onAuthorize = {
-                        onAuthorize()
-                        GoogleNativeAuthOutcome.NeedsResolution(testIntentSender())
-                    },
-                    onParseResolution = onParseResolution,
-                ),
+            authorizer = authorizer,
             activityResultRegistry = testActivityResultRegistry(onLaunch),
-            exercise = exercise,
-        )
+        ) { fixture, model ->
+            exercise(fixture, model, authorizer)
+        }
+    }
 
     private fun withBasicAuthSheet(id: String, block: ((Boolean) -> Unit) -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -895,18 +782,6 @@ internal class NativeAuthorizationSheetTest {
             .assertIsEnabled()
             .performClick()
 
-    private fun awaitBrowserStep(
-        model: ConnectorModel,
-        description: String,
-    ): ConnectorAuthorization.Browser {
-        awaitCondition(description) {
-            val action = model.uiState.value.action
-            action?.authorization is ConnectorAuthorization.Browser &&
-                (action.browserOpened || action.problem == ConnectorProblem.BrowserUnavailable)
-        }
-        return model.uiState.value.action?.authorization as ConnectorAuthorization.Browser
-    }
-
     private fun testIntentSender() =
         PendingIntent.getActivity(
                 compose.activity,
@@ -941,11 +816,10 @@ internal class NativeAuthorizationSheetTest {
         authorizer: GoogleNativeAuthorizer? = null,
         stravaAuthorizer: StravaNativeAuthorizer? = null,
         slug: String = "gmail",
-        includeStravaExample: Boolean = false,
         activityResultRegistry: ActivityResultRegistry? = null,
         exercise: (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) {
-        ConnectorApiFixture(includeStravaExample = includeStravaExample).use { fixture ->
+        ConnectorApiFixture(includeStravaExample = stravaAuthorizer != null).use { fixture ->
             fixture.enableAndroidGoogleNative = authorizer != null
             fixture.enableAndroidStravaNative = stravaAuthorizer != null
             val store = ViewModelStore()
@@ -1093,33 +967,52 @@ internal class StravaNativeAuthorizerTest {
 
 private class FakeStravaNativeAuthorizer(
     private val available: Boolean = true,
-    private val onCheckAvailable: (() -> Boolean)? = null,
     private val onLaunch: (HttpUrl) -> Boolean = { true },
 ) : StravaNativeAuthorizer {
-    override fun isAvailable(context: Context): Boolean = onCheckAvailable?.invoke() ?: available
+    val checkCalls = AtomicInteger()
+    val launchCalls = AtomicInteger()
+    val launchedUrl = AtomicReference<HttpUrl>()
 
-    override fun launch(context: Context, url: HttpUrl): Boolean = onLaunch(url)
+    override fun isAvailable(context: Context) = available.also { checkCalls.incrementAndGet() }
+
+    override fun launch(context: Context, url: HttpUrl): Boolean {
+        launchCalls.incrementAndGet()
+        launchedUrl.set(url)
+        return onLaunch(url)
+    }
 }
 
 private class FakeGoogleNativeAuthorizer(
     private val available: Boolean = true,
-    private val onCheckAvailable: (() -> Boolean)? = null,
     private val onAuthorize:
-        suspend (ConnectorAuthorization.GoogleNative) -> GoogleNativeAuthOutcome,
+        suspend (ConnectorAuthorization.GoogleNative) -> GoogleNativeAuthOutcome =
+        {
+            GoogleNativeAuthOutcome.FallbackToBrowser
+        },
     private val onParseResolution: (Int, Intent?) -> GoogleNativeAuthOutcome = { _, _ ->
         GoogleNativeAuthOutcome.Cancelled
     },
 ) : GoogleNativeAuthorizer {
-    override fun isAvailable(context: Context): Boolean = onCheckAvailable?.invoke() ?: available
+    val checkCalls = AtomicInteger()
+    val authorizeCalls = AtomicInteger()
+    val parseCalls = AtomicInteger()
+
+    override fun isAvailable(context: Context) = available.also { checkCalls.incrementAndGet() }
 
     override suspend fun authorize(
         context: Context,
         request: ConnectorAuthorization.GoogleNative,
-    ): GoogleNativeAuthOutcome = onAuthorize(request)
+    ): GoogleNativeAuthOutcome {
+        authorizeCalls.incrementAndGet()
+        return onAuthorize(request)
+    }
 
     override fun parseResolutionResult(
         context: Context,
         resultCode: Int,
         data: Intent?,
-    ): GoogleNativeAuthOutcome = onParseResolution(resultCode, data)
+    ): GoogleNativeAuthOutcome {
+        parseCalls.incrementAndGet()
+        return onParseResolution(resultCode, data)
+    }
 }

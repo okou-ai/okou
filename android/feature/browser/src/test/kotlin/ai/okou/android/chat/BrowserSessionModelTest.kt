@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState.*
 import ai.okou.android.chat.BrowserAuthorizationModel.Entry as AuthEntry
 import ai.okou.android.chat.FollowupState.*
@@ -91,6 +92,24 @@ class BrowserSessionModelTest {
             block(server, CanonicalBrowserSessionService(transport))
         }
 
+    private suspend fun TestScope.withBrowserOwner(
+        block: suspend (CoroutineScope, () -> Unit) -> Unit,
+    ) {
+        val mainDispatcher = StandardTestDispatcher(testScheduler)
+        val ownerJob = SupervisorJob()
+        val ownerScope = CoroutineScope(ownerJob + mainDispatcher)
+        Dispatchers.setMain(mainDispatcher)
+        try {
+            block(ownerScope, ownerJob::cancel)
+        } finally {
+            try {
+                cancelAndJoinFixtureJobs(listOf(ownerJob))
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+    }
+
     private fun withModelServer(
         dispatcher: Dispatcher? = null,
         changes: Flow<ChatChanges> = emptyFlow(),
@@ -98,34 +117,14 @@ class BrowserSessionModelTest {
         onFinally: () -> Unit = {},
         block: suspend TestScope.(MockWebServer, BrowserSessionModel, () -> Unit) -> Unit,
     ) = runTest {
-        val mainDispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(mainDispatcher)
-        val ownerJob = SupervisorJob()
-        val ownerScope = CoroutineScope(ownerJob + mainDispatcher)
-        try {
-            withService(dispatcher) { server, service ->
-                val model = BrowserSessionModel(service, onSessionFailure, ownerScope)
-                ownerScope.launch { changes.collect(model::onChatChanges) }
+        withService(dispatcher) { server, service ->
+            withBrowserOwner { ownerScope, retire ->
                 try {
-                    block(server, model, ownerJob::cancel)
+                    val model = BrowserSessionModel(service, onSessionFailure, ownerScope)
+                    ownerScope.launch { changes.collect(model::onChatChanges) }
+                    block(server, model, retire)
                 } finally {
-                    try {
-                        onFinally()
-                    } finally {
-                        ownerJob.cancel()
-                    }
-                }
-            }
-        } finally {
-            try {
-                onFinally()
-            } finally {
-                try {
-                    ownerJob.cancel()
-                    runCurrent()
-                    ownerJob.join()
-                } finally {
-                    Dispatchers.resetMain()
+                    onFinally()
                 }
             }
         }
@@ -440,8 +439,6 @@ class BrowserSessionModelTest {
         initialReceipts: Map<Pair<String, String>, FollowupDelivery> = emptyMap(),
         block: suspend AuthEnv.() -> Unit,
     ) = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
         val invalidations = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         val service =
             object : BrowserAuthorizationService {
@@ -460,11 +457,10 @@ class BrowserSessionModelTest {
                         }
                     },
             )
-        val ownerJob = SupervisorJob()
-        val ownerScope = CoroutineScope(ownerJob + dispatcher)
-        val model = BrowserAuthorizationModel(service, continuation, {}, { throw it }, ownerScope)
-        ownerScope.launch { invalidations.collect(model::onChatChanges) }
-        try {
+        withBrowserOwner { ownerScope, _ ->
+            val model =
+                BrowserAuthorizationModel(service, continuation, {}, { throw it }, ownerScope)
+            ownerScope.launch { invalidations.collect(model::onChatChanges) }
             AuthEnv(this, model, invalidations, continuation).block()
             if (onSend == null) {
                 assertTrue(
@@ -472,11 +468,6 @@ class BrowserSessionModelTest {
                     continuation.sends.isEmpty(),
                 )
             }
-        } finally {
-            ownerJob.cancel()
-            runCurrent()
-            ownerJob.join()
-            Dispatchers.resetMain()
         }
     }
 
@@ -762,20 +753,25 @@ class BrowserSessionModelTest {
                 }
             },
         ) {
-            activate(request)
-            firstStarted.await()
-            deactivate(request)
-            assertEquals(null, entry(request))
+            try {
+                activate(request)
+                firstStarted.await()
+                deactivate(request)
+                assertEquals(null, entry(request))
 
-            activate(request)
-            secondStarted.await()
-            val reading = AuthEntry(Reading, reading = true)
-            assertEquals(reading, entry(request))
-            // Cancelled first read throws ApiFailure after second read starts; must be ignored.
-            release(releaseFirst)
-            assertEquals(reading, entry(request))
-            release(releaseSecond, settle = true)
-            assertEquals(readyEntry(), entry(request))
+                activate(request)
+                secondStarted.await()
+                val reading = AuthEntry(Reading, reading = true)
+                assertEquals(reading, entry(request))
+                // Cancelled first read throws ApiFailure after second read starts; must be ignored.
+                release(releaseFirst)
+                assertEquals(reading, entry(request))
+                release(releaseSecond, settle = true)
+                assertEquals(readyEntry(), entry(request))
+            } finally {
+                releaseFirst.complete(Unit)
+                releaseSecond.complete(Unit)
+            }
         }
     }
 }

@@ -8,9 +8,10 @@ use crate::nofollow_fs::Dir;
 use crate::reuse_preparation::{home_capacity, home_path, verify_process_containment};
 use crate::session_metadata::SessionSource;
 use guest_contracts::disk_cleanup::DiskCleanupFilesystem;
-use guest_contracts::home_cache_history::SessionRecoveryReport;
+use guest_contracts::home_cache_history::{SessionRecoveryReport, session_recovery_exit as exit};
 use guest_contracts::home_mount::HOME_DIR;
 use guest_contracts::runtime_paths::{read_private_bounded, run_dir_for_home, write_private_new};
+use guest_contracts::session_files::SessionCopy;
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, DirBuilder};
@@ -84,30 +85,61 @@ fn check_scratch(home: &Path, recovery: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn stage(home: &Path, recovery: &Path, run_id: &str, source: SessionSource) -> io::Result<()> {
-    DirBuilder::new().mode(0o700).create(recovery)?;
-    let copy = source.copy_to(home, recovery)?;
+fn storage_failure(error: io::Error, otherwise: i32) -> i32 {
+    match error.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => exit::STORAGE_FULL,
+        _ => otherwise,
+    }
+}
+
+fn copy_session(source: &SessionSource, from: &Path, to: &Path) -> Result<SessionCopy, i32> {
+    source
+        .copy_to(from, to)
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound => exit::FILE_MISSING,
+            io::ErrorKind::InvalidData => match source {
+                SessionSource::Antigravity(_) => exit::DATABASE_REJECTED,
+                _ => exit::SESSION_REJECTED,
+            },
+            _ => storage_failure(error, exit::COPY_FAILED),
+        })
+}
+
+fn stage(home: &Path, recovery: &Path, run_id: &str, source: SessionSource) -> Result<(), i32> {
+    DirBuilder::new()
+        .mode(0o700)
+        .create(recovery)
+        .map_err(|error| storage_failure(error, exit::SCRATCH_FAILED))?;
+    let copy = copy_session(&source, home, recovery)?;
     let snapshot = Snapshot {
         run_id: run_id.to_owned(),
         source,
         bytes: copy.bytes,
         sha256: copy.sha256,
     };
-    fs::rename(copy.home.path(), recovery.join("home"))?;
-    write_private_new(recovery.join("snapshot"), serde_json::to_vec(&snapshot)?)
+    fs::rename(copy.home.path(), recovery.join("home"))
+        .map_err(|error| storage_failure(error, exit::SNAPSHOT_FAILED))?;
+    let facts = serde_json::to_vec(&snapshot).map_err(|_| exit::SNAPSHOT_FAILED)?;
+    write_private_new(recovery.join("snapshot"), facts)
+        .map_err(|error| storage_failure(error, exit::SNAPSHOT_FAILED))
 }
 
-fn install(home: &Path, recovery: &Path, run_id: &str) -> io::Result<()> {
-    let facts = read_private_bounded(recovery.join("snapshot"), MAX_FACTS_BYTES)?
-        .ok_or_else(unavailable)?;
-    let snapshot: Snapshot = serde_json::from_slice(&facts)?;
+fn install(home: &Path, recovery: &Path, run_id: &str) -> Result<(), i32> {
+    let facts = read_private_bounded(recovery.join("snapshot"), MAX_FACTS_BYTES)
+        .map_err(|_| exit::SNAPSHOT_FAILED)?
+        .ok_or(exit::SNAPSHOT_FAILED)?;
+    let snapshot: Snapshot = serde_json::from_slice(&facts).map_err(|_| exit::SNAPSHOT_FAILED)?;
     if snapshot.run_id != run_id {
-        return Err(unavailable());
+        return Err(exit::SNAPSHOT_FAILED);
     }
-    let copy = snapshot.source.copy_to(&recovery.join("home"), home)?;
+    let copy = copy_session(&snapshot.source, &recovery.join("home"), home)?;
     if copy.bytes != snapshot.bytes || copy.sha256 != snapshot.sha256 {
-        return Err(unavailable());
+        return Err(exit::SNAPSHOT_FAILED);
     }
+    place(home, copy).map_err(|error| storage_failure(error, exit::PLACEMENT_FAILED))
+}
+
+fn place(home: &Path, copy: SessionCopy) -> io::Result<()> {
     // The mount helper has established the account owner. Transfer only the
     // selected file and its ancestors, while the temporary root is private.
     let owner = home.metadata()?;
@@ -129,28 +161,38 @@ fn install(home: &Path, recovery: &Path, run_id: &str) -> io::Result<()> {
 }
 
 /// Run a fixed helper under exclusive terminal ownership with no live writers.
-pub fn run_helper(action: &str) -> io::Result<String> {
+/// Return only a nonzero exit code on failure, never private error details.
+pub fn run_helper(action: &str) -> Result<String, i32> {
     let mut run_id = String::new();
-    io::stdin().take(37).read_to_string(&mut run_id)?;
-    uuid::Uuid::parse_str(&run_id).map_err(|_| unavailable())?;
-    verify_process_containment()?;
+    io::stdin()
+        .take(37)
+        .read_to_string(&mut run_id)
+        .map_err(|_| 2)?;
+    uuid::Uuid::parse_str(&run_id).map_err(|_| 2)?;
+    verify_process_containment().map_err(|_| exit::CONTAINMENT_FAILED)?;
     let home = home_path();
     let root = crate::disk_cleanup::filesystem_root(DiskCleanupFilesystem::Rootfs);
     let recovery = &root.join(RECOVERY);
     let report = match action {
         "stage-home-session" => {
-            check_scratch(&home, recovery)?;
-            let source = load_source(&root.join(MEMORY), &run_id)?;
+            check_scratch(&home, recovery).map_err(|_| exit::SCRATCH_FAILED)?;
+            let source = load_source(&root.join(MEMORY), &run_id).map_err(|error| {
+                if error.kind() == io::ErrorKind::NotFound {
+                    exit::SOURCE_MISSING
+                } else {
+                    exit::SOURCE_REJECTED
+                }
+            })?;
             stage(&home, recovery, &run_id, source)?;
             SessionRecoveryReport::Staged
         }
         "install-home-session" => {
             install(&home, recovery, &run_id)?;
-            SessionRecoveryReport::Installed(home_capacity()?)
+            SessionRecoveryReport::Installed(home_capacity().map_err(|_| exit::CAPACITY_FAILED)?)
         }
-        _ => return Err(unavailable()),
+        _ => return Err(2),
     };
-    Ok(serde_json::to_string(&report)?)
+    serde_json::to_string(&report).map_err(|_| 1)
 }
 
 #[cfg(test)]

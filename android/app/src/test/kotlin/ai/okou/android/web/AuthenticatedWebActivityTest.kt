@@ -49,6 +49,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -414,6 +415,7 @@ class AuthenticatedWebActivityTest {
                                                     expansion,
                                                     defaultModel,
                                                     dispatcher,
+                                                    updatesRequired = flowOf(false),
                                                     authenticatedWebProfileStore = profileStore,
                                                 )
                                             }

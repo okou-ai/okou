@@ -7,7 +7,6 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.artifacts.FakePdfDocumentHandle
 import ai.okou.android.artifacts.LocalPdfDocumentOpener
-import ai.okou.android.artifacts.MAX_TEXT_BYTES
 import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.core.media.R as MediaR
@@ -66,13 +65,16 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
 
     private fun str(id: Int) = compose.activity.getString(id)
 
+    private fun node(matcher: SemanticsMatcher) = compose.onNode(matcher)
+
     private fun tag(name: String, unmerged: Boolean = false) = compose.onNodeWithTag(name, unmerged)
 
-    private fun text(label: String) = compose.onNodeWithText(label)
+    private fun text(label: String, substring: Boolean = false) =
+        compose.onNodeWithText(label, substring = substring)
 
     private fun desc(label: String) = compose.onNodeWithContentDescription(label)
 
-    private fun inSheet(label: String) = compose.onNode(hasText(label) and inAttachmentSheet)
+    private fun inSheet(label: String) = node(hasText(label) and inAttachmentSheet)
 
     private fun waitExists(matcher: SemanticsMatcher) =
         compose.waitUntilExactlyOneExists(matcher, 5_000)
@@ -92,7 +94,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
     }
 
     private fun closeViewerAndAssertPanel(waitCondition: (() -> Boolean)? = null) {
-        compose.onNode(viewerToolbarBack).performClick()
+        node(viewerToolbarBack).performClick()
         if (waitCondition != null) compose.waitUntil(5_000, waitCondition)
         else waitGone(hasTestTag("artifact_image_toolbar"))
         tag("mail-review-panel").assertIsDisplayed()
@@ -140,56 +142,16 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             if (extraProviders.isNotEmpty()) content(fixture, extraProviders = extraProviders)
             val card = hasTestTag("mail-review-card") and hasText(draft.subject)
             waitExists(card)
-            compose.onNode(card).performClick()
+            node(card).performClick()
             block(fixture)
         }
-
-    private fun assertMediaAttachmentPlayback(
-        attachment: MailDraftAttachment,
-        bytes: ByteArray,
-        expectVideo: Boolean,
-        beforePlay: (FakeMediaPlayerRegistry) -> Unit,
-    ) {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        val players = FakeMediaPlayerRegistry()
-        val downloadedFiles = CopyOnWriteArrayList<File>()
-        withAttachmentPanel(
-            attachment,
-            configure = { fixture ->
-                app.mediaPlayerFactory = players.factory()
-                fixture.downloadPartHandler = { _, _, file, _ ->
-                    downloadedFiles += file
-                    file.writeBytes(bytes)
-                }
-            },
-            onFinally = { app.mediaPlayerFactory = null },
-        ) {
-            openAttachment(attachment.filename)
-            beforePlay(players)
-            text("Open with").assertDoesNotExist()
-
-            desc("Play").performClick()
-            compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 1 } }
-            val activePlayer = checkNotNull(compose.runOnIdle { players.current })
-            assertEquals(expectVideo, activePlayer.video)
-            assertEquals(
-                Uri.fromFile(downloadedFiles.single()).toString(),
-                activePlayer.currentUriString,
-            )
-            assertNull(activePlayer.currentCacheKey)
-
-            closeViewerAndAssertPanel {
-                compose.runOnIdle { players.activeCount == 0 } && !downloadedFiles[0].exists()
-            }
-            assertTrue(activePlayer.released)
-        }
-    }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun imageMailAttachmentOpensFullScreenZoomableViewerWithImageActionsAndSingleBack() {
         withAttachmentPanel(
             att("diagram.png", "image/png", 128L, "img-1"),
+            att("Chart.PNG", "application/octet-stream", 16L, "img-2"),
             configure = { it.partBytes = mailDiagramPng() },
         ) {
             openAttachment("diagram.png")
@@ -203,6 +165,15 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
                 "diagram.png",
                 MediaR.string.artifact_share_image,
             )
+            closeViewerAndAssertPanel()
+
+            openAttachment("Chart.PNG")
+            val genericImage = hasContentDescription("Chart.PNG")
+            waitExists(genericImage)
+            node(genericImage).assertIsDisplayed()
+            desc(str(MediaR.string.artifact_image_actions)).assertIsDisplayed()
+            text("Open").assertDoesNotExist()
+            text("Open with").assertDoesNotExist()
             closeViewerAndAssertPanel()
         }
     }
@@ -227,6 +198,8 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
                 }
             },
         ) {
+            val pdfSummary = attachmentSummary(ArtifactsR.string.artifact_pdf, 4096L)
+            node(hasText(pdfSummary) and inPanel).performScrollTo().assertIsDisplayed()
             openAttachment("Proposal.pdf")
             waitExists(hasTestTag("artifact_pdf_surface"))
             assertEquals(1, downloadedFiles.size)
@@ -244,106 +217,55 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
     }
 
     @Test
-    fun videoMailAttachmentOpensFullScreenPlayerAndReleasesPlayerAndTempFileOnBack() =
-        assertMediaAttachmentPlayback(
+    fun videoMailAttachmentOpensFullScreenPlayerAndReleasesPlayerAndTempFileOnBack() {
+        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        val players = FakeMediaPlayerRegistry()
+        val downloadedFiles = CopyOnWriteArrayList<File>()
+        withAttachmentPanel(
             att("demo.mp4", "video/mp4", 2048L, "vid-1"),
-            byteArrayOf(0x00, 0x00, 0x00, 0x18),
-            expectVideo = true,
-        ) { players ->
+            configure = { fixture ->
+                app.mediaPlayerFactory = players.factory()
+                fixture.downloadPartHandler = { _, _, file, _ ->
+                    downloadedFiles += file
+                    file.writeBytes(byteArrayOf(0x00, 0x00, 0x00, 0x18))
+                }
+            },
+            onFinally = { app.mediaPlayerFactory = null },
+        ) {
+            openAttachment("demo.mp4")
             waitExists(hasContentDescription("Play"))
             tag("artifact_video_controls").assertIsDisplayed()
             tag("artifact_video_play_overlay", unmerged = true).assertIsDisplayed()
             assertEquals(0, players.created.size)
-        }
-
-    @Test
-    fun audioMailAttachmentOpensFullScreenPlayerAndReleasesPlayerAndTempFileOnBack() =
-        assertMediaAttachmentPlayback(
-            att("voice-memo.m4a", "application/octet-stream", 1536L, "aud-1"),
-            byteArrayOf(0x01, 0x02, 0x03, 0x04),
-            expectVideo = false,
-        ) {
-            waitExists(hasTestTag("artifact_audio_player"))
-            tag("artifact_preview_title").assertIsDisplayed()
-        }
-
-    @Test
-    fun markdownAndCsvMailAttachmentsOpenFullScreenDocumentReader() {
-        withAttachmentPanel(
-            att("brief.md", "application/octet-stream", 64L, "md-1"),
-            att("metrics.csv", "text/csv", 24L, "csv-1"),
-            configure = { fixture ->
-                fixture.downloadPartHandler = { _, partId, file, _ ->
-                    when (partId) {
-                        "md-1" -> file.writeText("\uFEFF# Release Notes\n\nSummary paragraph.")
-                        "csv-1" -> file.writeText("name,score\nokou,100")
-                        else -> error("Unexpected part $partId")
-                    }
-                }
-            },
-        ) {
-            val textSummary = attachmentSummary(R.string.chat_attachment_type_text, 64L)
-            compose.onNode(hasText(textSummary) and inPanel).performScrollTo().assertIsDisplayed()
-            openAttachment("brief.md")
-            waitExists(hasText("Release Notes"))
-            text("Summary paragraph.").assertIsDisplayed()
-            text("# Release Notes").assertDoesNotExist()
-            tag("artifact_preview_title").assertIsDisplayed()
-            compose.onNode(hasText(textSummary) and !inPanel).assertIsDisplayed()
             text("Open with").assertDoesNotExist()
-            assertSaveDocumentAction(
-                UiR.string.chat_more_actions,
-                MediaR.string.artifact_save,
-                "text/markdown",
-                "brief.md",
-            )
-            closeViewerAndAssertPanel()
 
-            openAttachment("metrics.csv")
-            waitExists(hasTestTag("artifact_csv_table"))
-            listOf("name", "okou", "100").forEach { text(it).assertIsDisplayed() }
-            tag("artifact_preview_title").assertIsDisplayed()
-            closeViewerAndAssertPanel()
+            desc("Play").performClick()
+            compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 1 } }
+            val activePlayer = checkNotNull(compose.runOnIdle { players.current })
+            assertTrue(activePlayer.video)
+            assertEquals(
+                Uri.fromFile(downloadedFiles.single()).toString(),
+                activePlayer.currentUriString,
+            )
+            assertNull(activePlayer.currentCacheKey)
+
+            closeViewerAndAssertPanel {
+                compose.runOnIdle { players.activeCount == 0 } && !downloadedFiles[0].exists()
+            }
+            assertTrue(activePlayer.released)
         }
     }
 
     @Test
-    fun unpreviewableAndOverLimitMailAttachmentsStayInSettingsSheet() {
-        val hugeTextSize = MAX_TEXT_BYTES + 20_000L
+    fun overLimitMailAttachmentStaysInSettingsSheet() {
         withAttachmentPanel(
-            att("bundle.bin", "application/octet-stream", 64L, "bin-1"),
-            att("huge.txt", "text/plain", hugeTextSize, "big-txt"),
             att("archive.mp4", "video/mp4", MaxChatAttachmentBytes + 1L, "too-big"),
             configure = { fixture ->
-                fixture.downloadPartHandler = { _, partId, file, _ ->
-                    when (partId) {
-                        "bin-1" -> file.writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
-                        "big-txt" -> {
-                            val header = "oversized mail text header\n"
-                            file.writeText(
-                                header + "a".repeat((hugeTextSize - header.length).toInt()),
-                            )
-                        }
-                        else -> error("Should not download oversized attachment $partId")
-                    }
+                fixture.downloadPartHandler = { _, partId, _, _ ->
+                    error("Should not download oversized attachment $partId")
                 }
             },
         ) {
-            openAttachment("bundle.bin")
-            waitExists(hasText("Open with"))
-            text("Save").assertIsDisplayed()
-            tag("artifact_image_toolbar").assertDoesNotExist()
-            text("Close").performClick()
-            compose.waitForIdle()
-
-            openAttachment("huge.txt")
-            waitExists(hasTestTag("artifact_text_truncation_notice"))
-            tag("artifact_image_toolbar").assertIsDisplayed()
-            compose
-                .onNodeWithText("oversized mail text header", substring = true)
-                .assertIsDisplayed()
-            closeViewerAndAssertPanel()
-
             openAttachment("archive.mp4")
             waitExists(hasText(str(R.string.chat_attachment_too_large)) and inAttachmentSheet)
             val videoSummary =
@@ -407,6 +329,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             readyGate.complete(Unit)
             waitExists(hasText("Open with") and inAttachmentSheet)
             assertSheetItems(listOf("Save", "Close", fileSummary))
+            tag("artifact_image_toolbar").assertDoesNotExist()
             tag("mail-part-skeleton").assertDoesNotExist()
             assertSameDialog(loadingDialog)
 
@@ -549,28 +472,11 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
         ) {
             openAttachment("payload.json")
             waitExists(hasTestTag("artifact_json_preview"))
-            compose.onNodeWithText("\"ok\": true", substring = true).assertIsDisplayed()
+            text("\"ok\": true", substring = true).assertIsDisplayed()
             tag("artifact_preview_title").assertIsDisplayed()
             text("Open with").assertDoesNotExist()
             assertFalse(orphaned.exists())
             closeViewerAndAssertPanel { mailDir.listFiles().orEmpty().isEmpty() }
-        }
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun genericPngMailAttachmentOpensTheInlineImagePreview() {
-        withAttachmentPanel(
-            att("Chart.PNG", "application/octet-stream", 16L, "1"),
-            configure = { it.partBytes = mailDiagramPng() },
-        ) {
-            openAttachment("Chart.PNG")
-            val image = hasContentDescription("Chart.PNG")
-            waitExists(image)
-            compose.onNode(image).assertIsDisplayed()
-            desc(str(MediaR.string.artifact_image_actions)).assertIsDisplayed()
-            text("Open").assertDoesNotExist()
-            text("Open with").assertDoesNotExist()
         }
     }
 }

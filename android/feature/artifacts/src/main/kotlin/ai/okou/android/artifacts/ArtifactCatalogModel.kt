@@ -197,6 +197,7 @@ class ArtifactCatalogModel(
 
     private var catalogVisible = false
     private var catalogJob: Job? = null
+    private var workspaceRefreshPending = false
     private var catalogWrite: Job? = null
     private val relatedRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
     private val workflowRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
@@ -258,22 +259,28 @@ class ArtifactCatalogModel(
         viewModelScope.launch {
             catalogChanges.collect { changes ->
                 if (!isAuthorized()) return@collect
-                if (changes.artifactThreads.isNotEmpty())
-                    inlineImages.invalidate(changes.artifactThreads, discardActive = false)
-                if (changes.resync) inlineImages.revalidate(excluding = changes.artifactThreads)
-                val threadId = activeCatalogState.query.chatThreadId ?: return@collect
-                if (
-                    catalogVisible &&
-                        foreground &&
-                        (changes.resync || threadId in changes.artifactThreads)
-                ) {
+                if (ownsInlineImages) {
+                    if (changes.artifactThreads.isNotEmpty())
+                        inlineImages.invalidate(changes.artifactThreads, discardActive = false)
+                    if (changes.resync) inlineImages.revalidate(excluding = changes.artifactThreads)
+                }
+                if (!catalogVisible || !foreground) return@collect
+                val threadId = activeCatalogState.query.chatThreadId
+                if (threadId == null) {
+                    if (changes.resync || changes.artifactThreads.isNotEmpty()) {
+                        if (catalogJob?.isActive == true) workspaceRefreshPending = true
+                        else readCatalog()
+                    }
+                    return@collect
+                }
+                if (changes.resync || threadId in changes.artifactThreads) {
                     readCatalog()
                     previewStore.refreshActivePreviews()
                 }
                 if (changes.resync || changes.list || threadId in changes.messageThreads) {
                     refreshRelatedChats()
                 }
-                if (changes.resync) refreshWorkflows()
+                if (changes.resync || threadId in changes.workflowThreads) refreshWorkflows()
             }
         }
         viewModelScope.launch {
@@ -957,6 +964,7 @@ class ArtifactCatalogModel(
             return
         }
         catalogJob?.cancel()
+        workspaceRefreshPending = false
         val startedAt = wallMillis()
         val initialReadRound =
             if (current.catalog == null)
@@ -970,7 +978,11 @@ class ArtifactCatalogModel(
             )
         }
         catalogJob = viewModelScope.launch {
-            if (debounce) delay(ArtifactCatalogSearchDebounceMillis)
+            if (debounce) {
+                delay(ArtifactCatalogSearchDebounceMillis)
+                // This request already covers changes received while waiting for typing to stop.
+                workspaceRefreshPending = false
+            }
             if (!isAuthorized()) return@launch
             var base = current.catalog
             if (base == null && threadId != null && cache != null) {
@@ -1050,6 +1062,13 @@ class ArtifactCatalogModel(
                 val resolved = problem(error)
                 if (!isAuthorized() && resolved != ArtifactProblem.Denied) return@launch
                 failCatalog(query, append, resolved)
+                if (resolved == ArtifactProblem.Denied || error.isWorkspaceSessionFailure())
+                    return@launch
+            }
+            if (isActive && workspaceRefreshPending) {
+                // An append must finish before we refresh the full displayed range.
+                catalogJob = null
+                readCatalog()
             }
         }
     }

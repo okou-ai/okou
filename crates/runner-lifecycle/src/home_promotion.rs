@@ -8,9 +8,10 @@ use futures_util::FutureExt;
 use guest_contracts::guest_binary::AGENT_PATH;
 use guest_contracts::home_cache_history::{
     SessionRecoveryReport, TerminalHomeCachePreparationReport, TerminalHomeCachePreparationRequest,
+    session_recovery_exit as exit,
 };
 use runner_host::home_observation::HomeObservationOutcome;
-use sandbox::{EXEC_OUTPUT_LIMIT_64_KIB, ExecRequest, Sandbox};
+use sandbox::{EXEC_OUTPUT_LIMIT_64_KIB, ExecRequest, ExecTermination, Sandbox};
 use tokio::time::{Instant, timeout_at};
 use tracing::{Level, warn};
 
@@ -255,20 +256,33 @@ pub(crate) async fn prepare_terminal_cache_runtime(
     Ok(true)
 }
 
+#[derive(Clone, Copy)]
+enum SessionHelper {
+    Stage,
+    Install,
+}
+
 // Session contents stay inside the Guest. The outer deadline also bounds
 // the drive replacement and both helper transports together.
 async fn session_helper(
     sandbox: &dyn Sandbox,
     run_id: &str,
-    action: &'static str,
+    helper: SessionHelper,
     deadline: Instant,
-) -> Option<SessionRecoveryReport> {
+) -> Result<SessionRecoveryReport, &'static str> {
+    use SessionHelper::{Install, Stage};
+    let (action, failed) = match helper {
+        Stage => ("stage-home-session", "session_stage_failed"),
+        Install => ("install-home-session", "session_install_failed"),
+    };
     let command = format!("{AGENT_PATH} {action}");
     let result = sandbox
         .exec_with_diagnostic_label(
             &ExecRequest {
                 cmd: &command,
-                timeout: deadline.checked_duration_since(Instant::now())?,
+                timeout: deadline
+                    .checked_duration_since(Instant::now())
+                    .ok_or("session_migration_timeout")?,
                 env: &[],
                 sudo: true,
                 expected_exit_codes: &[],
@@ -278,11 +292,36 @@ async fn session_helper(
             action,
         )
         .await
-        .ok()?;
-    if !helper_exec_succeeded(&result) || result.stdout_truncated {
-        return None;
+        .map_err(|_| failed)?;
+    let ExecTermination::Exited { exit_code } = result.termination else {
+        return Err(failed);
+    };
+    if exit_code == 0 && !result.stdout_truncated {
+        return serde_json::from_slice(&result.stdout).map_err(|_| failed);
     }
-    serde_json::from_slice(&result.stdout).ok()
+    // Never echo Guest output or let it override a failed process status.
+    Err(match (helper, exit_code) {
+        (Stage, exit::CONTAINMENT_FAILED) => "session_stage_containment_failed",
+        (Stage, exit::SCRATCH_FAILED) => "session_stage_scratch_failed",
+        (Stage, exit::SOURCE_MISSING) => "session_stage_source_missing",
+        (Stage, exit::SOURCE_REJECTED) => "session_stage_source_rejected",
+        (Stage, exit::FILE_MISSING) => "session_stage_file_missing",
+        (Stage, exit::STORAGE_FULL) => "session_stage_storage_full",
+        (Stage, exit::DATABASE_REJECTED) => "session_stage_database_rejected",
+        (Stage, exit::SESSION_REJECTED) => "session_stage_validation_failed",
+        (Stage, exit::COPY_FAILED) => "session_stage_copy_failed",
+        (Stage, exit::SNAPSHOT_FAILED) => "session_stage_snapshot_failed",
+        (Install, exit::CONTAINMENT_FAILED) => "session_install_containment_failed",
+        (Install, exit::FILE_MISSING) => "session_install_file_missing",
+        (Install, exit::STORAGE_FULL) => "session_install_storage_full",
+        (Install, exit::DATABASE_REJECTED) => "session_install_database_rejected",
+        (Install, exit::SESSION_REJECTED) => "session_install_validation_failed",
+        (Install, exit::COPY_FAILED) => "session_install_copy_failed",
+        (Install, exit::SNAPSHOT_FAILED) => "session_install_snapshot_failed",
+        (Install, exit::PLACEMENT_FAILED) => "session_install_placement_failed",
+        (Install, exit::CAPACITY_FAILED) => "session_install_capacity_failed",
+        _ => failed,
+    })
 }
 
 async fn recover_session(
@@ -291,8 +330,8 @@ async fn recover_session(
     deadline: Instant,
 ) -> Result<(), &'static str> {
     let run_id = promotion.run_id().to_string();
-    if session_helper(sandbox, &run_id, "stage-home-session", deadline).await
-        != Some(SessionRecoveryReport::Staged)
+    if session_helper(sandbox, &run_id, SessionHelper::Stage, deadline).await?
+        != SessionRecoveryReport::Staged
     {
         return Err("session_stage_failed");
     }
@@ -300,8 +339,8 @@ async fn recover_session(
         .replace_home_drive(&promotion.fresh_home_drive())
         .await
         .map_err(|_| "session_drive_replacement_failed")?;
-    let Some(SessionRecoveryReport::Installed(capacity)) =
-        session_helper(sandbox, &run_id, "install-home-session", deadline).await
+    let SessionRecoveryReport::Installed(capacity) =
+        session_helper(sandbox, &run_id, SessionHelper::Install, deadline).await?
     else {
         return Err("session_install_failed");
     };

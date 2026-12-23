@@ -1,3 +1,12 @@
+import {
+  gmailTriggerLink,
+  gmailTriggerUrl,
+} from "@okouai/api-contracts/validators/gmail-trigger";
+import {
+  getOkouChatThreadId,
+  getOkouCurrentIntegration,
+} from "../../../lib/okou-env";
+import { printLinkInstruction } from "../../shared/action-link-instruction";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { Command } from "commander";
 import chalk from "chalk";
@@ -47,6 +56,7 @@ import {
 } from "./gmail-config";
 
 interface AddOptions extends GmailAutomationOptions {
+  readonly gmailMailbox?: string;
   readonly expr?: string;
   readonly at?: string;
   readonly every?: string;
@@ -1976,6 +1986,10 @@ function createAutomationAddCommand(): Command {
       new Command()
         .name("add")
         .description("Add an automation to a workflow")
+        .option(
+          "--gmail-mailbox <email>",
+          "Exact inbox requested by the user for either Gmail trigger. Never substitute the default.",
+        )
         .argument("<workflow>", "Workflow ID or name")
         .argument("<kind>", `Automation type: ${automationKinds().join(" | ")}`)
         .option("--expr <expression>", 'Cron expression for kind "cron"')
@@ -2076,7 +2090,37 @@ Notes:
           }
           const workflowId = await resolveWorkflowRef(workflowRef);
           const body = buildCreateRequest(kind, options);
-          const automation = await createWorkflowAutomation(workflowId, body);
+          const mailbox = options.gmailMailbox?.trim();
+          const result = await createWorkflowAutomation(
+            workflowId,
+            body,
+            mailbox,
+          );
+          if (result.kind === "review") {
+            const threadId = getOkouChatThreadId();
+            if (!threadId || getOkouCurrentIntegration() !== "web")
+              throw new Error(result.message);
+            const link = gmailTriggerUrl(
+              threadId,
+              workflowId,
+              result.config,
+              mailbox,
+            );
+            if (!gmailTriggerLink(link, threadId))
+              throw new Error(result.message);
+            console.log(
+              "Gmail trigger pending. No automation has been created.",
+            );
+            console.log(`[Review Gmail trigger](${link})`);
+            printLinkInstruction({
+              target: "the exact Markdown link above",
+              ownLine: true,
+              endTurn: true,
+              note: "Approval creates this trigger and continues this Chat. Do not run add again. Verify the automation with show after the callback.",
+            });
+            return;
+          }
+          const automation = result.automation;
 
           console.log(
             chalk.green(`✓ Automation added to workflow "${workflowRef}"`),

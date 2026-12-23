@@ -44,7 +44,8 @@ trade-offs across all shared and feature specifications.
 
 7. **Recover automatically where safe.**
    Keep safe retries in the background. Explain required waits, outcomes, or
-   next actions near their origin. Clearly state the object, scope, and impact
+   next actions near their origin. Describe observed effects and omit guesses
+   about causes or hypothetical risks. Clearly state the object, scope, and impact
    before deletion, authorization, or public sharing, and offer Undo where
    reversal is safe.
 

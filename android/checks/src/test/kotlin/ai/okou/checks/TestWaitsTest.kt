@@ -108,6 +108,71 @@ class TestWaitsTest {
     }
 
     @Test
+    fun reportsLegacyUiAutomatorImportsOnceEvenWithAliases() {
+        checkLines(
+            """
+            import androidx.test.uiautomator.UiSelector
+            import androidx.test.uiautomator.UiObject as LegacyObject
+
+            fun find(): LegacyObject = device.findObject(UiSelector().text("Save"))
+            fun save() = find().click()
+            """,
+            1,
+            2,
+        )
+    }
+
+    @Test
+    fun checksQualifiedUiAutomatorTypesAndConstructors() {
+        checkLines(
+            """
+            fun find(): androidx.test.uiautomator.UiObject {
+                val selector = androidx.test.uiautomator.UiSelector().text("Save")
+                return device.findObject(selector)
+            }
+            """,
+            1,
+            2,
+        )
+    }
+
+    @Test
+    fun checksLegacyTypesAndCallsFromWildcardImports() {
+        checkLines(
+            """
+            import androidx.test.uiautomator.*
+
+            fun find(): UiObject {
+                return device.findObject(UiSelector().text("Save"))
+            }
+            """,
+            3,
+            4,
+        )
+    }
+
+    @Test
+    fun allowsModernUiAutomatorAndIgnoresUnrelatedNamesAndExamples() {
+        checkLines(
+            """
+            import androidx.test.uiautomator.*
+            import example.UiSelector
+            import example.Control as UiObject
+
+            // import androidx.test.uiautomator.UiObject
+            val hint = "androidx.test.uiautomator.UiSelector()"
+            fun scroll(list: UiObject2, target: BySelector) {
+                list.scroll(Direction.DOWN, 0.5f)
+                list.scrollUntil(Direction.DOWN, Until.hasObject(target))
+                device.findObject(By.text("Save")).click()
+            }
+            fun other(): UiObject = UiSelector().find()
+            fun unrelated() = example.UiObject()
+            """,
+        )
+    }
+
+    @Test
     fun requiresBoundedRequestReads() {
         checkLines(
             """
@@ -298,14 +363,15 @@ class TestWaitsTest {
             "sleep" !in source &&
                 "moveToState" !in source &&
                 "setContent" !in source &&
-                "takeRequest" !in source
+                "takeRequest" !in source &&
+                "uiautomator" !in source
         )
             return emptyList()
         val file = psi.createFile(source)
         val findings = mutableListOf<String>()
         file.accept(
-            TestWaitVisitor { call, advice ->
-                val line = file.viewProvider.document.getLineNumber(call.textOffset) + 1
+            TestWaitVisitor { expression, advice ->
+                val line = file.viewProvider.document.getLineNumber(expression.textOffset) + 1
                 findings += "$path:$line: $advice"
             },
         )

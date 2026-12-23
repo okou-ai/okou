@@ -1,10 +1,10 @@
-import type { WakeApiTask } from "./api-continuation";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { R2Bucket } from "@cloudflare/workers-types";
 
 import type { SignedApnsNotification } from "./apns-transport";
 import type { ApiDb } from "./db-types";
+import type { PgDiagnostics } from "./pg-diagnostics";
 import { singleton } from "./singleton";
 
 /** Shared attributes supported by both native Workers and Node query spans. */
@@ -27,7 +27,7 @@ export interface StorageBindings {
 
 /** Worker request bindings and lifecycle hooks. */
 export interface RequestRuntime {
-  /** Root signal for one HTTP or Workflow invocation. */
+  /** Root signal for one HTTP request. */
   readonly signal: AbortSignal;
   /** Only the private APNs transport may form device-token URLs. */
   readonly apns?: {
@@ -39,7 +39,7 @@ export interface RequestRuntime {
     readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   };
   readonly database: () => ApiDb;
-  readonly wakeApiTask?: WakeApiTask;
+  readonly dbDiagnostics: PgDiagnostics;
   readonly traceQuery: (
     name: string,
     execute: (span: RequestQuerySpan) => Promise<unknown>,

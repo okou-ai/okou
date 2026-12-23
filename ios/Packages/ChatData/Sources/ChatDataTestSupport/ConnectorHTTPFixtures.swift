@@ -6,9 +6,7 @@ public enum ConnectorHTTPFixtures {
   public static let siblingID = "98000000-0000-4000-8000-000000000004"
   public static let attemptID = "98000000-0000-4000-8000-000000000005"
   public static let customID = "98000000-0000-4000-8000-000000000006"
-  public static let metadata = """
-    {"id":"\(threadID)","cloudBrowserEnabled":false,"computerUseHostId":null}
-    """
+  public static let metadata = ChatHTTPResponse.threadMetadata(id: threadID).body
   public static func account(
     id: String = accountID, custom: Bool = false, connected: Bool = true,
     reconnectReason: String? = nil, isDefault: Bool = true, label: String = "Work account",
@@ -27,14 +25,29 @@ public enum ConnectorHTTPFixtures {
     grantKind: String = "none", slug: String = "slack", manualFieldsJSON: String = "[]",
     startOptionsJSON: String = "[]"
   ) -> String {
-    """
-    {"connector":{"slug":"\(slug)","label":"Slack","description":"Read messages","connectNotice":null,"authMethods":[{"id":"oauth","label":"Sign in","description":null,"grantKind":"\(grantKind)","manualFields":\(manualFieldsJSON),"startOptions":\(startOptionsJSON)}]}}
-    """
+    let singleMethod = grantKind == "auth-code" ? #""oauth""# : "null"
+    return """
+      {"connector":{"slug":"\(slug)","label":"Slack","description":"Read messages",
+       "icon":{"url":"https://icons.example.invalid/\(slug).svg","invertInDarkMode":false},
+       "category":"communication","generation":[],"tags":[],"connectNotice":null,
+       "authMethods":[{"id":"oauth","label":"Sign in","description":null,"grantKind":"\(grantKind)",
+                       "supportsRefresh":false,"manualFields":\(manualFieldsJSON),"startOptions":\(startOptionsJSON)}],
+       "permissionSummary":{"hasPermissions":true,"permissionCount":2,"hasCategories":false,
+                            "hasDefaultPolicyOverrides":false},
+       "singleAuthCodeAuthMethodId":\(singleMethod)}}
+      """
   }
-  public static func custom(mode: String = "none", fieldsJSON: String = "[]") -> String {
-    """
-    {"id":"\(customID)","slug":"_internal","displayName":"Internal service","authMode":"\(mode)","permissionBundleRef":null,"fields":\(fieldsJSON)}
-    """
+
+  public static func custom(
+    mode: String = "none", fieldsJSON: String = "[]", connectionID: String? = nil
+  ) -> String {
+    let receipt = connectionID.map { #","connectionId":"\#($0)""# } ?? ""
+    return """
+      {"id":"\(customID)","slug":"_internal","displayName":"Internal service","kind":"http",
+       "authMode":"\(mode)","prefixTemplates":["https://internal.example.invalid/"],
+       "permissionBundleRef":null,"fields":\(fieldsJSON),"headerInjections":[],"queryInjections":[],
+       "storageVersion":1,"createdAt":"2026-10-21T00:00:00Z","updatedAt":"2026-10-21T00:00:00Z"\(receipt)}
+      """
   }
   public static func response(
     _ request: URLRequest, connected: Bool = true,

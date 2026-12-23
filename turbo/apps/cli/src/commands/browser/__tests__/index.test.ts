@@ -18,6 +18,7 @@ import {
 } from "vitest";
 
 import { server } from "../../../mocks/server";
+import { pluginInput } from "../../../test/fixtures/agent-browser-plugin";
 import { browserCommand } from "../index";
 
 const spawnSyncMock = vi.hoisted(() => {
@@ -182,7 +183,7 @@ describe("okou browser command", () => {
       "use",
       "profiles",
       "tabs",
-      "action",
+      "__plugin",
       "__chrome",
       "restart",
       "lease",
@@ -314,9 +315,8 @@ describe("okou browser command", () => {
     expect(help).toContain("okou browser restart --help");
     expect(help).not.toContain('"fieldKind":"password"');
 
-    expect(commandHelp(browserCommand, "action")).toContain(
-      "Desktop Computer Control grant",
-    );
+    expect(help).toContain("agent-browser plugin run okou help");
+    expect(help).toContain("Desktop Computer Control grant");
     const attach = commandHelp(browserCommand, "use");
     expect(attach).toContain("Chats use a shared Browser profile");
     expect(attach).toContain("keep new pages in this chat automatically");
@@ -475,42 +475,38 @@ describe("okou browser command", () => {
     },
   );
 
-  it("rejects a file operation without an explicit path before connecting", async () => {
-    await expect(
-      browserCommand.parseAsync([
-        "node",
-        "cli",
-        "action",
-        "uploads.attach",
-        "--connection-id",
-        CONNECTION_ID,
-        "--profile-id",
-        THREAD_ID,
-        "--args",
-        JSON.stringify({ field: "chosen-file", file: { name: "untrusted" } }),
-      ]),
-    ).rejects.toThrow("process.exit called");
-    expect(consoleError.mock.calls.flat().join("\n")).toContain("--file");
-    expect(spawnSyncMock).not.toHaveBeenCalled();
-    expect(external.children).toHaveLength(0);
-  });
-
-  it("requires explicit output for a Chrome screenshot", async () => {
-    await expect(
-      browserCommand.parseAsync([
-        "node",
-        "cli",
-        "action",
-        "page.screenshot",
-        "--connection-id",
-        CONNECTION_ID,
-        "--profile-id",
-        THREAD_ID,
-      ]),
-    ).rejects.toThrow("process.exit called");
-    expect(consoleError.mock.calls.flat().join("\n")).toContain("--out");
-    expect(spawnSyncMock).not.toHaveBeenCalled();
-  });
+  it.each([
+    ["uploads.attach", "file in --payload"],
+    ["content.export", "out in --payload"],
+    ["page.screenshot", "agent-browser --session"],
+    ["tabs.readMany", "agent-browser --session"],
+    ["element.click", "agent-browser --session"],
+    ["element.fill", "agent-browser --session"],
+    ["input.key", "agent-browser --session"],
+    ["downloads.wait", "downloads.status"],
+  ])(
+    "rejects invalid plugin input for %s before opening a tunnel",
+    async (type, message) => {
+      using _stdin = pluginInput(type, {
+        connectionId: CONNECTION_ID,
+        profileId: THREAD_ID,
+        args:
+          type === "uploads.attach"
+            ? { field: "chosen-file", file: { name: "untrusted" } }
+            : type === "downloads.wait"
+              ? { timeout: 120000 }
+              : {},
+      });
+      await browserCommand.parseAsync(["node", "cli", "__plugin"]);
+      expect(JSON.parse(consoleLog.mock.calls.flat().join(""))).toEqual({
+        protocol: "agent-browser.plugin.v1",
+        success: false,
+        error: expect.stringContaining(message),
+      });
+      expect(external.children).toHaveLength(0);
+      expect(spawnSyncMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects an incomplete Chrome selection without opening Cloud Browser", async () => {
     await expect(

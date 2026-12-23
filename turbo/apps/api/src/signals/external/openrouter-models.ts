@@ -1,10 +1,28 @@
 import { array, object, string, unknown as zUnknown } from "zod";
+import { env } from "../../lib/env";
 import { safeJsonParse } from "../utils";
 
 export const OPENROUTER_TEXT_MODEL = "google/gemini-3.1-flash-lite";
 export const OPENROUTER_FOLLOWUP_MODEL = "google/gemini-3.8-flash";
 export type AuxiliaryModel =
   typeof OPENROUTER_TEXT_MODEL | typeof OPENROUTER_FOLLOWUP_MODEL;
+
+const OPENROUTER_DIRECT_ORIGIN = "https://openrouter.ai";
+const OPENROUTER_CHAT_COMPLETIONS_PATH = "/api/v1/chat/completions";
+
+function openRouterProxyConfig() {
+  const url = env("OPENROUTER_PROXY_URL");
+  const token = env("OPENROUTER_PROXY_TOKEN");
+  if (url && token) {
+    return { url, token };
+  }
+  if (url || token) {
+    throw new Error(
+      "OPENROUTER_PROXY_URL and OPENROUTER_PROXY_TOKEN must both be set",
+    );
+  }
+  return undefined;
+}
 
 export function openRouterChat(key: string, body: string, signal: AbortSignal) {
   return fetch(openRouterChatRequest(key, body, signal));
@@ -15,11 +33,14 @@ export function openRouterChatRequest(
   body: string,
   signal: AbortSignal,
 ): Request {
-  const request = new Request("https://openrouter.ai/api/v1/chat/completions", {
+  const proxy = openRouterProxyConfig();
+  const endpoint = `${proxy ? proxy.url : OPENROUTER_DIRECT_ORIGIN}${OPENROUTER_CHAT_COMPLETIONS_PATH}`;
+  const request = new Request(endpoint, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,
       "Content-Type": "application/json",
+      ...(proxy ? { "X-Proxy-Token": proxy.token } : {}),
     },
     body,
     signal,

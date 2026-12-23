@@ -1,8 +1,10 @@
 import { command, state, type Command } from "ccstate";
-import { delay } from "signal-timers";
+import { delay, timeout } from "signal-timers";
 import { IN_VITEST } from "../env.ts";
-import { now } from "../lib/time.ts";
+import { now, readTestMonotonicClock } from "../lib/time.ts";
 import { ApiError } from "../lib/api-error.ts";
+import { fetchFailureContext } from "../lib/network-error.ts";
+import { sentryLogContext } from "../lib/sentry-log-context.ts";
 import { logger } from "./log.ts";
 
 const L = logger("Promise");
@@ -30,7 +32,16 @@ const tracker = new PromiseTracker();
 /** Report a failure that no caller awaits: detached work and loop rounds. */
 function reportUnawaitedRejection(error: unknown, reason: Reason): void {
   if (!isAbortError(error) && !(error instanceof ApiError && error.expected)) {
-    L.error(`Detached promise rejected [${reason}]`, error);
+    const message = `Detached promise rejected [${reason}]`;
+    if (fetchFailureContext(error)) {
+      L.error(
+        message,
+        error,
+        sentryLogContext({ tags: { "promise.phase": reason } }),
+      );
+    } else {
+      L.error(message, error);
+    }
   }
 }
 
@@ -320,6 +331,44 @@ async function internalSetLoop(
       signal,
     });
   }
+}
+
+/** Bound even an uncancellable step without aborting a completed request. */
+export async function requestWithDeadline<T>(
+  request: (signal: AbortSignal) => Promise<T>,
+  ms: number,
+  owner: AbortSignal,
+): Promise<T> {
+  owner.throwIfAborted();
+  const deadline = new AbortController();
+  const signal = AbortSignal.any([owner, deadline.signal]);
+  const timer = new AbortController();
+  const waiting = AbortSignal.any([signal, timer.signal]);
+  // A request held by a test must stay pending until the test advances time.
+  const clock = IN_VITEST ? readTestMonotonicClock() : undefined;
+  function schedule() {
+    if (clock && readTestMonotonicClock().now < clock.now + ms) {
+      clock.onNextWrite(() => {
+        schedule();
+      }, waiting);
+      return;
+    }
+    timeout(
+      () => {
+        deadline.abort(new DOMException("signal timed out", "TimeoutError"));
+      },
+      IN_VITEST ? 0 : ms,
+      { signal: waiting },
+    );
+  }
+  schedule();
+  using _cleanup = {
+    [Symbol.dispose]() {
+      timer.abort();
+    },
+  };
+  const aborted = createDeferredPromise<never>({ rejection: "owner" }, waiting);
+  return await Promise.race([request(signal), aborted.promise]);
 }
 
 export function resetSignal(): Command<AbortSignal, AbortSignal[]> {

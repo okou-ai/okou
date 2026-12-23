@@ -21,6 +21,8 @@ import retrofit2.http.POST
 private interface PrimaryTransportTestService {
     @GET("/items") suspend fun getItems(@Header("Authorization") auth: String): Response<JsonObject>
 
+    @GET("/public") suspend fun getPublic(): Response<JsonObject>
+
     @POST("/items")
     suspend fun createItem(@Header("Authorization") auth: String): Response<JsonObject>
 
@@ -272,4 +274,30 @@ class ApiTransportTest {
             }
         }
     }
+
+    @Test
+    fun readPublicOmitsAuthorizationHeaderAndMapsHttpFailures() =
+        withTransport(
+            tokens = WorkspaceTokenProvider { error("token provider must not be called") },
+        ) { server, transport, primary ->
+            server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(503)
+                    .setBody("""{"error":{"code":"UNAVAILABLE","message":"down"}}"""),
+            )
+            assertEquals(
+                "true",
+                transport.readPublic(primary) { getPublic() }["ok"]?.jsonPrimitive?.content,
+            )
+            val first = server.requireRequest()
+            assertNull(first.getHeader("Authorization"))
+            assertEquals("Android", first.getHeader("X-Client-Type"))
+
+            val error =
+                runCatching { transport.readPublic(primary) { getPublic() } }.exceptionOrNull()
+                    as ApiFailure.Http
+            assertEquals(503, error.status)
+            assertEquals("UNAVAILABLE", error.code)
+        }
 }

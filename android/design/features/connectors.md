@@ -63,15 +63,18 @@ thereafter). Direct opens from a workflow use
   `Reauthorize`, or `Reconnect`), [Access policy row](#access-policy-row),
   divider, proactive `Reconnect` for healthy `Connected` accounts when
   supported, `Rename` (trimmed nonblank `<= 255` chars), and
-  `Disconnect account` (shared destructive confirmation explaining impact on
-  chats and automations; removing the last account leaves service detail open).
+  `Disconnect account` (shared destructive confirmation identifying the
+  connection that chats and automations will lose, with the explicit chat
+  selection count when positive). Removing the last account leaves service
+  detail open.
 - **Optimistic policy writes:** Selecting a policy displays immediately
   (projecting remaining duration for timed grants until server confirmation)
   and saves silently in the background without locking Rename, Disconnect,
   Back, or dismissal. Coalesce consecutive selections in order; on bounded
   failure or unknown outcome, revert only the failed write (invalidating stale
-  policy if unknown) and show one `Couldn’t confirm the access policy change.`
-  Snackbar in the open panel or service detail.
+  policy if unknown). Show one Snackbar in the open panel or service detail.
+  Use `Couldn’t save the access policy change.` for a known failure and
+  `Couldn’t confirm the access policy change.` for an unknown outcome.
 
 ### Access policy row
 
@@ -109,6 +112,10 @@ explanation that connecting an account enables editing.
   `Cancel` / `Apply` (`1dp` divider; scrolls with content below `480dp` or
   `< 240dp` available height) with animated wrapping save-error status `8dp`
   above actions and refresh-failure Snackbars overlaid above the list.
+- **Discard and return.** Discard edits immediately on confirmation. Keep the
+  last displayed policies and `Apply` state visible on the non-interactive
+  page as it slides away, unless access is lost. Reopening shows the current
+  policies without the discarded edits.
 - **Save semantics:** Enable `Apply` on difference from confirmed grants (or
   after an unconfirmed save so explicit resubmission remains possible). Show
   `Saving…` in place; normal saves patch changed rules only (preserving
@@ -192,3 +199,5 @@ closing and reopening a modal:
 - Verify post-connect naming (in-place substep, six preset chips, exclusions,
   concurrent readbacks) and Firewall Permissions read-only vs. editable modes,
   category batch menus, `Reset to defaults`, and `320dp` / `200%` wrapping.
+- Verify permission values and `Apply` during exit, reopening after discard,
+  and Back while saving.

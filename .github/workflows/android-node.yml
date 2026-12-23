@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       read_only_cache:
-        description: Read R2 native cache without publishing new node-jni-v1 R2 objects or Actions cache checksums
+        description: Read R2 native cache without publishing new node-jni-v1 R2 objects
         required: false
         type: boolean
         default: false
@@ -49,15 +49,42 @@ jobs:
         with:
           ref: ${{ inputs.source_sha }}
           persist-credentials: false
-      - name: Select the native cache for eligible builds
-        id: node-key
-        if: >-
+      - name: Hash native sources and locked dependencies
+        id: node-inputs
+        if: &cache-eligible >-
           github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
           github.event.pull_request.head.repo.full_name == github.repository))
         env:
-          INPUTS: ${{ hashFiles('rust-toolchain.toml', '.cargo/**', 'crates/.cargo/**', 'crates/Cargo.toml', 'crates/Cargo.lock', 'crates/okou-node-android/**', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/ndk-version.txt', 'android/scripts/build-node.py') }}
+          SOURCES: ${{ hashFiles('rust-toolchain.toml', '.cargo/**', 'crates/.cargo/**', 'crates/Cargo.toml', 'crates/okou-node-android/**', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/ndk-version.txt', 'android/scripts/build-node.py') }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCES" =~ ^[a-f0-9]{64}$ ]]
+          # Capture can check out another revision. Treat it as data and never import its code.
+          python3 -I - <<'PY' >> "$GITHUB_OUTPUT"
+          import hashlib
+          import json
+          import os
+          import tomllib
+
+          with open("crates/Cargo.lock", "rb") as f:
+              lock = tomllib.load(f)
+          # Keep all versions of a referenced name, even for version/source-qualified edges.
+          keep_versions = {"okou-node-android"}
+          for package in lock["package"]:
+              keep_versions.update(dep.split()[0] for dep in package.get("dependencies", []))
+          for package in lock["package"]:
+              if "source" not in package and package["name"] not in keep_versions:
+                  del package["version"]
+          inputs = json.dumps([os.environ["SOURCES"], lock], sort_keys=True).encode()
+          print("digest=" + hashlib.sha256(inputs).hexdigest())
+          PY
+      - name: Select the native cache for eligible builds
+        id: node-key
+        if: *cache-eligible
+        env:
+          INPUTS: ${{ steps.node-inputs.outputs.digest }}
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
           R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
           ALLOW_MISSING_R2_SECRETS: ${{ inputs.allow_missing_r2_secrets }}
@@ -71,21 +98,12 @@ jobs:
           fi
           [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
           [[ "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          [[ "$ABI" =~ ^(arm64-v8a|armeabi-v7a|x86_64)$ ]]
           [[ "$INPUTS" =~ ^[a-f0-9]{64}$ ]]
-          echo "prefix=android-node-r2-v1-$ABI-$INPUTS-" >> "$GITHUB_OUTPUT"
-      # A fresh key lets a rebuild supersede an immutable checksum after R2 expiry.
-      - name: Restore the native library checksum
-        id: node-checksum
-        if: steps.node-key.outputs.prefix != ''
-        continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/node-jni.sha256
-          key: ${{ steps.node-key.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ${{ steps.node-key.outputs.prefix }}
-      - name: Restore and verify the native library from R2
+          echo "key=android-gradle-dependencies/node-jni-v1/$ABI-$INPUTS.so.zst" >> "$GITHUB_OUTPUT"
+      - name: Restore the native library from R2
         id: node-cache
-        if: steps.node-checksum.outputs.cache-matched-key != ''
+        if: steps.node-key.outputs.key != ''
         continue-on-error: true
         env: &node-r2
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
@@ -95,27 +113,39 @@ jobs:
           AWS_MAX_ATTEMPTS: "1"
           AWS_REQUEST_CHECKSUM_CALCULATION: WHEN_REQUIRED
           AWS_RESPONSE_CHECKSUM_VALIDATION: WHEN_REQUIRED
-          MAX_ARCHIVE_BYTES: "67108864" # 64 MiB per ABI, before the digest is verified
+          MAX_ARCHIVE_BYTES: "67108864" # 64 MiB per ABI, before decompression
+          CACHE_KEY: ${{ steps.node-key.outputs.key }}
         run: |
           set -euo pipefail
-          read -r digest < "$RUNNER_TEMP/node-jni.sha256"
-          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
           archive="$RUNNER_TEMP/node-jni.so.zst"
+          get_err="$RUNNER_TEMP/node-cache.err"
+          rm -f "$get_err"
           if ! timeout 30s aws s3api get-object --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" \
-            --bucket "$R2_BUCKET_NAME" --key "android-gradle-dependencies/node-jni-v1/$digest.so.zst" \
-            --range "bytes=0-$((MAX_ARCHIVE_BYTES - 1))" "$archive" >/dev/null 2>&1; then
-            echo "::warning::Native cache unavailable, rebuilding $ABI"
+            --bucket "$R2_BUCKET_NAME" --key "$CACHE_KEY" \
+            --range "bytes=0-$((MAX_ARCHIVE_BYTES - 1))" "$archive" >/dev/null 2>"$get_err"; then
+            if grep -qE 'NoSuchKey|NotFound|\(404\)' "$get_err"; then
+              rm -f "$get_err"
+              echo "Native cache miss for $ABI, rebuilding"
+            else
+              rm -f "$get_err"
+              echo "::warning::Native cache unavailable, rebuilding $ABI"
+            fi
             exit 1
           fi
-          if ! printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --status; then
-            echo "::warning::Native cache checksum mismatch, rebuilding $ABI"
-            exit 1
-          fi
+          rm -f "$get_err"
           mkdir -p "$RUNNER_TEMP/node-jni/$ABI"
-          zstd -qd "$archive" -o "$RUNNER_TEMP/node-jni/$ABI/libokou_node_android.so"
+          target="$RUNNER_TEMP/node-jni/$ABI/libokou_node_android.so"
+          tmp_so="$target.tmp"
+          rm -f "$tmp_so" "$target"
+          if ! zstd -qd "$archive" -o "$tmp_so"; then
+            rm -f "$tmp_so"
+            echo "::warning::Native cache archive invalid, rebuilding $ABI"
+            exit 1
+          fi
+          mv -f "$tmp_so" "$target"
       - name: Verify trusted sccache action
         id: trusted-sccache
-        if: steps.node-key.outputs.prefix != '' && steps.node-cache.outcome != 'success'
+        if: steps.node-key.outputs.key != '' && steps.node-cache.outcome != 'success'
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           GH_TOKEN: ${{ github.token }}
@@ -203,7 +233,7 @@ jobs:
         run: .github/scripts/report-sccache-stats.sh
       - name: Cache the compiled native library in R2
         id: node-publish
-        if: "!inputs.read_only_cache && steps.node-key.outputs.prefix != '' && steps.node-cache.outcome != 'success'"
+        if: "!inputs.read_only_cache && steps.node-key.outputs.key != '' && steps.node-cache.outcome != 'success'"
         continue-on-error: true
         env: *node-r2
         run: |
@@ -211,22 +241,21 @@ jobs:
           archive="$RUNNER_TEMP/node-jni.so.zst"
           zstd -qf -1 "$RUNNER_TEMP/node-jni/$ABI/libokou_node_android.so" -o "$archive"
           (( $(stat -c %s "$archive") <= MAX_ARCHIVE_BYTES ))
-          digest=$(sha256sum "$archive")
-          digest=${digest%% *}
+          put_err="$RUNNER_TEMP/node-publish.err"
+          rm -f "$put_err"
           if ! timeout 30s aws s3api put-object --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" \
-            --bucket "$R2_BUCKET_NAME" --key "android-gradle-dependencies/node-jni-v1/$digest.so.zst" \
-            --body "$archive" >/dev/null 2>&1; then
+            --bucket "$R2_BUCKET_NAME" --key "$CACHE_KEY" \
+            --if-none-match '*' --body "$archive" >/dev/null 2>"$put_err"; then
+            if grep -qE 'PreconditionFailed|ConditionalRequestConflict|\(412\)' "$put_err"; then
+              rm -f "$put_err"
+              echo "Native cache entry already published for $ABI"
+              exit 0
+            fi
+            rm -f "$put_err"
             echo "::warning::Could not cache $ABI in R2"
             exit 1
           fi
-          echo "$digest" > "$RUNNER_TEMP/node-jni.sha256"
-      - name: Save the uploaded library checksum
-        if: steps.node-publish.outcome == 'success'
-        continue-on-error: true
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/node-jni.sha256
-          key: ${{ steps.node-checksum.outputs.cache-primary-key }}
+          rm -f "$put_err"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: node-jni-${{ matrix.abi }}

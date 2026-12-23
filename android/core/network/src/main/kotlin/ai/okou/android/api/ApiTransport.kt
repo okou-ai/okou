@@ -155,6 +155,28 @@ class ApiTransport(
         send(200, renewOnUnauthorized = true) { service.reads.request(it) }.body()
             ?: throw ApiFailure.IncompatibleResponse()
 
+    suspend fun <S : Any, T> readPublic(
+        service: Service<S>,
+        request: suspend S.() -> Response<T>,
+    ): T =
+        withContext(dispatcher) {
+            checkAccess()
+            val response =
+                try {
+                    service.reads.request()
+                } catch (_: SerializationException) {
+                    throw ApiFailure.IncompatibleResponse()
+                } catch (error: IOException) {
+                    currentCoroutineContext().ensureActive()
+                    error.httpRejection()?.let { reject(it) }
+                    throw ApiFailure.Network(error)
+                }
+            currentCoroutineContext().ensureActive()
+            checkAccess()
+            if (response.code() != 200) throw ApiFailure.IncompatibleResponse()
+            response.body() ?: throw ApiFailure.IncompatibleResponse()
+        }
+
     suspend fun <S : Any, T> write(
         service: Service<S>,
         success: Int = 200,

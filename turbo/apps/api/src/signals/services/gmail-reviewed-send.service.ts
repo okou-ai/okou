@@ -9,9 +9,14 @@ import {
   literal,
   object,
   string,
+  tuple,
   type infer as zInfer,
 } from "zod";
 import { callGmailMcp, decodedResult, gmailPromptSchema } from "./gmail-mcp";
+import {
+  gmailResponseRequiresReconnect,
+  isGmailReadTimeout,
+} from "./gmail-error";
 import { mailDrafts } from "@okouai/db/schema/mail-draft";
 import { mcpElicitations } from "@okouai/db/schema/mcp-elicitation";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
@@ -604,6 +609,12 @@ const readFailure = {
   message: "Gmail could not provide this email. Check access in Gmail.",
 } as const;
 
+// Gmail reports these lookup misses as a single MCP text error without a
+// status code. An HTTP 404 refers to the MCP endpoint, not the linked draft.
+const previewErrorContent = tuple([
+  object({ type: literal("text"), text: string() }),
+]);
+
 interface PreviewReview extends Review {
   readonly kind: "gmail-read-draft" | "gmail-read-sent";
   readonly headersOnly: boolean;
@@ -614,6 +625,16 @@ function decodePreview(args: PreviewReview, result: Record<string, unknown>) {
   const sent = args.kind === "gmail-read-sent";
   if (!isCompleteRead(result)) {
     return readFailure;
+  }
+  if (result.isError === true) {
+    const missingText = sent
+      ? "Requested entity was not found."
+      : "The requested draft could not be found.";
+    return result.structuredContent === undefined &&
+      previewErrorContent.safeParse(result.content).data?.[0].text ===
+        missingText
+      ? { ...readFailure, reason: "missing" as const }
+      : readFailure;
   }
   const parsed = safeSync(() => {
     return messageSchema
@@ -677,11 +698,24 @@ export const readReviewedGmail$ = command(
     if (args.review.answer?.choice === "DENY_ONCE") {
       return { kind: "declined" as const };
     }
-    if (!call.ok || call.value.isError === true) {
+    if (!call.ok) {
+      if (isGmailReadTimeout(call.error)) {
+        return { ...readFailure, reason: "timeout" as const };
+      }
+      if (call.error instanceof HttpStatusError) {
+        const reconnect = await settle(
+          gmailResponseRequiresReconnect(call.error.response, signal),
+          signal,
+        );
+        signal.throwIfAborted();
+        if (reconnect.ok && reconnect.value) {
+          return { ...readFailure, reason: "reconnect" as const };
+        }
+      }
       return readFailure;
     }
     const result = call.value;
-    if (result.resultType === "input_required") {
+    if (result.isError !== true && result.resultType === "input_required") {
       // A header-only challenge cannot authorize a different FULL_CONTENT
       // request. Open this member to review Google's exact full-read prompt.
       if (args.headersOnly) {

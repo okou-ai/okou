@@ -5,6 +5,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ChatUpdatesModel
 import ai.okou.android.chat.ComposerPersistence
 import ai.okou.android.chat.ComposerSync
 import ai.okou.android.chat.ComposerTarget
@@ -73,6 +74,7 @@ class NativeRealtimeTest {
             var composerJob: Job? = null
             var chatJob: Job? = null
             var chats: ChatListModel? = null
+            var updates: ChatUpdatesModel? = null
             var composer: ChatComposerModel? = null
             var controls: RunControlsModel? = null
             val controlPosts = AtomicInteger()
@@ -189,6 +191,7 @@ class NativeRealtimeTest {
                 composerJob = ready.composer.viewModelScope.coroutineContext[Job]
                 chatJob = ready.chats.viewModelScope.coroutineContext[Job]
                 chats = ready.chats
+                updates = ready.updates
                 composer = ready.composer
                 controls = ready.controls
             }
@@ -216,7 +219,7 @@ class NativeRealtimeTest {
             external.snapshot.value =
                 external.snapshot.value.copy(phase = RealtimePhase.Unavailable)
             condition("Disconnect keeps the conversation visible without a retry action") {
-                chats?.updates?.phase?.value == RealtimePhase.Unavailable &&
+                updates?.phase?.value == RealtimePhase.Unavailable &&
                     device.findObject(reply)?.visibleBounds == replyBounds &&
                     !device.hasObject(label(app.getString(UiR.string.okou_retry)))
             }
@@ -526,7 +529,7 @@ class NativeRealtimeTest {
             assertEquals(1, controlPosts.get())
             external.snapshot.value =
                 external.snapshot.value.copy(phase = RealtimePhase.Unavailable)
-            condition { chats?.updates?.phase?.value == RealtimePhase.Unavailable }
+            condition { updates?.phase?.value == RealtimePhase.Unavailable }
             publishControl.set(true)
             controlResponse.countDown()
             external.snapshot.value =

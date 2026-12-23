@@ -27,7 +27,7 @@ import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel"
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   accept,
@@ -39,7 +39,7 @@ import {
   testContext,
 } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
+import { env, mockEnv } from "../../../lib/env";
 import { mockNow, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { authMeRoutes } from "../auth-me";
@@ -189,6 +189,61 @@ async function readListedHost(
 }
 
 describe("Native Computer Use session authentication", () => {
+  it("rejects malformed Clerk cookies without changing device service access", async () => {
+    const owner = createBddApi(context).user({ orgRole: "org:admin" });
+    const { hostId } = await registerDesktopHost(owner);
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const params = { deviceId: hostId };
+    await accept(
+      devices.setServiceAccess({
+        headers: sessionHeaders,
+        params,
+        body: { service: "fs", action: "deny" },
+      }),
+      [204],
+    );
+
+    const { createClerkClient } =
+      await vi.importActual<typeof import("@clerk/backend")>("@clerk/backend");
+    const clerk = createClerkClient({
+      secretKey: env("CLERK_SECRET_KEY"),
+      publishableKey: `pk_test_${Buffer.from("clerk.example.test$").toString("base64")}`,
+      telemetry: { disabled: true },
+    });
+    // Exercise Clerk's own JSON and base64url decoders on the route's request.
+    for (const token of ["e30.bm90LWpzb24.AA", "e30.e30.A"]) {
+      context.mocks.clerk.authenticateRequest.mockImplementationOnce(
+        (...args) => {
+          return Reflect.apply(clerk.authenticateRequest, clerk, args);
+        },
+      );
+      const response = await accept(
+        devices.setServiceAccess({
+          extraHeaders: { cookie: `__session=${token}` },
+          params,
+          body: { service: "fs", action: "ask" },
+        }),
+        [401],
+      );
+      expect(response.body.error.code).toBe("UNAUTHORIZED");
+    }
+
+    const directory = await accept(
+      devices.list({ headers: sessionHeaders }),
+      [200],
+    );
+    const device = directory.body.devices.find((item) => {
+      return item.id === hostId;
+    });
+    expect(device?.services).toContainEqual({
+      service: "fs",
+      action: "deny",
+      expiresAt: null,
+    });
+  });
+
   it("computer-use-session-hosts-018 denies a missing session and an inactive provider session at registration", async () => {
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
     setAuthToken(admin, undefined);

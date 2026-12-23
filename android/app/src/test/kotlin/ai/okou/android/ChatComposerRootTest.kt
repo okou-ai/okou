@@ -103,6 +103,7 @@ open class ComposerRootApplication : TestOkouApplication() {
         fixture.beforeSendReturn = { sendGate.await() }
         chatService = fixture.service
         composerService = fixture.service
+        workflows = fixture.service.workflowService
         controlService = fixture.service
         journalStore = ComposerJournalStore(this, journalDirectory)
         cacheSnapshot = ChatCacheSnapshot(noBackupFilesDir.resolve("chat-list"), chatCache)
@@ -531,16 +532,18 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 assertTrue(sent.keys.none { it in setOf("inputModel", "model", "runOptions") })
                 assertEquals(1, requests.size)
 
-                val saveFailure = hasText("Couldn’t confirm the model change for this chat.")
+                val saveFailure = hasText("Couldn’t save the model change for this chat.")
+                val unconfirmed = hasText("Couldn’t confirm the model change for this chat.")
+                val saveNotice = saveFailure or unconfirmed
                 val inPicker = inTag("model-picker")
                 val inFeedback = inTag("conversation_feedback")
-                fun waitSingleFailure(host: SemanticsMatcher) {
-                    waitExists(saveFailure and host)
-                    compose.onAllNodes(saveFailure).assertCountEquals(1)
+                fun waitSingleNotice(message: SemanticsMatcher, host: SemanticsMatcher) {
+                    waitExists(message and host)
+                    compose.onAllNodes(saveNotice).assertCountEquals(1)
                 }
                 openModelPicker()
                 release.countDown()
-                waitSingleFailure(inPicker)
+                waitSingleNotice(saveFailure, inPicker)
                 waitExists(hasText("Fast mode") and isOff())
                 gpt.assertIsSelected()
                 assertReasoningEffort("High")
@@ -551,16 +554,16 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                             hasAnyDescendant(saveFailure),
                     )
                     .performSemanticsAction(SemanticsActions.Dismiss)
-                waitGone(saveFailure)
+                waitGone(saveNotice)
                 assertEquals(3, requests.size)
                 fast.performClick().assertIsOn()
                 awaitConversation { requests.size == 4 }
                 assertEquals("fast", requests.elementAt(3).str("codexServiceTier"))
                 closeModelPicker()
                 releaseUncertainSave.countDown()
-                waitSingleFailure(inFeedback)
+                waitSingleNotice(unconfirmed, inFeedback)
                 text("Try again").gone()
-                waitGone(saveFailure)
+                waitGone(saveNotice)
                 openModelPicker()
                 fast.assertIsOff()
                 gpt.assertIsSelected()
@@ -587,11 +590,11 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 assertTrue(app.fixture.created.isEmpty())
                 assertTrue(app.modelFixture.writes.isEmpty())
 
-                waitGone(saveFailure)
+                waitGone(saveNotice)
                 val effort = desc("Reasoning effort")
                 effort.focus()
                 setReasoningEffort(1f)
-                waitExists(saveFailure and inPicker)
+                waitSingleNotice(saveFailure, inPicker)
                 assertReasoningEffort("Medium")
                 effort.assertIsFocused()
                 // Drive each transition without consuming the notice's accessible timeout.
@@ -605,7 +608,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                         .performSemanticsAction(SemanticsActions.Dismiss)
                     advance(500)
                     node(saveFailure and inFeedback).shown()
-                    compose.onAllNodes(saveFailure).assertCountEquals(1)
+                    compose.onAllNodes(saveNotice).assertCountEquals(1)
                 }
             }
         }
@@ -788,10 +791,10 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         input().assertTextContains(early)
         sendButton().assertIsEnabled()
         text(app.getString(UiR.string.okou_retry)).gone()
-        val chats = readySession(checkNotNull(activity)).chats
+        val warming = readySession(checkNotNull(activity)).entries.warming
         clickBack()
         // Returning to the list restores the reads used by history warming.
-        waitIdle { chats.warming.state.value.phase == ChatReadPhase.Ready }
+        waitIdle { warming.state.value.phase == ChatReadPhase.Ready }
         assertEquals(0, app.fixture.chats.readRequests.get())
         text("Personal chat").performClick()
         waitExists(hasText("No messages yet"), 10_000)

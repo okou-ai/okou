@@ -59,10 +59,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -625,19 +622,15 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         val state = showProjectPair(pin(), ChatListFilter.Archived, extraRows = 3)
         scrollFromChatTop(MENU_CHAT_A, (-4).dp)
         val headerKey = "group_$MENU_PROJECT"
-        assertTrue(requireVisibleItem(headerKey).offset < 0)
+        requireClippedItem(headerKey, "header")
         assertTrue(chatListState.canScrollForward)
-        val sizes = mutableListOf<Dp>()
-        val offsets = mutableListOf<Dp>()
+        val header = ItemFrames(headerKey)
         var reachedEnd = false
         swipeAndTrackNextRow(
             interruptAt = 11,
             onFrame = {
                 if (!chatListState.canScrollForward) reachedEnd = true
-                visibleItem(headerKey)?.let { item ->
-                    sizes.add(item.size.toDp())
-                    offsets.add(item.offset.toDp())
-                }
+                header.sample()
             },
         ) {
             assertTrue("Expected exit to reach list end before recomposition", reachedEnd)
@@ -650,9 +643,9 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
                 )
             }
         }
-        assertTrue("Expected header exit frames: $sizes", sizes.size >= 8)
-        assertMonotonicStep("Clipped header height must shrink monotonically", sizes, true)
-        assertMonotonicStep("Clipped header offset must advance smoothly", offsets, false)
+        assertTrue("Expected header exit frames: ${header.sizes}", header.sizes.size >= 8)
+        assertMonotonicStep("Clipped header height must shrink monotonically", header.sizes, true)
+        assertMonotonicStep("Clipped header offset must advance smoothly", header.offsets, false)
     }
 
     @Test
@@ -673,20 +666,12 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         chatList().performScrollToKey(MENU_CHAT_C)
         compose.waitForIdle()
         val headerKey = "group_$MENU_PROJECT"
-        val initialHeader = requireVisibleItem(headerKey)
-        assertTrue("Expected clipped header: ${initialHeader.offset}", initialHeader.offset < 0)
+        val initialHeader = requireClippedItem(headerKey, "header")
         val firstRow = chatNode(MENU_CHAT_C)
         val originalFirst = firstRow.bounds()
-        val rollbackOffsets = mutableListOf<Dp>()
-        var rollingBack = false
-        swipeAndTrackNextRow(
-            first = MENU_CHAT_A,
-            interruptAt = 4,
-            onFrame = {
-                if (rollingBack)
-                    visibleItem(headerKey)?.let { rollbackOffsets.add(it.offset.toDp()) }
-            },
-        ) { advanceFrames ->
+        val rollback = ItemFrames(headerKey, active = false)
+        swipeAndTrackNextRow(first = MENU_CHAT_A, interruptAt = 4, onFrame = rollback::sample) {
+            advanceFrames ->
             firstRow.swipeLeft(durationMillis = 16)
             val shiftedHeader = requireVisibleItem(headerKey)
             assertTrue(
@@ -694,14 +679,18 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
                 shiftedHeader.offset > initialHeader.offset && shiftedHeader.offset < 0,
             )
             advanceFrames(5)
-            rollingBack = true
+            rollback.active = true
             state.setOnIdle(initial)
         }
-        assertTrue("Expected rollback header frames: $rollbackOffsets", rollbackOffsets.size >= 5)
-        assertMonotonic("Clipped header oscillated: $rollbackOffsets", rollbackOffsets) { a, b ->
+        assertTrue(
+            "Expected rollback header frames: ${rollback.offsets}",
+            rollback.offsets.size >= 5,
+        )
+        assertMonotonic("Clipped header oscillated: ${rollback.offsets}", rollback.offsets) { a, b
+            ->
             b <= a
         }
-        assertEquals(initialHeader.offset.toDp(), rollbackOffsets.last())
+        assertEquals(initialHeader.offset.toDp(), rollback.offsets.last())
         assertEquals(originalFirst, firstRow.displayedBounds())
     }
 
@@ -709,31 +698,26 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
     fun lateBoundClippedPinExitsSmoothlyWhileLowerChatReversesAtListEnd() {
         val state = showProjectPair(pin(), ChatListFilter.Inbox, extraRows = 2)
         scrollFromChatTop(MENU_CHAT_C, 48.dp)
-        val initialPin = requireVisibleItem(MENU_CHAT_C)
-        assertTrue("Expected clipped pin: ${initialPin.offset}", initialPin.offset < 0)
+        val initialPin = requireClippedItem(MENU_CHAT_C, "pin")
         val pinRow = chatNode(MENU_CHAT_C)
-        val pinOffsets = mutableListOf<Dp>()
-        var trackingPin = false
-        swipeAndTrackNextRow(
-            first = MENU_CHAT_A,
-            interruptAt = 10,
-            onFrame = {
-                if (trackingPin) visibleItem(MENU_CHAT_C)?.let { pinOffsets.add(it.offset.toDp()) }
-            },
-        ) { advanceFrames ->
+        val pinFrames = ItemFrames(MENU_CHAT_C, active = false)
+        swipeAndTrackNextRow(first = MENU_CHAT_A, interruptAt = 10, onFrame = pinFrames::sample) {
+            advanceFrames ->
             val shiftedPin = requireVisibleItem(MENU_CHAT_C)
             assertTrue(
                 "Expected list end to shift clipped pin into view (${initialPin.offset} -> ${shiftedPin.offset})",
                 shiftedPin.offset >= 0,
             )
             pinRow.swipeLeft(durationMillis = 16)
-            trackingPin = true
+            pinFrames.active = true
             advanceFrames(4)
             compose.runOnIdle { state.setArchived(MENU_CHAT_A, false) }
         }
-        assertTrue("Expected clipped pin frames: $pinOffsets", pinOffsets.size >= 4)
-        assertMonotonic("Clipped pin offset jumped while exiting: $pinOffsets", pinOffsets) { a, b
-            ->
+        assertTrue("Expected clipped pin frames: ${pinFrames.offsets}", pinFrames.offsets.size >= 4)
+        assertMonotonic(
+            "Clipped pin offset jumped while exiting: ${pinFrames.offsets}",
+            pinFrames.offsets,
+        ) { a, b ->
             abs((b - a).value) <= 24f
         }
         pinRow.assertDoesNotExist()
@@ -896,24 +880,14 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         val state = showProjectPair(pin(), filter, extraRows = if (nearEnd) 3 else 8)
         val initial = state.value
         scrollFromChatTop(MENU_CHAT_A, scrollFromTop)
-        val firstVisible = chatListState.layoutInfo.visibleItemsInfo.first()
-        val clippedKey = firstVisible.key
-        assertTrue("Expected clipped top item: ${firstVisible.offset}", firstVisible.offset < 0)
-        val clippedSizes = mutableListOf<Dp>()
-        val clippedOffsets = mutableListOf<Dp>()
+        val firstVisible =
+            requireClippedItem(chatListState.layoutInfo.visibleItemsInfo.first().key, "top item")
+        val clipped = ItemFrames(firstVisible.key)
         val row = chatNode(MENU_CHAT_A)
         val original = row.bounds()
         // Reverse near the end, when the visible height can already round to zero.
         val positions =
-            swipeAndTrackNextRow(
-                interruptAt = 13,
-                onFrame = {
-                    visibleItem(clippedKey)?.let { item ->
-                        clippedSizes.add(item.size.toDp())
-                        clippedOffsets.add(item.offset.toDp())
-                    }
-                },
-            ) { advance ->
+            swipeAndTrackNextRow(interruptAt = 13, onFrame = clipped::sample) { advance ->
                 state.setOnIdle(initial)
                 if (addPin) {
                     // Change the divider's index as the list scrolls back to it.
@@ -927,22 +901,42 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
             assertTrue("Expected the list to reach its end: $positions", lowest > original.top)
             assertMonotonicReturn(positions)
         }
-        val minSizeIndex = clippedSizes.indexOf(clippedSizes.min())
+        val minSizeIndex = clipped.sizes.indexOf(clipped.sizes.min())
         assertMonotonicStep(
             "Clipped item shrank abruptly",
-            clippedSizes.take(minSizeIndex + 1),
+            clipped.sizes.take(minSizeIndex + 1),
             true,
         )
         assertMonotonicStep(
             "Clipped item expanded abruptly",
-            clippedSizes.drop(minSizeIndex),
+            clipped.sizes.drop(minSizeIndex),
             false,
         )
-        assertMonotonic("Clipped item offset teleported: $clippedOffsets", clippedOffsets) { a, b ->
+        assertMonotonic("Clipped item offset teleported: ${clipped.offsets}", clipped.offsets) {
+            a,
+            b ->
             abs((b - a).value) <= 28f
         }
         assertEquals(original.bottom, positions.last())
         assertEquals(original, row.displayedBounds())
+    }
+
+    private fun requireClippedItem(key: Any, label: String) =
+        requireVisibleItem(key).also {
+            assertTrue("Expected clipped $label: ${it.offset}", it.offset < 0)
+        }
+
+    private inner class ItemFrames(private val key: Any, var active: Boolean = true) {
+        val sizes = mutableListOf<Dp>()
+        val offsets = mutableListOf<Dp>()
+
+        fun sample() {
+            if (!active) return
+            visibleItem(key)?.let { item ->
+                sizes.add(item.size.toDp())
+                offsets.add(item.offset.toDp())
+            }
+        }
     }
 }
 
@@ -1084,19 +1078,17 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         withTouchModeDisabled {
             withTestFontScale(2f) {
                 var chosen: String? = null
-                compose.setContent {
-                    OkouTheme {
-                        val page =
-                            chatStatusChoices(
-                                title = "🚀",
-                                enabled = true,
-                                pending = null,
-                                snackbar = remember { SnackbarHostState() },
-                                dismiss = {},
-                                select = { chosen = it },
-                            )
-                        EditorPanel(page, dismiss = {}, back = {})
-                    }
+                compose.setOkouContent {
+                    val page =
+                        chatStatusChoices(
+                            title = "🚀",
+                            enabled = true,
+                            pending = null,
+                            snackbar = remember { SnackbarHostState() },
+                            dismiss = {},
+                            select = { chosen = it },
+                        )
+                    EditorPanel(page, dismiss = {}, back = {})
                 }
                 val last = text("Shipped").assertIsDisplayed().assertIsFocused()
                 last.press(Key.DirectionUp)
@@ -1178,7 +1170,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
 
         for (filterState in listOf(archived, muted)) {
             uiState.setOnIdle(filterState)
-            projectRow.performTouchInput { swipe(center, center + Offset(100.dp.toPx(), 0f)) }
+            projectRow.swipeRight(100.dp)
             compose.runOnIdle { assertTrue(newChats.isEmpty()) }
             longClickText("Research")
             newInProject.assertDoesNotExist()
@@ -1217,7 +1209,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                     listState = remember(list) { mutableStateOf(list) },
                     selectFilter = if (filterEnabled.value) ({}) else null,
                     markAllRead = {},
-                    update = update.value,
+                    update = update.value?.toolbarContent(),
                     filterFocus = filterFocus,
                     settingsFocus = settingsFocus,
                     openSettings = {},
@@ -1424,28 +1416,22 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         try {
             val identity =
                 WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+            val lease = store.openChatCache(cacheStore, identity)
             val chats =
-                ViewModelProvider(
-                    store,
-                    viewModelFactory {
-                        initializer {
-                            val lease = store.openChatCache(cacheStore, identity)
-                            ChatListModel(
-                                TestChatService(),
-                                historyService = TestChatService(),
-                                warmingService = TestChatService(),
-                                cache = lease,
-                                projectCache = lease,
-                                historyCache = lease,
-                                warmingCache = lease,
-                                identity,
-                                authorized = { true },
-                                onFailure = {},
-                                initiallyInForeground = false,
-                            )
-                        }
-                    },
-                )[ChatListModel::class.java]
+                store.own(
+                    "chats",
+                    ChatListModel(
+                        TestChatService(),
+                        historyService = TestChatService(),
+                        cache = lease,
+                        projectCache = lease,
+                        historyCache = lease,
+                        identity,
+                        authorized = { true },
+                        onFailure = {},
+                        initiallyInForeground = false,
+                    ),
+                )
             val listState =
                 mutableStateOf(
                     ChatListUiState(
@@ -1559,23 +1545,25 @@ internal abstract class ChatListInteractionFixture : ComposeRuleFixture {
 
     protected fun Int.toDp() = with(compose.density) { toDp() }
 
-    protected fun SemanticsNodeInteraction.swipeLeft(
-        distance: Dp = 96.dp,
-        durationMillis: Long? = null,
+    private fun SemanticsNodeInteraction.swipeHorizontal(
+        direction: Float,
+        distance: Dp,
+        durationMillis: Long?,
     ) = performTouchInput {
-        val end = center - Offset(distance.toPx(), 0f)
+        val end = center + Offset(distance.toPx() * direction, 0f)
         if (durationMillis != null) swipe(center, end, durationMillis = durationMillis)
         else swipe(center, end)
     }
 
+    protected fun SemanticsNodeInteraction.swipeLeft(
+        distance: Dp = 96.dp,
+        durationMillis: Long? = null,
+    ) = swipeHorizontal(-1f, distance, durationMillis)
+
     protected fun SemanticsNodeInteraction.swipeRight(
         distance: Dp = 96.dp,
         durationMillis: Long? = null,
-    ) = performTouchInput {
-        val end = center + Offset(distance.toPx(), 0f)
-        if (durationMillis != null) swipe(center, end, durationMillis = durationMillis)
-        else swipe(center, end)
-    }
+    ) = swipeHorizontal(1f, distance, durationMillis)
 
     protected fun <T> MutableState<T>.setOnIdle(newValue: T) {
         compose.runOnIdle { value = newValue }

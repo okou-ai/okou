@@ -14,9 +14,9 @@ import ai.okou.android.settings.ModelPickerContent
 import ai.okou.android.settingsRowClickable
 import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
-import ai.okou.android.state.rememberComposerOptions
 import ai.okou.android.state.rememberSettingsChoiceFocus
 import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.WorkflowRepository
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +82,8 @@ internal fun ChatConnectorOptionsButton(
     composer: ChatComposerModel,
     hasDraft: Boolean,
     target: ComposerTarget,
+    options: MutableState<ComposerOptionsPresentation>,
+    editorBlockId: String?,
     editorFocused: Boolean,
     editorFocus: FocusRequester,
     defaultModel: DefaultModelSettings? = null,
@@ -94,7 +97,7 @@ internal fun ChatConnectorOptionsButton(
     selectWorkflow: ((ComposerWorkflow) -> Unit)? = null,
     buttonFocus: FocusRequester = remember { FocusRequester() },
     workspacePreparing: Boolean = false,
-    editAvailable: Boolean = true,
+    editingEnabled: Boolean = true,
     dismissOptionsToken: Int = 0,
     dismissChatOptions: Boolean = false,
     onChatOptionsDismissed: () -> Unit = {},
@@ -103,7 +106,7 @@ internal fun ChatConnectorOptionsButton(
     openModelDirectly: Boolean = false,
     onDirectModelOpened: () -> Unit = {},
 ) {
-    var presentation by rememberComposerOptions(target.key)
+    var presentation by options
     val modelFocus = remember { FocusRequester() }
     val modelBackFocus = remember { FocusRequester() }
     val workflowFocus = remember { FocusRequester() }
@@ -113,6 +116,11 @@ internal fun ChatConnectorOptionsButton(
     var restoreTrigger by remember { mutableStateOf(false) }
     var restoreEntry by remember { mutableStateOf<ComposerOptionsPage?>(null) }
     val interactive = LocalDestinationInteractive.current
+    val lostEditor =
+        hasDraft &&
+            (presentation.page != ComposerOptionsPage.Closed || presentation.restoreEditor) &&
+            presentation.blockId != editorBlockId
+    val editAvailable = editingEnabled && !lostEditor
     val page = if (editAvailable) presentation.page else ComposerOptionsPage.Closed
     val activated = rememberDestinationActivated(page != ComposerOptionsPage.Closed)
     val open = interactive && page != ComposerOptionsPage.Closed && activated
@@ -179,6 +187,7 @@ internal fun ChatConnectorOptionsButton(
                 editorFocused,
                 imeVisible,
                 directModel = directModel,
+                blockId = editorBlockId,
             )
         // The modal has its own window. Keep keyboard focus on the direct opener underneath.
         if (!directModel || editorFocused) focus.clearFocus()
@@ -220,10 +229,9 @@ internal fun ChatConnectorOptionsButton(
         restoreEntry = null
         restoreTrigger = !presentation.directModel || !modelEnabled
         presentation =
-            presentation.copy(
-                page = ComposerOptionsPage.Closed,
-                directModel = false,
-            )
+            if (presentation.restoreEditor)
+                presentation.copy(page = ComposerOptionsPage.Closed, directModel = false)
+            else ComposerOptionsPresentation()
     }
 
     fun back() {
@@ -269,6 +277,7 @@ internal fun ChatConnectorOptionsButton(
             ChatOptionsSheetPage.Workflow ->
                 ChatOptionsWorkflowPage(
                     catalog = workflowCatalog,
+                    threadId = target.threadId,
                     selectWorkflow = selectWorkflow,
                     onDismissToEditor = {
                         restoreEntry = null
@@ -350,12 +359,17 @@ internal fun ChatConnectorOptionsButton(
 
 @Composable
 private fun ChatOptionsWorkflowPage(
-    catalog: ComposerWorkflowCatalog?,
+    catalog: WorkflowRepository?,
+    threadId: String?,
     selectWorkflow: ((ComposerWorkflow) -> Unit)?,
     onDismissToEditor: () -> Unit,
 ) {
     if (catalog == null || selectWorkflow == null) return
-    ComposerWorkflowPickerContent(catalog, rememberComposerSuggestionPickerState()) { workflow ->
+    ComposerWorkflowPickerContent(
+        catalog,
+        rememberComposerSuggestionPickerState(),
+        threadId = threadId,
+    ) { workflow ->
         selectWorkflow(workflow)
         onDismissToEditor()
     }

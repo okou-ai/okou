@@ -1,3 +1,4 @@
+import { requestIO } from "../context/request-io";
 import { publishCustomConnectorChanged$ } from "../services/connector-client-invalidation.service";
 import {
   nativeConnectorCallbackResponse,
@@ -8,6 +9,7 @@ import {
   connectorNativeDirectCallbackUrl,
 } from "../services/connector-native-return";
 import { connectorNativeCallbackSchema } from "@okouai/api-contracts/validators/connectors";
+import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { prepareCustomConnectorNetworkFetch$ } from "../services/custom-connector-network-authority.service";
 import { OAuthError } from "@modelcontextprotocol/client";
 import {
@@ -735,6 +737,15 @@ const completeOAuth2Callback$ = command(
     signal.throwIfAborted();
     if (!persistence.ok) {
       return connectorResponse(callbackError(origin, persistence.message));
+    }
+    if (persistence.getStartedTaskEventId) {
+      requestIO().join(
+        set(
+          publishGetStartedTaskRefresh$,
+          persistence.getStartedTaskEventId,
+          signal,
+        ),
+      );
     }
     await set(
       recordConnectorOAuthCompletion$,

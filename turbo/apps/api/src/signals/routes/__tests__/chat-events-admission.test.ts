@@ -23,7 +23,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatEventsRoutes } from "../chat-events";
 import { chatInputStatusRoutes } from "../chat-input-status";
 import { chatThreadRoutes } from "../chat-threads";
@@ -153,7 +152,6 @@ describe("CHAT-02: web chat send and client ids", () => {
       }),
       [201],
     );
-    await flushApiTasksForTest();
 
     const afterOwnerSend = await accept(
       threadEventsApi.rows({
@@ -198,7 +196,6 @@ describe("CHAT-02: admission without spendable credits", () => {
       }),
       [201],
     );
-    await flushApiTasksForTest();
     return {
       authHeaders,
       clientEventId,
@@ -290,7 +287,6 @@ describe("CHAT-02: admission without spendable credits", () => {
       [201],
     );
     expect(retrySend.body.threadId).toBe(threadId);
-    await flushApiTasksForTest();
 
     const [rowsAfterRetry, queue] = await Promise.all([
       accept(
@@ -355,7 +351,6 @@ describe("CHAT-02: run-level model overrides", () => {
       }),
       [201],
     );
-    await flushApiTasksForTest();
 
     const [rows, metadata] = await Promise.all([
       accept(
@@ -602,7 +597,6 @@ describe("CHAT-02: web chat send and client ids (runs)", () => {
       }
       expect(firstSend.body.threadId).toBe(clientThreadId);
       expect(firstSend.body.createdAt).toStrictEqual(expect.any(String));
-      await flushApiTasksForTest();
 
       const [history, threadDetail] = await Promise.all([
         fixture.chat.listThreadEvents(actor, clientThreadId),
@@ -750,7 +744,6 @@ describe("CHAT-02: interrupting active chat runs", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
 
       const cancellation = await createRunsApi(context).readRunnerCancellation(
         firstExecution.execution.sandboxToken,
@@ -793,7 +786,6 @@ describe("CHAT-02: interrupting active chat runs", () => {
         firstExecution.sandboxHeaders,
         "Run cancelled",
       );
-      await flushApiTasksForTest();
 
       await fixture.chat.requestSendEvent(
         actor,
@@ -805,7 +797,6 @@ describe("CHAT-02: interrupting active chat runs", () => {
         },
         [201],
       );
-      await flushApiTasksForTest();
 
       const eventsAfterInterrupt = await fixture.chat.listThreadEvents(
         actor,
@@ -853,7 +844,6 @@ describe("CHAT-02: interrupting active chat runs", () => {
         { authorization: `Bearer ${secondExecution.sandboxToken}` },
         "Run cancelled",
       );
-      await flushApiTasksForTest();
 
       await accept(
         chatEventsApi.send({

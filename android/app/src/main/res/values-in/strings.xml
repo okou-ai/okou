@@ -41,9 +41,6 @@
     <string name="composer_first_send_rejected">Pesan tidak dapat dikirim. Draf Anda tetap tersimpan.</string>
     <string name="composer_project_destination">%1$s. Kirim ke %2$s</string>
     <string name="composer_retry">Coba lagi pesan yang sama</string>
-    <string name="updates_later">Nanti</string>
-    <string name="updates_allow_install">Izinkan pemasangan pembaruan</string>
-    <string name="updates_permission">Android memerlukan izin untuk menginstal pembaruan ini. Izinkan Okou sebagai sumber pemasangan di Setelan, lalu kembali untuk menginstal.</string>
     <string name="updates_open_settings">Buka Setelan</string>
     <string name="settings_sign_out_title">Keluar?</string>
     <string name="settings_sign_out_body">Hanya akun saat ini yang akan keluar dari perangkat ini. Draf tetap tersimpan di akun ini.</string>

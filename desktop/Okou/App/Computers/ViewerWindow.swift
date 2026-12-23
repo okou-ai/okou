@@ -48,7 +48,6 @@ final class ViewerSession {
   private(set) var error: String?
   var captureUnavailable = false
   @ObservationIgnored weak var surface: RemoteSurface?
-  @ObservationIgnored weak var preview: VideoSurface?
   @ObservationIgnored private var task: Task<Void, Never>?
   @ObservationIgnored private var decoder = ComputerVideoDecoder()
   @ObservationIgnored private(set) var last: ComputerVideoDecoder.Picture?
@@ -100,7 +99,6 @@ final class ViewerSession {
     guard !input.selecting else { return }
     last = image
     try surface?.show(image)
-    try preview?.show(image)
   }
 
   func stop() {
@@ -116,36 +114,47 @@ final class ViewerSession {
     last = nil
     decoder = ComputerVideoDecoder()
     surface?.clear()
-    preview?.clear()
   }
 }
 
 private struct ViewerView: View {
   let session: ViewerSession
   let disconnect: () -> Void
+  @AppStorage("viewer.shortcutTarget") private var target: ViewerShortcutRouting.Target = .remote
   @AppStorage("viewer.sendAppSwitch") private var sendTab = true
   @AppStorage("viewer.sendSpotlight") private var sendSpace = true
-  @State private var settings = false
 
   var body: some View {
     let input = session.input
     let controlling = input?.controlling == true
+    let shortcuts = ViewerShortcutRouting(target: target, sendTab: sendTab, sendSpace: sendSpace)
+    let unavailable = controlling && shortcuts.requiresCapture && session.captureUnavailable
     VStack(spacing: 0) {
       HStack(spacing: 12) {
         Button(controlling ? "Stop control" : "Take control") {
           input?.control(!controlling)
           session.surface?.focus()
         }.disabled(input?.hasVideo != true)
-        Divider().frame(height: 16)
-        Button("⌘ Tab") { input?.shortcut(.switchApp) }
-          .disabled(!controlling).help("Switch apps on the remote computer")
-        Button("⌘ Space") { input?.shortcut(.spotlight) }
-          .disabled(!controlling).help("Send Command-Space to the remote computer")
-        Button {
-          settings.toggle()
+        Menu {
+          Picker("System shortcuts", selection: $target) {
+            Text("This Mac").tag(ViewerShortcutRouting.Target.local)
+            Text("Remote computer").tag(ViewerShortcutRouting.Target.remote)
+          }.pickerStyle(.inline)
+          Divider()
+          if unavailable {
+            Text("Shortcut forwarding is unavailable")
+          } else if !controlling && shortcuts.requiresCapture {
+            Text("Shortcuts stay on this Mac until you take control")
+          } else {
+            Text(shortcutSummary(shortcuts))
+          }
         } label: {
-          Image(systemName: "keyboard")
-        }.help("System shortcuts").popover(isPresented: $settings) { ShortcutSettings() }
+          Label(
+            target == .remote ? "Shortcuts · Remote" : "Shortcuts · This Mac",
+            systemImage: "keyboard"
+          )
+          .labelStyle(.titleAndIcon)
+        }.fixedSize()
         Spacer()
         if let displays = input?.displays, displays.showChoices {
           Menu("Displays") {
@@ -167,9 +176,7 @@ private struct ViewerView: View {
       }.padding(12)
       ZStack {
         Color.black
-        RemoteCanvas(
-          session: session, controlling: controlling,
-          sendTab: sendTab && !settings, sendSpace: sendSpace && !settings)
+        RemoteCanvas(session: session, controlling: controlling, shortcuts: shortcuts)
         if let error = session.error {
           VStack(spacing: 16) {
             Text(error)
@@ -188,8 +195,8 @@ private struct ViewerView: View {
             controlling ? "Controlling" : "View only",
             systemImage: controlling ? "cursorarrow" : "eye")
           Spacer()
-          if session.captureUnavailable && controlling {
-            Text("System shortcuts are local. Use the buttons above to send them.")
+          if unavailable {
+            Text("System shortcuts stay on this Mac. Check Accessibility permission for Okou.")
           } else if controlling {
             Text("Press Esc to stop control")
           }
@@ -199,22 +206,16 @@ private struct ViewerView: View {
       }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).frame(height: 30)
     }
   }
-}
 
-struct ShortcutSettings: View {
-  @AppStorage("viewer.sendAppSwitch") private var sendTab = true
-  @AppStorage("viewer.sendSpotlight") private var sendSpace = true
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text("Send to the remote computer").font(.headline)
-      Toggle("⌘ Tab · Switch apps", isOn: $sendTab)
-      Toggle("⌘ Space · Spotlight", isOn: $sendSpace)
-      Text(
-        "Applies while controlling a focused screen. Turn a shortcut off to keep it on this Mac. ⌘W and ⌘Q always stay local."
-      )
-      .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-    }.padding(16).frame(width: 290)
+  private func shortcutSummary(_ shortcuts: ViewerShortcutRouting) -> String {
+    switch (shortcuts.sendTab, shortcuts.sendSpace) {
+    case (true, true): "Send ⌘ Tab and ⌘ Space while controlling"
+    case (true, false): "Send ⌘ Tab only · Keep ⌘ Space on this Mac"
+    case (false, true): "Send ⌘ Space only · Keep ⌘ Tab on this Mac"
+    case (false, false):
+      target == .remote
+        ? "Both shortcuts are local exceptions" : "Keep ⌘ Tab and ⌘ Space on this Mac"
+    }
   }
 }
 
@@ -241,22 +242,10 @@ class VideoSurface: NSView {
   func clear() { video.sampleBufferRenderer.flush(removingDisplayedImage: true) }
 }
 
-struct VideoPreview: NSViewRepresentable {
-  let session: ViewerSession
-  func makeNSView(context: Context) -> VideoSurface {
-    let view = VideoSurface(frame: .zero)
-    session.preview = view
-    if let picture = session.last { try? view.show(picture) }
-    return view
-  }
-  func updateNSView(_ nsView: VideoSurface, context: Context) {}
-}
-
 private struct RemoteCanvas: NSViewRepresentable {
   let session: ViewerSession
   let controlling: Bool
-  let sendTab: Bool
-  let sendSpace: Bool
+  let shortcuts: ViewerShortcutRouting
 
   func makeNSView(context: Context) -> RemoteSurface {
     let view = RemoteSurface(frame: .zero)
@@ -267,7 +256,7 @@ private struct RemoteCanvas: NSViewRepresentable {
   }
 
   func updateNSView(_ view: RemoteSurface, context: Context) {
-    view.updateCapture(controlling: controlling, tab: sendTab, space: sendSpace)
+    view.updateCapture(controlling: controlling, shortcuts: shortcuts)
   }
 
   static func dismantleNSView(_ view: RemoteSurface, coordinator: ()) { view.suspend() }

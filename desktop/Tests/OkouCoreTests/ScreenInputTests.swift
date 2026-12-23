@@ -30,16 +30,47 @@ final class ScreenInputTests: XCTestCase {
       control: true, write: { await receiver.receive($0) },
       disconnected: { XCTFail("Unexpected disconnect") })
     viewer.present()
-    viewer.shortcut(.switchApp)
-    viewer.shortcut(.spotlight)
+    let routing = ViewerShortcutRouting(target: .remote, sendTab: true, sendSpace: true)
+    for code: UInt16 in [48, 49] {
+      let shortcut = try XCTUnwrap(routing.shortcut(for: code))
+      viewer.key(0xffeb, down: true)
+      viewer.key(shortcut.rawValue, down: true)
+      viewer.key(shortcut.rawValue, down: false)
+      viewer.key(0xffeb, down: false)
+    }
     await viewer.flush()
-    XCTAssertEqual(receiver.events.map { $0.getIntegerValueField(.keyboardEventKeycode) },
+    XCTAssertEqual(
+      receiver.events.map { $0.getIntegerValueField(.keyboardEventKeycode) },
       [55, 48, 48, 55, 55, 49, 49, 55])
-    XCTAssertEqual(receiver.events.map { $0.flags.contains(.maskCommand) },
+    XCTAssertEqual(
+      receiver.events.map { $0.flags.contains(.maskCommand) },
       [true, true, true, false, true, true, true, false])
-    XCTAssertEqual(receiver.events.filter {
-      $0.getIntegerValueField(.keyboardEventKeycode) != 55
-    }.map(\.type), [.keyDown, .keyUp, .keyDown, .keyUp])
+    XCTAssertEqual(
+      receiver.events.filter {
+        $0.getIntegerValueField(.keyboardEventKeycode) != 55
+      }.map(\.type), [.keyDown, .keyUp, .keyDown, .keyUp])
+  }
+
+  func testControlArrowShortcutsKeepNativeArrowFlagsOnPressAndRelease() {
+    var events: [CGEvent] = []
+    let input = Input(
+      bounds: CGRect(x: 0, y: 0, width: 800, height: 600), width: 800, height: 600,
+      doubleClickInterval: 0.4, deliver: { events.append($0) })
+    let arrows: [(Int, Int64)] = [(0xff51, 123), (0xff52, 126), (0xff53, 124), (0xff54, 125)]
+    let arrowFlags: CGEventFlags = [.maskControl, .maskSecondaryFn, .maskNumericPad]
+    for (symbol, code) in arrows {
+      events.removeAll()
+      input.apply("K 1 \(0xffe3)")
+      input.apply("K 1 \(symbol)")
+      input.apply("K 0 \(symbol)")
+      input.apply("K 0 \(0xffe3)")
+      input.apply("K 1 32")
+      input.apply("K 0 32")
+
+      XCTAssertEqual(events.map { $0.getIntegerValueField(.keyboardEventKeycode) },
+        [59, code, code, 59, 49, 49])
+      XCTAssertEqual(events.map(\.flags), [.maskControl, arrowFlags, arrowFlags, [], [], []])
+    }
   }
 
   func testRepeatedPointerClicksSetAppKitClickCountOnBothEdges() {

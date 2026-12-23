@@ -3,11 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPreviewEntry
-import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.state.rememberEarlierRepliesExpanded
@@ -92,10 +87,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
 
 internal sealed interface ConversationTimelineRow {
     val key: String
@@ -626,74 +619,16 @@ private fun MessageBody(
                 returnActions.restoreReply()
         }
     }
-    var request by pendingMedia
-    val openPreview = returnActions?.openPreview
-    val images = returnActions?.images
     val replyArtifacts =
-        if (openPreview != null && images != null && markdown != null)
-            returnActions.copy(
-                openInlineImage = { source, key ->
-                    request = ReplyMediaOpen(message.id, markdown, source, key, autoPlay = false)
-                },
-                openInlineVideo = { source, key ->
-                    request = ReplyMediaOpen(message.id, markdown, source, key, autoPlay = true)
-                },
-            )
-        else returnActions
-    val openReplyItem = replyArtifacts?.openInlineImage
-    val replyLinks =
-        if (links != null && openReplyItem != null) {
-            links.copy(
-                open = { link, key ->
-                    val artifact = link.replyArtifact()
-                    if (artifact != null) openReplyItem(artifact.previewLink, "link/$key")
-                    else links.open(link, key)
-                },
-            )
-        } else links
-    val opening = request
-    if (opening != null && openPreview != null && images != null) {
-        val threadId = returnActions.threadId
-        LaunchedEffect(opening, images, threadId, links?.canOpenNonMail) {
-            val candidates =
-                withContext(Dispatchers.Default) {
-                    opening.orderedPages(artifactTurnKey) { links?.canOpen(it) == true }
-                }
-            if (request !== opening) return@LaunchedEffect
-            val key = opening.focusKey
-            val unavailable = images.unavailableSources(threadId)
-            val pages = candidates.filter { (focus, page) ->
-                focus == key ||
-                    (page.source !in unavailable &&
-                        (inlineImageSource(page.source) ?: page.source) !in unavailable)
-            }
-            val start = pages.indexOfFirst { (focus, page) ->
-                focus == key && page.source == opening.source
-            }
-            request = null
-            if (start >= 0) {
-                val names = images.authorizedNames(threadId)
-                val gallery = pages.map { (_, page) ->
-                    val description = page.description.ifBlank { names[page.source].orEmpty() }
-                    val item =
-                        if (page.item == null && images.isKnownVideo(threadId, page.source)) {
-                            ArtifactItem(page.source, description, ArtifactKind.Video, null)
-                        } else page.item
-                    page.copy(description = description, item = item)
-                }
-                openPreview(
-                    ArtifactPreviewVisit(
-                        threadId,
-                        gallery,
-                        start,
-                        autoPlayInitial = opening.autoPlay,
-                        scopeTitleRes = R.string.artifact_scope_reply_content,
-                    ),
-                    key,
-                )
-            }
-        }
-    }
+        replyArtifactActions(
+            returnActions,
+            pendingMedia,
+            message.id,
+            markdown,
+            artifactTurnKey,
+            links,
+        )
+    val replyLinks = links?.withReplyPreviews(replyArtifacts)
     val highlighted = bodyHighlight?.target?.highlighted == true
     val foreground =
         when {
@@ -1101,37 +1036,6 @@ private fun feedbackGroupHeading(items: List<HistoryFeedback>): String {
 private fun forwardedFeedbackHeading(count: Int, title: String): String =
     if (count == 1) stringResource(R.string.conversation_feedback_forward_one, title)
     else pluralStringResource(R.plurals.conversation_feedback_forward_many, count, count, title)
-
-private class ReplyMediaOpen(
-    val messageId: String,
-    val markdown: ReplyMarkdown,
-    val source: String,
-    val focusKey: String,
-    val autoPlay: Boolean,
-) {
-    fun orderedPages(
-        turnKey: String,
-        canOpenLink: (ConversationLink) -> Boolean,
-    ): List<Pair<String, ArtifactPreviewEntry>> {
-        val inlineMedia = mutableSetOf<String>()
-        val pages = linkedMapOf<String, Pair<String, ArtifactPreviewEntry>>()
-        for ((focus, page) in markdown.previewPages(messageId, turnKey, canOpenLink)) {
-            val identity = replyArtifactIdentity(page.source) ?: focus
-            // Only links and cards carry an item. Keep each inline tile's own alt text.
-            if (page.item == null && !inlineMedia.add(identity)) {
-                pages[focus] = focus to page
-                continue
-            }
-            // Keep the first position, but use the tapped destination and return control.
-            if (focus == focusKey && page.source == source) {
-                pages[identity] = focus to page
-            } else {
-                pages.putIfAbsent(identity, focus to page)
-            }
-        }
-        return pages.values.toList()
-    }
-}
 
 internal data class ConversationFindHighlight(
     val target: ConversationFindTarget,

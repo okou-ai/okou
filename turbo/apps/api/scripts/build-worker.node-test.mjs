@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -14,11 +14,8 @@ import { SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { getResponse, http, HttpResponse } from "msw";
 import { workerBuildOptions } from "./worker-build-options.mjs";
-import {
-  bundleApnsTransport,
-  bundleTaskWorkflow,
-  bundleWorker,
-} from "./worker-modules.mjs";
+import { bundleApnsTransport, bundleWorker } from "./worker-modules.mjs";
+import { workerModules } from "./worker-test-runtime.mjs";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
 import { lowerSchemas, workerSchemas } from "./worker-schemas.mjs";
 
@@ -179,20 +176,6 @@ test("Worker SDK imports load each real module on first synchronous use", async 
   assert.deepEqual(await response.json(), ["function", "function", true]);
 });
 
-function workerModules(files) {
-  const scripts = [];
-  const wasm = [];
-  for (const { path, contents } of files) {
-    if (path.endsWith(".js")) {
-      scripts.push({ type: "ESModule", path, contents });
-    } else if (path.endsWith(".wasm")) {
-      wasm.push({ type: "CompiledWasm", path, contents });
-    }
-  }
-  // Miniflare treats the first module as the entry point.
-  return [...scripts, ...wasm];
-}
-
 async function startTestWorker(t, contents, options) {
   const { outputFiles } = await build({
     ...workerBuildOptions(apiRoot),
@@ -217,6 +200,72 @@ async function startTestWorker(t, contents, options) {
   });
   return runtime;
 }
+
+test("Worker preserves bundle file modes and the seed instruction digest", async (t) => {
+  const runtime = await startTestWorker(
+    t,
+    `
+      import { Buffer } from "node:buffer";
+      import { entriesSync } from "tar";
+      import { prepareContentBundle } from "@okouai/core/content-bundle";
+      import {
+        SINGLE_AGENT_SEED_INSTRUCTIONS,
+        SINGLE_AGENT_SEED_INSTRUCTIONS_BUNDLE,
+      } from "@okouai/core/seed-instructions";
+      import { prepareWorkflowAttachmentBundle } from "@okouai/core/workflow-attachment-bundle";
+
+      function modes(archive) {
+        const result = {};
+        for (const entry of entriesSync(archive, { strict: true })) {
+          result[entry.path] = entry.mode;
+        }
+        return result;
+      }
+
+      export default {
+        async fetch() {
+          const instructions = {
+            path: "instructions.md",
+            content: Buffer.from(SINGLE_AGENT_SEED_INSTRUCTIONS),
+          };
+          const script = { path: "scripts/run.sh", content: Buffer.from("#!/bin/sh\\n"), mode: 0o755 };
+          const seed = await prepareContentBundle([instructions]);
+          const bundle = await prepareContentBundle([
+            instructions,
+            script,
+            { path: "notes.txt", content: Buffer.from("private"), mode: 0o600 },
+            { path: "SKILL.md", content: Buffer.from("skill"), mode: 0o644 },
+          ]);
+          const attachments = await prepareWorkflowAttachmentBundle(
+            "org_test", crypto.randomUUID(),
+            [{ path: "README.md", content: Buffer.from("readme") }, script],
+          );
+          return Response.json({
+            seed: seed.descriptor,
+            expectedSeed: SINGLE_AGENT_SEED_INSTRUCTIONS_BUNDLE,
+            content: modes(bundle.archive),
+            attachments: modes(attachments.archive),
+          });
+        },
+      };
+    `,
+    { name: "bundle-modes" },
+  );
+  const response = await runtime.dispatchFetch("https://worker.test/");
+  assert.equal(response.status, 200);
+  const { seed, expectedSeed, content, attachments } = await response.json();
+  assert.deepEqual(content, {
+    "instructions.md": 0o600,
+    "notes.txt": 0o600,
+    "SKILL.md": 0o644,
+    "scripts/run.sh": 0o755,
+  });
+  assert.deepEqual(attachments, {
+    "README.md": 0o644,
+    "scripts/run.sh": 0o755,
+  });
+  assert.deepEqual(seed, expectedSeed);
+});
 
 test("Worker resumes user export SHA-256 checkpoints across runtimes", async (t) => {
   const runtime = await startTestWorker(
@@ -1127,147 +1176,4 @@ test("the deployed APNs transport rejects HTTP callers without contacting Apple"
   assert.equal(response.status, 404);
   assert.equal(await response.text(), "");
   assert.deepEqual(requests, []);
-});
-
-async function createTaskWorkflowRuntime(name, expectedId) {
-  const bundle = await bundleTaskWorkflow(apiRoot);
-  return new Miniflare(
-    convertV4MiniflareOptions({
-      cf: false,
-      telemetry: { enabled: false },
-      workers: [
-        {
-          name,
-          compatibilityDate: "2026-09-02",
-          modulesRoot: apiRoot,
-          modules: [
-            {
-              type: "ESModule",
-              path: resolve(apiRoot, "schedule.js"),
-              // Local Workflow.create has no scheduled event source.
-              contents: `
-                import { ApiTaskWorkflow } from "./dist-worker/task-workflow.js";
-                export { default } from "./dist-worker/task-workflow.js";
-                export class Scheduled extends ApiTaskWorkflow {
-                  run(event, step) {
-                    return super.run({ ...event, schedule: event.payload.schedule }, step);
-                  }
-                }
-              `,
-            },
-            {
-              type: "ESModule",
-              path: bundle.outputFiles[0].path,
-              contents: bundle.outputFiles[0].text,
-            },
-          ],
-          workflowExports: { Scheduled: { name } },
-          workflows: { MONITOR: { name, className: "Scheduled" } },
-          serviceBindings: {
-            TASKS: { name: "api", entrypoint: "ApiTaskRunner" },
-          },
-        },
-        {
-          name: "api",
-          compatibilityDate: "2026-09-02",
-          modules: true,
-          script: `
-            import { WorkerEntrypoint } from "cloudflare:workers";
-            let pending = 0;
-            let progress = 0;
-            let recovered = 0;
-            const direct = new Set();
-            export default { fetch() { return Response.json({ progress, recovered, direct: direct.size }); } };
-            export class ApiTaskRunner extends WorkerEntrypoint {
-              admitMonitor(time, capabilities) {
-                // A pre-upgrade API returns a scalar and has no progress RPC.
-                if (time === 1_800_000_060_000) return "duplicate";
-                if (time !== 1_800_000_000_000) throw new Error("Wrong occurrence");
-                if (!capabilities) throw new Error("Missing capability check");
-                pending += 5;
-                return { outcome: "admitted", workflowProgress: true, continuations: true };
-              }
-              consumeContinuation(key) {
-                if (key === undefined) {
-                  recovered++;
-                  return "completed";
-                }
-                if (key !== ${JSON.stringify(expectedId)}) throw new Error("Expected only the opaque key");
-                if (direct.has(key)) return "idle";
-                direct.add(key);
-                return "completed";
-              }
-              consumeWorkflowProgress() {
-                progress++;
-                return "completed";
-              }
-              consumeMonitor(time) {
-                if (time === 1_800_000_060_000 && pending === 0) return "idle";
-                if (pending === 5 && time !== 1_800_000_000_000) throw new Error("Expected current occurrence");
-                if (pending < 5 && time !== undefined) throw new Error("Expected backlog scan");
-                if (pending === 0) return "idle";
-                pending--;
-                return "completed";
-              }
-            }
-          `,
-        },
-      ],
-    }),
-  );
-}
-
-test("a scheduled Workflow admits the UTC occurrence and bounds recovery work per wake", async (t) => {
-  const name = "api-task-pilot";
-  const taskId = randomUUID();
-  const runtime = await createTaskWorkflowRuntime(name, taskId);
-  t.after(() => {
-    return runtime.dispose();
-  });
-  const response = await runtime.dispatchFetch("https://workflow.test/");
-  assert.equal(response.status, 404);
-  const { MONITOR } = await runtime.getBindings(name);
-  async function run(params) {
-    const instance = await MONITOR.create({ params });
-    await t.waitFor(async () => {
-      const { status } = await instance.status();
-      assert.equal(status, "complete");
-    });
-    return (await instance.status()).output;
-  }
-  const schedule = { cron: "* * * * *", scheduledTime: 1_800_000_000_000 };
-  assert.deepEqual(await run({ schedule }), [
-    "completed",
-    "completed",
-    "completed",
-    "completed",
-  ]);
-  const api = await runtime.getWorker("api");
-  async function progressBatches() {
-    return (await api.fetch("https://fixture.test/")).json();
-  }
-  assert.deepEqual(await progressBatches(), {
-    progress: 4,
-    recovered: 4,
-    direct: 0,
-  });
-  assert.deepEqual(await run({}), ["completed"]);
-  assert.deepEqual(await run({}), []);
-  assert.deepEqual(
-    await run({ schedule: { ...schedule, scheduledTime: 1_800_000_060_000 } }),
-    [],
-  );
-  assert.deepEqual(await progressBatches(), {
-    progress: 4,
-    recovered: 4,
-    direct: 0,
-  });
-  const wake = { apiTask: taskId };
-  assert.equal(await run(wake), "completed");
-  assert.equal(await run(wake), "idle");
-  assert.deepEqual(await progressBatches(), {
-    progress: 4,
-    recovered: 4,
-    direct: 1,
-  });
 });

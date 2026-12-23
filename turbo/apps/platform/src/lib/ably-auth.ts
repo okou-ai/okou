@@ -4,7 +4,12 @@ import type {
 } from "@okouai/api-contracts/client/types";
 import type { AuthOptions } from "ably";
 import type { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
-import { detach, Reason, throwIfAbort } from "../signals/utils.ts";
+import {
+  detach,
+  Reason,
+  requestWithDeadline,
+  throwIfAbort,
+} from "../signals/utils.ts";
 import { accept } from "./accept.ts";
 
 type RealtimeTokenClient = InitClientReturn<
@@ -14,53 +19,59 @@ type RealtimeTokenClient = InitClientReturn<
 
 type AuthCallback = NonNullable<AuthOptions["authCallback"]>;
 
+// Match Ably's realtimeRequestTimeout so a stalled request cannot block retries.
+const AUTH_REQUEST_TIMEOUT_MS = 10_000;
+
 /**
- * Build an Ably `authCallback` that fetches a signed Ably JWT from
- * `GET /api/realtime/token` on every invocation.
- *
- * Ably invokes `authCallback` on the initial connect and again each time it
- * needs to renew the token (our endpoint issues JWTs with a 1 h ttl). Returning
- * a bare JWT string lets the Ably SDK open the WebSocket directly without a
- * separate `requestToken` exchange. On initial page load, the shared API client
- * consumes any one-shot response prefetched by `app-worker`, and subsequent
- * renewals hit `GET /api/realtime/token` over the network.
- *
- * The factory lives outside `signals/` so it can use `detach()` to track
- * the promise (Ably's API is node-style callback, not awaitable) and
- * `try/catch` to bridge that error surface into the callback's error
- * argument — both patterns are restricted inside `signals/`.
- *
- * Connection teardown cancels token acquisition and suppresses the callback.
+ * The first token can come from app-worker's one-shot prefetch. Later
+ * renewals fetch a fresh JWT. Only overlapping calls on this client share
+ * work: if a second request fails first, Ably can reject the first caller's
+ * pending promise before it has attached its rejection handler.
  */
 export function createAblyAuthCallback(
   createClient: () => RealtimeTokenClient,
   rootSignal: AbortSignal,
 ): AuthCallback {
-  return (_params, callback) => {
-    detach(
-      (async () => {
-        // eslint-disable-next-line no-restricted-syntax -- bridging Ably's node-style auth callback into our promise-based `accept()` helper; justified per eslint.config.js "If genuinely needed (JSON.parse, clipboard, polling), add an inline eslint-disable with justification"
-        try {
-          rootSignal.throwIfAborted();
-          const client = createClient();
-          const res = await accept(
-            client.get({ fetchOptions: { signal: rootSignal } }),
-            [200],
-            rootSignal,
-          );
-          rootSignal.throwIfAborted();
-          callback(null, res.body.token);
-        } catch (error) {
-          throwIfAbort(error);
-          rootSignal.throwIfAborted();
-          callback(
-            error instanceof Error ? error.message : String(error),
-            null,
-          );
-        }
-      })(),
-      Reason.DomCallback,
-      "ably-auth",
+  let pending: Promise<string> | undefined;
+
+  async function fetchToken(signal: AbortSignal): Promise<string> {
+    const res = await accept(
+      createClient().get({ fetchOptions: { signal } }),
+      [200],
+      signal,
     );
+    signal.throwIfAborted();
+    return res.body.token;
+  }
+
+  async function authenticate(callback: Parameters<AuthCallback>[1]) {
+    rootSignal.throwIfAborted();
+    if (!pending) {
+      // Clerk's getToken cannot be cancelled. Settle all waiters at the same
+      // deadline even if the underlying session read is still pending.
+      pending = requestWithDeadline(
+        fetchToken,
+        AUTH_REQUEST_TIMEOUT_MS,
+        rootSignal,
+      );
+    }
+
+    const request = pending;
+    const [result] = await Promise.allSettled([request]);
+    if (pending === request) {
+      pending = undefined;
+    }
+    rootSignal.throwIfAborted();
+    if (result.status === "rejected") {
+      const error: unknown = result.reason;
+      throwIfAbort(error);
+      callback(error instanceof Error ? error.message : String(error), null);
+      return;
+    }
+    callback(null, result.value);
+  }
+
+  return (_params, callback) => {
+    detach(authenticate(callback), Reason.DomCallback, "ably-auth");
   };
 }

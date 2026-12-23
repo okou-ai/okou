@@ -11,7 +11,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { now } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { webhooksWorkflowAutomationsRoutes } from "../webhooks-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
@@ -40,8 +39,7 @@ const webhook = setupApp({
   routes: webhooksWorkflowAutomationsRoutes,
 })(webhookWorkflowAutomationContract);
 
-async function progressNotifications() {
-  await flushApiTasksForTest();
+function progressNotifications() {
   return channelsPublishedTo(context.mocks, GET_STARTED_REWARDS_CHANGED_EVENT);
 }
 
@@ -55,7 +53,6 @@ function session(actor: ApiTestUser) {
 }
 
 async function launchedInput(actor: ApiTestUser, threadId: string) {
-  await flushApiTasksForTest();
   session(actor);
   const events = await workflows.readThreadEvents(threadId);
   const prompt = events.find((event) => {
@@ -152,12 +149,15 @@ test(
       name: "member-workflow",
       instruction: "Summarize the private workspace planning notes.",
     });
-    const beforeRun = await progressNotifications();
+    const beforeRun = progressNotifications();
     const { runId, threadId } = await runWorkflow(member, workflowId);
     const execution = await runs.executionInput(runId);
-    // Progress is readable immediately. Only the durable consumer should
-    // notify the creator, even after all request background work has settled.
-    await expect(progressNotifications()).resolves.toStrictEqual(beforeRun);
+    const creator = `user:${owner.actor.userId}`;
+    expect(progressNotifications()).toStrictEqual([
+      ...beforeRun,
+      creator,
+      creator,
+    ]);
     await expect(
       taskProgress(context, owner.actor, "workflow"),
     ).resolves.toMatchObject({
@@ -174,12 +174,17 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
+    expect(progressNotifications()).toStrictEqual([
+      ...beforeRun,
+      creator,
+      creator,
+      creator,
+    ]);
     const deleted = await accept(
       details.delete({ headers: session(owner.actor), params: { workflowId } }),
       [204],
     );
     expect(deleted.status).toBe(204);
-    await flushApiTasksForTest();
     await expect(
       runs.readThreadRunOutcome(member, threadId, runId),
     ).resolves.toMatchObject({
@@ -207,10 +212,15 @@ test(
     const owner = await publicChatActor(context, { tier: "team" });
     const { actor } = owner;
     const event = await createEventWorkflow(actor);
-    const beforeTrigger = await progressNotifications();
+    const beforeTrigger = progressNotifications();
     const failedRunId = await triggerEvent(actor, event);
     const failedExecution = await runs.executionInput(failedRunId);
-    await expect(progressNotifications()).resolves.toStrictEqual(beforeTrigger);
+    const channel = `user:${actor.userId}`;
+    expect(progressNotifications()).toStrictEqual([
+      ...beforeTrigger,
+      channel,
+      channel,
+    ]);
     await expect(
       taskProgress(context, actor, "workflow"),
     ).resolves.toMatchObject({
@@ -240,7 +250,12 @@ test(
       { authorization: `Bearer ${chatExecution.sandboxToken}` },
       [200],
     );
-    await expect(progressNotifications()).resolves.toStrictEqual(beforeTrigger);
+    expect(progressNotifications()).toStrictEqual([
+      ...beforeTrigger,
+      channel,
+      channel,
+      channel,
+    ]);
     await expect(
       runs.readThreadRunOutcome(actor, event.threadId, failedRunId),
     ).resolves.toMatchObject({

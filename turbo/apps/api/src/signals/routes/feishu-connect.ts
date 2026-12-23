@@ -1,4 +1,3 @@
-import { env } from "../../lib/env";
 import { feishuRequestPlatform$ as feishuPlatform$ } from "../context/feishu-platform";
 import { FEISHU_PLATFORMS } from "@okouai/core/feishu-platform";
 import { command, computed, type Command, type Computed } from "ccstate";
@@ -130,7 +129,7 @@ const checkAppId$ = feishuGuardedCommand(
       .where(eq(feishuOrgInstallations.appId, query.appId))
       .limit(1);
     signal.throwIfAborted();
-    return installation || query.appId === env("LARK_OFFICIAL_APP_ID")
+    return installation
       ? appIdInUse(feishu.platformName)
       : { status: 200 as const, body: { available: true as const } };
   }),

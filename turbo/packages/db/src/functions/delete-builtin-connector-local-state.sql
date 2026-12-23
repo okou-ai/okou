@@ -88,7 +88,16 @@ BEGIN
       WHERE connector_id = resolved_id AND status IN ('pending', 'running');
   END IF;
 
-  IF slug IN ('gmail', 'google-calendar', 'google-meet', 'notion') THEN
+  IF slug = 'gmail' AND p_input->>'pinGmail' = 'true' THEN
+    -- The owner must explicitly choose another mailbox before re-enabling.
+    UPDATE public.workflow_automations
+      SET event_connector_id = NULL, enabled = false,
+          event_config = event_config - 'resolvedLabelId',
+          updated_at = eligibility_at
+      WHERE org_id = organization AND owner_user_id = member AND kind = 'event'
+        AND event_type IN ('gmail-new-message', 'gmail-label-applied')
+        AND event_connector_id = resolved_id;
+  ELSIF slug IN ('gmail', 'google-calendar', 'google-meet', 'notion') THEN
     -- Fix the automation-row cursor once; account lookups remain fresh commands.
     FOR automation IN SELECT id, workflow_id, event_type, event_config, event_connector_id
       FROM public.workflow_automations

@@ -105,6 +105,7 @@ export type EnrichedChatEvent = ChatEvent & {
   /** The parsed body, present once the event entered the render window. */
   tree: Root | undefined;
   isQueued: boolean;
+  runModel?: string;
   /** The user's submission time, preserved across delivery replacement events. */
   inputCreatedAt?: string;
   /** The first input of a delivery replacement chain, for a stable identity. */
@@ -117,6 +118,7 @@ export interface ChatEventGroup {
   beginEventId: string;
   role: "user" | "assistant";
   events: EnrichedChatEvent[];
+  runModel?: string;
   /** Only the current response can ask for input. */
   question?: ElicitationActionSignals;
   /** Only the last eligible assistant group in a run shows its usage chip. */

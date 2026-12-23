@@ -215,10 +215,19 @@ export function createComposerHomeSignals(
     set(templateQuery$, "");
     set(openTask$, task);
   });
+  // The collection is a view of Website, never a new submission type.
+  const holidayTemplates$ = state(false);
+  const holidayRequests$ = state<ReadonlyMap<string, string>>(new Map());
+  const openHolidayTemplates$ = command(({ set }) => {
+    set(holidayRequests$, new Map());
+    set(openPage$, "website");
+    set(holidayTemplates$, true);
+  });
   const home = createHomeDiscoverySignals(
     selectedTask$,
     openPage$,
     clearTask$,
+    holidayTemplates$,
     actions,
   );
   const activateCapability$ = command(
@@ -230,6 +239,9 @@ export function createComposerHomeSignals(
   return {
     ...home,
     templateQuery$,
+    holidayTemplates$,
+    openHolidayTemplates$,
+    holidayRequests$,
     activateCapability$,
     swap$: createHomeSwapCommand(home, openPage$),
   };
@@ -307,6 +319,7 @@ function createHomeDiscoverySignals(
   selectedTask$: Computed<ComposerTask | null>,
   openTask$: Command<void, [ComposerTask]>,
   clearTask$: Command<boolean, []>,
+  holidayTemplates$: State<boolean>,
   actions: WorkflowRecommendationActions,
 ) {
   const internalVisible$ = state(true);
@@ -332,6 +345,7 @@ function createHomeDiscoverySignals(
     return get(internalWorkflowKind$);
   });
   const show$ = command(({ set }) => {
+    set(holidayTemplates$, false);
     set(internalVisible$, true);
     set(internalExploreKind$, null);
   });

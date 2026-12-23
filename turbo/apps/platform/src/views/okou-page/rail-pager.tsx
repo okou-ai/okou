@@ -73,8 +73,10 @@ export function RailPager({
 /** The composer's shelf: its rail carries no padding, so the pager sits flush. */
 export function ComposerRailPager({
   side,
+  className,
 }: {
   readonly side: "back" | "forward";
+  readonly className?: string;
 }) {
   const { t } = useTranslation();
   return (
@@ -86,6 +88,7 @@ export function ComposerRailPager({
         // The capability tray scrolls its choices downward, so a row there
         // has nothing to page sideways.
         "in-data-[slot=capability-tray]:hidden",
+        className,
       )}
       label={t(($) => {
         return side === "back"

@@ -9,6 +9,7 @@ import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConversationMermaidRenderer
+import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.LocalVoicePlayback
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.RunControlsModel
@@ -29,7 +30,6 @@ import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
-import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.workflows.WorkflowModel
 import androidx.compose.foundation.ScrollState
 import androidx.compose.material3.SnackbarHostState
@@ -60,6 +60,7 @@ internal data class OkouAppModels(
     val controls: RunControlsModel? = null,
     val projectExpansion: ProjectExpansionModel? = null,
     val recovery: AssistantRecoveryModel? = null,
+    val sharing: ConversationSharingModel? = null,
     val artifacts: ArtifactCatalogModel? = null,
     val chatArtifacts: ArtifactCatalogModel? = null,
     val workspaceSearch: WorkspaceSearchModel? = null,
@@ -82,12 +83,13 @@ internal data class OkouAppConfig(
     val debugRunLinksEnabled: Boolean = false,
     val htmlPreviewEnabled: Boolean = false,
     val chatFormsEnabled: Boolean = false,
+    val mediaGalleryEnabled: Boolean = false,
     val actionOrgId: String? = null,
     val actionUserId: String? = null,
     val workspaceName: String? = null,
     val computerLimit: Int? = null,
     val isWorkspaceAdmin: Boolean = false,
-    val updateToolbarAction: UpdateToolbarAction? = null,
+    val updateToolbarAction: UpdateToolbarContent? = null,
     val incomingShare: IncomingShare? = null,
     val pendingNotification: WorkspaceNotificationTap? = null,
     val pendingAppEntry: WorkspaceAppEntry? = null,
@@ -194,6 +196,7 @@ internal fun OkouApp(
             debugRunLinksEnabled = config.debugRunLinksEnabled,
             htmlPreviewEnabled = config.htmlPreviewEnabled,
             chatFormsEnabled = config.chatFormsEnabled,
+            mediaGalleryEnabled = config.mediaGalleryEnabled,
             actionOrgId = config.actionOrgId,
             actionUserId = config.actionUserId,
             workspaceName = config.workspaceName,
@@ -277,7 +280,6 @@ private fun WorkspaceContentHost(
     )
 
     val session = rememberWorkspaceConversationSession(state)
-    state.platform.activeShare = session.activeShare
     host.conversationDebugVisibility(session.visibleConversationId != null)
 
     WorkspaceHubVisibilityEffects(state)

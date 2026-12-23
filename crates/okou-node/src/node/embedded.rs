@@ -9,7 +9,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio::net::TcpStream;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
 use tokio_util::sync::DropGuard;
 use tokio_util::task::AbortOnDropHandle;
@@ -103,6 +103,7 @@ pub enum Event {
     Ready,
     Offline,
     AccessChanged,
+    ActiveSessions(usize),
     RealtimeToken(oneshot::Sender<Value>),
     Access(oneshot::Sender<Value>),
 }
@@ -111,6 +112,7 @@ pub struct Host {
     transport: IrohHost,
     requests: mpsc::Receiver<v3_presence::Request>,
     presence: Option<AbortOnDropHandle<()>>,
+    sessions: watch::Receiver<usize>,
     _stop: DropGuard,
 }
 
@@ -159,12 +161,14 @@ impl Host {
             handlers,
         );
         node.set_v3(client);
+        let sessions = node.updates.subscribe();
         let shutdown = node.shutdown.clone();
         let transport = IrohHost::bind_with(identity, node, shutdown.clone(), config).await?;
         Ok(Self {
             transport,
             requests,
             presence: Some(presence),
+            sessions,
             _stop: shutdown.drop_guard(),
         })
     }
@@ -187,6 +191,11 @@ impl Host {
         self.transport.configure(urls, token, online_timeout).await
     }
 
+    /// Notify the underlying iroh endpoint that Android network interfaces changed.
+    pub async fn network_change(&mut self) {
+        self.transport.network_change().await;
+    }
+
     /// Drive this throughout the session, including during admission.
     /// Keep polling after [Event::Offline] while Ably reconnects. A permanent
     /// end of the subscription returns `None`. Then call [Host::shutdown].
@@ -204,6 +213,10 @@ impl Host {
                     HostEvent::AddressChanged => Event::AddressChanged,
                     HostEvent::RefreshCredentials => Event::RefreshCredentials,
                 }),
+                changed = self.sessions.changed() => {
+                    changed.ok()?;
+                    return Some(Event::ActiveSessions(*self.sessions.borrow_and_update()));
+                }
                 request = self.requests.recv() => {
                     let request = request?;
                     return Some(match request.route {

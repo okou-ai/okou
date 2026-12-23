@@ -7,6 +7,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.settings.DefaultModelOptions
+import ai.okou.android.workflows.WorkflowRepository
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,7 @@ class ChatComposerModel(
     private val chatList: ChatListModel? = null,
     onMessageAccepted: () -> Unit = {},
     projectExpansion: ProjectExpansionModel? = null,
+    internal val workflowCatalog: WorkflowRepository? = null,
 ) : ViewModel() {
     internal val acceptsAttachments = service?.attachmentService != null
     internal val canStageAttachments = service == null || service.attachmentService != null
@@ -52,16 +54,6 @@ class ChatComposerModel(
         scopeHash(
             listOf(workspaceStorageKey, identity.sessionId, identity.authorizationScope),
         )
-    internal val workflowCatalog =
-        service?.composerWorkflowService?.let {
-            ComposerWorkflowCatalog(
-                it,
-                store.workflowCacheFile(identity),
-                viewModelScope,
-                authorized,
-                onFailure,
-            )
-        }
     private val connection =
         ChatComposerOwner.Connection(
             service,
@@ -79,6 +71,8 @@ class ChatComposerModel(
         (service?.voiceService as? CanonicalVoiceService)?.withReadGate(connection::current)
             ?: service?.voiceService
     private val owner = store.attach(identity, connection)
+
+    internal fun draftChanged(id: String) = owner.draftChanged(connection, id)
 
     internal fun isVoiceAuthorized(): Boolean = connection.current()
 
@@ -244,10 +238,13 @@ class ChatComposerModel(
     internal fun finishSuggestion(target: ComposerTarget, retainReceipt: Boolean = false) =
         owner.finishSuggestion(target, retainReceipt)
 
-    fun edit(target: ComposerTarget, text: String) = owner.edit(connection, target, text)
+    fun edit(target: ComposerTarget, text: String) = edit(target, ComposerInlineContent(text))
 
-    internal fun edit(target: ComposerTarget, text: String, mentions: List<ComposerInlineMention>) =
-        owner.edit(connection, target, text, mentions)
+    internal fun edit(
+        target: ComposerTarget,
+        content: ComposerInlineContent,
+        blockId: String? = null,
+    ) = owner.edit(connection, target, content, blockId)
 
     internal fun addFeedback(
         target: ComposerTarget,
@@ -257,13 +254,6 @@ class ChatComposerModel(
         requestBlockFocus(target.key, blockId)
         return true
     }
-
-    internal fun editBlock(
-        target: ComposerTarget,
-        blockId: String,
-        text: String,
-        mentions: List<ComposerInlineMention> = emptyList(),
-    ) = owner.editBlock(connection, target, blockId, text, mentions)
 
     internal fun removeFeedback(
         target: ComposerTarget,

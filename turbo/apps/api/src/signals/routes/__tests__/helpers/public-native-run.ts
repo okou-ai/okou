@@ -1,5 +1,4 @@
 import type { TestContext } from "../../../../__tests__/test-context";
-import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 
 /** Report Claude Code events and completion through the Sandbox protocol. */
@@ -41,5 +40,4 @@ export async function completePublicClaudeRun(
     headers,
     [200],
   );
-  await flushApiTasksForTest();
 }

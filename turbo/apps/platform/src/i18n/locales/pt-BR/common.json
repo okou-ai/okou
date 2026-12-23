@@ -2000,6 +2000,53 @@
       "title": "Ler anexos do Gmail?",
       "unavailable": "Não foi possível baixar os arquivos. Confira a conta do Gmail, o remetente, os nomes e o tamanho (25 MB no total)."
     },
+    "gmailTrigger": {
+      "authorize": "Conectar e criar",
+      "create": "Criar gatilho",
+      "created": "Gatilho do Gmail criado",
+      "followup": "O gatilho do Gmail foi criado. Confira se está ativo e continue.",
+      "wrongMailbox": "Escolha a conta do Gmail indicada e tente novamente."
+    },
+    "holidayTemplates": {
+      "aurora": {
+        "description": "Gire os espelhos para acender as lanternas.",
+        "sample": "Crie um quebra-cabeça de espelhos para crianças. Mostre um animal diferente a cada lanterna acesa.",
+        "title": "Espelhos da aurora"
+      },
+      "booth": {
+        "description": "Transforme quatro fotos em uma tira retrô.",
+        "sample": "Crie uma cabine de casamento para deixar mensagens aos noivos e baixar fotos com a data da cerimônia.",
+        "title": "Cabine de fotos de Natal"
+      },
+      "cards": "Criar cartão",
+      "fill": "Usar exemplo",
+      "fireworks": {
+        "description": "Lance fogos de artifício com fotos e desejos.",
+        "sample": "Crie uma contagem regressiva de Ano-Novo no porto. À meia-noite, mostre as fotos e os desejos da equipe nos fogos de artifício.",
+        "title": "Fogos dos desejos"
+      },
+      "hint": "O que você quer mudar?",
+      "open": "Abrir site",
+      "reference": "Crie um site inspirado em {{title}} ({{url}}).",
+      "request": "Seu pedido",
+      "title": "Oficina de Natal",
+      "together": {
+        "description": "Escrevam na neve e iluminem a árvore juntos.",
+        "sample": "Crie um parque de neve para mim e minha irmã. Quando mantivermos o botão pressionado ao mesmo tempo, ilumine a casa da nossa infância.",
+        "title": "Neve a dois"
+      },
+      "train": {
+        "description": "Imprima seu desejo em uma passagem para 2027.",
+        "sample": "Crie um trem de aniversário com fotos de um ano em cada parada e uma carta no destino.",
+        "title": "O último trem de 2026"
+      },
+      "tree": {
+        "description": "Pendure fotos na árvore e escreva um recado.",
+        "sample": "Pendure doze fotos de família na árvore, uma para cada mês. Mostre uma lembrança curta ao tocar em cada foto.",
+        "title": "Árvore estrelada"
+      },
+      "tryIt": "Experimentar"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Check-in feito",
@@ -2109,6 +2156,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Permitir e continuar",
+      "attachmentsFailed": "Não foi possível carregar os anexos. Tente novamente ou abra a mensagem no Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} devolvido",
         "bouncedCount_many": "{{count}} devolvidos",
@@ -2174,6 +2223,9 @@
       "bounceShowLess": "Ver menos",
       "cc": "cc",
       "closeDetails": "Fechar detalhes do e-mail",
+      "connectedAccountNotice": "Ao permitir o acesso, a conta {{email}} continuará conectada ao Okou.",
+      "connectForAttachment": "Ainda não consigo abrir “{{filename}}”. Posso acessar o Gmail para carregar esse arquivo?",
+      "connectForAttachments": "Ainda não consigo ver os anexos deste e-mail. Posso conferir no Gmail?",
       "deleted": "Este rascunho foi excluído.",
       "deletedEmail": "E-mail excluído: {{subject}}",
       "details": "Detalhes do e-mail",
@@ -2186,6 +2238,7 @@
       "gmailTrashDescription": "O Google pedirá confirmação antes de mover cada rascunho do Gmail para a lixeira. Os demais rascunhos selecionados serão excluídos.",
       "gmailTrashed": "Movido para a lixeira",
       "gmailTrashUnknown": "Confira no Gmail se o rascunho está na lixeira. Não tente novamente.",
+      "loadAttachments": "Carregar anexos",
       "loadFailed": "Não foi possível carregar o rascunho",
       "loadingDetails": "Carregando detalhes do e-mail",
       "manager": {
@@ -2224,6 +2277,7 @@
         "title": "E-mails"
       },
       "needReconnect": "Precisa reconectar",
+      "noAttachments": "Nenhum anexo",
       "noMessage": "(Sem mensagem)",
       "noRecipient": "Sem destinatário",
       "noSubject": "(Sem assunto)",
@@ -2419,6 +2473,7 @@
       "keepGoing": "Continuar",
       "keepGoingAt": "Continuar · {{timestamp}}",
       "modelChangedTo": "Modelo alterado para {{model}}",
+      "modelWorkedFor": "{{model}} trabalhou por {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artefato",
       "relatedArtifactCount_many": "{{formattedCount}} artefatos",
       "relatedArtifactCount_other": "{{formattedCount}} artefatos",
@@ -3193,7 +3248,7 @@
       "uninstalling": "Desinstalando..."
     },
     "authorizationWindow": {
-      "description": "Sua identidade foi verificada. {{connector}} abre em uma nova janela. Entre e autorize o acesso para concluir.",
+      "description": "{{connector}} abre em uma nova janela. Entre e autorize o acesso para concluir.",
       "open": "Abrir {{connector}}",
       "titleConnect": "Continuar conectando {{connector}}",
       "titleReconnect": "Continuar reconectando {{connector}}"
@@ -3863,11 +3918,7 @@
         "uninstallTitle": "Desinstalar o bot do {{provider}}?"
       },
       "lark": {
-        "guideReference": "As capturas mostram o console do Feishu como referência. Siga estas etapas no console de desenvolvedores do Lark.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Permita pop-ups para conectar sua conta Lark."
-        }
+        "guideReference": "As capturas mostram o console do Feishu como referência. Siga estas etapas no console de desenvolvedores do Lark."
       },
       "telegram": {
         "loadError": "Não foi possível carregar as configurações do Telegram.",
@@ -4542,7 +4593,7 @@
         "industry": "Escolha sua área",
         "ready": "Sua primeira tarefa",
         "skills": "Importe suas skills",
-        "sources": "Conecte seu trabalho"
+        "sources": "Conecte uma ferramenta de trabalho"
       },
       "experience": {
         "copy": "Comece agora com o Okou ou conecte um plano do Codex ou Claude Code que você já tenha.",
@@ -4630,7 +4681,7 @@
         "promptTitle": "O que você quer fazer?",
         "readyTitle": "Comece sua primeira tarefa",
         "skillsCopy": "Tem skills no {{provider}}? Importe do seu computador ou faça isso depois.",
-        "skillsTitle": "Importe suas habilidades",
+        "skillsTitle": "Importe suas skills",
         "sourcesCopy": "Conecte uma ferramenta ou pule esta etapa e conecte depois.",
         "startTask": "Iniciar tarefa"
       },
@@ -4793,6 +4844,17 @@
         "title": "Escolha um formato (opcional)",
         "tooLong": "Encurte a tarefa para escolher outro formato."
       },
+      "passkey": {
+        "added": "Chave de acesso adicionada",
+        "addedCopy": "Você poderá usar esta chave na próxima verificação de identidade.",
+        "copy": "Seu administrador exige que você verifique sua identidade antes de ações sensíveis, como conceder acesso. Com uma chave de acesso, você pode usar o Face ID, a impressão digital ou o PIN do dispositivo.",
+        "error": "Não foi possível configurar a chave de acesso. Tente de novo ou escolha “Mais tarde”.",
+        "later": "Mais tarde",
+        "mobileCopy": "Seu administrador exige verificação para ações sensíveis. Com uma chave de acesso, você pode usar o Face ID, a impressão digital ou o PIN.",
+        "privacy": "Seus dados biométricos permanecem no dispositivo.",
+        "setup": "Configurar chave de acesso",
+        "title": "Verifique sua identidade com uma chave de acesso"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} caracteres (incluindo instruções de saída)",
         "connectorsDescription": "Conecte seus aplicativos para ajudar o Okou a entender melhor seu trabalho.",
@@ -4816,7 +4878,7 @@
             "stayLocalNote": "O Chat e as sessões na nuvem não veem os arquivos do seu computador."
           },
           "codex": {
-            "keepOpen": "Deixe aberto até suas skills aparecerem abaixo",
+            "keepOpen": "Mantenha o Codex aberto até que suas skills apareçam abaixo",
             "openApp": "Abra o app Codex e inicie um {{control}}",
             "openAppNote": "Use o app no seu computador, para que ele consiga ler suas pastas de skills."
           },
@@ -4838,22 +4900,22 @@
           }
         },
         "hideFullPrompt": "Ocultar prompt completo",
-        "importedCopy": "Importado como workflow do Okou.",
+        "importedCopy": "Salva como fluxo de trabalho no Okou.",
         "importedCount_one": "{{count}} importada · aguardando mais",
         "importedCount_many": "{{count}} importadas · aguardando mais",
         "importedCount_other": "{{count}} importadas · aguardando mais",
         "importedLabel": "Skills importadas",
         "importedTitle": "Suas skills estão no Okou",
-        "loadingResults": "Carregando habilidades importadas…",
+        "loadingResults": "Carregando as skills importadas…",
         "preparing": "Abrindo sua sessão de importação…",
-        "promptCopy": "Ele lê as skills da sua máquina e as grava no Okou.",
+        "promptCopy": "O prompt lê as skills salvas no seu computador e as importa para o Okou.",
         "promptLabel": "Prompt de importação de skills",
-        "promptTitle": "Rode isto no {{provider}}",
-        "resultsError": "Não foi possível carregar as habilidades importadas.",
+        "promptTitle": "Execute este prompt no {{provider}}",
+        "resultsError": "Não foi possível carregar as skills importadas.",
         "showFullPrompt": "Mostrar prompt completo",
         "startError": "Não foi possível abrir a sessão de importação.",
-        "title": "Traga suas skills para o Okou",
-        "waiting": "As skills importadas aparecem aqui conforme chegam."
+        "title": "Importe suas skills para o Okou",
+        "waiting": "As skills importadas aparecem aqui."
       },
       "slack": {
         "add": "Adicionar ao Slack",
@@ -5761,6 +5823,12 @@
         "codexGroup": "Seu plano do ChatGPT",
         "codexPlans": "Plus, Pro ou Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "Conta",
+          "plan": "Plano",
+          "remaining": "Cota restante",
+          "resets": "Redefinições"
+        },
         "connect": "Conectar",
         "connectAccount": "Conectar conta",
         "creditsBalance": "{{value}} créditos {{provider}}",
@@ -5859,8 +5927,14 @@
       "description": "Estas ferramentas consomem créditos integrados, e o Okou as usa automaticamente enquanto trabalha nas suas tarefas. Desative uma ferramenta para que o Okou não a use.",
       "disabledForCreation": "{{tool}} está desativado para você",
       "imageModel": {
+        "flux": "Fotos de produtos e texturas detalhadas",
+        "gptImage": "Layouts complexos e instruções precisas",
         "label": "Modelo",
-        "saveError": "Seu modelo de imagem não foi salvo."
+        "nanoBanana": "Imagens de referência e retoques locais",
+        "qwen": "Textos em chinês, cartazes e gráficos",
+        "recraft": "Ícones e ilustrações SVG editáveis",
+        "saveError": "Seu modelo de imagem não foi salvo.",
+        "seedream": "Retratos realistas e luz natural"
       },
       "loadError": "Não foi possível carregar suas configurações.",
       "loading": "Carregando suas configurações…",
@@ -6229,6 +6303,9 @@
         "invitationSent": "Convite enviado para {{email}}",
         "invitationUnavailable": "Este convite não está mais disponível.",
         "left": "Você saiu do espaço de trabalho",
+        "logoDecodeFailed": "Não foi possível ler a imagem. Verifique se o arquivo está corrompido.",
+        "logoRejected": "Falha ao enviar a imagem. Tente novamente com outra imagem.",
+        "logoUnsupportedType": "Formato de imagem incompatível. Use PNG, JPEG, GIF ou WebP.",
         "memberRemoved": "{{email}} removido",
         "membershipRequestAccepted": "Solicitação de entrada aceita",
         "membershipRequestRejected": "Solicitação de entrada rejeitada",
@@ -6673,8 +6750,11 @@
         "addMessageTitle": "Adicionar automação do Gmail",
         "allInboundMessages": "todas as mensagens recebidas",
         "anyMessageRule": "Quando qualquer mensagem do Gmail chegar",
+        "authorize": "Permitir e continuar",
         "conditionField": "Campo da condição {{number}}",
         "conditionOperator": "Operador da condição {{number}}",
+        "confirmMailbox": "Ativar para esta caixa de entrada",
+        "connect": "Preciso de acesso ao Gmail para identificar as mensagens correspondentes. Esta conta continuará conectada ao Okou.",
         "editLabel": "Editar rótulo",
         "editMatch": "Editar correspondência",
         "enterValue": "Digite um valor",
@@ -6692,6 +6772,7 @@
         "labelNotFound": "A etiqueta não foi encontrada na conta do Gmail conectada. Verifique o nome da etiqueta e a conta conectada.",
         "labelPlaceholder": "Suporte",
         "labelSummary": "Rótulo {{label}}",
+        "mailbox": "Qual caixa de entrada devo acompanhar?",
         "messageMatchesRule": "Quando uma mensagem do Gmail corresponder a {{summary}}",
         "newMessageDescription": "Execute este fluxo de trabalho a partir de um e-mail correspondente.",
         "newMessageTitle": "Nova mensagem do Gmail",
@@ -6701,6 +6782,7 @@
           "doesNotContain": "Não contém",
           "is": "É"
         },
+        "reconnect": "Reconecte esta conta do Gmail para que eu possa identificar as mensagens correspondentes.",
         "removeCondition": "Remover condição {{number}}",
         "saveLabel": "Salvar rótulo",
         "saveMatch": "Salvar correspondência",
@@ -6711,6 +6793,7 @@
           "doesNotContainAny": "{{field}} não contém nenhum de {{value}}",
           "threadId": "O ID da conversa é {{value}}"
         },
+        "unavailable": "Não consigo acessar esta caixa de entrada agora. Verifique a conexão com o Gmail e tente novamente.",
         "updateLabelAria": "Atualizar automação de rótulo do Gmail",
         "updateMessageAria": "Atualizar automação de nova mensagem do Gmail"
       },
@@ -7000,7 +7083,7 @@
     },
     "skillImport": {
       "action": "Importar skills",
-      "description": "Execute este prompt onde suas skills estão. Cada uma vira um fluxo de trabalho privado.",
+      "description": "Execute este prompt no aplicativo em que você salvou suas skills. Cada skill vira um fluxo de trabalho privado.",
       "emptyAction": "Importar do Claude Code ou Codex",
       "providerLabel": "Importar de",
       "source": {

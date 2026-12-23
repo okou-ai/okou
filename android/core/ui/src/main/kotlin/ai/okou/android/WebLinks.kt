@@ -44,6 +44,11 @@ fun openWebLink(
     return openWebLink(context, url)
 }
 
+fun openAppLink(context: Context, url: String, preferredPackage: String): Boolean =
+    tryLaunchLink {
+        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).setPackage(preferredPackage))
+    } || openWebLink(context, url)
+
 fun openMailLink(context: Context, uri: String): Boolean = tryLaunchLink {
     context.startActivity(Intent(Intent.ACTION_SENDTO, uri.toUri()))
 }

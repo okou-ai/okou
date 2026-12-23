@@ -1,3 +1,4 @@
+import { GmailTriggerCard } from "./gmail-trigger-card.tsx";
 import { RemoteBatchContent } from "../permission-allow/remote-batch-content.tsx";
 import { GmailAttachmentCard } from "./gmail-attachment-card.tsx";
 import type { Computed } from "ccstate";
@@ -369,6 +370,9 @@ function renderMarkdownActionCard(
     case "plan-upgrade": {
       return <PlanUpgradeCard signals={card.signals} />;
     }
+    case "gmail-trigger": {
+      return <GmailTriggerCard signals={card.signals} />;
+    }
     case "gmail-attachment": {
       return <GmailAttachmentCard signals={card.signals} />;
     }
@@ -736,10 +740,6 @@ export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
   const pageSignal = useGet(pageSignal$);
   const open = useSet(signals.open$);
   const billing = useLastLoadable(billingStatusAsync$);
-
-  if (signals.presentationRunId) {
-    return null;
-  }
 
   const handleClick = () => {
     detach(open("chat_upgrade_card", pageSignal), Reason.DomCallback);

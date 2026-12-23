@@ -3,7 +3,11 @@ import type { VoiceIoEditorContext } from "@okouai/api-contracts/contracts/voice
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { uploadFileToStorage$ } from "./chat-draft.ts";
 import { i18n } from "../../i18n/index.ts";
-import { authenticatedIdentity$ } from "../auth.ts";
+import {
+  authenticatedIdentity$,
+  authenticatedSessionKey$,
+  currentWorkspaceIdentity$,
+} from "../auth.ts";
 import { logger } from "../log.ts";
 import { onRef, resetSignal, settle } from "../utils.ts";
 import {
@@ -68,25 +72,29 @@ async function withRecordingFailureToast<T>(
 }
 
 function createVoiceDraftData(draftTarget: string) {
-  const storageKey$ = computed(async (get): Promise<string> => {
-    const identity = await get(authenticatedIdentity$);
+  const keyFor = (identity: { userId: string; orgId: string }) => {
     return JSON.stringify([identity.userId, identity.orgId, draftTarget]);
+  };
+  const storageKey$ = computed(async (get): Promise<string> => {
+    return keyFor(await get(authenticatedIdentity$));
   });
-  const storedRecording$ = computed(
-    async (get): Promise<VoiceDraftRecordingRecord | null> => {
-      const key = await get(storageKey$);
-      return await readVoiceDraftRecording(key);
-    },
-  );
   const ownedRecording$ = state<OwnedVoiceDraftRecording | null>(null);
-  // Mutations record their own outcome, so the recording never waits for a
-  // second storage read after this composer has changed it. This includes a
-  // recording whose first audio is still being stored.
+  // Keep restoration in one read. A separate mounted storage read could
+  // reject unobserved when the composer loses its workspace.
   const currentRecording$ = computed(
     async (get): Promise<VoiceDraftRecordingRecord | null> => {
+      const owner = get(authenticatedSessionKey$);
+      const identity = await get(currentWorkspaceIdentity$);
+      if (!owner || !identity) {
+        return null;
+      }
       const owned = get(ownedRecording$);
-      const key = await get(storageKey$);
-      return owned?.key === key ? owned.recording : await get(storedRecording$);
+      const key = keyFor(identity);
+      const recording =
+        owned?.key === key
+          ? owned.recording
+          : await readVoiceDraftRecording(key);
+      return get(authenticatedSessionKey$) === owner ? recording : null;
     },
   );
   const recording$ = computed(

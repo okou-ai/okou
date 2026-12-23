@@ -112,4 +112,11 @@
     <string name="okou_name_required">Masukkan nama.</string>
     <string name="okou_expanded">Diperluas</string>
     <string name="okou_collapsed">Diciutkan</string>
+    <string name="updates_title">Pembaruan aplikasi</string>
+    <string name="updates_installed">Versi saat ini: %1$s</string>
+    <string name="updates_toolbar">Perbarui</string>
+    <string name="updates_required_short">Pembaruan diperlukan</string>
+    <string name="updates_required">Perbarui Okou untuk melanjutkan</string>
+    <string name="updates_required_description">Versi ini sudah tidak didukung. Perbarui aplikasi untuk melanjutkan pekerjaan.</string>
+    <string name="okou_action_select">Pilih</string>
 </resources>

@@ -26,7 +26,7 @@ import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationMermaidRenderer
-import ai.okou.android.chat.ConversationShareVisit
+import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectMoveFocus
@@ -93,7 +93,6 @@ import ai.okou.android.state.rememberWorkflowConnectorVisit
 import ai.okou.android.state.rememberWorkflowsRoute
 import ai.okou.android.state.rememberWorkspaceNavigation
 import ai.okou.android.state.rememberWorkspacePageState
-import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.web.AuthenticatedWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import ai.okou.android.workflows.WorkflowDraftHandoff
@@ -158,6 +157,7 @@ internal data class WorkspaceModels(
     val debugRunLinksEnabled: Boolean,
     val htmlPreviewEnabled: Boolean,
     val chatFormsEnabled: Boolean,
+    val mediaGalleryEnabled: Boolean = false,
     val actionOrgId: String?,
     val actionUserId: String?,
     val workspaceName: String?,
@@ -172,6 +172,7 @@ internal data class WorkspaceModels(
     val controls: RunControlsModel? = dependencies.controls
     val projectExpansion: ProjectExpansionModel? = dependencies.projectExpansion
     val recovery: AssistantRecoveryModel? = dependencies.recovery
+    val sharing: ConversationSharingModel? = dependencies.sharing
     val artifacts: ArtifactCatalogModel? = dependencies.artifacts
     val chatArtifacts: ArtifactCatalogModel? = dependencies.chatArtifacts
     val workspaceSearch: WorkspaceSearchModel? = dependencies.workspaceSearch
@@ -194,9 +195,7 @@ internal class WorkspacePlatform(
     var strings: WorkspaceActionStrings,
     var dismissHostOverlays: () -> Unit,
     var cancelNotificationRouting: () -> Unit,
-) {
-    var activeShare: ConversationShareVisit? = null
-}
+)
 
 @Stable
 internal class WorkspaceChatScopedState {
@@ -435,7 +434,7 @@ internal class WorkspaceState(
 
     var models by mutableStateOf(initialModels)
     var attachmentPicker by mutableStateOf<ChatAttachmentPicker?>(null)
-    var updateToolbarAction by mutableStateOf<UpdateToolbarAction?>(null)
+    var updateToolbarAction by mutableStateOf<UpdateToolbarContent?>(null)
     var codeReading by mutableStateOf(initialCodeReading)
     var listWidth by mutableStateOf<Int?>(null)
     var windowWidthDp by mutableIntStateOf(0)
@@ -748,7 +747,7 @@ internal class WorkspaceState(
 internal fun rememberWorkspaceState(
     models: WorkspaceModels,
     attachmentPicker: ChatAttachmentPicker?,
-    updateToolbarAction: UpdateToolbarAction?,
+    updateToolbarAction: UpdateToolbarContent?,
     initialTarget: WorkspaceTarget,
     sessionStage: SessionStage,
     hasPendingNotification: Boolean,
@@ -1132,7 +1131,7 @@ internal data class WorkspaceFrameSnapshot(
     val dismissedComposerOptions: List<String>,
     val attachmentPicker: ChatAttachmentPicker?,
     val openComposerAttachment: ((ChatAttachmentReference) -> Unit)?,
-    val updateToolbarAction: UpdateToolbarAction?,
+    val updateToolbarAction: UpdateToolbarContent?,
     val workflowPositions: List<LazyListState>,
     val workflowReturnFocus: DirectoryReturnFocus,
     val connectorReturnFocus: DirectoryReturnFocus,

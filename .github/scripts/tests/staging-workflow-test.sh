@@ -61,6 +61,7 @@ def context(event='push', run_id='100'):
         'vars.PRODUCTION_RELEASE_FREEZE': '',
         'needs.detect-turbo-ts-checks.outputs.ios-only': 'false',
         'needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed': 'true',
+        'needs.detect-turbo-ts-checks.outputs.browser-contract': '',
         'needs.prepare.outputs.job-ref': 'staging' if event == 'push' else 'pr-42',
         'needs.prepare.outputs.turbo-runner-consumer-needed': 'false' if event == 'push' else 'true',
         'needs.prepare.outputs.playwright-runner-consumer-needed': 'true',

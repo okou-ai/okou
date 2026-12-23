@@ -26,8 +26,6 @@ import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
-import { settleIncludingAbort } from "../../utils";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
 import { meModelProvidersResetSubscriptionRoutes } from "../me-model-providers-reset-subscription";
 import { codexRefreshHandler } from "./helpers/codex-refresh";
@@ -195,7 +193,6 @@ function registerRunCleanup(actor: ApiTestUser, tokens: Map<string, string>) {
         await runsApi.requestCancelRun(actor, task.runId, [200, 400, 404]);
       }
     }
-    await settleIncludingAbort(flushApiTasksForTest);
   });
 }
 
@@ -334,8 +331,8 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
     return { actor, accountId: providerId, runId, execution, publish };
   }
 
-  it("only reserves Claude usage on request, then accepts the MITM report", async () => {
-    const start = Date.UTC(2030, 6, 1);
+  it("only reserves Claude usage on request, then exposes the reported quota", async () => {
+    const start = Date.UTC(2030, 6, 1, 0, 0, 0, 123);
     mockNow(start);
     const run = await startClaudeRun();
     await expect(heartbeat(run, false)).resolves.toStrictEqual({ ok: true });
@@ -349,6 +346,14 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
     await expect(
       run.publish({ five_hour: { utilization: 12 } }),
     ).resolves.toStrictEqual({ status: "published" });
+    await expect(
+      listSubscription(run.actor, run.accountId),
+    ).resolves.toMatchObject({
+      subscriptionUsageCachedAt: new Date(start + 60_000).toISOString(),
+      subscriptionUsage: {
+        fiveHour: { usedPercent: 12, remainingPercent: 88 },
+      },
+    });
     mockNow(start + FIVE_MINUTES_MS);
     await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
     mockNow(start + FIVE_MINUTES_MS + 60_000);
@@ -1417,7 +1422,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         [200],
       );
       tokens.delete(runId);
-      await flushApiTasksForTest();
 
       mockNow(start + 2000);
       await expect(
@@ -2602,7 +2606,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         [200],
       );
       tokens.delete(agyRun.runId);
-      await flushApiTasksForTest();
 
       await expect(
         publishUsage(agyRun.execution.firewallToken, {

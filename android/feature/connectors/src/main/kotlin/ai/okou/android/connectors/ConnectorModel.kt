@@ -1410,7 +1410,6 @@ class ConnectorModel(
             ConnectorServiceDetail(
                 entry = entry,
                 methods = emptyList(),
-                googleSecurityWarning = false,
                 hasPermissions = false,
                 customDefinition = saved,
             )
@@ -1446,7 +1445,6 @@ class ConnectorModel(
             ConnectorServiceDetail(
                 entry = entry,
                 methods = emptyList(),
-                googleSecurityWarning = false,
                 hasPermissions = false,
                 customDefinition = saved,
             )

@@ -2,6 +2,7 @@ import { array } from "zod";
 import { feedContract } from "../contracts/feed";
 import { composerDraftContract } from "../contracts/composer-draft";
 import { artifactCatalogContract } from "../contracts/artifact-catalog";
+import { artifactMentionCandidatesContract } from "../contracts/artifact-mention-candidates";
 import { artifactReferencesContract } from "../contracts/artifact-references";
 import { bankingWorkspaceContract } from "../contracts/banking";
 import {
@@ -147,6 +148,10 @@ export const iosClientContracts: readonly {
   {
     id: "ios.artifactCatalogContract.list",
     route: artifactCatalogContract.list,
+  },
+  {
+    id: "ios.artifactMentionCandidatesContract.list",
+    route: artifactMentionCandidatesContract.list,
   },
   {
     id: "ios.artifactReferencesContract.byUrl",
@@ -699,6 +704,14 @@ export const iosClientContracts: readonly {
   },
   { id: "ios.userPreferencesContract.get", route: userPreferencesContract.get },
   { id: "ios.vncConnectionsContract.list", route: vncConnectionsContract.list },
+  {
+    id: "ios.webFilesContract.gmailAttachmentAccess",
+    route: webFilesContract.gmailAttachmentAccess,
+  },
+  {
+    id: "ios.webFilesContract.continueWithGmailAttachments",
+    route: webFilesContract.continueWithGmailAttachments,
+  },
   { id: "ios.webFilesContract.fileUrl", route: webFilesContract.fileUrl },
   { id: "ios.voiceIoQuotaContract.get", route: voiceIoQuotaContract.get },
   {

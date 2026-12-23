@@ -76,7 +76,7 @@ describe("Direct Run launch defaults", () => {
         });
       });
 
-      const firstSent = await owner.run(() => {
+      const sending = owner.run(() => {
         return fixture.chat.requestSendEvent(
           actor,
           {
@@ -86,16 +86,17 @@ describe("Direct Run launch defaults", () => {
           [201],
         );
       });
-      expect(firstSent.status).toBe(201);
-      if (firstSent.status !== 201) {
-        throw new Error("Expected first direct Run send to succeed");
-      }
 
       const firstRunId = await firstDispatchArrived.promise;
       await owner.run(() => {
         return bdd.updateUserTimezone(actor, "Asia/Shanghai");
       });
       releaseFirst();
+      const firstSent = await sending;
+      expect(firstSent.status).toBe(201);
+      if (firstSent.status !== 201) {
+        throw new Error("Expected first direct Run send to succeed");
+      }
 
       const firstExecution = await owner.executionInput(firstRunId);
 

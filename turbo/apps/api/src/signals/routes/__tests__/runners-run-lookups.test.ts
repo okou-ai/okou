@@ -84,7 +84,7 @@ describe("Runner run lookup ownership", () => {
         ],
       };
 
-      const sent = await runOwner.run(() => {
+      const sending = runOwner.run(() => {
         return fixture.chat.requestSendEvent(
           owner,
           {
@@ -94,10 +94,6 @@ describe("Runner run lookup ownership", () => {
           [201],
         );
       });
-      expect(sent.status).toBe(201);
-      if (sent.status !== 201) {
-        throw new Error("Expected 201 for thread send");
-      }
 
       const runId = await dispatchArrived.promise;
 
@@ -119,6 +115,11 @@ describe("Runner run lookup ownership", () => {
       expect(foreignBeforeDispatch.body.error.code).toBe("UNAUTHORIZED");
 
       release();
+      const sent = await sending;
+      expect(sent.status).toBe(201);
+      if (sent.status !== 201) {
+        throw new Error("Expected 201 for thread send");
+      }
 
       const execution = await runOwner.executionInput(runId);
       const sandboxHeaders = {

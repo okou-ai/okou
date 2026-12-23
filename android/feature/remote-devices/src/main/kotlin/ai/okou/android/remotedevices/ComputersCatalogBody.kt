@@ -139,7 +139,6 @@ internal fun computersReturnRowPosition(
     key: String,
     activeChats: List<ActiveCloudChat> = emptyList(),
     showEmptyActiveChats: Boolean = false,
-    showActiveChatsScopeHint: Boolean = false,
     showConnect: Boolean = false,
 ): RowPosition? {
     var offset = 0
@@ -151,9 +150,6 @@ internal fun computersReturnRowPosition(
             offset += activeChats.size
         } else if (showEmptyActiveChats) {
             offset++ // cloud-active-chats-empty
-        }
-        if (showActiveChatsScopeHint) {
-            offset++ // cloud-scope-hint
         }
     }
     if (sections == null) return null
@@ -265,8 +261,6 @@ fun ComputersCatalogBody(
 
     val cloudMine = directory.cloudUsage?.activeFor(currentUserId) ?: 0
     val showEmptyActiveChats = showCloudCard && activeChats.isEmpty() && cloudMine == 0
-    val showActiveChatsScopeHint =
-        showCloudCard && directory.cloudUsage != null && cloudMine != activeChats.size
     val latestActiveChats by rememberUpdatedState(activeChats)
 
     val restoreFocus = remember { FocusRequester() }
@@ -279,7 +273,6 @@ fun ComputersCatalogBody(
             key = key,
             activeChats = activeChats,
             showEmptyActiveChats = showEmptyActiveChats,
-            showActiveChatsScopeHint = showActiveChatsScopeHint,
             showConnect = showConnect,
         )
     }
@@ -424,17 +417,6 @@ fun ComputersCatalogBody(
                                 stringResource(R.string.computers_cloud_no_active_chats),
                                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    if (showActiveChatsScopeHint) {
-                        item(key = "cloud-scope-hint") {
-                            Text(
-                                stringResource(R.string.computers_cloud_scope_hint),
-                                Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                                    .testTag("cloud-scope-hint"),
-                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }

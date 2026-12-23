@@ -3,6 +3,7 @@ package ai.okou.android.auth
 import ai.okou.android.api.ApiFailure
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.clerk.api.network.model.client.Client
@@ -20,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -445,8 +447,8 @@ class ClerkAuthenticationTest {
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
     fun concurrentReadsCoalesceAndApplyEffectiveUpdatesSnapshot() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val reads = AtomicInteger()
             val gate = CompletableDeferred<Unit>()
@@ -465,20 +467,26 @@ class ClerkAuthenticationTest {
                         }
                     },
                 )[WorkspaceFeatureSwitches::class.java]
-            val first = async { switches.read() }
-            val second = async { switches.read() }
-            runCurrent()
-            assertEquals(1, reads.get())
-            switches.applyEffective(mapOf("markdownHtmlPreview" to true))
-            gate.complete(Unit)
-            assertEquals(setOf("_debug", "markdownHtmlPreview"), first.await())
-            assertEquals(setOf("_debug", "markdownHtmlPreview"), second.await())
-            assertEquals(true, switches.snapshot.value["markdownHtmlPreview"])
-            switches.markDisabled("_debug")
-            assertEquals(false, switches.snapshot.value["_debug"])
+            val owner = switches.viewModelScope.coroutineContext.job
+            try {
+                val first = async { switches.read() }
+                val second = async { switches.read() }
+                runCurrent()
+                assertEquals(1, reads.get())
+                switches.applyEffective(mapOf("markdownHtmlPreview" to true))
+                gate.complete(Unit)
+                assertEquals(setOf("_debug", "markdownHtmlPreview"), first.await())
+                assertEquals(setOf("_debug", "markdownHtmlPreview"), second.await())
+                assertEquals(true, switches.snapshot.value["markdownHtmlPreview"])
+                switches.markDisabled("_debug")
+                assertEquals(false, switches.snapshot.value["_debug"])
+            } finally {
+                gate.complete(Unit)
+                store.clear()
+                runCurrent()
+                check(owner.isCompleted)
+            }
         } finally {
-            store.clear()
-            runCurrent()
             Dispatchers.resetMain()
         }
     }

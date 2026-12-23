@@ -58,7 +58,7 @@
     <string name="connector_name_preset_company">Empresa</string>
     <string name="connector_disconnect">Desconectar conta</string>
     <string name="connector_disconnect_title">Desconectar esta conta?</string>
-    <string name="connector_disconnect_copy">Conversas e automações que usam esta conta podem precisar de outra conexão. As outras contas continuam disponíveis.</string>
+    <string name="connector_disconnect_copy">Conversas e automações não poderão mais usar essa conexão. As outras contas continuarão conectadas.</string>
     <string name="connector_loading">Carregando conectores…</string>
     <string name="connector_loading_accounts">Carregando contas…</string>
     <string name="connector_loading_permissions">Carregando permissões…</string>
@@ -74,7 +74,6 @@
     <string name="connector_no_method">Não há uma opção de configuração de conta para este serviço aqui.</string>
     <string name="connector_authorize_browser">Escolha uma conta e revise o acesso na página do provedor.</string>
     <string name="connector_authorize_no_auth">É possível ativar este serviço sem fazer login com o provedor.</string>
-    <string name="connector_google_warning">O Google pode pedir que você confira um aviso de segurança do app antes de continuar.</string>
     <string name="connector_continue_provider">Continuar para o provedor</string>
     <string name="connector_open_provider">Abrir página do provedor</string>
     <string name="connector_return_browser">Depois de autorizar, volte ao Okou para confirmar a conexão.</string>
@@ -124,7 +123,8 @@
         <item quantity="many">%d de conversas selecionaram explicitamente esta conta.</item>
         <item quantity="other">%d conversas selecionaram explicitamente esta conta.</item>
     </plurals>
-    <string name="chat_connector_save_failed">Não foi possível confirmar a alteração da política de acesso.</string>
+    <string name="chat_connector_save_failed">Não foi possível salvar a alteração da política de acesso.</string>
+    <string name="chat_connector_save_unconfirmed">Não foi possível confirmar a alteração da política de acesso.</string>
     <string name="connector_device_denied">O provedor negou a autorização.</string>
     <string name="connector_device_expired">O código do dispositivo expirou. Inicie a autorização novamente.</string>
     <string name="connector_device_failed">Não foi possível concluir a autorização do dispositivo.</string>

@@ -77,6 +77,8 @@ private suspend fun ProactiveSettingOwner.awaitConfirmed(enabled: Boolean) = sta
 }
 
 class ProactiveSettingsModelTest {
+    @get:Rule val temporary = TemporaryFolder()
+
     private val ProactiveSettingsModel.morning
         get() = morningBrief
 
@@ -372,7 +374,7 @@ class ProactiveSettingsModelTest {
 
     @Test
     fun write403EvictsMemoryAndDiskCacheForAllFiveSettings() = withProactive { api, fixture ->
-        val dir = java.nio.file.Files.createTempDirectory("proactive-write-403").toFile()
+        val dir = temporary.newFolder()
         try {
             val cache =
                 WorkspaceSettingsCache.create(backgroundScope) {
@@ -420,7 +422,7 @@ class ProactiveSettingsModelTest {
                 notices.value.toSet(),
             )
         } finally {
-            dir.deleteRecursively()
+            cancelAndJoinFixtureJobs(listOf(backgroundScope.coroutineContext.job))
         }
     }
 }

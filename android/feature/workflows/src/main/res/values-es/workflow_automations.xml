@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_actions">Acciones para %1$s</string>
+    <string name="workflow_cron">Cron personalizado</string>
+    <string name="workflow_date">Fecha</string>
+    <string name="workflow_once">Una vez</string>
+    <string name="workflow_future_time">Elige una fecha y hora futuras válidas.</string>
+    <string name="workflow_time_gap">Esta hora no existe en esta zona horaria. Elige otra hora o zona.</string>
+    <string name="workflow_time_overlap">Esta hora se repite. Elige un desfase horario respecto a UTC.</string>
+    <string name="workflow_interval">Intervalo</string>
+    <string name="workflow_interval_summary">Intervalo · %1$d s</string>
+    <string name="workflow_interval_help">La primera ejecución puede empezar de inmediato. El intervalo empieza al finalizar cada ejecución.</string>
+    <string name="workflow_duration_error">Escribe una duración entera de 1 a 2.147.483.647 segundos.</string>
+    <string name="workflow_unit">Unidad</string>
+    <string name="workflow_seconds">Segundos</string>
+    <string name="workflow_minutes">Minutos</string>
+    <string name="workflow_hours">Horas</string>
+    <string name="workflow_add_condition">Añadir condición</string>
+    <string name="workflow_add_term">Añadir término</string>
+    <string name="workflow_remove">Quitar</string>
+    <string name="workflow_all_mail">Todos los mensajes entrantes</string>
+    <string name="workflow_choose_condition">Elige un filtro</string>
+    <string name="workflow_mail_help">El mensaje debe cumplir todas las condiciones. Deja el asunto en blanco para omitirlo.</string>
+    <string name="workflow_change_failed">No se confirmó la acción. Comprueba el resultado antes de volver a intentarlo.</string>
+    <string name="workflow_delete_automation">Eliminar automatización</string>
+    <string name="workflow_delete_rule_note">¿Eliminar «%1$s» y cancelar los activadores pendientes? Se conservan los chats y las ejecuciones iniciadas.</string>
+</resources>

@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -80,7 +81,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
 
         val noteText = "Check ${chat.displayToken()}"
         val mention = ComposerInlineMention(6, 6 + chat.displayToken().length, chat)
-        model.editBlock(existing, firstId, noteText, listOf(mention))
+        model.edit(existing, ComposerInlineContent(noteText, listOf(mention)), firstId)
 
         val mailSource = ComposerFeedbackSource.Mail("mail-1", ComposerFeedbackMailStatus.DRAFT)
         assertTrue(model.addFeedback(existing, sel("Email excerpt", mailSource)))
@@ -122,8 +123,8 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         val mail =
             ComposerFeedbackSource.Mail("mail-42", ComposerFeedbackMailStatus.SENT, "sent-42")
         val blockId = first.addFeedbackId(sel("Email line", mail))
-        first.editBlock(existing, first.draft().textGaps.first().id, "Intro")
-        first.editBlock(existing, blockId, "Please revise")
+        first.edit(existing, ComposerInlineContent("Intro"), first.draft().textGaps.first().id)
+        first.edit(existing, ComposerInlineContent("Please revise"), blockId)
         advanceUntilIdle()
 
         val persisted = checkNotNull(store.journal().drafts[existing.key])
@@ -156,7 +157,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             assertEquals(fork.key, model.blockFocusRequest?.targetKey)
             assertEquals(blockId, model.blockFocusRequest?.blockId)
 
-            model.editBlock(fork, blockId, "Explore alternative")
+            model.edit(fork, ComposerInlineContent("Explore alternative"), blockId)
             assertTrue(model.canSend(fork))
             model.send(fork)
             advanceUntilIdle()
@@ -185,7 +186,11 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         runCurrent()
         assertTrue(model.startFork(thread, reply, sel("Original assistant")))
         val fork = checkNotNull(model.replyFork)
-        model.editBlock(fork, model.draft(fork).feedbackBlocks.single().id, "Branch note")
+        model.edit(
+            fork,
+            ComposerInlineContent("Branch note"),
+            model.draft(fork).feedbackBlocks.single().id,
+        )
 
         service.firstWrite = { throw httpError(422) }
         model.send(fork)
@@ -217,6 +222,28 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             assertFalse(model.addFeedback(existing, sel("Another quote")))
             advanceUntilIdle()
             assertEquals(unsupported, service.drafts[serverTarget])
+        }
+
+    @Test
+    fun editingLocallyLeavesAnUnsupportedAttachmentAndItsReferencesOnTheServer() =
+        check { service, _, create ->
+            val original =
+                Json.parseToJsonElement(
+                        """{"draftUserMessage":{"version":1,"parts":[
+                            {"type":"artifact","artifactId":"$CHAT_EVENT","titleSnapshot":"Report"},
+                            {"type":"file","fileId":"f","filenameSnapshot":"Notes","contentType":"text/plain"}
+                        ]},"draftAttachments":[
+                            {"id":"f","url":"/notes","filename":"Notes","contentType":"text/plain","size":8,"future":true}
+                        ]}""",
+                    )
+                    .jsonObject
+            service.drafts[serverTarget] = original
+            val model = openIdle(create)
+            assertEquals(ComposerSync.Unsupported, model.sync())
+            model.edit(existing, "Local draft")
+            advanceUntilIdle()
+            assertEquals("Local draft", model.entry().text)
+            assertEquals(original, service.drafts[serverTarget])
         }
 
     @Test
@@ -252,6 +279,55 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun workflowPrefillAddsOneEditableCommandBeforeASameNameSkill() = check { service, _, create ->
+        val remote = ServerDraftTarget()
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$CHAT_PROJECT","name":"review","path":"review/SKILL.md","scope":"workspace"}"""
+        val quote = """{"type":"feedback","quote":"Check","note":[]}"""
+        service.drafts[remote] = draftDoc("$skill,$quote")
+        val model = create(false, identity)
+        repeat(2) {
+            assertEquals(ComposerPrefillResult.Ready, model.prefillNew("/review "))
+            advanceUntilIdle()
+            assertEquals(
+                draftDoc("""{"type":"text","text":"/review "},$skill,$quote"""),
+                service.drafts[remote],
+            )
+        }
+    }
+
+    @Test
+    fun rejectedTemplateOnlyFirstInputPreservesSelectionAndNewerEdits() =
+        check { service, store, create ->
+            val project = ComposerTarget(projectId = CHAT_PROJECT)
+            val remote = ServerDraftTarget()
+            val template =
+                """{"type":"template","titleSnapshot":"Brief","template":{"type":"custom","selection":{"userTemplateId":"$CHAT_PERSONAL"}}}"""
+            val original = draftDoc(template)
+            service.drafts[remote] = original
+            val model = openIdle(create, project)
+            assertTrue(model.canSend(project))
+            val release = service.gate()
+            service.firstWrite = {
+                release.await()
+                throw httpError(409, "CONFLICT")
+            }
+            model.send(project)
+            runCurrent()
+            val sent = service.firstInputs.single()
+            assertEquals("Select Brief custom template", sent.prompt)
+            assertEquals(original["draftUserMessage"], Json.encodeToJsonElement(sent.userMessage))
+            model.edit(project, "Next")
+            release.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("Brief\n\nNext", model.entry(project).text)
+            assertEquals(
+                draftDoc("""$template,{"type":"text","text":"\n\nNext"}"""),
+                store.journal().drafts.getValue(remote.key).draftDocument(),
+            )
+        }
+
+    @Test
     fun rejectedFirstInputWithQuoteMergesWithNewerEdits() = check { service, _, create ->
         val newChat = ComposerTarget()
         val release = service.gate()
@@ -283,7 +359,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         val model = openIdle(create)
         val mail = ComposerFeedbackSource.Mail("m-7", ComposerFeedbackMailStatus.DRAFT)
         val blockId = model.addFeedbackId(sel("Draft mail line", mail))
-        model.editBlock(existing, blockId, "Change tone")
+        model.edit(existing, ComposerInlineContent("Change tone"), blockId)
         model.send(existing)
         runCurrent()
 
@@ -332,11 +408,132 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun suggestionKeepsBothCopiesOfAFileBesideAResourceUntilOneIsRemoved() =
+        check { service, _, create ->
+            val file = attachmentRef()
+            val other = attachmentRef(id = CHAT_PROJECT, filename = "notes.md")
+            val files = listOf(file, other, file)
+            val item = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
+            val binding = ComposerInlineMention(0, item.title.length, item)
+            service.drafts[serverTarget] =
+                plainDraftDocument(item.title, files, mentions = listOf(binding))
+            val model = openIdle(create)
+            val copies = model.attachments()
+            val context = """{"type":"additional_info","text":"Suggested action"}"""
+            val lead = textDraftPart("Try")
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, draftDoc("$context,$lead"))
+            advanceUntilIdle()
+
+            model.open(existing)
+            advanceUntilIdle()
+            assertEquals(copies, model.attachments())
+            assertEquals(files, service.drafts.getValue(serverTarget).attachmentReferences())
+            model.removeAttachment(copies.first().key)
+            advanceUntilIdle()
+            assertEquals(copies.drop(1), model.attachments())
+            val expected =
+                listOf(
+                    Json.parseToJsonElement(context).jsonObject,
+                    lead,
+                    textDraftPart("\n\n"),
+                    item.messagePart(),
+                    other.draftPart(),
+                    file.draftPart(),
+                )
+            assertEquals(expected, service.drafts.getValue(serverTarget).messageParts())
+            model.send(existing)
+            advanceUntilIdle()
+            assertEquals(wireMessage(expected), service.requests.single().userMessage)
+        }
+
+    @Test
+    fun refreshDuringSendClearsOnlyTheSubmittedSuggestionAfterAcceptance() =
+        check { service, _, create ->
+            val model = openIdle(create)
+            val context = """{"type":"additional_info","text":"Suggested action"}"""
+            fun suggestion(id: String) =
+                draftDoc(
+                    """$context,{"type":"artifact","artifactId":"$id","titleSnapshot":"Plan"}""",
+                )
+            val empty = plainDraftDocument("")
+            for (replaced in listOf(false, true)) {
+                val response = service.gate()
+                service.write = {
+                    response.await()
+                    AcceptedInput(CHAT_PERSONAL)
+                }
+                model.prependSuggestion(
+                    "card-$replaced",
+                    "preset",
+                    CHAT_PERSONAL,
+                    suggestion(CHAT_EVENT),
+                )
+                advanceUntilIdle()
+                model.send(existing)
+                runCurrent()
+                assertNotNull(model.entry().pending)
+                val remote = suggestion(if (replaced) CHAT_PROJECT else CHAT_EVENT)
+                service.drafts[serverTarget] = remote
+                model.open(existing)
+                runCurrent()
+                assertEquals(remote, service.drafts[serverTarget])
+                response.complete(Unit)
+                advanceUntilIdle()
+
+                assertEquals(if (replaced) remote else empty, service.drafts[serverTarget])
+                assertFalse(model.draft().hasContent)
+            }
+        }
+
+    @Test
+    fun suggestionHandoffOmitsRetiredTemplatesFromQuoteNotesOnSaveAndSend() =
+        check { service, _, create ->
+            val context = """{"type":"additional_info","text":"Suggested action"}"""
+            val lead = """{"type":"text","text":"Compare"}"""
+            val video =
+                """{"type":"template","titleSnapshot":"Old","template":{"type":"video","selection":{"stylePresetId":"avatar"}}}"""
+            val artifact =
+                """{"type":"artifact","artifactId":"$CHAT_EVENT","titleSnapshot":"Notes"}"""
+            val document =
+                """{"type":"template","titleSnapshot":"Brief","template":{"type":"document","selection":{"documentTemplateId":"brief"}}}"""
+            fun quote(note: String) =
+                """{"type":"feedback","quote":"Review","note":[$note],"eventId":"$CHAT_EVENT","range":{"start":0,"end":6}}"""
+
+            val intro =
+                """{"type":"template","titleSnapshot":"Intro","template":{"type":"intro-video","selection":{}}}"""
+            val original = quote("$artifact,$video,$document")
+            service.drafts[serverTarget] = draftDoc("$intro,$original")
+            val model = create(false, identity)
+            model.prependSuggestion(
+                "card",
+                "preset",
+                CHAT_PERSONAL,
+                draftDoc("$context,$lead"),
+                syncDraft = true,
+            )
+            advanceUntilIdle()
+
+            val retained = quote("$artifact,$document")
+            val expected = draftDoc("$context,$lead,$retained")
+            assertEquals(expected, service.drafts[serverTarget])
+            model.send(existing)
+            advanceUntilIdle()
+            assertEquals(
+                expected["draftUserMessage"],
+                Json.encodeToJsonElement(service.requests.single().userMessage),
+            )
+        }
+
+    @Test
     fun prependSuggestionOntoQuotedDraftWithTrailingGapDoesNotInsertLeadingBlankLines() =
         check { _, _, create ->
             val model = openIdle(create)
             assertTrue(model.addFeedback(existing, sel("Quoted point")))
-            model.editBlock(existing, model.draft().textGaps.last().id, "After quote")
+            model.edit(
+                existing,
+                ComposerInlineContent("After quote"),
+                model.draft().textGaps.last().id,
+            )
             advanceUntilIdle()
 
             model.prependSuggestion(

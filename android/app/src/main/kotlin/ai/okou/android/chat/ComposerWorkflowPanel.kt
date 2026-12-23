@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CommittedSearchInput
-import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouMotion
@@ -16,6 +16,8 @@ import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.WorkflowDirectoryState
+import ai.okou.android.workflows.WorkflowRepository
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -347,14 +349,16 @@ internal fun rememberComposerSuggestionPickerState(
 
 @Composable
 internal fun ComposerWorkflowPickerContent(
-    catalog: ComposerWorkflowCatalog,
+    catalog: WorkflowRepository,
     pickerState: ComposerSuggestionPickerState,
     refreshOnOpen: Boolean = true,
+    threadId: String? = null,
     select: (ComposerWorkflow) -> Unit,
 ) {
     val interactive = LocalDestinationInteractive.current
     val committedQuery = pickerState.committedQuery
-    if (refreshOnOpen) LaunchedWhenInteractive(catalog) { catalog.refresh() }
+    if (refreshOnOpen)
+        LaunchedWhileInteractive(catalog, threadId) { catalog.showSuggestions(threadId) }
     val state = key(catalog) { catalog.state.collectAsStateWithLifecycle().value }
     val presentation =
         remember(catalog, pickerState, committedQuery) {
@@ -427,7 +431,7 @@ internal fun ComposerSuggestionPickerLayout(
 
 @Composable
 internal fun ComposerWorkflowRows(
-    state: ComposerWorkflowState,
+    state: WorkflowDirectoryState,
     candidates: WorkflowCandidates,
     position: LazyListState,
     highlighted: String?,
@@ -437,11 +441,12 @@ internal fun ComposerWorkflowRows(
 ) {
     val grouped = candidates.recent.isNotEmpty()
     if (candidates.rows.isEmpty()) {
+        val snapshot = state.snapshot
         val label =
             when {
-                state.snapshot == null && state.failed -> R.string.composer_workflow_read_failed
-                state.snapshot == null -> R.string.composer_workflow_loading
-                state.snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
+                snapshot == null && state.failed -> R.string.composer_workflow_read_failed
+                snapshot == null -> R.string.composer_workflow_loading
+                snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
                 else -> R.string.composer_workflow_no_match
             }
         Text(

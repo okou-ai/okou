@@ -16,7 +16,6 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
 import { cronProcessGmailSendQueueRoutes } from "../cron-process-gmail-send-queue";
 import { mailRoutes } from "../mail";
@@ -37,6 +36,7 @@ import { countPublishedTo } from "./helpers/realtime-publications";
 import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 import {
   createGmailDraftFixture,
+  gmailConnectTimeout,
   gmailSendApproval,
 } from "./helpers/gmail-draft-fixture";
 
@@ -730,14 +730,7 @@ describe("POST /api/mail/drafts/link", () => {
         if (reads > 1) {
           return HttpResponse.json(gmailDraftResource("r-draft"));
         }
-        // MSW clones a network error before using it as the fetch rejection's cause.
-        return Object.assign(HttpResponse.error(), {
-          clone: () => {
-            return Object.assign(HttpResponse.error(), {
-              code: "UND_ERR_CONNECT_TIMEOUT",
-            });
-          },
-        });
+        return gmailConnectTimeout();
       },
     });
     const response = await accept(
@@ -2334,7 +2327,6 @@ describe("Active chat Run Gmail drafts", () => {
       { prompt: "Draft an email", clientEventId: randomUUID(), model: null },
       [201],
     );
-    await flushApiTasksForTest();
     const dispatch = runs.receivedDispatches(runnerGroup).at(-1);
     const token = dispatch?.executionContext.platformEnvironment.OKOU_TOKEN;
     if (!dispatch || !token || !("threadId" in sent.body)) {
@@ -2362,7 +2354,6 @@ describe("Active chat Run Gmail drafts", () => {
       { authorization: `Bearer ${run.sandboxToken}` },
       [200],
     );
-    await flushApiTasksForTest();
   }
 
   it(
@@ -2579,7 +2570,6 @@ describe("Active chat Run Gmail drafts", () => {
           [204],
         ),
       ]);
-      await flushApiTasksForTest();
 
       unauthenticatedClerk();
       const linkedDraft = await accept(
@@ -2626,7 +2616,6 @@ describe("Active chat Run Gmail drafts", () => {
           [204],
         ),
       ]);
-      await flushApiTasksForTest();
       expect(countPublishedTo(context.mocks, { channel, topic })).toBe(1);
 
       await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
@@ -2645,7 +2634,6 @@ describe("Active chat Run Gmail drafts", () => {
         },
       });
       expect(recorder.sends).toStrictEqual([{ id: "r-draft-92" }]);
-      await flushApiTasksForTest();
       expect(countPublishedTo(context.mocks, { channel, topic })).toBe(2);
 
       await accept(
@@ -2659,7 +2647,6 @@ describe("Active chat Run Gmail drafts", () => {
         }),
         [204],
       );
-      await flushApiTasksForTest();
       expect(countPublishedTo(context.mocks, { channel, topic })).toBe(2);
 
       await finishRun(run);
@@ -3059,7 +3046,6 @@ describe("Active chat Run Gmail drafts", () => {
       }),
       [200],
     );
-    await flushApiTasksForTest();
 
     expect(
       batchSend.body.results.map((item) => {
@@ -3221,7 +3207,6 @@ describe("Active chat Run Gmail drafts", () => {
       }),
       [200],
     );
-    await flushApiTasksForTest();
     expect(firstTick.body).toStrictEqual({
       picked: 5,
       sent: 5,
@@ -3256,7 +3241,6 @@ describe("Active chat Run Gmail drafts", () => {
       }),
       [200],
     );
-    await flushApiTasksForTest();
     expect(secondTick.body).toStrictEqual({
       picked: 1,
       sent: 1,
@@ -3356,7 +3340,6 @@ describe("Active chat Run Gmail drafts", () => {
       }),
       [200],
     );
-    await flushApiTasksForTest();
 
     expect(tick.body).toStrictEqual({
       picked: 2,

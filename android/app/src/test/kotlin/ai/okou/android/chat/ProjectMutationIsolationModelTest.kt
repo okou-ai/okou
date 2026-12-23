@@ -3,7 +3,11 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
+import ai.okou.android.api.generated.CanonicalOptional.Absent
+import ai.okou.android.api.generated.CanonicalOptional.Present
 import ai.okou.android.api.generated.ProjectEventsEventsItemKind.*
+import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier as Tier
+import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort as Effort
 import java.net.SocketTimeoutException
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -23,6 +27,21 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
     private val projectC = "33333333-3333-4333-8333-333333333333"
 
     private fun gate() = CompletableDeferred<Unit>()
+
+    private fun httpFail(code: Int, retryAfter: Long? = null): Nothing =
+        throw ApiFailure.Http(code, null, null, retryAfter)
+
+    private fun ConfirmedChat.effortOf(model: String) = modelSettings?.get(model)?.effort?.name
+
+    private fun TestScope.release(g: CompletableDeferred<Unit>) {
+        g.complete(Unit)
+        runCurrent()
+    }
+
+    private fun TestScope.refreshList(model: ChatListModel) {
+        model.refreshList()
+        runCurrent()
+    }
 
     private inner class Env(
         val scope: TestScope,
@@ -49,10 +68,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             scope.runCurrent()
         }
 
-        fun release(g: CompletableDeferred<Unit>) {
-            g.complete(Unit)
-            scope.runCurrent()
-        }
+        fun release(g: CompletableDeferred<Unit>) = scope.release(g)
 
         fun refreshMeta() {
             model.refreshMetadata()
@@ -245,11 +261,11 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             when {
                 id == CHAT_PROJECT -> {
                     first.await()
-                    throw ApiFailure.Http(409, null, null, null)
+                    httpFail(409)
                 }
                 secondAttempts++ == 0 -> {
                     rejected.await()
-                    throw ApiFailure.Http(409, null, null, null)
+                    httpFail(409)
                 }
                 else -> {
                     retry.await()
@@ -475,7 +491,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             assertEquals(1_700_000_000_000L, workspaceCache.loadProjects()?.confirmedAt)
 
             wallNow = 1_700_000_123_000L
-            model.warming.warmThread(CHAT_IN_PROJECT)
+            warming.warmThread(CHAT_IN_PROJECT)
             assertEquals(
                 1_700_000_123_000L,
                 workspaceCache.loadHistory(CHAT_IN_PROJECT)?.confirmedAt,
@@ -495,19 +511,25 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         }
     }
 
-    private fun ChatListModel.selectModel(model: String) =
-        saveConversationModel(CHAT_PERSONAL, model, null, false, selectingModel = true)
+    private fun ChatListModel.selectModel(model: String, threadId: String = CHAT_PERSONAL) =
+        saveConversationModel(threadId, model, null, false, selectingModel = true)
 
     private fun ChatListModel.editModel(
         model: String,
-        effort: SetThreadModelRequestReasoningEffort? = null,
+        effort: Effort? = null,
         fast: Boolean? = null,
     ) = saveConversationModel(CHAT_PERSONAL, model, effort, fast)
 
+    private fun ChatListModel.dismissSingleSaveFailure(expected: Int) {
+        val failure = checkNotNull(edits).failures.single()
+        assertEquals(expected, failure.value)
+        dismissConversationModelFailure(CHAT_PERSONAL, failure)
+    }
+
     @Test
     fun receiptSurvivesEarlierListReadAndYieldsToCanonicalEvents() {
-        val acknowledge = CompletableDeferred<Unit>()
-        val releaseOlderRead = CompletableDeferred<Unit>()
+        val acknowledge = gate()
+        val releaseOlderRead = gate()
         modelEditTest({ acknowledge.await() }) { service, model ->
             val initialReads = service.reads
             val rename =
@@ -522,20 +544,17 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
                 page(listOf(rename))
             }
             model.selectModel("first-model")
-            model.refreshList()
-            runCurrent()
+            refreshList(model)
             assertEquals(initialReads + 1, service.reads)
             assertNull(model.confirmedChat.selectedModel)
             assertEquals("first-model", model.displayedChat.selectedModel)
 
-            acknowledge.complete(Unit)
-            runCurrent()
+            release(acknowledge)
             assertEquals("first-model", model.confirmedChat.selectedModel)
             assertNull(model.edits)
             assertEquals(initialReads + 1, service.reads)
 
-            releaseOlderRead.complete(Unit)
-            runCurrent()
+            release(releaseOlderRead)
             assertEquals(initialReads + 1, service.reads)
             assertEquals("first-model", model.confirmedChat.selectedModel)
             assertEquals("New title", model.confirmedChat.title)
@@ -546,8 +565,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
 
             val receipt = service.requests.single()
             service.listRead = { page(confirmedEvents(receipt, seq = 19)) }
-            model.refreshList()
-            runCurrent()
+            refreshList(model)
             assertEquals("other-client-model", model.confirmedChat.selectedModel)
             assertEquals("New title", model.confirmedChat.title)
         }
@@ -555,18 +573,16 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
 
     @Test
     fun delayedHttpReceiptKeepsTheNewerCanonicalModel() {
-        val acknowledge = CompletableDeferred<Unit>()
+        val acknowledge = gate()
         modelEditTest({ acknowledge.await() }) { service, model ->
             model.selectModel("first-model")
             runCurrent()
             service.listRead = { page(confirmedEvents(service.requests.single(), seq = 18)) }
-            model.refreshList()
-            runCurrent()
+            refreshList(model)
             val reads = service.reads
             assertEquals("other-client-model", model.confirmedChat.selectedModel)
 
-            acknowledge.complete(Unit)
-            runCurrent()
+            release(acknowledge)
             assertNull(model.edits)
             assertEquals("other-client-model", model.displayedChat.selectedModel)
             assertEquals(reads, service.reads)
@@ -584,23 +600,20 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             runCurrent()
             val receipt = service.requests.single()
             model.selectModel("next")
-            model.editModel("next", effort = SetThreadModelRequestReasoningEffort.HIGH)
+            model.editModel("next", effort = Effort.HIGH)
             service.listRead = { page(confirmedEvents(receipt, seq = 18)) }
-            model.refreshList()
-            runCurrent()
+            refreshList(model)
             assertEquals("other-client-model", model.confirmedChat.selectedModel)
             assertEquals("next", model.displayedChat.selectedModel)
 
-            first.complete(Unit)
-            runCurrent()
+            release(first)
             assertEquals("other-client-model", model.confirmedChat.selectedModel)
             assertEquals("next", model.displayedChat.selectedModel)
-            assertEquals("HIGH", model.displayedChat.modelSettings?.get("next")?.effort?.name)
+            assertEquals("HIGH", model.displayedChat.effortOf("next"))
 
-            next.complete(Unit)
-            runCurrent()
+            release(next)
             assertEquals("next", model.confirmedChat.selectedModel)
-            assertEquals("HIGH", model.confirmedChat.modelSettings?.get("next")?.effort?.name)
+            assertEquals("HIGH", model.confirmedChat.effortOf("next"))
             assertNull(model.edits)
         }
     }
@@ -618,7 +631,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
                     if (threadId == CHAT_PERSONAL) {
                         personalWrites += request
                         reject.await()
-                        throw ApiFailure.Http(400, null, null, null)
+                        httpFail(400)
                     }
                 }
             }
@@ -626,17 +639,11 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             fun chat(id: String) = st().confirmedThreads.single { it.id == id }
             model.selectModel("rejected")
             runCurrent()
-            model.editModel("rejected", effort = SetThreadModelRequestReasoningEffort.HIGH)
-            model.saveConversationModel(
-                CHAT_IN_PROJECT,
-                "accepted",
-                null,
-                false,
-                selectingModel = true,
-            )
+            model.editModel("rejected", effort = Effort.HIGH)
+            model.selectModel("accepted", CHAT_IN_PROJECT)
             runCurrent()
             val pending = chat(CHAT_PERSONAL).withModelEdits(model.edits)
-            assertEquals("HIGH", pending.modelSettings?.get("rejected")?.effort?.name)
+            assertEquals("HIGH", pending.effortOf("rejected"))
             assertEquals("accepted", chat(CHAT_IN_PROJECT).selectedModel)
 
             release(reject)
@@ -644,9 +651,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             assertNull(chat(CHAT_PERSONAL).withModelEdits(model.edits).selectedModel)
             assertEquals("accepted", chat(CHAT_IN_PROJECT).selectedModel)
             assertEquals(setOf(CHAT_PERSONAL), st().conversationModelEdits.keys)
-            val failure = checkNotNull(model.edits).failures.single()
-            assertEquals(R.string.chat_model_save_failed, failure.value)
-            model.dismissConversationModelFailure(CHAT_PERSONAL, failure)
+            model.dismissSingleSaveFailure(R.string.chat_model_save_failed)
             assertTrue(st().conversationModelEdits.isEmpty())
         }
     }
@@ -668,8 +673,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
                 ChatArchive(listOf(model.confirmedChat.copy(selectedModel = "from-snapshot")))
             service.listRead = { page(emptyList()) }
 
-            model.refreshList()
-            runCurrent()
+            refreshList(model)
 
             assertEquals("from-snapshot", model.confirmedChat.selectedModel)
             assertNull(model.edits)
@@ -677,7 +681,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
 
     @Test
     fun unknownWriteDropsDependentEffortAndKeepsLaterValidChoices() {
-        val loseResponse = CompletableDeferred<Unit>()
+        val loseResponse = gate()
         modelEditTest({ request ->
             if (request.model == "lost-model") {
                 loseResponse.await()
@@ -686,41 +690,28 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         }) { service, model ->
             val initialReads = service.reads
             model.selectModel("lost-model")
-            model.editModel("lost-model", effort = SetThreadModelRequestReasoningEffort.HIGH)
+            model.editModel("lost-model", effort = Effort.HIGH)
             model.selectModel("next-model")
-            model.editModel("next-model", effort = SetThreadModelRequestReasoningEffort.MEDIUM)
+            model.editModel("next-model", effort = Effort.MEDIUM)
             runCurrent()
-            assertEquals(listOf("lost-model"), service.requests.map { it.model })
+            assertEquals(listOf("lost-model"), service.models)
             assertEquals("next-model", model.displayedChat.selectedModel)
-            assertEquals(
-                "MEDIUM",
-                model.displayedChat.modelSettings?.get("next-model")?.effort?.name,
-            )
+            assertEquals("MEDIUM", model.displayedChat.effortOf("next-model"))
 
-            loseResponse.complete(Unit)
-            runCurrent()
-            assertEquals(
-                listOf("lost-model", "next-model", "next-model"),
-                service.requests.map { it.model },
-            )
+            release(loseResponse)
+            assertEquals(listOf("lost-model", "next-model", "next-model"), service.models)
             assertEquals(initialReads, service.reads)
             assertEquals("next-model", model.confirmedChat.selectedModel)
-            assertEquals(
-                "MEDIUM",
-                model.confirmedChat.modelSettings?.get("next-model")?.effort?.name,
-            )
-            val settled = checkNotNull(model.edits)
-            assertTrue(settled.pending.isEmpty())
-            val failure = settled.failures.single()
-            assertEquals(R.string.chat_model_save_failed, failure.value)
-            model.dismissConversationModelFailure(CHAT_PERSONAL, failure)
+            assertEquals("MEDIUM", model.confirmedChat.effortOf("next-model"))
+            assertTrue(checkNotNull(model.edits).pending.isEmpty())
+            model.dismissSingleSaveFailure(R.string.chat_model_save_unconfirmed)
             assertNull(model.edits)
         }
     }
 
     @Test
     fun rapidModelAndSettingChangesCoalesceWhileAWriteIsInFlight() {
-        val holdFirst = CompletableDeferred<Unit>()
+        val holdFirst = gate()
         modelEditTest({ request -> if (request.model == "first-model") holdFirst.await() }) {
             service,
             model ->
@@ -728,32 +719,28 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             runCurrent()
             model.selectModel("second-model")
             model.selectModel("third-model")
-            model.editModel("third-model", effort = SetThreadModelRequestReasoningEffort.HIGH)
+            model.editModel("third-model", effort = Effort.HIGH)
             model.editModel("third-model", fast = true)
-            model.editModel("third-model", effort = SetThreadModelRequestReasoningEffort.MEDIUM)
+            model.editModel("third-model", effort = Effort.MEDIUM)
             model.editModel("third-model", fast = false)
             model.editModel("third-model", fast = true)
-            assertEquals(listOf("first-model"), service.requests.map { it.model })
+            assertEquals(listOf("first-model"), service.models)
             assertEquals("third-model", model.displayedChat.selectedModel)
 
-            holdFirst.complete(Unit)
-            runCurrent()
+            release(holdFirst)
             assertEquals(
                 listOf("first-model", "third-model", "third-model", "third-model"),
-                service.requests.map { it.model },
+                service.models,
             )
             val modelSwitch = service.requests[1]
             assertNull(modelSwitch.reasoningEffort)
-            assertEquals(CanonicalOptional.Present(null), modelSwitch.codexServiceTier)
+            assertEquals(Present(null), modelSwitch.codexServiceTier)
             val effortWrite = service.requests[2]
-            assertEquals(SetThreadModelRequestReasoningEffort.MEDIUM, effortWrite.reasoningEffort)
-            assertEquals(CanonicalOptional.Absent, effortWrite.codexServiceTier)
+            assertEquals(Effort.MEDIUM, effortWrite.reasoningEffort)
+            assertEquals(Absent, effortWrite.codexServiceTier)
             val tierWrite = service.requests[3]
             assertNull(tierWrite.reasoningEffort)
-            assertEquals(
-                CanonicalOptional.Present(SetThreadModelRequestCodexServiceTier.FAST),
-                tierWrite.codexServiceTier,
-            )
+            assertEquals(Present(Tier.FAST), tierWrite.codexServiceTier)
             assertEquals("third-model", model.confirmedChat.selectedModel)
             assertNull(model.edits)
         }
@@ -762,16 +749,13 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
     @Test
     fun revertingDuringThrottledRetrySettlesWithoutExtraWriteButConvergesAfterUncertainWrite() {
         var mode = "seed"
-        val holdUncertain = CompletableDeferred<Unit>()
+        val holdUncertain = gate()
         modelEditTest({ request ->
             when (mode) {
                 "seed" -> Unit
-                "throttle" -> throw ApiFailure.Http(429, null, null, 10L)
+                "throttle" -> httpFail(429, 10L)
                 "uncertain" ->
-                    if (
-                        request.codexServiceTier ==
-                            CanonicalOptional.Present(SetThreadModelRequestCodexServiceTier.FAST)
-                    ) {
+                    if (request.codexServiceTier == Present(Tier.FAST)) {
                         holdUncertain.await()
                         throw ApiFailure.Network(SocketTimeoutException())
                     }
@@ -801,38 +785,38 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             model.editModel("gpt-test", fast = true)
             runCurrent()
             model.editModel("gpt-test", fast = false)
-            holdUncertain.complete(Unit)
-            runCurrent()
+            release(holdUncertain)
             assertEquals(2, service.requests.size)
-            assertEquals(
-                CanonicalOptional.Present(null),
-                service.requests.last().codexServiceTier,
-            )
+            assertEquals(Present(null), service.requests.last().codexServiceTier)
             assertNull(model.confirmedChat.serviceTier)
         }
     }
 
     @Test
-    fun consecutiveFailedModelEditsDeduplicateRollbackNotices() {
-        val holdFirst = CompletableDeferred<Unit>()
-        modelEditTest({ request ->
-            if (request.model == "first-fail") {
-                holdFirst.await()
-                throw ApiFailure.Http(503, null, null, null)
-            }
-            throw ApiFailure.Http(400, null, null, null)
-        }) { service, model ->
-            model.selectModel("first-fail")
-            runCurrent()
-            model.selectModel("second-fail")
-            holdFirst.complete(Unit)
-            runCurrent()
+    fun consecutiveFailedModelEditsKeepOneNoticeForTheCombinedOutcome() {
+        fun checkFailures(first: Int, second: Int, expected: Int) {
+            val holdFirst = gate()
+            modelEditTest({ request ->
+                if (request.model == "first-fail") {
+                    holdFirst.await()
+                    httpFail(first)
+                }
+                httpFail(second)
+            }) { service, model ->
+                model.selectModel("first-fail")
+                runCurrent()
+                model.selectModel("second-fail")
+                release(holdFirst)
 
-            assertEquals(listOf("first-fail", "second-fail"), service.requests.map { it.model })
-            val failures = checkNotNull(model.edits).failures
-            assertEquals(1, failures.size)
-            assertEquals(R.string.chat_model_save_failed, failures.single().value)
+                assertEquals(listOf("first-fail", "second-fail"), service.models)
+                model.dismissSingleSaveFailure(expected)
+                assertNull(model.edits)
+            }
         }
+
+        checkFailures(400, 400, R.string.chat_model_save_failed)
+        checkFailures(503, 400, R.string.chat_model_save_unconfirmed)
+        checkFailures(400, 503, R.string.chat_model_save_unconfirmed)
     }
 
     private inner class ModelService(private val write: suspend (SetThreadModelRequest) -> Unit) :
@@ -841,6 +825,9 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             private set
 
         val requests = mutableListOf<SetThreadModelRequest>()
+        val models: List<String?>
+            get() = requests.map { it.model }
+
         var snapshot: ChatSnapshotVariant1? = null
         var archive: ChatArchive? = null
 
@@ -850,7 +837,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
 
         override suspend fun chatEvents(since: Long?): ChatEvents {
             reads++
-            if (snapshot != null && since == 17L) throw ApiFailure.Http(410, null, null, null)
+            if (snapshot != null && since == 17L) httpFail(410)
             return super.chatEvents(since)
         }
 
