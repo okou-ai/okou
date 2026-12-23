@@ -150,19 +150,16 @@ internal class ServerDraftSynchronizer(
                         val composer = state.value
                         val draft = composer.journal?.drafts?.get(target.key) ?: break
                         if (!draft.dirty) break
+                        // Home and Project send from different entries but share one draft.
+                        val sending =
+                            if (target.threadId == null) composer.firstInputPending
+                            else composer.journal.entries[target.key]?.pending != null
+                        // Keep the signed base until the send settles. For PATCH, protect the
+                        // workspace draft while the follow-up editor is still empty.
                         if (
-                            draft.sync != null &&
+                            sending &&
                                 !draft.resetAfterSend &&
-                                composer.journal.entries[target.key]?.pending != null
-                        )
-                            break
-                        // Keep the shared source draft while an empty next editor awaits
-                        // acceptance.
-                        if (
-                            target.threadId == null &&
-                                composer.firstInputPending &&
-                                !draft.hasContent &&
-                                !draft.resetAfterSend
+                                (draft.sync != null || target.threadId == null && !draft.hasContent)
                         )
                             break
                         val attachments = draft.attachments.mapNotNull { it.reference }

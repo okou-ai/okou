@@ -2362,6 +2362,9 @@ internal class ChatComposerOwner(
                             restored.copy(
                                 dirty = true,
                                 revision = currentDraft.revision + 1,
+                                // A draft save may have completed while the send was pending.
+                                sync = currentDraft.sync,
+                                resetAfterSend = currentDraft.resetAfterSend,
                             )),
             ),
         )

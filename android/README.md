@@ -1390,7 +1390,9 @@ When the server supplies a signed `sync` snapshot, Android sends it with the
 draft in a PUT, keeps the returned snapshot for the next edit and reads the
 draft again when the receipt requests a refresh. A For You suggestion uses
 the snapshot of the destination draft it extends. Pending local edits keep
-their original snapshot while sync remains enabled. The server accounts for
+their original snapshot while sync remains enabled. Home and Project share
+one signed draft during a first send. If creation fails, the restored message
+and follow-up edits use the latest acknowledged snapshot. The server accounts for
 different upload positions across clients and merges each quote's editable
 note independently. Without a snapshot, Android
 uses PATCH with a 500 ms debounce for edits and immediate explicit clears.

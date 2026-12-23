@@ -47,6 +47,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -410,13 +411,62 @@ class ComposerJournalRecoveryTest {
             """{"epoch":1,"revision":$revision,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
         )
 
-    private fun Fixture.acceptSyncedDrafts(path: String) {
+    private fun Fixture.acceptSyncedDrafts(
+        path: String,
+        receipt: (JsonObject) -> JsonElement = { it.getValue("sync") },
+    ) {
         api.chats.interceptCommandPath(path, "PUT") { request ->
             api.requests += request
             MockResponse()
                 .setHeader("Content-Type", "application/json")
-                .setBody("""{"sync":${request.jsonBody()["sync"]},"refresh":false}""")
+                .setBody("""{"sync":${receipt(request.jsonBody())},"refresh":false}""")
         }
+    }
+
+    @Test
+    fun rejectedProjectSendRestoresReferencesAgainstTheSaveCompletedDuringSend() = check { f ->
+        val project = ComposerTarget(projectId = CHAT_PROJECT)
+        val path = "/api/chat-drafts/composer"
+        val initial = syncSnapshot(4)
+        val saved = syncSnapshot(7)
+        f.api.drafts[path] = JsonObject(plainDraftDocument("") + ("sync" to initial))
+        val saving = CompletableDeferred<Unit>()
+        val releaseSave = CountDownLatch(1)
+        f.acceptSyncedDrafts(path) {
+            saving.complete(Unit)
+            check(releaseSave.await(15, TimeUnit.SECONDS))
+            saved
+        }
+        f.api.rejectSend = true
+        f.api.beforeSendReturn = { check(f.releaseSend.await(15, TimeUnit.SECONDS)) }
+
+        val model = f.open(project)
+        model.awaitSync(dests = arrayOf(project))
+        val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
+        val mention = ComposerInlineMention(0, artifact.title.length, artifact)
+        model.edit(project, ComposerInlineContent(artifact.title, listOf(mention)))
+        try {
+            saving.await()
+            model.send(project)
+            model.edit(project, "Next")
+        } finally {
+            releaseSave.countDown()
+        }
+        model.awaitSync(dests = arrayOf(project))
+        assertNotNull(model.entry(project).pending)
+        assertEquals(initial, f.api.requests.single { it.method == "PUT" }.jsonBody()["sync"])
+
+        f.releaseSend.countDown()
+        model.uiState.first {
+            it.entry(project).pending == null && it.draft(project)?.dirty == false
+        }
+        val writes = f.api.requests.filter { it.method == "PUT" }
+        assertEquals(2, writes.size)
+        val restored = writes.last().jsonBody()
+        assertEquals(saved, restored["sync"])
+        val content = checkNotNull(restored.editableContent())
+        assertEquals("Plan\n\nNext", content.text)
+        assertEquals(listOf(mention), content.mentions)
     }
 
     @Test
