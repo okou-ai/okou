@@ -47,6 +47,7 @@ export function createArtifactCatalogSidebarSignals(
   });
 
   return {
+    reload$: catalog.reloadSelectedArtifactDetail$,
     open$: computed((get) => {
       return get(libraryArtifactId$) !== null;
     }),

@@ -346,8 +346,8 @@ export const closeArtifactCatalogPreview$ = command(({ get, set }) => {
     window.history.back();
     return;
   }
+  set(changePanel$, null);
   if (get(pathname$) === ROUTES.artifacts) {
-    set(changePanel$, null);
     const viewport = get(artifactCatalogViewport$);
     animationFrame(
       () => {

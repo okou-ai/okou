@@ -10,7 +10,7 @@ import {
   historyState$,
   hash$,
 } from "./route.ts";
-import { pageVersion$ } from "./page-signal.ts";
+import { rootVersion$ } from "./root-signal.ts";
 
 export const remotePanel$ = computed((get): RemotePanelTarget | null => {
   const params = get(searchParams$);
@@ -110,7 +110,7 @@ const selectedConnectionId$ = computed((get) => {
   return get(remotePanel$)?.connectionId;
 });
 export const nodePanel$ = computed((get) => {
-  get(pageVersion$);
+  get(rootVersion$);
   const id = get(selectedConnectionId$);
   return id ? createNodePanel(id) : null;
 });

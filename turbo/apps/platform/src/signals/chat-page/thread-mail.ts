@@ -503,16 +503,16 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
     options;
   const runServerBatchSend$ = createServerBatchSendCommand(options);
   const runSequential$ = createSequentialBulkCommand(options);
-  let running = false;
+  const running$ = state(false);
 
-  return command(async ({ get, set }, ownerSignal: AbortSignal) => {
+  const confirm$ = command(async ({ get, set }, ownerSignal: AbortSignal) => {
     const target = get(pending$);
-    if (!target || running) {
+    if (!target || get(running$)) {
       return;
     }
     const signal = set(resetOperation$, ownerSignal);
     signal.throwIfAborted();
-    running = true;
+    set(running$, true);
     const counters: MutableMailCounters = {
       succeeded: 0,
       queued: 0,
@@ -522,7 +522,7 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
       notStarted: 0,
     };
     const retire = () => {
-      running = false;
+      set(running$, false);
       set(activeDraft$, null);
       if (get(pending$) === target) {
         set(pending$, null);
@@ -561,7 +561,7 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
         : set(runSequential$, { target, drafts, counters, review }, signal),
     ]);
     signal.removeEventListener("abort", retire);
-    running = false;
+    set(running$, false);
     set(activeDraft$, null);
     if (signal.aborted) {
       signal.throwIfAborted();
@@ -573,6 +573,7 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
       set(refresh$, ownerSignal);
     }
   });
+  return { confirm$, running$: computed((get) => {return get(running$)}) };
 }
 
 export function createMailBulkSignals<Row extends MailSelectionItem>(
@@ -634,7 +635,7 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
     set(activeDraft$, null);
     set(pending$, null);
   });
-  const confirm$ = createMailBulkConfirmCommand({
+  const { confirm$, running$ } = createMailBulkConfirmCommand({
     remember$,
     registry,
     selection,
@@ -649,6 +650,7 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
     prepareMails$,
     cancel$,
     confirm$,
+    running$,
     approval$,
     activeDraft$: computed((get) => {
       return get(activeDraft$);
@@ -682,14 +684,14 @@ function createMailLocationSignals(threadId: string) {
   });
   const query$ = computed((get) => {
     const params = get(searchParams$);
-    return params.get("mailThread") === threadId
+    return params.get("threadId") === threadId
       ? (params.get("mailQuery") ?? "")
       : "";
   });
   const filter$ = computed((get): ThreadMailFilter => {
     const params = get(searchParams$);
     const filter =
-      params.get("mailThread") === threadId ? params.get("mailFilter") : null;
+      params.get("threadId") === threadId ? params.get("mailFilter") : null;
     return filter === "draft" || filter === "sent" ? filter : "all";
   });
   const setQuery$ = command(({ get, set }, query: string) => {
@@ -735,7 +737,6 @@ function createMailLocationSignals(threadId: string) {
 
 function createThreadMailSourceSignals(
   threadId: string,
-  latestRunFinish$: Computed<Promise<string | undefined>>,
   open$: Computed<boolean>,
 ) {
   const reloadVersion$ = state(0);
@@ -743,9 +744,9 @@ function createThreadMailSourceSignals(
     async (get): Promise<readonly ThreadMailSummary[]> => {
       get(reloadVersion$);
       get(open$);
-      const latestRunFinish = get(latestRunFinish$);
+
       const client = get(apiClient$)(mailContract);
-      await latestRunFinish;
+
       const response = await accept(
         client.listThreadMail({
           params: { threadId },
@@ -766,14 +767,13 @@ function createThreadMailSourceSignals(
 export function createThreadMailSignals(
   threadId: string,
   registry: MailDraftCardSignalsRegistry,
-  latestRunFinish$: Computed<Promise<string | undefined>>,
 ) {
   const location = createMailLocationSignals(threadId);
   const pending$ = state<MailConfirmation<ThreadMailSummary> | null>(null);
   const result$ = state<MailResult | null>(null);
   const { mails$, refresh$ } = createThreadMailSourceSignals(
     threadId,
-    latestRunFinish$,
+
     location.open$,
   );
   const filtered$ = computed(async (get) => {
@@ -806,27 +806,8 @@ export function createThreadMailSignals(
       result$,
     },
   );
-  const menuAnchor$ = state<HTMLElement | null>(null);
   return {
     ...location,
-    menuAnchor$: computed((get) => {
-      return get(menuAnchor$);
-    }),
-    menuAnchorRef$: onRef(
-      command(({ set }, element: HTMLElement, signal: AbortSignal) => {
-        set(menuAnchor$, element);
-        signal.addEventListener(
-          "abort",
-          () => {
-            return set(menuAnchor$, null);
-          },
-          {
-            once: true,
-          },
-        );
-      }),
-    ),
-
     refresh$,
     filtered$,
     filteredDrafts$,

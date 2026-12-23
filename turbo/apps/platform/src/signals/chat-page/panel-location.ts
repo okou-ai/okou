@@ -7,13 +7,11 @@ import {
 } from "../route.ts";
 
 const THREAD_MAIL_SEARCH_PARAMS = [
-  "mailThread",
-  "mailView",
+  "batchId",
   "mailId",
   "mailFrom",
   "mailFilter",
   "mailQuery",
-  "mailBatch",
 ] as const;
 export const PANEL_SEARCH_PARAMS = [
   "panel",
@@ -23,6 +21,7 @@ export const PANEL_SEARCH_PARAMS = [
   "connectionId",
   "groupId",
   "imageId",
+  "sessionId",
   "gitFile",
   "gitKind",
   "gitView",
@@ -33,7 +32,7 @@ export type PanelLocation =
   | { panel: "image"; threadId: string; groupId: string; imageId: string }
   | { panel: "queue" }
   | { panel: "chat"; threadId: string }
-  | { panel: "git"; projectId?: string }
+  | { panel: "git"; projectId: string }
   | {
       panel:
         "artifacts" | "browser" | "automations" | "computers" | "attachment";
@@ -43,6 +42,7 @@ export type PanelLocation =
   | {
       panel: "terminal" | "desktop" | "dashboard";
       connectionId: string;
+      sessionId?: string;
       projectId?: string;
       threadId?: string;
     };
@@ -70,9 +70,6 @@ export function panelParams(
 }
 
 export function sideChatId(params: URLSearchParams) {
-  if (params.get("panel") === "mail" && params.get("mailView") === "list") {
-    return params.get("mailThread");
-  }
   return params.get("panel") === "chat" ? params.get("threadId") : null;
 }
 export const sideChatId$ = computed((get) => {

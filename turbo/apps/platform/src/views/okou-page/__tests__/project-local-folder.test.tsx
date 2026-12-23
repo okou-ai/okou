@@ -805,7 +805,7 @@ test("opens an independent Git panel connection and reuses it for the patch and 
   await waitFor(() => {
     expect(location.pathname).toBe("/projects/" + local.id);
   });
-  expect(location.search).toBe("?panel=git");
+  expect(location.search).toBe("?panel=git&projectId=" + local.id);
   const file = await findFastControl("button", /find\.ts/);
   expect(screen.queryByText("newLine")).toBeNull();
   click(file);
@@ -818,8 +818,7 @@ test("opens an independent Git panel connection and reuses it for the patch and 
     "node-ticket-2",
     "node-ticket-2",
     "node-ticket-2",
-    "node-ticket-3",
-    "node-ticket-3",
+    "node-ticket-2",
   ]);
 });
 

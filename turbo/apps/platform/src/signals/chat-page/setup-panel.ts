@@ -7,8 +7,10 @@ import { libraryArtifactId$ } from "../artifacts-page/artifact-location.ts";
 import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-instance.ts";
 import { setupBrowserPanel$ } from "./browser-panel.ts";
 import { command, computed, state } from "ccstate";
-import { pageLayout$ } from "../react-router.ts";
-import { activeRoute$ } from "../active-route.ts";
+import { authenticatedSessionKey$ } from "../auth.ts";
+import { setupToolPanel$, toolPanel$ } from "./tool-panel.ts";
+import { setAblyLoop$ } from "../realtime.ts";
+import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import { pathParams$, searchParams$ } from "../route.ts";
 import { projects$ } from "../projects/projects.ts";
 import {
@@ -32,7 +34,6 @@ import {
 } from "./chat-thread-panes.ts";
 import { setupMailPanel$, selectMailPanel$ } from "./mail-panel.ts";
 import { threadMailLocation$ } from "./thread-mail-location.ts";
-import { restoreThreadTool$ } from "./restore-thread-tool.ts";
 
 const resolveRightThreadMeta$ = createThreadMetaLookup();
 const setupThreadPanel$ = command(
@@ -45,13 +46,6 @@ const setupThreadPanel$ = command(
       );
       if (thread) {
         set(thread.panel.artifactDetails.restartRequests$, signal);
-      }
-      return;
-    }
-    if (id === get(pathParams$)?.threadId) {
-      const thread = get(currentLeftThread$);
-      if (thread?.threadId === id && !get(thread.panel.target$)) {
-        await set(restoreThreadTool$, thread, signal);
       }
       return;
     }
@@ -71,7 +65,9 @@ const panels = {
   image: ["threadId", "groupId"],
   chat: ["threadId"],
   git: ["projectId"],
-  mail: ["mailThread"],
+  mail: ["threadId"],
+  mails: ["threadId"],
+  "mail-batch": ["threadId"],
   browser: ["threadId"],
   artifacts: ["threadId"],
   artifact: ["threadId", "artifactId"],
@@ -79,9 +75,9 @@ const panels = {
   computers: ["threadId"],
   automations: ["threadId"],
   queue: [],
-  terminal: ["threadId", "connectionId"],
-  desktop: ["threadId", "connectionId"],
-  dashboard: ["threadId", "connectionId"],
+  terminal: ["connectionId", "projectId"],
+  desktop: ["connectionId", "projectId"],
+  dashboard: ["connectionId", "projectId"],
 } as const;
 function isPanel(id: string | null): id is keyof typeof panels {
   return id !== null && Object.hasOwn(panels, id);
@@ -103,7 +99,7 @@ const currentPanel$ = computed((get) => {
     return null;
   }
   const mail = get(threadMailLocation$);
-  if (id === "mail" && !mail) {
+  if ((id === "mail" || id === "mails" || id === "mail-batch") && !mail) {
     return null;
   }
   const projectId = id === "git" ? get(gitProjectId$) : null;
@@ -116,13 +112,13 @@ const currentPanel$ = computed((get) => {
     project && project.connectionId && project.path
       ? { connectionId: project.connectionId, path: project.path }
       : null;
-  const owner =
-    mail?.threadId ?? params.get("threadId") ?? get(pathParams$)?.threadId;
   const threadId =
-    get(activeRoute$) === "chat" && typeof owner === "string" ? owner : null;
+    params.get("threadId") ??
+    (id === "attachment" ? get(pathParams$)?.threadId : null);
   const list = mail?.view === "list";
   const kind = panelKind(id);
   const key = JSON.stringify([
+    get(authenticatedSessionKey$),
     kind,
     ...panels[id].map((name) => {
       return params.get(name);
@@ -140,26 +136,37 @@ const session$ = state<{
   signal: AbortSignal;
   selection: string;
 } | null>(null);
+const refreshLibraryPanel$ = command(async ({ set }, signal: AbortSignal) => {
+  set(artifactCatalogSidebar.reload$);
+  await set(artifactCatalogSidebar.refreshPreviewSessions$, signal);
+  return false;
+});
+export const stopPanel$ = command(({ get, set }) => {
+  if (get(session$)) {
+    set(resetPanelSignal$);
+  }
+  set(clearPanelThread$);
+});
 const startPanel$ = command(({ get, set }, signal: AbortSignal) => {
   const panel = get(currentPanel$);
   if (!panel) {
     return;
   }
-  const { kind, threadId, list, folder } = panel;
-  if (kind === "image") {
+  const { kind, threadId, folder } = panel;
+  if (
+    (kind !== "chat" && kind !== "attachment") ||
+    get(currentRightThread$)?.threadId !== threadId
+  ) {
     set(clearPanelThread$);
+  }
+  if (kind === "image") {
     detach(set(setupImagePanel$, signal), Reason.Daemon);
     return;
   }
-  const needsThread =
-    kind !== "git" &&
-    kind !== "node" &&
-    kind !== "queue" &&
-    (kind !== "mail" || list);
-  if (!needsThread || get(currentRightThread$)?.threadId !== threadId) {
-    set(clearPanelThread$);
+  if (get(toolPanel$)) {
+    detach(set(setupToolPanel$, signal), Reason.Daemon);
   }
-  if (kind === "browser" && threadId) {
+  if (kind === "browser" && typeof threadId === "string") {
     set(setupBrowserPanel$, threadId, signal);
   }
   if (kind === "git" && folder) {
@@ -168,11 +175,20 @@ const startPanel$ = command(({ get, set }, signal: AbortSignal) => {
   if (kind === "queue") {
     set(resetQueueQuantity$);
   }
-  if (kind === "mail" && !list) {
+  if (get(threadMailLocation$)) {
     set(setupMailPanel$, signal);
   }
   const libraryId = get(libraryArtifactId$);
   if (libraryId) {
+    set(
+      setAblyLoop$,
+      {
+        scope: "member",
+        topic: artifactChangedTopic,
+        loopCommand$: refreshLibraryPanel$,
+      },
+      signal,
+    );
     signal.addEventListener(
       "abort",
       () => {
@@ -185,7 +201,10 @@ const startPanel$ = command(({ get, set }, signal: AbortSignal) => {
       Reason.Daemon,
     );
   }
-  if (needsThread && threadId) {
+  if (
+    (kind === "chat" || kind === "attachment") &&
+    typeof threadId === "string"
+  ) {
     detach(set(setupThreadPanel$, threadId, signal), Reason.Daemon);
   }
 });
@@ -197,10 +216,7 @@ export const setupPanel$ = command(({ get, set }, parent: AbortSignal) => {
   const panel = get(currentPanel$);
   const previous = get(session$);
   if (!panel) {
-    if (previous) {
-      set(resetPanelSignal$);
-    }
-    set(clearPanelThread$);
+    set(stopPanel$);
     return;
   }
   const { key, id, list } = panel;
@@ -232,20 +248,7 @@ export const setupPanel$ = command(({ get, set }, parent: AbortSignal) => {
   if (id === "git") {
     set(syncGitDetail$, signal);
   }
-  if (id === "mail" && !list) {
+  if ((id === "mail" || id === "mail-batch") && !list) {
     detach(set(selectMailPanel$, signal), Reason.Daemon);
-  }
-});
-
-// A gallery can be opened on any authenticated page with the shared frame.
-// Other tools still belong to their explicitly registered routes.
-export const setupFrameImage$ = command(({ get, set }, signal: AbortSignal) => {
-  if (get(pageLayout$) !== "sidebar") {
-    return;
-  }
-  if (get(imageLocation$)) {
-    set(setupPanel$, signal);
-  } else if (get(session$)) {
-    set(resetPanelSignal$);
   }
 });

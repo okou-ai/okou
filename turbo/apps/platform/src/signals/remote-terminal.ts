@@ -56,9 +56,11 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
         const params = get(searchParams$);
         const resume =
           element.dataset.resume ??
-          (params.get("terminal") === connectionId
-            ? uuid().safeParse(params.get("session")).data
-            : undefined);
+          (embedded && params.get("connectionId") === connectionId
+            ? uuid().safeParse(params.get("sessionId")).data
+            : params.get("terminal") === connectionId
+              ? uuid().safeParse(params.get("session")).data
+              : undefined);
         signal.addEventListener(
           "abort",
           () => {

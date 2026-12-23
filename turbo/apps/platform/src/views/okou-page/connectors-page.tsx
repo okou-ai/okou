@@ -1,12 +1,6 @@
 import { ComputersDirectory } from "./computers-directory.tsx";
 
-import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
-import { SplitPane } from "./page-frame.tsx";
-import { remotePanel$ } from "../../signals/remote-node.ts";
-import {
-  closeRemotePanel$,
-  standaloneDesktopId$,
-} from "../../signals/remote-desktop.ts";
+import { standaloneDesktopId$ } from "../../signals/remote-desktop.ts";
 import { terminalConnection$ } from "../../signals/remote-terminal.ts";
 import { StandaloneTerminal } from "./remote-terminal.tsx";
 import { StandaloneDesktop } from "./remote-desktop.tsx";
@@ -926,35 +920,6 @@ export function ConnectorsPage() {
 function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
-  const panel = useGet(remotePanel$);
-  const close = useSet(closeRemotePanel$);
-  const scope = useGet(connectorsScope$);
-  if (isRemoteAccessScope(scope) && !desktopId && !terminalId) {
-    return (
-      <>
-        <SplitPane
-          pwaNavigation={false}
-          header={null}
-          footer={null}
-          panel={{
-            widthKey: "remote-node",
-            open: panel !== null,
-            content: panel ? (
-              <RemoteNodeSidebar
-                key={panel.connectionId}
-                connectionId={panel.connectionId}
-
-                onClose={close}
-              />
-            ) : null,
-          }}
-        >
-          {directory}
-        </SplitPane>
-        <RemoteAccessDialogs />
-      </>
-    );
-  }
   if (terminalId) {
     return <StandaloneTerminal key={terminalId} connectionId={terminalId} />;
   }

@@ -6,11 +6,10 @@ import type { ThinkingMessage } from "@okouai/api-contracts/contracts/chat-threa
 import type { Command, Computed } from "ccstate";
 import type { ChatClipboardPayload } from "../okou-page/clipboard.ts";
 import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
-import type { HeaderAutomationSignals } from "./header-automation-menu.ts";
+
 import type { ThreadPanelSignals } from "./thread-panel.ts";
 import type { ThreadImageNavigationSignals } from "./event-image-navigation.ts";
 
-import type { BrowserPresenceSignals } from "./browser-presence.ts";
 import type {
   createChatThreadScrollSignals,
   ThreadScrollPosition,
@@ -23,7 +22,6 @@ import type { ChatThreadSharingSignals } from "./chat-thread-sharing.ts";
 import type { ChatThreadPinSignals } from "./chat-thread-pin.ts";
 import type { ChatConversationLocatorSignals } from "./chat-conversation-locator.ts";
 import type { ChatResourceSignals } from "./chat-resources.ts";
-import type { ThreadMailSignals } from "./thread-mail.ts";
 
 import type { ChatThreadRowSignals } from "./chat-thread-rows.ts";
 
@@ -87,8 +85,6 @@ export interface MessageListSignals {
 }
 
 export interface ChatPanelSignals {
-  readonly mail: ThreadMailSignals;
-
   readonly threadId: string;
   // -- Data signals ----------------------------------------------------------
   readonly threadMeta$: Computed<ThreadMeta | null>;
@@ -152,7 +148,7 @@ export interface ChatPanelSignals {
   readonly resources: ChatResourceSignals;
   readonly relations: ChatRelationSignals;
   // -- Thread-owned automation resources -----------------------------------
-  readonly headerAutomations: HeaderAutomationSignals;
+
   // -- Thread-owned utility sidebar -----------------------------------------
   readonly panel: ThreadPanelSignals;
   // -- Clipboard ------------------------------------------------------------
@@ -170,7 +166,7 @@ export interface ChatPanelSignals {
   readonly visibleRunUsageSignals$: Computed<readonly ChatRunUsageSignals[]>;
   readonly imageNavigation: ThreadImageNavigationSignals;
   readonly cardArtifactDetails: ThreadPanelSignals["artifactDetails"];
-  readonly browserPresence: BrowserPresenceSignals;
+
   readonly hasEvents$: Computed<Promise<boolean>>;
   readonly thinkingIndicatorsShown$: Computed<Promise<boolean>>;
   readonly runFinished$: Computed<Promise<boolean>>;

@@ -1,3 +1,5 @@
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import {
   gmailTriggerUrl,
   gmailTriggerId,
@@ -997,6 +999,39 @@ async function findPreview(
   });
 }
 
+test("A draft opens over Artifacts without loading its source chat and closes in place", async () => {
+  const id = "a0000000-0000-4000-a000-000000000741";
+  const draft = gmailDraft({
+    subject: "Status",
+    body: "Ready for a final read",
+  });
+  mockMailDrafts(new Map([[id, draft]]));
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, {
+      artifacts: [
+        artifactSummary(crypto.randomUUID(), "file", "Keep this row"),
+      ],
+      nextCursor: null,
+    });
+  });
+  await setupPage({
+    context,
+    path: "/artifacts?panel=mail&mailId=" + id,
+    host: "app.okou.ai",
+  });
+  const panel = await screen.findByTestId("mail-draft-sidebar");
+  await within(panel).findByText(draft.body);
+  const row = await screen.findByText("Keep this row");
+  await closeMail(panel);
+  expect(row).toBeInTheDocument();
+  expect(location.pathname + location.search).toBe("/artifacts");
+  window.history.back();
+  await within(await screen.findByTestId("mail-draft-sidebar")).findByText(
+    draft.body,
+  );
+  expect(row).toBeInTheDocument();
+});
+
 test("A mail detail deep link opens without the source card or a second chat", async () => {
   const id = "a0000000-0000-4000-a000-000000000741";
   const draft = gmailDraft({
@@ -1009,8 +1044,6 @@ test("A mail detail deep link opens without the source card or a second chat", a
   });
   const query = new URLSearchParams({
     panel: "mail",
-    mailThread: crypto.randomUUID(),
-    mailView: "detail",
     mailId: id,
   });
   await setupPage({
@@ -1168,7 +1201,7 @@ test("A Gmail draft opened from Manage emails refreshes before the next chat eve
   click(await findButton("More actions"));
   const menu = await screen.findByRole("menu");
   click(await findNamedMenuItem("Manage emails", menu));
-  const list = await screen.findByRole("dialog", { name: "Emails" });
+  const list = await screen.findByRole("complementary", { name: "Emails" });
   click(await within(list).findByText(draft.subject));
   const panel = await screen.findByTestId("mail-draft-sidebar");
   await within(panel).findByText(draft.body);

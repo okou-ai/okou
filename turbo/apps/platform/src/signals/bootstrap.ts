@@ -57,7 +57,7 @@ import { setupProjectPage$ } from "./projects/project-page-setup.ts";
 import { restoreProjectExpansion$ } from "./projects/project-expansion.ts";
 import { revealCurrentThreadProject$ } from "./projects/projects.ts";
 import { setupChatPage$ } from "./chat-page/chat-page-setup.ts";
-import { clearChatThreadPanes$ } from "./chat-page/chat-thread-panes.ts";
+import { clearPageThread$ } from "./chat-page/chat-thread-panes.ts";
 import { setupPromptPage$ } from "./prompt-page/prompt-page-setup.ts";
 import {
   setupOnboardingEntryPage$,
@@ -80,7 +80,7 @@ import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page
 import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
 import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
 import { PANEL_SEARCH_PARAMS } from "./chat-page/panel-location.ts";
-import { setupPanel$, setupFrameImage$ } from "./chat-page/setup-panel.ts";
+import { setupPanel$, stopPanel$ } from "./chat-page/setup-panel.ts";
 import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
 import { setupDirectedConnectPage$ } from "./connectors-page/directed-connect-page-setup.ts";
@@ -190,6 +190,10 @@ const setupPwaMeRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
+const workspacePanelRoute = {
+  setupPanel$,
+  inPlaceSearchParams: PANEL_SEARCH_PARAMS,
+} as const;
 const ROUTE_CONFIG = [
   {
     path: ROUTES.attachmentDownload,
@@ -247,15 +251,13 @@ const ROUTE_CONFIG = [
 
   {
     path: ROUTES.project,
-    inPlaceSearchParams: PANEL_SEARCH_PARAMS,
-    setupPanel$,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupProjectPage$),
   },
   // --- New routes ---
   {
     path: ROUTES.chat,
-    inPlaceSearchParams: PANEL_SEARCH_PARAMS,
-    setupPanel$,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupChatPage$),
   },
   {
@@ -284,6 +286,7 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.ideas,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupIdeationPage$),
   },
   {
@@ -348,23 +351,23 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.computers,
-    setupPanel$,
-    inPlaceSearchParams: PANEL_SEARCH_PARAMS,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupComputersPage$),
   },
   {
     path: ROUTES.connectors,
-    setupPanel$,
-    inPlaceSearchParams: PANEL_SEARCH_PARAMS,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupConnectorsPage$),
   },
   {
     path: ROUTES.forYou,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupForYouPage$),
-    inPlaceSearchParams: ["suggestion"],
+    inPlaceSearchParams: [...PANEL_SEARCH_PARAMS, "suggestion"],
   },
   {
     path: ROUTES.me,
+    ...workspacePanelRoute,
     setup: setupPwaMeRoute$,
   },
   {
@@ -381,76 +384,92 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.workflowDetail,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
   },
   {
     path: ROUTES.workflowDetailAutomations,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
   },
   {
     path: ROUTES.workflowDetailVisualization,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
   },
   {
     path: ROUTES.workflowDetailInstructions,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
   },
   {
     path: ROUTES.workflowDetailInfo,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
   },
   {
     path: ROUTES.workflows,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWorkflowsPage$),
   },
   {
     path: ROUTES.artifacts,
-    inPlaceSearchParams: PANEL_SEARCH_PARAMS,
-    setupPanel$,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupArtifactsPage$),
   },
   {
     path: ROUTES.settingsSlack,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupSlackConnectPage$),
   },
   {
     path: ROUTES.settingsWechat,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWechatConnectPage$),
   },
   {
     path: ROUTES.settingsDiscord,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupDiscordConnectPage$),
   },
   {
     path: ROUTES.settingsDiscordInstall,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupDiscordConnectPage$),
   },
   {
     path: ROUTES.settingsTeams,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupTeamsConnectPage$),
   },
   {
     path: ROUTES.settingsFeishu,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupFeishuSettingsPage$),
   },
   {
     path: ROUTES.settingsLark,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupFeishuSettingsPage$),
   },
   {
     path: ROUTES.settingsFeishuSetup,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupFeishuSetupPage$),
   },
   {
     path: ROUTES.settingsFeishuSetupBot,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupFeishuSetupPage$),
   },
   {
     path: ROUTES.settingsLarkSetup,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupFeishuSetupPage$),
   },
   {
     path: ROUTES.settingsLarkSetupBot,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupFeishuSetupPage$),
   },
   {
@@ -468,18 +487,22 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.settingsEmail,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupEmailConnectPage$),
   },
   {
     path: ROUTES.settingsAgentPhone,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupAgentPhoneConnectPage$),
   },
   {
     path: ROUTES.settingsWhatsapp,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupAgentPhoneConnectPage$),
   },
   {
     path: ROUTES.works,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWorksPage$),
   },
   {
@@ -492,6 +515,7 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.lab,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupLabPage$),
   },
   {
@@ -544,8 +568,7 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.home,
-    inPlaceSearchParams: PANEL_SEARCH_PARAMS,
-    setupPanel$,
+    ...workspacePanelRoute,
     setup: setupAuthPageWrapper(setupHomeChatPage$),
   },
 
@@ -563,17 +586,20 @@ const ROUTE_CONFIG = [
   },
 ] as const;
 
-// Thread panes belong to the chat page, which keeps, replaces or clears each
-// pane itself. Every other page starts without them.
+// App panels can outlive the page beneath them.
 function prepareRouteSetup(
   path: string,
+  workspace: boolean,
   setupPage: Command<Promise<void> | void, [AbortSignal]>,
 ) {
   const clearPanes = path !== ROUTES.chat;
   return command(async ({ set }, signal: AbortSignal) => {
     set(recordLastVisitedChatPage$);
+    if (!workspace) {
+      set(stopPanel$);
+    }
     if (clearPanes) {
-      set(clearChatThreadPanes$);
+      set(clearPageThread$);
     }
     await set(setupPage, signal);
   });
@@ -581,9 +607,8 @@ function prepareRouteSetup(
 
 const PAGE_ROUTES = ROUTE_CONFIG.map((route) => {
   return {
-    setupPanel$: setupFrameImage$,
     ...route,
-    setup: prepareRouteSetup(route.path, route.setup),
+    setup: prepareRouteSetup(route.path, "setupPanel$" in route, route.setup),
   };
 });
 

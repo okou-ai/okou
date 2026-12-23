@@ -21,21 +21,17 @@ import {
 } from "./artifact-catalog-signals.ts";
 
 import { artifactIdFromCatalogSearchParams } from "./artifact-location.ts";
-import { artifactCatalogSidebar } from "./artifact-catalog-instance.ts";
 
-const onArtifactsChanged$ = command(async ({ set }, signal: AbortSignal) => {
+const onArtifactsChanged$ = command(({ set }) => {
   set(reloadArtifactCatalog$);
-  await set(artifactCatalogSidebar.refreshPreviewSessions$, signal);
-  return false;
+  return Promise.resolve(false);
 });
 
 export const setupArtifactsPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    set(artifactCatalogSidebar.close$);
     signal.addEventListener(
       "abort",
       () => {
-        set(artifactCatalogSidebar.close$);
         set(cancelArtifactCatalogQuery$);
       },
       { once: true },
@@ -43,7 +39,9 @@ export const setupArtifactsPage$ = command(
     const favoritesEnabled = await get(artifactFavoritesEnabled$);
     signal.throwIfAborted();
     const routeSearchParams = new URLSearchParams(get(searchParams$));
-    const artifactId = artifactIdFromCatalogSearchParams(routeSearchParams);
+    const artifactId = routeSearchParams.has("threadId")
+      ? null
+      : artifactIdFromCatalogSearchParams(routeSearchParams);
     // Each visit installs its route-owned query and starts fresh paging.
     set(
       initializeArtifactCatalogQueryFromRoute$,
@@ -74,7 +72,7 @@ export const setupArtifactsPage$ = command(
       createElement(ArtifactLibraryPage, {
         scrollTargetId: scrollToArtifactId,
       }),
-      "custom",
+      "sidebar",
     );
     set(
       updateDocumentTitle$,

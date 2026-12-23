@@ -1,5 +1,15 @@
-import { MailPanel, GitPanel } from "./thread-panel.tsx";
-import { mailPanelTarget$ } from "../../signals/chat-page/mail-panel.ts";
+import { ArtifactCatalogSidebar } from "../artifacts-page/artifact-catalog-sidebar.tsx";
+import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
+import {
+  toolPanel$,
+  emptyTarget$,
+} from "../../signals/chat-page/tool-panel.ts";
+import {
+  mailListPanel$,
+  mailPanelTarget$,
+} from "../../signals/chat-page/mail-panel.ts";
+import { ThreadMailButton, MailListPanel } from "./thread-mail.tsx";
+import { MailPanel, GitPanel, ThreadPanelSlot } from "./thread-panel.tsx";
 import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { sideChatVisible$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
 import { remotePanel$ } from "../../signals/remote-node.ts";
@@ -33,6 +43,7 @@ import {
   ChatThreadFeedbackSlot,
   ChatToolPanel,
   SideChatPanel,
+  ThreadAutomationsSidebarSlot,
   SettledChatThreadActions,
 } from "./chat-thread-page.tsx";
 
@@ -69,7 +80,7 @@ import { skillImportDialogOpen$ } from "../../signals/skill-import/skill-import-
 import { SkillImportDialog } from "../skill-import/skill-import-dialog.tsx";
 import { paletteColorTheme$ } from "../../signals/theme.ts";
 import { MobileChatThreadMoreMenu } from "./chat-thread-header-actions.tsx";
-import { ThreadMailButton } from "./thread-mail.tsx";
+
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { ChatResourcesButton } from "./chat-resources.tsx";
 import {
@@ -95,12 +106,9 @@ function ThreadComposerDialogs({ thread }: { thread: ChatPanelSignals }) {
 }
 
 function ThreadComposerDialogsMount() {
-  const route = useGet(activeRoute$);
   const left = useGet(currentLeftThread$);
   const right = useGet(currentRightThread$);
-  if (route !== "chat") {
-    return null;
-  }
+
   return (
     <>
       {left && <ThreadComposerDialogs key={left.threadId} thread={left} />}
@@ -330,62 +338,118 @@ function SkillImportDialogMount() {
   return open ? <SkillImportDialog /> : null;
 }
 
-export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
-  const route = useGet(activeRoute$);
-  const threadPanel = useGet(activeThreadPanel$);
+export function Workspace({
+  children,
+  chat: hasList,
+}: {
+  children: ReactNode;
+  chat: boolean;
+}) {
+  const panel = useWorkspacePanel();
+  return (
+    <PageLayout
+      sidebar={hasList ? <ChatListColumn /> : undefined}
+      panel={panel}
+    >
+      {children}
+    </PageLayout>
+  );
+}
+function useWorkspacePanel(): WorkspacePanel {
+  const tools = useGet(toolPanel$);
+  const target = useGet(tools?.panel.target$ ?? emptyTarget$);
+  const fullscreen = useGet(
+    tools?.panel.fullscreen$ ?? activeThreadPanelFullscreen$,
+  );
+  const library = useGet(artifactCatalogSidebar.open$);
+  const list = useGet(mailListPanel$);
+  const attachment = useGet(activeThreadPanel$);
   const mail = useGet(mailPanelTarget$);
-  const threadFullscreen = useGet(activeThreadPanelFullscreen$);
-  // A route can change before its setup releases the previous thread graph.
-  const active = route === "chat" ? threadPanel : null;
-  const fullscreen = active !== null && threadFullscreen;
+
   const node = useGet(remotePanel$);
   const git = useGet(gitProjectId$);
   const close = useSet(closeWorkspacePanel$);
 
   const chat = useGet(sideChatVisible$);
   const queue = useGet(queuePanelOpen$);
-  return (
-    <PageLayout
-      sidebar={<ChatListColumn />}
-      panel={{
-        open: [mail, queue, chat, git, active, node].some(Boolean),
-        content: mail ? (
-          <MailPanel target={mail} />
-        ) : queue ? (
-          <QueuePanel />
-        ) : chat ? (
-          <SideChatPanel />
-        ) : active ? (
-          <ChatToolPanel />
-        ) : git ? (
-          <GitPanel projectId={git} onClose={close} />
-        ) : node ? (
-          <RemoteNodeSidebar
-            key={node.connectionId}
-
-            connectionId={node.connectionId}
-            onClose={close}
+  if (library) {
+    return {
+      open: true,
+      content: <ArtifactCatalogSidebar />,
+      widthKey: "artifacts",
+      animateEntry: false,
+    };
+  }
+  if (list) {
+    return {
+      open: true,
+      content: <MailListPanel key={list.threadId} thread={list} />,
+      widthKey: "email-list",
+    };
+  }
+  if (tools && target) {
+    return {
+      open: true,
+      fullscreen,
+      widthKey: target.type,
+      content:
+        target.type === "automations" ? (
+          <ThreadAutomationsSidebarSlot key={tools.threadId} thread={tools} />
+        ) : (
+          <ThreadPanelSlot
+            key={tools.threadId}
+            thread={tools}
+            target={target}
           />
-        ) : null,
-        widthKey: mail
-          ? mail.type
-          : queue
-            ? "queue"
-            : chat
-              ? "chat"
-              : git
-                ? "git"
-                : (active?.target.type ?? node?.type),
-        animateEntry: active?.animateEntry,
-        fullscreen,
-      }}
-    >
-      {children}
-    </PageLayout>
-  );
+        ),
+    };
+  }
+  if (mail) {
+    return {
+      open: true,
+      widthKey: mail.type,
+      content: <MailPanel target={mail} />,
+    };
+  }
+  if (queue) {
+    return { open: true, widthKey: "queue", content: <QueuePanel /> };
+  }
+  if (chat) {
+    return { open: true, widthKey: "chat", content: <SideChatPanel /> };
+  }
+  if (attachment) {
+    return {
+      open: true,
+      fullscreen,
+      widthKey: attachment.target.type,
+      animateEntry: attachment.animateEntry,
+      content: <ChatToolPanel />,
+    };
+  }
+  if (git) {
+    return {
+      open: true,
+      widthKey: "git",
+      content: <GitPanel projectId={git} onClose={close} />,
+    };
+  }
+  if (node) {
+    return {
+      open: true,
+      widthKey: node.type,
+      content: (
+        <RemoteNodeSidebar
+          key={node.connectionId}
+          connectionId={node.connectionId}
+          onClose={close}
+        />
+      ),
+    };
+  }
+  return { open: false, content: null };
 }
 
-export function PageLayout({
+function PageLayout({
   children,
   sidebar,
   panel,

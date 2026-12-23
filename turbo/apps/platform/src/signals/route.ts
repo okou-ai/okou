@@ -8,7 +8,7 @@ import {
   resolveAppAuthUrl,
 } from "./auth.ts";
 import { hash, pathname, pushState, replaceState, search } from "./location.ts";
-import { pageSignal$, pageVersion$, setPageSignal$ } from "./page-signal.ts";
+import { pageVersion$, setPageSignal$ } from "./page-signal.ts";
 import { rootSignal$ } from "./root-signal.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
 import { detach, onDomEventFn, Reason, resetSignal } from "./utils.ts";
@@ -172,7 +172,7 @@ export const pathParams$ = computed((get) => {
 export const syncRoutePanel$ = command(({ get, set }) => {
   const setup = get(currentRoute$)?.setupPanel$;
   if (setup && get(pageVersion$) > 0) {
-    set(setup, get(pageSignal$));
+    set(setup, get(rootSignal$));
   }
 });
 const resetRouteSignal$ = resetSignal();

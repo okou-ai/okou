@@ -1,3 +1,4 @@
+import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { useAttachmentLink } from "./attachment-link.ts";
 import { RunActivity } from "./run-activity.tsx";
 import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
@@ -268,7 +269,7 @@ import {
   openThreadAutomations$,
 } from "../../signals/chat-page/panel-coordinator.ts";
 import type { ThreadPanelSignals } from "../../signals/chat-page/thread-panel.ts";
-import { ThreadPanelSlot } from "./thread-panel.tsx";
+import { AttachmentPanel } from "./thread-panel.tsx";
 import {
   closeChatThreadEmojiMenu$,
   emojiMenuThreadId$,
@@ -501,7 +502,7 @@ export function AutomationMenuButton({
         kind: "sidebar",
         pressed: sidebarTarget?.type === "automations",
         onClick: () => {
-          openAutomationSidebar(thread);
+          openAutomationSidebar(thread.threadId);
         },
       }}
     />
@@ -2091,7 +2092,7 @@ function HeaderAutomationSidebar({
   thread,
   onClose,
 }: {
-  thread: ChatPanelSignals;
+  thread: ToolPanel;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -2272,10 +2273,10 @@ export function SideChatPanel() {
   return pane && <ChatThreadPane pane={pane} />;
 }
 
-function ThreadAutomationsSidebarSlot({
+export function ThreadAutomationsSidebarSlot({
   thread,
 }: {
-  thread: ChatPanelSignals;
+  thread: ToolPanel;
 }) {
   const close = useSet(thread.panel.close$);
   return <HeaderAutomationSidebar thread={thread} onClose={close} />;
@@ -2286,11 +2287,7 @@ export function ChatToolPanel() {
   if (!active) {
     return null;
   }
-  return active.target.type === "automations" ? (
-    <ThreadAutomationsSidebarSlot thread={active.thread} />
-  ) : (
-    <ThreadPanelSlot thread={active.thread} target={active.target} />
-  );
+  return <AttachmentPanel thread={active.thread} target={active.target} />;
 }
 
 export function ChatThreadPage() {

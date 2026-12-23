@@ -43,7 +43,7 @@ import { setChatThreadArchivedWithFeedback$ } from "../../signals/chat-page/chat
 import { setChatThreadMutedWithFeedback$ } from "../../signals/chat-page/chat-thread-mute.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { ThreadMailButton } from "./thread-mail.tsx";
+
 import { rootSignal$ } from "../../signals/root-signal.ts";
 
 // Keep muted status visible without opening the menu.
@@ -160,7 +160,7 @@ export function ProjectGitAction({
     if (pressed && !mobile) {
       close();
     } else if (project) {
-      open(project.id, thread.threadId);
+      open(project.id);
     }
   }
   return mobile ? (
@@ -199,7 +199,7 @@ export function ChatComputersAction({
     if (pressed && !mobile) {
       close();
     } else {
-      open(thread);
+      open(thread.threadId);
     }
   }
   return mobile ? (
@@ -311,7 +311,7 @@ export function MobileChatThreadMoreMenu({
           className="min-h-11"
           disabled={transitioning}
           onClick={() => {
-            openAutomations(thread);
+            openAutomations(thread.threadId);
           }}
         >
           <Clock size={16} />
@@ -333,19 +333,17 @@ export function DesktopChatThreadMoreMenu({
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const anchor = useGet(thread.mail.menuAnchor$);
-  const anchorRef = useSet(thread.mail.menuAnchorRef$);
   const transitioning = useChatHeaderTransitioning(thread);
   const openAutomations = useSet(openThreadAutomations$);
   const openBrowser = useSet(openThreadBrowserSession$);
   const openMail = useSet(openThreadMailList$);
-  const mailOpen = useGet(thread.mail.open$);
+
   const target = useGet(thread.panel.target$);
   return (
     <>
       <DropdownMenu>
         <ChatHeaderIconButton
-          ref={anchorRef}
+          id={`mail-trigger-${thread.threadId}`}
           thread={thread}
           icon={<Ellipsis size={18} />}
           label={t(($) => {
@@ -353,12 +351,7 @@ export function DesktopChatThreadMoreMenu({
           })}
           usage={{ kind: "popup", popup: "menu" }}
         />
-        <DropdownMenuContent
-          align="end"
-          className="min-w-48"
-          // The email popover takes focus when selected; dismissal returns here.
-          finalFocus={mailOpen ? false : undefined}
-        >
+        <DropdownMenuContent align="end" className="min-w-48">
           <DropdownMenuRadioGroup
             value={
               target?.type === "automations" || target?.type === "browser"
@@ -371,7 +364,7 @@ export function DesktopChatThreadMoreMenu({
               closeOnClick
               disabled={transitioning}
               onClick={() => {
-                openAutomations(thread);
+                openAutomations(thread.threadId);
               }}
             >
               <Clock size={16} />
@@ -383,7 +376,7 @@ export function DesktopChatThreadMoreMenu({
             <DropdownMenuItem
               disabled={transitioning}
               onClick={() => {
-                return openMail(thread);
+                return openMail(thread.threadId);
               }}
             >
               <Mail size={16} />
@@ -408,7 +401,6 @@ export function DesktopChatThreadMoreMenu({
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ThreadMailButton thread={thread} menuAnchor={anchor} />
     </>
   );
 }

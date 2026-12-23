@@ -16,11 +16,7 @@ import {
 import { browserPanel$ } from "./browser-panel.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
 
-import type {
-  ArtifactRefInput,
-  ThreadPanelOpenTarget,
-  ThreadPanelTarget,
-} from "./thread-panel.ts";
+import type { ArtifactRefInput, ThreadPanelTarget } from "./thread-panel.ts";
 import { pageSignal$ } from "../page-signal.ts";
 import { detach, onDomEventFn, onRef, Reason } from "../utils.ts";
 import {
@@ -56,14 +52,7 @@ export const activeThreadPanel$ = computed(
     readonly animateEntry: boolean;
   } | null => {
     const panel = get(searchParams$).get("panel");
-    if (
-      !panel ||
-      panel === "image" ||
-      panel === "mail" ||
-      panel === "chat" ||
-      panel === "git" ||
-      panel === "queue"
-    ) {
+    if (panel !== "attachment") {
       return null;
     }
     const id = get(searchParams$).get("threadId") ?? get(pathParams$)?.threadId;
@@ -93,7 +82,7 @@ const syncSidebarViewport$ = command(
     const active = get(activeThreadPanel$);
     if (active?.target.type === "artifact") {
       set(active.thread.panel.imageCanvas.syncLayout$);
-    } else if (active?.target.type === "browser") {
+    } else {
       const viewer = get(browserPanel$);
       if (viewer) {
         set(viewer.browser.syncLayout$, motion);
@@ -216,19 +205,6 @@ const dismissPreviousPanel$ = command(
   },
 );
 
-const openOnThread$ = command(
-  (
-    { set },
-    thread: ChatPanelSignals,
-    target: ThreadPanelOpenTarget,
-    signal: AbortSignal,
-  ): void => {
-    signal.throwIfAborted();
-    set(dismissPreviousPanel$, thread);
-    set(thread.panel.open$, target, signal);
-  },
-);
-
 const openAttachmentOnThread$ = command(
   (
     { set },
@@ -266,18 +242,9 @@ export const closeDeletedThreadArtifact$ = command(
   },
 );
 
-export const openThreadArtifacts$ = command(
-  ({ get, set }, thread: ChatPanelSignals, mode: "reuse" | "refresh") => {
-    set(openOnThread$, thread, { type: "artifacts" }, get(pageSignal$));
-    const catalog = thread.panel.artifactCatalog;
-
-    if (mode === "refresh") {
-      set(catalog.reload$);
-    } else {
-      set(catalog.reloadSelectedArtifactDetail$);
-    }
-  },
-);
+export const openThreadArtifacts$ = command(({ set }, threadId: string) => {
+  set(changePanel$, { panel: "artifacts", threadId: threadId || undefined });
+});
 
 export const openQueuePanel$ = command(({ set }) => {
   set(prepareNarrowPanelScroll$);
@@ -285,43 +252,27 @@ export const openQueuePanel$ = command(({ set }) => {
   set(changePanel$, { panel: "queue" });
 });
 
-export const openProjectGit$ = command(
-  ({ get, set }, projectId: string, threadId: string) => {
+export const openProjectGit$ = command(({ set }, projectId: string) => {
+  set(prepareNarrowPanelScroll$);
+  set(dismissPreviousPanel$);
+  set(changePanel$, { panel: "git", projectId });
+});
+
+export const openThreadComputers$ = command(({ set }, threadId: string) => {
+  set(prepareNarrowPanelScroll$);
+  set(dismissPreviousPanel$);
+  set(changePanel$, { panel: "computers", threadId });
+});
+export const openThreadAutomations$ = command(({ set }, threadId: string) => {
+  set(prepareNarrowPanelScroll$);
+  set(dismissPreviousPanel$);
+  set(changePanel$, { panel: "automations", threadId });
+});
+export const openThreadCatalogArtifact$ = command(
+  ({ set }, threadId: string, artifactId: string) => {
     set(prepareNarrowPanelScroll$);
     set(dismissPreviousPanel$);
-    set(
-      changePanel$,
-      get(pathParams$)?.threadId === threadId
-        ? { panel: "git" }
-        : { panel: "git", projectId },
-    );
-  },
-);
-
-export const openThreadComputers$ = command(
-  ({ get, set }, thread: ChatPanelSignals) => {
-    set(openOnThread$, thread, { type: "remote-access" }, get(pageSignal$));
-  },
-);
-
-export const openThreadAutomations$ = command(
-  ({ get, set }, thread: ChatPanelSignals) => {
-    set(openOnThread$, thread, { type: "automations" }, get(pageSignal$));
-    set(thread.headerAutomations.reloadAutomations$);
-  },
-);
-
-/** Open a directory summary through the existing on-demand detail preview. */
-export const openThreadCatalogArtifact$ = command(
-  async (
-    { set },
-    thread: ChatPanelSignals,
-    artifactId: string,
-    signal: AbortSignal,
-  ) => {
-    signal.throwIfAborted();
-    set(dismissPreviousPanel$, thread);
-    await set(thread.panel.openCatalogArtifact$, artifactId, signal);
+    set(changePanel$, { panel: "artifact", threadId, artifactId });
   },
 );
 
@@ -340,9 +291,7 @@ export const navigateThreadMail$ = command(
       destination,
     );
     set(dismissPreviousPanel$);
-    if (destination.view !== "list") {
-      set(prepareNarrowPanelScroll$);
-    }
+    set(prepareNarrowPanelScroll$);
     set(commitPanel$, params);
     detach(
       set(refreshWorkspaceLayout$, signal),
@@ -352,16 +301,9 @@ export const navigateThreadMail$ = command(
   },
 );
 
-export const openThreadMailList$ = command(
-  ({ get, set }, thread: ChatPanelSignals) => {
-    set(
-      navigateThreadMail$,
-      thread.threadId,
-      { view: "list" },
-      get(pageSignal$),
-    );
-  },
-);
+export const openThreadMailList$ = command(({ get, set }, threadId: string) => {
+  set(navigateThreadMail$, threadId, { view: "list" }, get(pageSignal$));
+});
 
 export const openThreadMailBatch$ = command(
   (
@@ -408,29 +350,23 @@ export const closeWorkspacePanel$ = command(({ get, set }) => {
 });
 
 export const openThreadRemote$ = command(
-  ({ get, set }, threadId: string | undefined, target: RemoteTarget) => {
+  ({ set }, threadId: string | undefined, target: RemoteTarget) => {
     set(dismissPreviousPanel$);
     set(prepareNarrowPanelScroll$);
     set(changePanel$, {
       panel: target.type,
       connectionId: target.connectionId,
       projectId: target.projectId,
-      threadId: threadId === get(pathParams$)?.threadId ? undefined : threadId,
+      threadId,
     });
   },
 );
 
 export const openThreadBrowserSession$ = command(
-  ({ get, set }, threadId: string) => {
-    const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
-      (candidate) => {
-        return candidate?.threadId === threadId;
-      },
-    );
-    if (!thread) {
-      return;
-    }
-    set(openOnThread$, thread, { type: "browser" }, get(pageSignal$));
+  ({ set }, threadId: string) => {
+    set(prepareNarrowPanelScroll$);
+    set(dismissPreviousPanel$);
+    set(changePanel$, { panel: "browser", threadId });
   },
 );
 
@@ -496,6 +432,5 @@ export const activePanelMailDraftId$ = computed((get) => {
 });
 
 export const activePanelBrowserThreadId$ = computed((get): string | null => {
-  const active = get(activeThreadPanel$);
-  return active?.target.type === "browser" ? active.thread.threadId : null;
+  return get(browserPanel$)?.threadId ?? null;
 });

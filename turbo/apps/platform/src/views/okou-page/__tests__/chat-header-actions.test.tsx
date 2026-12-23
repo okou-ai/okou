@@ -115,7 +115,7 @@ test("chat-header-loading-002 empty mail and automation panels explain what will
   await enter();
   const origin = await header(firstTitle);
   await choose("Manage emails", origin);
-  const mail = await screen.findByRole("dialog", { name: "Emails" });
+  const mail = await screen.findByRole("complementary", { name: "Emails" });
   const view = within(mail);
   await expect(view.findByText("No emails yet")).resolves.toBeInTheDocument();
   expect(
@@ -293,7 +293,7 @@ test("chat-header-loading-008 each open chat pane opens the mail for its own thr
   expect(first).toBeVisible();
   expect(second).toBeVisible();
   await choose("Manage emails", first);
-  const empty = await screen.findByRole("dialog", { name: "Emails" });
+  const empty = await screen.findByRole("complementary", { name: "Emails" });
   await expect(
     within(empty).findByText("No emails yet"),
   ).resolves.toBeInTheDocument();
@@ -303,7 +303,7 @@ test("chat-header-loading-008 each open chat pane opens the mail for its own thr
   await user.click(await findLink(nextTitle));
   await user.keyboard("{/Alt}");
   await choose("Manage emails", await header(nextTitle));
-  const inbox = await screen.findByRole("dialog", { name: "Emails" });
+  const inbox = await screen.findByRole("complementary", { name: "Emails" });
   await expect(
     within(inbox).findByText("Customs declaration receipt"),
   ).resolves.toBeInTheDocument();
@@ -470,7 +470,7 @@ test.each(["mobile", "desktop"] as const)(
       origin = await findButton("Manage emails");
       await user.click(origin);
     }
-    const emails = await screen.findByRole("dialog", { name: "Emails" });
+    const emails = await screen.findByRole("complementary", { name: "Emails" });
     expect(screen.queryByRole("menu")).toBeNull();
     await user.click(queryButton("Close emails", emails)!);
     await waitFor(() => {

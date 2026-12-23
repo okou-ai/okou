@@ -4,7 +4,7 @@ import { useGet, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 
-import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
+import type { BrowserPresenceSignals } from "../../signals/chat-page/browser-presence.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
@@ -12,12 +12,12 @@ const PILL_CLASS_NAME =
   "pointer-events-auto absolute bottom-4 left-1/2 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-surface-border bg-card py-1 pr-1 pl-3.5 text-[13px] leading-5 text-foreground shadow-surface";
 
 export function BrowserPresence({
-  thread,
+  presence,
 }: {
-  readonly thread: ChatPanelSignals;
+  readonly presence: BrowserPresenceSignals;
 }) {
   const { t } = useTranslation();
-  const presence = thread.browserPresence;
+
   const controller = useGet(presence.controller$);
   const [takeOverOperation, takeOver] = useLoadableSet(presence.takeOver$);
   const [handBackOperation, handBack] = useLoadableSet(presence.handBack$);

@@ -1,5 +1,4 @@
-import { activeRoute$ } from "../active-route.ts";
-import { pathParams$, searchParams$, syncRoutePanel$ } from "../route.ts";
+import { searchParams$, syncRoutePanel$ } from "../route.ts";
 import { command, computed, state, type Computed } from "ccstate";
 import { rootSignal$ } from "../root-signal.ts";
 import { animationFrame } from "signal-timers";
@@ -166,22 +165,7 @@ export const gitProjectId$ = computed((get) => {
   if (params.get("panel") !== "git") {
     return null;
   }
-  const route = get(activeRoute$);
-  const path = get(pathParams$);
-  if (route === "project" && typeof path?.projectId === "string") {
-    return path.projectId;
-  }
-  if (route !== "chat") {
-    return null;
-  }
-  const explicit = params.get("projectId");
-  if (explicit) {
-    return explicit;
-  }
-  const workspace = get(boundWorkspace$);
-  return workspace && typeof path?.threadId === "string"
-    ? (get(workspace.threadProjects$).get(path.threadId)?.id ?? null)
-    : null;
+  return params.get("projectId");
 });
 
 const readSummary$ = command(

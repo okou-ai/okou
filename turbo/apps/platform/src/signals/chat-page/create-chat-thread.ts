@@ -34,7 +34,7 @@ import { createVoicePlayer } from "./voice-player.ts";
 import { i18n } from "../../i18n/index.ts";
 import { createChatResourceSignals } from "./chat-resources.ts";
 import { createChatResponseFeedbackSignals } from "./chat-response-feedback.ts";
-import { createThreadMailSignals } from "./thread-mail.ts";
+
 import { createThreadArtifactCatalogs } from "../artifacts-page/create-artifact-catalog-signals.ts";
 import { createChatRelationSignals } from "./chat-relations.ts";
 import {
@@ -57,7 +57,7 @@ import {
   type ChatThreadScrollSignals,
   type ThreadScrollPosition,
 } from "./chat-thread-scroll.ts";
-import { createHeaderAutomationSignals } from "./header-automation-menu.ts";
+
 import { prepareUserMessageFromDraft$ } from "./resolve-draft-attachments.ts";
 import { createSessionOutputStreamSignals } from "./session-output-stream.ts";
 import {
@@ -110,7 +110,7 @@ import {
 import { isServiceTierAvailableForSelection } from "../okou-page/model-default-selection.ts";
 import { createPersonalModelProviderAuthSignals } from "../okou-page/personal-model-provider-auth.ts";
 import { reloadMountedComposerWorkflows$ } from "../okou-page/tiptap-workflow-composer.ts";
-import { createBrowserPresenceSignals } from "./browser-presence.ts";
+
 import { trimUserMessageForSend } from "../okou-page/user-message-document-codec.ts";
 import { parseComposerVisualizationPreferences } from "../okou-page/composer-additional-info.ts";
 import {
@@ -2112,7 +2112,6 @@ interface RunTrackingDeps {
   >;
   subscribeSessionOutput$: Command<void, [AbortSignal]>;
   subscribeThinkingSummaries$: ThreadActivitySummarySignals["subscribe$"];
-  automationSignals: Pick<ChatPanelSignals, "headerAutomations">;
 }
 
 const INITIAL_RENDER_GROUP_COUNT = 5;
@@ -2554,7 +2553,6 @@ function createRunTracking({
   messages,
   subscribeSessionOutput$,
   subscribeThinkingSummaries$,
-  automationSignals,
 }: RunTrackingDeps) {
   const artifactHandlers = createArtifactRealtimeHandlers(messages);
 
@@ -2577,7 +2575,6 @@ function createRunTracking({
       {
         threadId,
         invalidations: {
-          automations: [automationSignals.headerAutomations.reloadAutomations$],
           usage: [messages.reloadUsage$],
         },
         handlers: {
@@ -3076,15 +3073,6 @@ export function createChatPanelSignals(
     activity,
     prefillComposer$: composer.editor.replacePromptText$,
   });
-  const browserPresence = createBrowserPresenceSignals({
-    latestRunId$: messages.latestRunId$,
-    liveRunId$: messages.liveRunId$,
-    sendEvent$: chatEvents.sendEvent$,
-  });
-  const threadOwned = {
-    headerAutomations: createHeaderAutomationSignals(threadId, messages.panel),
-    copyEvent$,
-  };
   const feedback = createChatThreadFeedbackSignals(
     threadId,
     composer.feedback,
@@ -3109,7 +3097,6 @@ export function createChatPanelSignals(
     messages,
     subscribeThinkingSummaries$: activity.subscribe$,
     subscribeSessionOutput$: sessionOutput.subscribe$,
-    automationSignals: threadOwned,
   });
   const relations = createChatRelationSignals(threadId, messages);
   return {
@@ -3132,11 +3119,6 @@ export function createChatPanelSignals(
     sharing,
     pin: createChatThreadPinSignals(threadId, threadMeta$),
     locator,
-    mail: createThreadMailSignals(
-      threadId,
-      createMailDraftCardSignalsRegistry(threadId),
-      messages.latestRunFinishCreatedAt$,
-    ),
     resources: createChatResourceSignals(
       messages.resourceCatalog,
       messages.initialEventsReady$,
@@ -3144,8 +3126,7 @@ export function createChatPanelSignals(
       messages.panel,
     ),
     relations,
-    browserPresence,
-    ...threadOwned,
+    copyEvent$,
     panel: messages.panel,
     ...publicChatThreadEventSignals(messages),
     subscribeChatThread$: runTracking.subscribeChatThread$,

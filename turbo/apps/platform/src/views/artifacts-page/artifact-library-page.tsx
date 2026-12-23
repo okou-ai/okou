@@ -99,7 +99,7 @@ import {
 } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { PageLayout } from "../okou-page/sidebar-layout.tsx";
+
 import {
   ArtifactCatalogCover,
   artifactGalleryKind,
@@ -110,7 +110,7 @@ import {
   ArtifactCatalogRowActions,
   ArtifactCatalogRowDeleteDialog,
 } from "./artifact-catalog-row-actions.tsx";
-import { ArtifactCatalogSidebar } from "./artifact-catalog-sidebar.tsx";
+
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import {
   PAGE_TOOLBAR_LABEL_CLASS,
@@ -1540,41 +1540,30 @@ export function ArtifactLibraryPage({
   const view = useLastResolved(artifactLibraryView$) ?? "grid";
   const closePreview = useSet(closeArtifactCatalogPreview$);
   return (
-    <PageLayout
-      // The preview takes its width in one step: animating the width would
-      // reflow the whole grid on every frame of the transition.
-      panel={{
-        animateEntry: false,
-        open,
-        widthKey: "artifacts",
-        content: <ArtifactCatalogSidebar />,
+    <main
+      className="@container flex min-h-0 flex-1 flex-col"
+      onKeyDown={(event) => {
+        // Portalled menus and dialogs bubble here through React; they own
+        // their own Escape.
+        // Text fields keep Escape for themselves: clearing a search or
+        // cancelling an input method must not close a routed preview.
+        if (
+          event.key !== "Escape" ||
+          !open ||
+          event.defaultPrevented ||
+          isEditableTarget(event.target) ||
+          !(event.target instanceof Node) ||
+          !event.currentTarget.contains(event.target)
+        ) {
+          return;
+        }
+        closePreview();
       }}
     >
-      <main
-        className="@container flex min-h-0 flex-1 flex-col"
-        onKeyDown={(event) => {
-          // Portalled menus and dialogs bubble here through React; they own
-          // their own Escape.
-          // Text fields keep Escape for themselves: clearing a search or
-          // cancelling an input method must not close a routed preview.
-          if (
-            event.key !== "Escape" ||
-            !open ||
-            event.defaultPrevented ||
-            isEditableTarget(event.target) ||
-            !(event.target instanceof Node) ||
-            !event.currentTarget.contains(event.target)
-          ) {
-            return;
-          }
-          closePreview();
-        }}
-      >
-        <ArtifactLibraryTabs view={view}>
-          <ArtifactLibraryResults scrollTargetId={scrollTargetId} view={view} />
-        </ArtifactLibraryTabs>
-        <ArtifactCatalogRowDeleteDialog />
-      </main>
-    </PageLayout>
+      <ArtifactLibraryTabs view={view}>
+        <ArtifactLibraryResults scrollTargetId={scrollTargetId} view={view} />
+      </ArtifactLibraryTabs>
+      <ArtifactCatalogRowDeleteDialog />
+    </main>
   );
 }

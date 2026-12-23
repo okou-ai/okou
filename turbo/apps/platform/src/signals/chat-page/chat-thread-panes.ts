@@ -1,5 +1,3 @@
-import { restoreThreadTool$ } from "./restore-thread-tool.ts";
-
 import { command, computed, state, type Command } from "ccstate";
 
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
@@ -112,16 +110,9 @@ const leftPane = createChatThreadPaneSignals(
 );
 const rightPane = createChatThreadPaneSignals(setCurrentRightPane$);
 
-/**
- * Only the chat page shows thread panes. Every other page releases both
- * panels in its setup; the chat page keeps, replaces or clears each pane by
- * the thread it shows.
- */
-export const clearChatThreadPanes$ = command(({ set }) => {
+export const clearPageThread$ = command(({ set }) => {
   set(leftPane.clear$);
-  set(rightPane.clear$);
 });
-
 export const clearPanelThread$ = command(({ set }) => {
   set(rightPane.clear$);
 });
@@ -175,17 +166,7 @@ const setupPaneThread$ = command(
       draftOwner: set(ensureThreadDraft$, threadId),
     });
 
-    await Promise.all([
-      set(restoreThreadTool$, thread, parentSignal),
-      set(
-        resolvePaneThread$,
-        {
-          thread,
-          initialEventId,
-        },
-        parentSignal,
-      ),
-    ]);
+    await set(resolvePaneThread$, { thread, initialEventId }, parentSignal);
   },
 );
 

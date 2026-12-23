@@ -1,5 +1,7 @@
+import { createThreadMailSignals } from "./thread-mail.ts";
+import { authenticatedSessionKey$ } from "../auth.ts";
 import { command, computed, state } from "ccstate";
-import { pageVersion$ } from "../page-signal.ts";
+
 import { onRef, resetSignal } from "../utils.ts";
 import { changePanel$ } from "./panel-location.ts";
 import {
@@ -26,18 +28,39 @@ export type MailPanelTarget =
 // credential and connector notices for this panel lifetime only.
 const owner$ = state<string | null>(null);
 const resources$ = computed((get) => {
-  get(pageVersion$);
+  get(authenticatedSessionKey$);
   const id = get(owner$);
-  if (!id) {
+  if (id === null) {
     return null;
   }
-  const drafts = createMailDraftCardSignalsRegistry(id);
+  const drafts = createMailDraftCardSignalsRegistry(id || undefined);
   return {
     drafts,
-    batches: createMailDraftBatchCardSignalsRegistry(id, drafts),
+    batches: createMailDraftBatchCardSignalsRegistry(id || undefined, drafts),
   };
 });
 
+// Preserve an in-flight bulk send across Back / Forward. Only the URL opens it.
+const listOwner$ = state<string | null>(null);
+const list$ = computed((get) => {
+  get(authenticatedSessionKey$);
+  const threadId = get(listOwner$);
+  return threadId
+    ? {
+        threadId,
+        mail: createThreadMailSignals(
+          threadId,
+          createMailDraftCardSignalsRegistry(threadId),
+        ),
+      }
+    : null;
+});
+export const mailListPanel$ = computed((get) => {
+  const location = get(threadMailLocation$);
+  return location?.view === "list" && location.threadId === get(listOwner$)
+    ? get(list$)
+    : null;
+});
 export const mailPanelTarget$ = computed((get): MailPanelTarget | null => {
   const location = get(threadMailLocation$);
   const resources = get(resources$);
@@ -87,7 +110,15 @@ export const mailPanelTarget$ = computed((get): MailPanelTarget | null => {
 
 export const setupMailPanel$ = command(({ get, set }, signal: AbortSignal) => {
   const location = get(threadMailLocation$);
-  if (!location || location.view === "list") {
+  if (!location) {
+    return;
+  }
+  if (location.view === "list") {
+    set(listOwner$, location.threadId);
+    const list = get(list$);
+    if (list) {
+      set(list.mail.refresh$);
+    }
     return;
   }
   signal.throwIfAborted();

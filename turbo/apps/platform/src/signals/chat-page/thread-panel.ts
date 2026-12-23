@@ -480,7 +480,12 @@ function createThreadTool(threadId: string) {
   const previewSession$ = state<ThreadPanelArtifactSource | null>(null);
   const tool$ = computed((get): ThreadPanelTarget | null => {
     const params = get(searchParams$);
-    if ((params.get("threadId") ?? get(pathParams$)?.threadId) !== threadId) {
+    if (
+      (params.get("threadId") ??
+        (params.get("panel") === "attachment"
+          ? get(pathParams$)?.threadId
+          : "")) !== threadId
+    ) {
       return null;
     }
     const panel = params.get("panel");
@@ -552,9 +557,10 @@ export function createThreadPanelSignals(
       set(imageCanvas.reset$);
 
       set(previewSession$, target.type === "artifact" ? target.source : null);
-      const owner =
-        get(pathParams$)?.threadId === threadId ? undefined : threadId;
-      set(changePanel$, targetLocation(target, owner));
+      const owner = threadId || undefined;
+      if (target.type !== "artifact" || target.source.kind === "attachment") {
+        set(changePanel$, targetLocation(target, owner));
+      }
       detach(
         set(refreshWorkspaceLayout$, get(pageSignal$)),
         Reason.DomCallback,

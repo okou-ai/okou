@@ -57,7 +57,6 @@ import {
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 
 interface ChatThreadRealtimeInvalidations {
-  readonly automations: RealtimeInvalidationCommands;
   readonly usage: RealtimeInvalidationCommands;
 }
 
@@ -196,12 +195,6 @@ export const subscribeChatThreadRealtime$ = command(
         kind: "command",
         topic: artifactChangedTopic,
         loopCommand$: handlers.onArtifactsChanged$,
-      },
-      {
-        kind: "invalidate",
-        scope: "member",
-        topic: `chatThreadAutomationsChanged:${threadId}`,
-        invalidations: invalidations.automations,
       },
       {
         kind: "invalidate",

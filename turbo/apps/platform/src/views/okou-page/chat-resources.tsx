@@ -409,7 +409,7 @@ function ChatResourcesBody({
   const copyArtifact = useSet(copyChatResourceArtifact$);
   const pageSignal = useGet(pageSignal$);
   const onOpen = (artifactId: string) => {
-    detach(openArtifact(thread, artifactId, pageSignal), Reason.DomCallback);
+    openArtifact(thread.threadId, artifactId);
   };
   const onCopy = (artifactId: string) => {
     detach(
