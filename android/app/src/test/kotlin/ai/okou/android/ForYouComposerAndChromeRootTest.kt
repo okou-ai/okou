@@ -335,7 +335,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         releaseLatches(submissionGate.release) {
             openDirection()
             compose.onNodeWithTag("message_input").performTextInput("/rel")
-            awaitText("/submissionGate.release-check")
+            awaitText("/release-check")
             compose.onNodeWithTag("chat-options-button").performClick()
             compose.onNodeWithTag("chat-options-files").assertIsDisplayed()
             compose.runOnIdle {

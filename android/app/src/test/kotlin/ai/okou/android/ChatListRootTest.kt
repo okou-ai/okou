@@ -2670,7 +2670,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
         awaitInlineLink("Project update")
         openWorkspaceSearch(query = "personal")
         val query = tag("chat_search_query")
-        val detail = !inTag("chat_list") or hasTestTag("chat_search")
+        val detail = !hasAnyAncestor(hasTestTag("chat_list") or hasTestTag("chat_search"))
         val source = node(hasText("Personal chat") and detail).assertIsDisplayed()
         val destination = node(hasText("Project chat") and detail)
         val link = partialText("Project update")

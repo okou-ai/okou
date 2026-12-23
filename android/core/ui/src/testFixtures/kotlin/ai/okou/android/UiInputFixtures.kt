@@ -1,11 +1,13 @@
 package ai.okou.android
 
 import ai.okou.android.web.AuthenticatedWebOpener
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.test.platform.app.InstrumentationRegistry
 import okhttp3.HttpUrl
 
+@RequiresApi(33)
 inline fun withTouchMode(enabled: Boolean, block: () -> Unit) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     instrumentation.setInTouchMode(enabled)

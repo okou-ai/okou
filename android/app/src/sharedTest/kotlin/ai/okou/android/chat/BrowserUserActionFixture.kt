@@ -63,12 +63,14 @@ internal class BrowserUserActionFixture : Closeable {
     @Volatile var readFailure: MockResponse? = null
 
     init {
-        composer.chats.interceptCommandPath(
-            "/api/browser/user-actions/${browserInputRequest.token}",
-            "GET",
-        ) {
+        val path = "/api/browser/user-actions/${browserInputRequest.token}"
+        composer.chats.interceptCommandPath(path, "GET") {
             requests += it
             readFailure ?: jsonResponse(response)
+        }
+        composer.chats.interceptCommandPath("$path/preflight", "POST") {
+            requests += it
+            jsonResponse(response)
         }
     }
 

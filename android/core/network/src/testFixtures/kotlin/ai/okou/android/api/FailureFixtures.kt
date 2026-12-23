@@ -7,7 +7,7 @@ fun httpError(
     retryAfter: Long? = null,
 ) = ApiFailure.Http(status, code, message, retryAfter)
 
-inline fun <reified T : Throwable> expectFailure(message: String? = null, block: () -> Unit): T {
+inline fun <reified T : Throwable> expectFailure(message: String? = null, block: () -> Any?): T {
     try {
         block()
     } catch (error: Throwable) {

@@ -232,33 +232,34 @@ class AndroidUpdateClientTest {
     }
 
     @Test
-    fun privateStateRoundTripsOutsideSavedInstanceState() = runBlocking {
-        val directory = files.newFolder()
-        val record =
-            UpdateRecord(
-                installedVersion = "0.12.0",
-                info = UpdateInfo(null, updateRelease()),
-                blocked = true,
-                minimum = "0.13.0",
-                checkedAt = 12345,
-                target = updateRelease(),
+    fun privateStateRoundTripsOutsideSavedInstanceState() =
+        runBlocking<Unit> {
+            val directory = files.newFolder()
+            val record =
+                UpdateRecord(
+                    installedVersion = "0.12.0",
+                    info = UpdateInfo(null, updateRelease()),
+                    blocked = true,
+                    minimum = "0.13.0",
+                    checkedAt = 12345,
+                    target = updateRelease(),
+                )
+            val store = FileUpdateStore(directory)
+            val stateFile = File(directory, "state.json")
+            val digest = "a".repeat(64)
+            val previousRelease =
+                """{"version":"0.13.0","minimumSdk":24,"size":1234,"sha256":"$digest","url":"https://static.okou.io/android-updates/releases/0.13.0/$digest.apk","notes":"A useful update"}"""
+            stateFile.writeText(
+                """{"installedVersion":"0.12.0","info":{"minimumSupportedVersion":null,"release":$previousRelease},"blocked":true,"minimum":"0.13.0","checkedAt":12345,"target":$previousRelease}""",
             )
-        val store = FileUpdateStore(directory)
-        val stateFile = File(directory, "state.json")
-        val digest = "a".repeat(64)
-        val previousRelease =
-            """{"version":"0.13.0","minimumSdk":24,"size":1234,"sha256":"$digest","url":"https://static.okou.io/android-updates/releases/0.13.0/$digest.apk","notes":"A useful update"}"""
-        stateFile.writeText(
-            """{"installedVersion":"0.12.0","info":{"minimumSupportedVersion":null,"release":$previousRelease},"blocked":true,"minimum":"0.13.0","checkedAt":12345,"target":$previousRelease}""",
-        )
-        assertEquals(record, store.load())
-        store.save(record)
-        assertEquals(record, store.load())
-        stateFile.writeText(stateFile.readText().replaceFirst("{", "{\"deferred\":\"0.13.0\","))
-        assertEquals(record, store.load())
-        stateFile.writeBytes(ByteArray(131_073))
-        expectFailure<java.io.IOException>("Expected bounded read") { store.load() }
-    }
+            assertEquals(record, store.load())
+            store.save(record)
+            assertEquals(record, store.load())
+            stateFile.writeText(stateFile.readText().replaceFirst("{", "{\"deferred\":\"0.13.0\","))
+            assertEquals(record, store.load())
+            stateFile.writeBytes(ByteArray(131_073))
+            expectFailure<java.io.IOException>("Expected bounded read") { store.load() }
+        }
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
