@@ -105,9 +105,11 @@ confirmed release. Report saving failures without assuming storage is full.
 Discard incomplete or corrupt downloads and download again. Never install
 a mismatched package. After an identity mismatch, show `Retry check` and
 keep the rejected package unavailable for download. Show checking progress
-until the request finishes. Report a failed check for a replacement. If
-the check confirms the same package, keep the identity warning. If this
-device needs a newer Android version, offer a check for compatible releases.
+until the request finishes. A package rejection and a failed release check
+can occur in either order. Show both in the panel or required screen until
+each is resolved. A successful check for the same package clears only the
+check error. If this device needs a newer Android version, offer a check
+for compatible releases.
 
 Keep verified packages for `Continue installation`. For a required
 download, begin the handoff when in the foreground. Explain missing

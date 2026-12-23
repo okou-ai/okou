@@ -117,24 +117,47 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         assertTrue(app.fixture.downloadedReleases.isEmpty())
     }
 
-    @Test
-    fun rejectedPackageRequiresACheckBeforeDownloadingItsReplacement() {
+    private fun offerLastKnownPackage() {
         app.fixture.downloaded = null
         app.fixture.heldRecovery!!.complete(Unit)
         compose.waitUntil(10_000) { app.updates.state.value.canDownload }
+    }
+
+    private fun rejectDownload() {
         text("Download update").performClick()
         compose.runOnIdle {
             app.fixture.transfer.completeExceptionally(UpdateException(UpdateProblem.Identity))
         }
         text("This package can’t update this installation of Okou.").assertIsDisplayed()
+        text("Retry check").assertIsEnabled()
         assertFalse(app.updates.state.value.canDownload)
+    }
+
+    @Test
+    fun aFailedCheckCannotHideRejectionOfTheLastKnownPackage() {
+        offerLastKnownPackage()
+        compose.runOnIdle {
+            app.fixture.failCheck = true
+            app.updates.check()
+        }
+        text("Couldn’t check for updates.").assertIsDisplayed()
+        rejectDownload()
+        text("Couldn’t check for updates.").assertIsDisplayed()
+    }
+
+    @Test
+    fun rejectedPackageRequiresACheckBeforeDownloadingItsReplacement() {
+        offerLastKnownPackage()
+        rejectDownload()
 
         compose.runOnIdle { app.fixture.failCheck = true }
         text("Retry check").performClick()
         text("Couldn’t check for updates.").assertIsDisplayed()
+        text("This package can’t update this installation of Okou.").assertIsDisplayed()
         assertFalse(app.updates.state.value.canDownload)
         compose.runOnIdle { app.fixture.failCheck = false }
         text("Retry check").performClick()
+        text("Couldn’t check for updates.").assertDoesNotExist()
         text("This package can’t update this installation of Okou.").assertIsDisplayed()
         assertFalse(app.updates.state.value.canDownload)
 

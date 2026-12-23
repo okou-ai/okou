@@ -62,8 +62,7 @@ private val UpdateUiState.interrupted
 private val UpdateUiState.checkFailed
     get() = check == UpdateCheck.Failed || check == UpdateCheck.Waiting
 
-// A rejected package stays blocked, but the result of checking for a replacement takes priority.
-private val UpdateUiState.recheckFailed
+private val UpdateUiState.rejectionAndCheckFailure
     get() = problem == UpdateProblem.Identity && checkFailed
 
 private val UpdateUiState.checkingRelease
@@ -145,7 +144,7 @@ fun AppUpdateSettings(
             installFailed -> stringResource(UiR.string.updates_install_failed)
             state.canInstall -> stringResource(installProgress ?: UiR.string.updates_downloaded)
             transfer is UpdateTransfer.Waiting ||
-                (state.interrupted && !state.checkingRelease && !state.recheckFailed) ->
+                (state.interrupted && !state.checkingRelease && !state.rejectionAndCheckFailure) ->
                 stringResource(UiR.string.updates_download_failed)
             else ->
                 when (state.check) {
@@ -166,7 +165,7 @@ fun AppUpdateSettings(
                 installFailed -> stringResource(R.string.updates_error_install)
                 ready -> stringResource(UiR.string.updates_downloaded)
                 state.interrupted ->
-                    state.updateProblemMessage(state.requiresNewerAndroid)?.let {
+                    state.updateProblemMessage()?.let {
                         stringResource(it)
                     }
                 else -> null
@@ -217,9 +216,7 @@ fun UpdateSheet(
         if (requiresNewerAndroid) {
             UpdateStatusText(R.string.updates_android_unsupported)
         }
-        state.updateProblemMessage(requiresNewerAndroid)?.let {
-            UpdateStatusText(it)
-        }
+        UpdateProblems(state)
     }
 }
 
@@ -272,9 +269,7 @@ private fun RequiredUpdateScreen(
                 state.offeredRelease?.let { UpdateMetadata(it, state.transfer.progress) }
             }
             // New feedback follows the existing content so it cannot shift what is being read.
-            state.updateProblemMessage(requiresNewerAndroid)?.let {
-                UpdateStatusText(it, Modifier.padding(top = 8.dp), textAlign = TextAlign.Center)
-            }
+            UpdateProblems(state, Modifier.padding(top = 8.dp), TextAlign.Center)
         },
     ) { width ->
         val actionHeight = requiredUpdateActionHeight(updateLabels(), width)
@@ -309,8 +304,7 @@ private fun UpdateMetadata(
 }
 
 @StringRes
-private fun UpdateUiState.updateProblemMessage(requiresNewerAndroid: Boolean): Int? {
-    if (recheckFailed) return UiR.string.updates_error_check
+private fun UpdateUiState.updateProblemMessage(): Int? {
     val latestProblem =
         when (problem) {
             UpdateProblem.Check -> UiR.string.updates_error_check
@@ -330,6 +324,19 @@ private fun UpdateUiState.updateProblemMessage(requiresNewerAndroid: Boolean): I
             (required || available) &&
             displayedRelease?.let(::isEligible) != true -> UiR.string.updates_unavailable
         else -> null
+    }
+}
+
+@Composable
+private fun UpdateProblems(
+    state: UpdateUiState,
+    modifier: Modifier = Modifier,
+    textAlign: TextAlign = TextAlign.Unspecified,
+) {
+    state.updateProblemMessage()?.let { UpdateStatusText(it, modifier, textAlign) }
+    // The last known package can fail verification before or after a failed release check.
+    if (state.rejectionAndCheckFailure) {
+        UpdateStatusText(UiR.string.updates_error_check, modifier, textAlign)
     }
 }
 
