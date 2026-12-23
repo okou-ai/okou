@@ -112,8 +112,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -261,6 +263,7 @@ abstract class SessionModelTestFixture {
         afterClear: () -> Unit = {},
         extraScopes: () -> Iterable<Job> = { emptyList() },
         workspaceFactory: WorkspaceSessionFactory? = null,
+        updatesRequired: Flow<Boolean?> = flowOf(false),
         block: suspend TestScope.(SessionModel, MutableList<Resource>) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -324,6 +327,7 @@ abstract class SessionModelTestFixture {
                                                 expansion,
                                                 defaultModelStore,
                                                 dispatcher,
+                                                updatesRequired = updatesRequired,
                                                 notificationTaps = notificationTaps,
                                                 pushRegistrar = registrar,
                                                 pushForeground = pushForeground,
@@ -1884,6 +1888,35 @@ class SessionEntryModelTest : SessionModelTestFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class SessionModelTest : SessionModelTestFixture() {
+    @Test
+    fun restoredBlockPreventsOpeningAnAlreadyAuthenticatedWorkspace() {
+        val required = MutableStateFlow<Boolean?>(null)
+        check(memberAuth(), updatesRequired = required) { model, resources ->
+            runCurrent()
+            assertEquals(Stage.Restoring, model.stage)
+            required.value = true
+            runCurrent()
+            assertEquals(Stage.UpdateRequired, model.stage)
+            assertTrue(resources.isEmpty())
+        }
+    }
+
+    @Test
+    fun allowedVersionOpensWorkspaceAndLiveRejectionRetiresIt() {
+        val required = MutableStateFlow<Boolean?>(null)
+        check(memberAuth(), updatesRequired = required) { model, resources ->
+            runCurrent()
+            assertEquals(Stage.Restoring, model.stage)
+            required.value = false
+            runCurrent()
+            assertEquals(Stage.Ready, model.stage)
+            required.value = true
+            runCurrent()
+            assertEquals(Stage.UpdateRequired, model.stage)
+            assertTrue(resources.single().closed)
+        }
+    }
+
     private inner class SessionRun(
         val scope: TestScope,
         val auth: TestAuthentication,

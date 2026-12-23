@@ -9,7 +9,9 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -31,7 +33,12 @@ class PlayUpdates(
 ) {
     private val mutable = MutableStateFlow(PlayUpdateState(version))
     val state = mutable.asStateFlow()
-    val required = state.map { it.required }.stateIn(scope, SharingStarted.Eagerly, false)
+    // Do not grant access before the installed version's saved decision is known.
+    val required: StateFlow<Boolean?> =
+        state
+            .filter { it.required || !it.preparing }
+            .map { it.required }
+            .stateIn(scope, SharingStarted.Eagerly, null)
 
     init {
         scope.launch {

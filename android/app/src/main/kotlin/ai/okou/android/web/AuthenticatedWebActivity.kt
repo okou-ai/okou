@@ -110,7 +110,7 @@ class AuthenticatedWebActivity : AppCompatActivity() {
         if (
             app == null ||
                 request == null ||
-                app.updates.required.value ||
+                app.updates.required.value != false ||
                 !app.authentication.state.value.matchesScope(request.sessionScope)
         ) {
             finish()
@@ -120,7 +120,8 @@ class AuthenticatedWebActivity : AppCompatActivity() {
         setContent {
             val authState by app.authentication.state.collectAsStateWithLifecycle()
             val updateRequired by app.updates.required.collectAsStateWithLifecycle()
-            val sessionValid = !updateRequired && authState.matchesScope(request.sessionScope)
+            val sessionValid =
+                updateRequired == false && authState.matchesScope(request.sessionScope)
             LaunchedEffect(sessionValid) {
                 if (!sessionValid) finish()
             }

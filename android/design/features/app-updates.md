@@ -8,7 +8,9 @@
   Play. The full-screen required update uses the same destination for its
   `Update` button. Show the current version and the reason for the block.
 - A server rejection (HTTP 426) blocks the installed version, including after
-  returning from the store or restarting. Open the listing only on a tap.
+  returning from the store or restarting. Keep the session in its startup state
+  until the saved decision is available. A live rejection takes effect immediately.
+  Open the listing only on a tap.
   If the Play app is unavailable, open the same listing in the browser.
   Follow the [external link failure rules](../shared/layout-and-navigation.md#external-links)
   when neither can open. Keep the action available for another attempt.
