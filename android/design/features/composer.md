@@ -392,8 +392,22 @@ Mutually exclusive with `/`; triggers on a single caret in an ASCII `@` token
 at start or after whitespace (ignoring emails and full-width `＠`). Searches
 loaded Projects and non-hidden titled Chats (prefix before substring, up to 3
 per type filling unused slots up to 6 total, Projects before Chats per tier) in
-the shared popup (`20dp` `folder`, `message-square` or `monitor` icon, `labelLarge` title,
-full-screen sheet fallback when tight).
+the shared popup (`20dp` icon and up to two lines of `bodyLarge` for chat and
+Project titles, full-screen sheet fallback when tight).
+
+In a Project with a connected folder, append up to eight file and folder
+matches in the computer’s search order. Use the current chat’s Project or
+the selected `Send to` destination. Show the localized type, a `20dp` file
+or open-folder icon and the complete relative path in `bodyLarge`, wrapping
+across lines as needed. Announce the type and path together once.
+
+Keep local suggestions available while searching. Show search progress,
+no matches or an unavailable file search in the panel. Changing the query,
+editor, Project or connection retires earlier paths. Dismissing the panel
+or losing access keeps the draft, selection and editor focus. Choosing a
+path replaces the current token in the message, a gap or a quote note.
+It never uploads, grants access or sends. `+` → `Files` still picks phone
+attachments.
 
 Keep the bound `@Title` token in the draft. Show the shared
 [inline reference](../shared/foundations.md#inline-references) in its place,
@@ -516,6 +530,10 @@ send position in the [composer](#input-layout) (`Couldn’t stop the task.` on
 failure).
 
 ## Verification
+
+- Search connected and disconnected Projects. Change destination and note
+  while waiting. Check equal filenames in different folders, long paths,
+  keyboard selection, a folder alone and cross-device edits before retry.
 
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body

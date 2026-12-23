@@ -23,7 +23,17 @@ fun ProjectRecord.asConfirmedProject(expectedId: String): ConfirmedProject {
         throw ApiFailure.IncompatibleResponse()
     // Validate the timestamp used to rank a receipt without a sort order.
     if (sortOrder == null) chatTime(createdAt)
-    return ConfirmedProject(id, name, createdAt, updatedAt, sortOrder, archived, lastArchivedAt)
+    return ConfirmedProject(
+        id,
+        name,
+        createdAt,
+        updatedAt,
+        sortOrder,
+        archived,
+        lastArchivedAt,
+        connectionId,
+        path,
+    )
 }
 
 private fun ProjectEventsEventsItem.cursor() = ChatCursor(id, seqId)

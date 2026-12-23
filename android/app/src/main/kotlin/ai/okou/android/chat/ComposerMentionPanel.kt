@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
-import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
@@ -80,20 +79,33 @@ internal fun currentComposerMentionSource(model: ChatComposerModel): ComposerMen
 
 @Composable
 internal fun ComposerMentionPickerContent(
-    model: ChatComposerModel,
+    editor: ComposerTextController,
+    projectId: String?,
+    token: MentionToken,
     picker: ComposerSuggestionPickerState,
-    select: (ComposerMentionTarget) -> Unit,
+    select: (ComposerMentionTarget, WorkspaceMentions) -> Unit,
 ) {
-    val source = currentComposerMentionSource(model)
+    val source = currentComposerMentionSource(editor.model)
     val query = picker.committedQuery.trim()
+    val paths =
+        workspaceMentions(
+            editor,
+            projectId,
+            token.range.start,
+            query.takeUnless { picker.hasPendingInput },
+        )
     val displayed =
         key(picker, query) {
-            retainSearchResultsWhileComposing(source, picker.hasPendingInput)
-        }
+                retainSearchResultsWhileComposing(source, picker.hasPendingInput)
+            }
+            .copy(workspace = paths)
     val candidates = remember(displayed, query) { displayed.candidates(query) }
     ComposerSuggestionPickerLayout(
         picker,
-        stringResource(R.string.composer_mention_search),
+        stringResource(
+            if (projectId != null) R.string.composer_paths_search
+            else R.string.composer_mention_search,
+        ),
         "composer-mention-search",
         mentionRowHeight(),
     ) {
@@ -103,7 +115,13 @@ internal fun ComposerMentionPickerContent(
             picker.position,
             null,
             focusableRows = true,
-            select = select,
+            select = { item ->
+                if (
+                    item !is ComposerMentionTarget.WorkspaceFile ||
+                        (!picker.hasPendingInput && picker.committedQuery.trim() == query)
+                )
+                    select(item, paths)
+            },
         )
     }
 }
@@ -118,21 +136,12 @@ internal fun ComposerMentionRows(
     interactive: Boolean = true,
     select: (ComposerMentionTarget) -> Unit,
 ) {
-    if (candidates.isEmpty()) {
-        val label =
-            if (source.isEmpty) R.string.composer_mention_empty
-            else R.string.composer_mention_no_match
-        // iOS: "No matching chats" in subheadline, muted, with 16 dp around it.
-        Text(
-            stringResource(label),
-            Modifier.fillMaxWidth().padding(OkouSpace.lg).semantics {
-                liveRegion = LiveRegionMode.Polite
-            },
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        return
-    }
+    val status =
+        source.workspace.status
+            ?: if (candidates.isEmpty()) {
+                if (source.isEmpty) R.string.composer_mention_empty
+                else R.string.composer_mention_no_match
+            } else null
     LazyColumn(Modifier.fillMaxWidth(), state = position) {
         items(
             candidates,
@@ -140,11 +149,24 @@ internal fun ComposerMentionRows(
                 when (val target = it.target) {
                     is ComposerMentionTarget.Chat -> "chat:${target.threadId}"
                     is ComposerMentionTarget.Project -> "project:${target.projectId}"
+                    is ComposerMentionTarget.WorkspaceFile ->
+                        "path:${target.workspaceId}:${target.entryKind}:${target.path}"
                 }
             },
         ) { item ->
             MentionRow(item, item.target == highlighted, focusableRows, interactive, select)
         }
+        if (status != null)
+            item(key = "status") {
+                Text(
+                    stringResource(status),
+                    Modifier.fillMaxWidth().padding(OkouSpace.lg).semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
     }
 }
 
@@ -157,14 +179,16 @@ private fun MentionRow(
     select: (ComposerMentionTarget) -> Unit,
 ) {
     val target = candidate.target
+    val path = target is ComposerMentionTarget.WorkspaceFile
+    val type = stringResource(target.kind.label)
     val description =
-        stringResource(
-            when (target) {
-                is ComposerMentionTarget.Project -> R.string.composer_mention_project_item
-                is ComposerMentionTarget.Chat -> R.string.composer_mention_chat_item
-            },
-            target.title,
-        )
+        when (target) {
+            is ComposerMentionTarget.Chat ->
+                stringResource(R.string.composer_mention_chat_item, target.title)
+            is ComposerMentionTarget.Project ->
+                stringResource(R.string.composer_mention_project_item, target.title)
+            is ComposerMentionTarget.WorkspaceFile -> "$type, ${target.title}"
+        }
     val colors = MaterialTheme.colorScheme
     val tokens = LocalOkouColors.current.tokens
     // iOS highlights a candidate with a `state-selected` fill at the control radius, inset 6 dp
@@ -175,11 +199,17 @@ private fun MentionRow(
         LocalInputModeManager.current.inputMode == InputMode.Keyboard &&
             (highlighted || focusable && focused)
     val title =
-        remember(candidate) {
+        remember(candidate, type) {
             buildAnnotatedString {
+                if (path) append("$type · ")
+                val offset = length
                 append(target.title.replace('\r', ' ').replace('\n', ' '))
                 candidate.match?.let {
-                    addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), it.first, it.last + 1)
+                    addStyle(
+                        SpanStyle(fontWeight = FontWeight.SemiBold),
+                        offset + it.first,
+                        offset + it.last + 1,
+                    )
                 }
             }
         }
@@ -211,14 +241,8 @@ private fun MentionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
     ) {
-        // Android also offers projects here; a quiet glyph tells them apart.
         Icon(
-            painterResource(
-                when (target) {
-                    is ComposerMentionTarget.Project -> UiR.drawable.okou_ic_folder
-                    is ComposerMentionTarget.Chat -> UiR.drawable.okou_ic_chat_bubble
-                },
-            ),
+            painterResource(target.kind.icon),
             contentDescription = null,
             modifier = Modifier.size(OkouIconSize.standard),
             tint = colors.onSurfaceVariant,
@@ -228,8 +252,8 @@ private fun MentionRow(
             Modifier.clearAndSetSemantics {},
             style = MaterialTheme.typography.bodyLarge,
             color = colors.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = if (path) Int.MAX_VALUE else 2,
+            overflow = if (path) TextOverflow.Clip else TextOverflow.Ellipsis,
         )
     }
 }

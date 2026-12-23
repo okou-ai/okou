@@ -55,6 +55,7 @@ internal fun activeMentionToken(
 internal data class ComposerMentionSource(
     val projects: List<ComposerMentionTarget.Project> = emptyList(),
     val chats: List<ComposerMentionTarget.Chat> = emptyList(),
+    val workspace: WorkspaceMentions = WorkspaceMentions(),
 ) {
     val isEmpty: Boolean
         get() = projects.isEmpty() && chats.isEmpty()
@@ -67,7 +68,8 @@ internal data class ComposerMentionSource(
         val chatMatches = chats.rankMentions(needle, chatLimit)
         val projectLimit =
             MAX_MENTION_SUGGESTIONS - minOf(chatMatches.size, RESERVED_MENTIONS_PER_TYPE)
-        return (projectMatches.take(projectLimit) + chatMatches).sortedBy { it.position != 0 }
+        return (projectMatches.take(projectLimit) + chatMatches).sortedBy { it.position != 0 } +
+            workspace.candidates
     }
 }
 

@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
-private val ComposerMentionTarget.kind: ReferenceKind
+internal val ComposerMentionTarget.kind: ReferenceKind
     get() =
         when (this) {
             is ComposerMentionTarget.Chat -> ReferenceKind.Chat
@@ -89,7 +89,8 @@ internal fun ComposerReferenceField(
                     val token = target.displayToken()
                     val name =
                         when (target) {
-                            is ComposerMentionTarget.Suggestion,
+                            is ComposerMentionTarget.Chat,
+                            is ComposerMentionTarget.Project,
                             is ComposerMentionTarget.Computer -> token.drop(1)
                             else -> token
                         }

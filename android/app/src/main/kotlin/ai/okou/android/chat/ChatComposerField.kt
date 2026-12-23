@@ -757,13 +757,30 @@ internal fun ChatComposerField(
         }
         current.insertWorkflow(item.name, token)
     }
-    fun chooseMention(item: ComposerMentionTarget, token: MentionToken) =
+    fun chooseMention(item: ComposerMentionTarget, token: MentionToken, paths: WorkspaceMentions) =
         editFromPicker { current ->
-            if (current.mentionToken() != token) null
+            if (
+                current.mentionToken() != token ||
+                    (item is ComposerMentionTarget.WorkspaceFile && !paths.current())
+            )
+                null
             else current.content.insertMention(token, item)
         }
-    val mentionSource = if (mentionOpen) currentComposerMentionSource(model) else null
+    val workspaceProject = entry.workspaceProject(target)
     val mentionQuery = mentionToken?.query.orEmpty()
+    val mentionSource =
+        if (mentionOpen)
+            currentComposerMentionSource(model)
+                .copy(
+                    workspace =
+                        workspaceMentions(
+                            activeController,
+                            workspaceProject,
+                            mentionToken.range.start,
+                            mentionQuery.takeIf { activeInput.composition == null },
+                        ),
+                )
+        else null
     val mentionCandidates =
         remember(mentionSource, mentionQuery) {
             mentionSource?.candidates(mentionQuery).orEmpty()
@@ -1367,7 +1384,11 @@ internal fun ChatComposerField(
                             Key.Enter,
                             Key.NumPadEnter -> {
                                 val item = mentionCandidates.getOrNull(index) ?: return false
-                                chooseMention(item.target, mentionToken)
+                                chooseMention(
+                                    item.target,
+                                    mentionToken,
+                                    checkNotNull(mentionSource).workspace,
+                                )
                             }
                             Key.DirectionDown,
                             Key.DirectionUp -> {
@@ -1829,7 +1850,11 @@ internal fun ChatComposerField(
                                         focusableRows = false,
                                         interactive = interactive,
                                     ) {
-                                        chooseMention(it, suggestion.token)
+                                        chooseMention(
+                                            it,
+                                            suggestion.token,
+                                            suggestion.source.workspace,
+                                        )
                                     }
                             }
                         }
@@ -1869,14 +1894,23 @@ internal fun ChatComposerField(
                 }
             mentionVisit != null ->
                 ComposerSuggestionSheet(
-                    title = stringResource(R.string.composer_mention_title),
+                    title =
+                        stringResource(
+                            if (workspaceProject != null) R.string.composer_paths_title
+                            else R.string.composer_mention_title,
+                        ),
                     query = mentionVisit.token.query,
                     snackbar = conversationSnackbar,
                     onFeedbackInOverlay = onOptionsFeedbackInOverlay,
                     dismiss = ::closePicker,
                 ) { picker ->
-                    ComposerMentionPickerContent(model, picker) {
-                        chooseMention(it, mentionVisit.token)
+                    ComposerMentionPickerContent(
+                        activeController,
+                        workspaceProject,
+                        mentionVisit.token,
+                        picker,
+                    ) { item, paths ->
+                        chooseMention(item, mentionVisit.token, paths)
                         closePicker()
                     }
                 }

@@ -9,9 +9,17 @@ import ai.okou.android.api.generated.remotedevices.ConnectComputerRequest
 import ai.okou.android.api.generated.remotedevices.ConnectComputerRequestServicesItem
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
 import ai.okou.android.api.generated.remotedevices.connectComputer
+import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+
+private val viewerServices =
+    listOf(
+        ConnectComputerRequestServicesItem.SVC_META,
+        ConnectComputerRequestServicesItem.SVC_FS,
+        ConnectComputerRequestServicesItem.SVC_RESOURCES,
+    )
 
 /** Shares only the workspace transport. Each viewer gets its own endpoint, tickets and streams. */
 class ComputerSessionAccess
@@ -19,19 +27,14 @@ internal constructor(
     private val transport: ApiTransport,
     private val service: ApiTransport.Service<RemoteDevicesApi>,
 ) {
-    internal suspend fun connect(host: String) =
+    internal suspend fun connect(
+        host: String,
+        services: List<ConnectComputerRequestServicesItem> = viewerServices,
+    ) =
         transport.write(service) {
             connectComputer(
                 it,
-                ConnectComputerRequest(
-                    connectionId = host,
-                    services =
-                        listOf(
-                            ConnectComputerRequestServicesItem.SVC_META,
-                            ConnectComputerRequestServicesItem.SVC_FS,
-                            ConnectComputerRequestServicesItem.SVC_RESOURCES,
-                        ),
-                ),
+                ConnectComputerRequest(connectionId = host, services = services),
                 ConnectComputerQuery(ConnectComputerQueryService.CONTROL),
             )
         }
@@ -78,17 +81,44 @@ internal constructor(
             }
         }
 
-    private suspend fun withControl(
+    suspend fun searchWorkspaceFiles(
+        context: Context,
+        host: String,
+        root: String,
+        query: String,
+        checkOwner: suspend () -> Unit,
+    ): List<WorkspaceFileMatch> {
+        return withControl(
+            host,
+            checkOwner = checkOwner,
+            interactive = false,
+            services = listOf(ConnectComputerRequestServicesItem.SVC_FS),
+            context = context,
+        ) { connection, _ ->
+            connection.withStream { stream ->
+                handshake {
+                    stream.requestWorkspaceFiles(root, query)
+                    stream.finishRequest()
+                    readWorkspaceFiles(stream::readChunk)
+                }
+            }
+        }
+    }
+
+    private suspend fun <T> withControl(
         host: String,
         checkOwner: suspend () -> Unit,
         interactive: Boolean,
-        use: suspend (Long, ComputerWelcome) -> Unit,
+        services: List<ConnectComputerRequestServicesItem> = viewerServices,
+        context: Context? = null,
+        use: suspend (Long, ComputerWelcome) -> T,
     ) =
         withContext(Dispatchers.IO) {
-            val offer = connect(host)
+            val offer = connect(host, services)
             require(
                 offer.service == ComputerConnectionService.CONTROL && offer.target.nodeId == host,
             )
+            if (context != null) NodeTransport.install(context)
             offer.target.withConnection { connection ->
                 connection.withStream { control ->
                     val welcome = handshake {

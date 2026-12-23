@@ -1,0 +1,235 @@
+package ai.okou.android.chat
+
+import ai.okou.android.ActivityFileFixture
+import ai.okou.android.CHAT_DATE
+import ai.okou.android.CHAT_IN_PROJECT
+import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.remotedevices.WorkspaceFileMatch
+import ai.okou.android.setOkouContent
+import ai.okou.android.waitMainIdle
+import ai.okou.android.withTouchModeDisabled
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextRange
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.annotation.Config
+
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
+internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
+    private val target = ComposerTarget(projectId = CHAT_PROJECT)
+    private val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+    private var host: String? = CHAT_IN_PROJECT
+    private val folder = WorkspaceFileMatch("docs/设计 notes", "directory")
+    private val file = WorkspaceFileMatch("src/设计 notes", "file")
+    private val input
+        get() = tag("message_input")
+
+    private fun render(
+        draft: EditableComposerDraft = EditableComposerDraft(),
+        search: suspend (String, String) -> List<WorkspaceFileMatch>,
+        test: (ChatComposerModel) -> Unit,
+    ) {
+        val files =
+            ComposerWorkspaceFiles(
+                projectDetail = { id ->
+                    ConfirmedProject(
+                        id,
+                        "Research",
+                        CHAT_DATE,
+                        CHAT_DATE,
+                        connectionId = host,
+                        path = "/My Project",
+                    )
+                },
+                search =
+                    WorkspaceFileSearch { connection, root, query, checkOwner ->
+                        checkOwner()
+                        assertEquals("/My Project", root)
+                        search(connection, query)
+                    },
+                changes = changes,
+                authorized = { true },
+                onFailure = { throw it },
+            )
+        withDraftComposer(compose.activity, temporary.root, draft, workspaceFiles = files) { model
+            ->
+            compose.runOnUiThread { model.open(target) }
+            compose.setOkouContent {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    ChatComposerField(model, target)
+                }
+            }
+            waitMainIdle { model.uiState.value.journal != null }
+            compose.waitForIdle()
+            test(model)
+        }
+    }
+
+    @Test
+    fun lateResultsCannotReplaceANewerQueryOrAChangedProject() {
+        val pending = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        val next = CompletableDeferred<Unit>()
+        val switched = CompletableDeferred<Unit>()
+        render(
+            search = { _, query ->
+                when (query) {
+                    "s" -> {
+                        started.complete(Unit)
+                        withContext(NonCancellable) { pending.await() }
+                        listOf(file)
+                    }
+                    "second" -> {
+                        switched.complete(Unit)
+                        withContext(NonCancellable) { next.await() }
+                        listOf(file)
+                    }
+                    else -> listOf(folder)
+                }
+            },
+        ) { model ->
+            try {
+                input.performClick().performTextInput("@s")
+                advance(300)
+                waitMainIdle { started.isCompleted }
+                input.performTextReplacement("@design")
+                advance(300)
+                waitDesc("Folder, ${folder.path}")
+                pending.complete(Unit)
+                compose.waitForIdle()
+                desc("File, ${file.path}").assertDoesNotExist()
+                desc("Folder, ${folder.path}").assertIsDisplayed()
+                input.performTextReplacement("@second")
+                advance(300)
+                waitMainIdle { switched.isCompleted }
+                compose.runOnIdle { model.selectDestination(target, DraftSendDestination()) }
+                next.complete(Unit)
+                compose.waitForIdle()
+                desc("File, ${file.path}").assertDoesNotExist()
+                input.assertIsFocused().assertTextContains("@second")
+            } finally {
+                pending.complete(Unit)
+                next.complete(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun disconnectAndNewHostReplaceOnlyTheSearchResults() {
+        render(
+            search = { connection, query ->
+                when {
+                    query == "none" -> emptyList()
+                    connection == CHAT_IN_PROJECT -> listOf(folder)
+                    else -> throw IOException()
+                }
+            },
+        ) { model ->
+            input.performClick().performTextInput("@none")
+            advance(300)
+            waitExists(hasText("No matching files or folders"))
+            input.performTextReplacement("Keep @docs")
+            advance(300)
+            waitDesc("Folder, ${folder.path}")
+            compose.runOnIdle {
+                host = CHAT_PROJECT
+                assertTrue(changes.tryEmit(ChatChanges(remoteDevices = true)))
+            }
+            advance(300)
+            waitExists(hasText("Couldn’t search files and folders"))
+            desc("Folder, ${folder.path}").assertDoesNotExist()
+            input.assertIsFocused().assertTextContains("Keep @docs")
+            assertTrue(model.uiState.value.mentions(target).isEmpty())
+            compose.runOnIdle {
+                host = null
+                assertTrue(changes.tryEmit(ChatChanges(resync = true)))
+            }
+            waitExists(hasText("No chats or Projects available"))
+            input.assertIsFocused().assertTextContains("Keep @docs")
+        }
+    }
+
+    @Test
+    fun keyboardSelectsADirectoryAloneWithoutSubmitting() = withTouchModeDisabled {
+        render(
+            search = { host, _ ->
+                assertEquals(CHAT_IN_PROJECT, host)
+                listOf(folder, file)
+            },
+        ) { model ->
+            input.performClick().performTextInput("@notes")
+            advance(300)
+            waitDesc("File, ${file.path}")
+            desc("Folder, ${folder.path}").assertIsDisplayed()
+            input.performKeyInput {
+                pressKey(Key.DirectionDown)
+                pressKey(Key.Enter)
+            }
+            input.assertIsFocused()
+            // Remove the normal @ completion space to leave exactly one part.
+            input.performKeyInput { pressKey(Key.Backspace) }
+            val state = model.uiState.value
+            assertTrue(state.canSend(target))
+            assertTrue(state.attachments(target).isEmpty())
+            assertEquals(
+                ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, folder.path, "directory"),
+                state.mentions(target).single().target,
+            )
+            assertEquals(1, checkNotNull(state.draft(target)).sendMessageParts().size)
+        }
+    }
+
+    @Test
+    fun insertsAtTheActiveQuoteOrGapAndPreservesSurroundingText() {
+        val initial =
+            EditableComposerDraft(
+                dirty = true,
+                feedbackBlocks = listOf(ComposerFeedbackBlock("q", "Excerpt")),
+                textGaps = listOf(ComposerTextGap("a", "Read @src later"), ComposerTextGap("b")),
+            )
+        render(initial, search = { _, _ -> listOf(file, folder) }) { model ->
+            val gap = tag("composer_gap_a")
+            gap.performClick().performTextInputSelection(TextRange(9))
+            advance(300)
+            waitDesc("File, ${file.path}")
+            desc("File, ${file.path}").performClick()
+            val note = tag("composer_quote_note_q")
+            note.performClick().performTextInput("See @docs")
+            advance(300)
+            waitDesc("Folder, ${folder.path}")
+            desc("Folder, ${folder.path}").performClick()
+            note.assertIsFocused()
+            val draft = checkNotNull(model.uiState.value.draft(target))
+            assertEquals("Read @${file.path} later", draft.textGaps.first().text)
+            assertEquals("See @${folder.path} ", draft.feedbackBlocks.single().noteText)
+            assertEquals(
+                ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, file.path, "file"),
+                draft.textGaps.first().mentions.single().target,
+            )
+            assertEquals(
+                ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, folder.path, "directory"),
+                draft.feedbackBlocks.single().noteMentions.single().target,
+            )
+        }
+    }
+}

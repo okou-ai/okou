@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_paths_title">항목 멘션</string>
+    <string name="composer_paths_search">채팅, 프로젝트 및 경로 검색</string>
+    <string name="composer_paths_searching">파일 및 폴더 검색 중…</string>
+    <string name="composer_paths_empty">일치하는 파일이나 폴더가 없습니다</string>
+    <string name="composer_paths_unavailable">파일과 폴더를 검색할 수 없습니다</string>
+</resources>
