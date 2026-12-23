@@ -276,10 +276,15 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         }
     }
 
-    private fun showGallery(model: ArtifactCatalogModel, parts: String, wide: Boolean) {
+    private fun showGallery(
+        model: ArtifactCatalogModel,
+        parts: String,
+        wide: Boolean,
+        preview: ComposerMessagePreview? = null,
+    ) {
         attachRobolectricDisplay(compose.activity)
         denied.set(false)
-        val row = ConversationMessage(message(parts))
+        val row = ConversationMessage(message(parts)).copy(preview = preview)
         val actions = actions(model) { model.showArtifactVisit(it) }
         compose.setOkouContent {
             val opened = model.previewVisit
@@ -366,6 +371,60 @@ internal class SentAttachmentTest : ActivityFileFixture() {
             assertEquals(listOf(marked.id), requests.drop(beforeBack))
             assertEquals(setOf(marked.id), requests.toSet())
         }
+
+    @Test
+    fun deniedPendingImageWaitsForFreshAccessInBothViewerAndBubble() {
+        val viewer = CountDownLatch(1)
+        val tile = CountDownLatch(1)
+        releaseLatches(viewer, tile) {
+            withFiles(
+                beforeResponse = {
+                    when (requests.size) {
+                        2 -> check(viewer.await(10, TimeUnit.SECONDS))
+                        3 -> check(tile.await(10, TimeUnit.SECONDS))
+                        else -> Unit
+                    }
+                },
+            ) { api, model ->
+                val staged = temporary.newFile(marked.filename).apply { writeBytes(png) }
+                runBlocking { api.service.artifacts.cacheUploadedVisual(marked, staged) }
+                val pending =
+                    ComposerMessagePreview(
+                        "input",
+                        CHAT_PERSONAL,
+                        "",
+                        sending = true,
+                        attachments = listOf(marked),
+                        attachmentFiles = mapOf(marked.id to staged),
+                    )
+                showGallery(model, renderedPart, wide = false, preview = pending)
+                val content = "chat_attachment_image_content"
+                waitExists(hasTestTag(content), useUnmergedTree = true)
+                assertTrue(requests.isEmpty())
+
+                denied.set(true)
+                desc(marked.filename).performClick()
+                waitExists(hasText("Try again"))
+                text("Try again").performClick()
+                waitExists(hasTestTag("artifact_image_loading_skeleton"), useUnmergedTree = true)
+                tag("artifact_image_transform", useUnmergedTree = true).assertDoesNotExist()
+                assertNull(model.observePreview(marked.attachmentPreviewId()).value?.access)
+                viewer.countDown()
+                waitExists(hasText("Try again"))
+                compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+                waitExists(hasContentDescription("Try again"))
+                denied.set(false)
+                desc("Try again").performClick()
+                waitIdle("pending thumbnail authorization", 5_000) { requests.size >= 3 }
+                tag(content, useUnmergedTree = true).assertDoesNotExist()
+                tag("chat_attachment_local_image", useUnmergedTree = true).assertDoesNotExist()
+                tile.countDown()
+                waitExists(hasTestTag(content), useUnmergedTree = true)
+                assertEquals(List(3) { marked.id }, requests.toList())
+            }
+        }
+    }
 
     @Test
     fun viewerRetryRestoresTheMarkedPngForExportAndReturnToChat() = withFiles { api, model ->

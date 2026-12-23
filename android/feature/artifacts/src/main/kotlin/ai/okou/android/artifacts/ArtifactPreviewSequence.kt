@@ -450,7 +450,10 @@ internal fun ArtifactPreviewPages(
                                         entry.localFile.takeIf {
                                             model.previewStore.canUseLocalPdf(id)
                                         }
-                                    ArtifactPreviewMode.Image,
+                                    ArtifactPreviewMode.Image ->
+                                        entry.localFile?.takeIf {
+                                            model.inlineImages.canUseUploadedVisual(id)
+                                        }
                                     ArtifactPreviewMode.Video -> entry.localFile
                                     ArtifactPreviewMode.Presentation,
                                     ArtifactPreviewMode.Standard -> null

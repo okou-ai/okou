@@ -309,12 +309,15 @@ internal fun ChatAttachmentImage(
     val colors = MaterialTheme.colorScheme
     var localFailed by remember(localFile) { mutableStateOf(false) }
     BoxWithConstraints(modifier) {
-        val hasLocal = localFile != null && !localFailed
+        val source = remember(file) { file.attachmentPreviewId() }
+        val hasLocal =
+            localFile != null &&
+                !localFailed &&
+                (isVideo || images == null || images.canUseUploadedVisual(source))
         val request =
             if (images == null) null
             else {
                 val width = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtLeast(1)
-                val source = remember(file) { file.attachmentPreviewId() }
                 remember(threadId, source, width) { InlineImageRequest(threadId, source, width) }
             }
         val remoteState = request?.let { images?.visibleImageState(it, fetch = !hasLocal) }

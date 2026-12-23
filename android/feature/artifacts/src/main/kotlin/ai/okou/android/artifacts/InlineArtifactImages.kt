@@ -77,6 +77,11 @@ class InlineArtifactImages(
     private val unavailableEntry = Entry(InlineImageState(InlineImageStatus.Unavailable), null)
     private val reads = mutableMapOf<InlineImageRequest, Job>()
 
+    // Revocation drops the upload from this session. Clearing a failure to retry must
+    // not make a still-pending message's staged file readable again.
+    fun canUseUploadedVisual(source: String): Boolean =
+        source !in denied.value && service.uploadedPreviewMemoryKey(source) != null
+
     private fun uploadedPreviewEntry(source: String): Pair<InlineImageState, MemoryCache.Key>? {
         if (source in denied.value) return null
         val key = service.uploadedPreviewMemoryKey(source) ?: return null
@@ -150,10 +155,7 @@ class InlineArtifactImages(
                             }
                         if (localBitmap != null && localKey != null) {
                             currentCoroutineContext().ensureActive()
-                            if (
-                                request.source !in denied.value &&
-                                    service.uploadedPreviewMemoryKey(request.source) != null
-                            ) {
+                            if (canUseUploadedVisual(request.source)) {
                                 val localState =
                                     InlineImageState(
                                         InlineImageStatus.Loading,

@@ -172,6 +172,8 @@ creates no transcript notice.
   same file regardless of its name. After the viewer loads that image,
   restore its failed thumbnail on Back, including when the user swiped
   from a neighboring image. Keep healthy thumbnails and pending reads.
+  If access is revoked while sending, hide the staged image in both the
+  bubble and viewer. Wait for fresh access before showing it again.
   Never show the unmarked original while loading or recovering.
 - For [one-run Gmail attachments](conversation-cards.md#one-run-gmail-attachments),
   show the wrapping filename in `bodyMedium` with `This run only` in
