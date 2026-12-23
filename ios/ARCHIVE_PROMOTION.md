@@ -133,6 +133,12 @@ stays available while its replacement uploads. Warmers probe exact objects
 before skipping work. A new publication replaces the previous selection, so
 reverting a lockfile or toolchain can require a cold build.
 
+When the background Release writer needs a new compiler key, it starts with
+an empty compiler cache if the previous compressed payload exceeds 768 MiB.
+It checks the receipt before downloading and still restores matching SwiftPM
+sources. This limit applies only to inherited history. Exact hits, diagnostic
+builds and merge-group readers can still use larger verified payloads.
+
 The R2 lifecycle rule for `ios-build-cache/` expires objects 14 days after
 upload. Reads do not extend this period. When a main warmer finds an exact
 hit at least seven days old, it downloads, verifies and republishes that
