@@ -506,10 +506,10 @@ table links inline):
 ## Gmail workflow triggers
 
 - When Gmail review is enabled in a writable chat, show an inline
-  [action card](#conversation-action-cards) for a single standalone trigger
-  request in a completed assistant reply. Exclude quoted examples, code,
-  tables, links to other chats, repeated requests and replies that also
-  request one-run attachment access.
+  [action card](#conversation-action-cards) for a single trigger link on its
+  own line in a top-level paragraph of a completed assistant reply. Exclude
+  quoted examples, code, lists, tables, links to other chats, repeated
+  requests and replies that also request one-run attachment access.
 - Show the saved workflow and the conditions for incoming mail or the label
   being applied. Show the required email address when specified. Select a
   sole eligible mailbox automatically. For several choices, use wrapping
@@ -531,7 +531,8 @@ table links inline):
 - When Gmail attachment review is enabled, show an inline card for a single
   standalone `#gmail-attachment?...` request in a completed assistant event
   in the current writable chat. Show sender, exact filenames and the next-run
-  access limit of 24 hours. Do not promote examples inside code or tables.
+  access limit of 24 hours. Keep examples in quotes, lists, code and tables
+  out of the approval flow.
 - Check the event with Okou before enabling consent. Only an explicit allow
   can start the normal Gmail connector for the indicated account. Use its
   existing provider UI without an intermediate sheet. Closing the card,

@@ -94,18 +94,32 @@ class GmailAttachmentRenderingTest {
                 }
         }
         assertTrue(hasGmailAction("Please review.\n\n$link"))
+        assertTrue(hasGmailAction("Please review.\n$link"))
+        assertTrue(hasGmailAction("Please review.\n$url"))
+        assertTrue(hasGmailAction("[Help](https://example.org)\n\n$link"))
+        assertTrue(hasGmailAction("> Example\n\n$link"))
+        assertTrue(hasGmailAction("Please review.\r\n\r\n$trigger"))
         assertFalse(hasGmailAction(link, status = "run.completed"))
         assertFalse(hasGmailAction(link, seq = null))
         assertTrue(hasGmailAction(url, seq = null))
         assertFalse(hasGmailAction(link, url))
         assertFalse(hasGmailAction(url, link))
         assertFalse(hasGmailAction(trigger, link))
+        val alias = link.replace("#gmail-trigger?", "#gmail&#45;trigger?")
+        val attachmentAlias = url.replace("#gmail-attachment?", "#gmail&#45;attachment?")
         for (example in
             listOf(
                 link.replace(thread, event),
                 "https://wrong.invalid$trigger",
                 "https://app.okou.ai$trigger",
                 "> $link",
+                "> Example:\n$link",
+                "> Example:\n$trigger",
+                "> Example:\n$url",
+                "- Example:\n$link",
+                "$link\n\n$alias",
+                "$link\n\n[Review]($attachmentAlias)",
+                "~~~\n$link\n~~~\n\n$alias",
                 "Example: $link",
                 "`$trigger`",
                 "```\n$link\n```",
