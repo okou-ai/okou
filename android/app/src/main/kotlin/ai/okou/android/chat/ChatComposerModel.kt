@@ -77,8 +77,15 @@ internal constructor(
 
     private var resumedTarget: ComposerTarget? = null
 
-    internal fun draftChanged(changes: ChatChanges) =
-        owner.draftChanged(connection, changes, replyFork ?: resumedTarget)
+    internal fun draftChanged(id: String) = owner.draftChanged(connection, id)
+
+    internal fun draftChanged(changes: ChatChanges) {
+        val resyncId =
+            if (changes.resync) owner.resyncDraft(connection, replyFork ?: resumedTarget) else null
+        for (id in changes.draftTargets) {
+            if (id != resyncId) draftChanged(id)
+        }
+    }
 
     internal fun isVoiceAuthorized(): Boolean = connection.current()
 

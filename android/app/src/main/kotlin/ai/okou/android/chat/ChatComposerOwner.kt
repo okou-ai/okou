@@ -198,26 +198,23 @@ internal class ChatComposerOwner(
 
     fun attachmentFile(key: String): File = attachmentUploads.file(key)
 
-    fun draftChanged(connection: Connection, changes: ChatChanges, editor: ComposerTarget?) {
+    fun draftChanged(connection: Connection, id: String) {
+        val target = ServerDraftTarget(id.takeUnless { it == "new" })
+        if (
+            target.key in mutable.value.journal?.drafts.orEmpty() ||
+                target.threadId == null ||
+                target.threadId == connection.history?.uiState?.value?.thread?.id
+        )
+            draftSynchronizer.synchronize(connection, target, refresh = true)
+    }
+
+    fun resyncDraft(connection: Connection, editor: ComposerTarget?): String? {
         val state = mutable.value
         // open() reads after restoration and, for New Chat, after context verification.
-        val resyncTarget =
-            if (changes.resync && editor != null && state.journal != null)
-                serverTarget(state.draftKey(editor))
-            else null
-        val targets =
-            if (resyncTarget == null) changes.draftTargets
-            else changes.draftTargets + (resyncTarget.threadId ?: "new")
-        for (id in targets) {
-            val target = ServerDraftTarget(id.takeUnless { it == "new" })
-            if (
-                target == resyncTarget ||
-                    target.key in state.journal?.drafts.orEmpty() ||
-                    target.threadId == null ||
-                    target.threadId == connection.history?.uiState?.value?.thread?.id
-            )
-                draftSynchronizer.synchronize(connection, target, refresh = true)
-        }
+        if (editor == null || state.journal == null) return null
+        val target = serverTarget(state.draftKey(editor)) ?: return null
+        draftSynchronizer.synchronize(connection, target, refresh = true)
+        return target.threadId ?: "new"
     }
 
     fun attach(connection: Connection) {

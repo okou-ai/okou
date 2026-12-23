@@ -1444,7 +1444,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
                 read.await()
                 plainDraftDocument("Remote edit")
             }
-            model.draftChanged(ChatChanges(draftTargets = setOf(CHAT_PERSONAL)))
+            model.draftChanged(CHAT_PERSONAL)
             runCurrent()
             assertEquals(ComposerSync.Loading, model.sync())
             model.edit(existing, "Keep typing")
