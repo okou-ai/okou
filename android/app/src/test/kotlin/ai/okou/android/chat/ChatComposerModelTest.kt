@@ -1228,6 +1228,31 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
     @Test
+    fun replacingTheSavingConnectionDoesNotRestoreAnAcceptedMessage() =
+        check { service, _, create ->
+            val remaining = openModel(create)
+            val writer = openModel(create)
+            val receipt = service.gate()
+            service.draftWrite = { target, text ->
+                service.drafts[target] = plainDraftDocument(text)
+                if (text.isNotEmpty()) receipt.await()
+            }
+            writer.edit(existing, "Send once")
+            advance(500)
+            assertEquals("Send once", service.draftText())
+            writer.send(existing)
+            advanceUntilIdle()
+            assertEquals(Disposition.Accepted, writer.entry().receipt?.disposition)
+
+            // Only the writer goes away. The other connection refreshes the same server draft.
+            val _ = create(true, identity)
+            advanceUntilIdle()
+            assertEquals(listOf("Send once", ""), service.saves.map { it.second })
+            assertEquals("", remaining.entry().text)
+            assertEquals("", service.draftText())
+        }
+
+    @Test
     fun replacingAnOversizedAttachmentPreservesItsSlotAndUploadedSibling() =
         check { service, store, create ->
             service.enableAttachments()

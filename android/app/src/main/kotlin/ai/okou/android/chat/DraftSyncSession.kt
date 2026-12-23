@@ -14,14 +14,13 @@ internal class DraftSyncSession {
     var readable = false
 
     fun loaded(document: ComposerDraft) {
-        readable = true
-        unconfirmedPatch = null
+        pendingPatch(null)
         patchBase = document.takeUnless { it["sync"] is JsonObject }
     }
 
-    fun unconfirmed(write: Write.Patch) {
+    fun pendingPatch(write: Write.Patch?) {
         unconfirmedPatch = write
-        readable = false
+        readable = write == null
     }
 
     // A restored signed snapshot can identify a submission before the first refresh finishes.
@@ -154,7 +153,7 @@ internal class DraftSyncSession {
         snapshot: JsonObject?,
     ): EditableComposerDraft {
         if (write is Write.Patch) {
-            patchBase = sent.draftDocument()
+            loaded(write.draft.draftDocument())
             return current.acknowledged(write)
         }
         val edited = current.revision != sent.revision

@@ -132,8 +132,12 @@ internal class ServerDraftSynchronizer(
         write: DraftSyncSession.Write,
     ): Boolean {
         val service = connection.service
+        val session = session(target.key)
         val receipt =
             if (write is DraftSyncSession.Write.Patch) {
+                // A replacement connection may read this PATCH before this worker gets a
+                // response. Keep its identity in the shared session across cancellation.
+                session.pendingPatch(write)
                 when {
                     draft.structuredParts != null ||
                         draft.mentions.isNotEmpty() ||
@@ -142,7 +146,11 @@ internal class ServerDraftSynchronizer(
                         service.saveComposerDocument(target, draft.draftDocument(attachments))
                     attachments.isEmpty() -> service.saveComposerDraft(target, draft.text)
                     else -> {
-                        val uploads = service.attachmentService ?: return false
+                        val uploads = service.attachmentService
+                        if (uploads == null) {
+                            session.pendingPatch(null)
+                            return false
+                        }
                         uploads.saveAttachmentDraft(target, draft.text, attachments)
                     }
                 }
@@ -168,7 +176,7 @@ internal class ServerDraftSynchronizer(
         val journal = state.value.journal ?: return false
         val latest = journal.drafts[target.key] ?: return false
         val snapshot = receipt?.let { Json.encodeToJsonElement(it.sync).jsonObject }
-        val updated = session(target.key).saved(latest, draft, write, snapshot)
+        val updated = session.saved(latest, draft, write, snapshot)
         if (updated != latest)
             replace(journal.copy(drafts = journal.drafts + (target.key to updated)))
         if (receipt?.refresh == true) refresh = true
@@ -249,12 +257,13 @@ internal class ServerDraftSynchronizer(
                                 break
                             } catch (error: ApiFailure) {
                                 if (!work.current()) return@launch
-                                if (!error.isTransientApiFailure()) throw error
+                                val transient = error.isTransientApiFailure()
                                 if (
                                     write is DraftSyncSession.Write.Patch &&
-                                        !error.canRetryUnexecutedWrite()
+                                        (!transient || error.canRetryUnexecutedWrite())
                                 )
-                                    session.unconfirmed(write)
+                                    session.pendingPatch(null)
+                                if (!transient) throw error
                                 if (state.value.journal?.drafts?.get(target.key) != draft) continue
                                 val wait =
                                     error.boundedApiRetryDelayMillis(failures++) ?: throw error
