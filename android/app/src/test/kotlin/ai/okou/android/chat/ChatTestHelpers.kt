@@ -38,6 +38,28 @@ internal fun ViewModelStore.openChatCache(
         put("chat-cache", object : ViewModel(lease) {})
     }
 
+internal fun ViewModelStore.openHistoryWarming(
+    service: ChatHistoryWarmingService,
+    cache: ChatHistoryWarmingCache,
+    chats: ChatListModel,
+    authorized: () -> Boolean,
+    onFailure: (Exception) -> Unit,
+    dispatcher: CoroutineDispatcher,
+    wallMillis: () -> Long = System::currentTimeMillis,
+): ChatHistoryWarming =
+    ChatHistoryWarming(
+            service,
+            cache,
+            authorized,
+            candidates = chats::historyWarmingCandidates,
+            selected = { chats.history.uiState.value.thread?.id },
+            onFailure,
+            dispatcher,
+            wallMillis,
+            onUnavailable = chats.history::forgetWarmedHistory,
+        )
+        .also { put("warming", it) }
+
 internal class RecoveryUiHarness(
     val remote: RecoveryApiFixture,
     val history: ConversationHistoryModel,

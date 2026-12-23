@@ -2,9 +2,10 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,19 +37,17 @@ interface ChatHistoryWarmingService : ConversationHistoryReader {
 }
 
 /** Foreground prefetch owns no visible history, read receipt or list-loading state. */
-class ChatHistoryWarming
-internal constructor(
+internal class ChatHistoryWarming(
     private val service: ChatHistoryWarmingService,
     private val cache: ChatHistoryWarmingCache,
-    private val scope: CoroutineScope,
     private val authorized: () -> Boolean,
-    private val candidates: suspend () -> List<String>,
+    private val candidates: suspend () -> Set<String>,
     private val selected: () -> String?,
     private val onFailure: (Exception) -> Unit,
     private val dispatcher: CoroutineDispatcher,
     private val wallMillis: () -> Long = System::currentTimeMillis,
     private val onUnavailable: suspend (HistoryWarmBaseline, ApiFailure.Http) -> Unit,
-) {
+) : ViewModel() {
     private val mutable = MutableStateFlow(HistoryWarmingState())
     val state = mutable.asStateFlow()
     private val worker = Mutex()
@@ -76,11 +75,11 @@ internal constructor(
             return
         }
         val next =
-            scope.launch(start = CoroutineStart.LAZY) {
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
                 worker.withLock {
                     if (!current(ticket)) return@withLock
                     try {
-                        val ids = candidates().distinct().filter { it != selected() }
+                        val ids = candidates().filter { it != selected() }
                         requireCurrent(ticket)
                         if (ids.isEmpty()) return@withLock
                         mutable.value =
@@ -186,9 +185,7 @@ internal constructor(
         if (isCurrent()) cache.saveWarmedHistory(checkpoint, wallMillis(), baseline, selected)
     }
 
-    fun close() {
+    override fun onCleared() {
         closed = true
-        generation++
-        job?.cancel()
     }
 }

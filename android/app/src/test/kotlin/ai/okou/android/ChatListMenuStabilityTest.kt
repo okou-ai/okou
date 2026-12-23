@@ -1423,11 +1423,9 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                     ChatListModel(
                         TestChatService(),
                         historyService = TestChatService(),
-                        warmingService = TestChatService(),
                         cache = lease,
                         projectCache = lease,
                         historyCache = lease,
-                        warmingCache = lease,
                         identity,
                         authorized = { true },
                         onFailure = {},

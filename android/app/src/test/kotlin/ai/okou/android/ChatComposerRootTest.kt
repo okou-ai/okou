@@ -789,10 +789,10 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         input().assertTextContains(early)
         sendButton().assertIsEnabled()
         text(app.getString(UiR.string.okou_retry)).gone()
-        val chats = readySession(checkNotNull(activity)).chats
+        val warming = readySession(checkNotNull(activity)).entries.warming
         clickBack()
         // Returning to the list restores the reads used by history warming.
-        waitIdle { chats.warming.state.value.phase == ChatReadPhase.Ready }
+        waitIdle { warming.state.value.phase == ChatReadPhase.Ready }
         assertEquals(0, app.fixture.chats.readRequests.get())
         text("Personal chat").performClick()
         waitExists(hasText("No messages yet"), 10_000)
