@@ -1,13 +1,15 @@
+import { isImageModelContext } from "@okouai/api-contracts/contracts/image-model-context";
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   createTemplateGalleryHelpers,
   sendComposerMessage,
 } from "./chat-composer-template-gallery-test-helpers.ts";
+import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
 
@@ -69,6 +71,41 @@ test("paid-media-creation-004 the disabled image category leaves Website templat
   await expect(
     findFastControl("button", /^Use template /, shelf),
   ).resolves.toBeEnabled();
+});
+
+test("Image mode sends on the first attempt and leaves image generation off", async () => {
+  preferences();
+  const chat = createTemplateGalleryHelpers(context).mockTemplateChat();
+  await setupPage({ context, path: "/" });
+  click(await findFastControl("button", "Image"));
+  await findImagePicker("Off");
+
+  const prompt = "Illustrate a lighthouse in the fog.";
+  await fill(await findComposerEditor(), prompt);
+  click(await findFastControl("button", "Send"));
+
+  await waitFor(() => {
+    expect(chat.runPrompts).toContainEqual(expect.stringContaining(prompt));
+  });
+  const parts = chat.sentMessages[0]?.parts;
+  expect(parts).toContainEqual({
+    type: "additional_info",
+    text: "Create an image.",
+  });
+  expect(parts?.find(isImageModelContext)).toBeUndefined();
+  await expect(
+    screen.findByText(prompt, { selector: "[data-role=user] *" }),
+  ).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Image generation is off for you")).toBeNull();
+
+  click(await findFastControl("button", "Test User"));
+  const menu = await screen.findByRole("menu");
+  click(within(menu).getByText("Settings"));
+  const settings = await screen.findByRole("dialog");
+  click(await findFastControl("button", "Tools", settings));
+  await expect(
+    within(settings).findByRole("switch", { name: "Image generation" }),
+  ).resolves.not.toBeChecked();
 });
 
 test("An image prompt reaches the new conversation after the disabled tool is enabled in the composer", async () => {
