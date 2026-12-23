@@ -8,6 +8,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -36,6 +37,7 @@ class ConnectorPolicyCommitTest {
     private fun withReview(
         action: ConnectorConversationAction.Policy,
         clock: Clock = Clock.System,
+        receipts: MutableStateFlow<FollowupDelivery?>? = null,
         verify:
             suspend ConnectorPolicyApprovalStore.(
                 ConnectorApiFixture,
@@ -47,7 +49,7 @@ class ConnectorPolicyCommitTest {
             ConnectorApiFixture().use { fixture ->
                 fixture.authorizeGmail()
                 if (action == member) fixture.setMemberAccess(ConnectorAccountPolicyChoice.Deny)
-                val continuation = ConnectorTestContinuation()
+                val continuation = ConnectorTestContinuation(receipts)
                 val store =
                     ConnectorPolicyApprovalStore(
                         fixture.service,
@@ -67,6 +69,34 @@ class ConnectorPolicyCommitTest {
 
     private suspend fun ConnectorApiFixture.setMemberAccess(choice: ConnectorAccountPolicyChoice) =
         service.setAccountPolicy(member.connector, member.connectionId, choice)
+
+    @Test
+    fun lateReceiptSettlesBothCopiesOfAFailedCardAcrossChatSwitches() {
+        val receipts = MutableStateFlow<FollowupDelivery?>(null)
+        withReview(member, receipts = receipts) { fixture, messages, review ->
+            val request = review.request
+            activate(id, request)
+            messages.rejectSend = true
+            confirmPolicy(id, review)
+            val _ = entries.first { it[id]?.followup == FollowupState.Failed }
+            deactivate(id)
+            assertEquals(1, receipts.subscriptionCount.value)
+
+            receipts.value = FollowupDelivery.Rejected
+            val _ = observeEntry(id, request).first { it?.followup == FollowupState.Rejected }
+            receipts.value = null
+            deactivate(id)
+            assertEquals(FollowupState.Rejected, currentEntry(id)?.followup)
+            val _ = receipts.subscriptionCount.first { it == 0 }
+
+            messages.rejectSend = false
+            activate(id, request)
+            retryFollowup(id)
+            assertEquals(FollowupState.Rejected, currentEntry(id)?.followup)
+            assertTrue(messages.accepted.isEmpty())
+            assertEquals(listOf(member.connectionId), fixture.memberApprovals.toList())
+        }
+    }
 
     @Test
     fun preservesAnotherWritersShorterGrantDuringReverification() =

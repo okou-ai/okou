@@ -14,6 +14,7 @@ import kotlin.time.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.test.*
@@ -21,11 +22,15 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
-internal class ConnectorTestContinuation : ConversationActionContinuation {
+internal class ConnectorTestContinuation(
+    private val receipts: MutableStateFlow<FollowupDelivery?>? = null,
+) : ConversationActionContinuation {
     val accepted = mutableListOf<String>()
     var rejectSend = false
 
-    override fun recorded(threadId: String, actionId: String): FollowupDelivery? = null
+    override fun recorded(threadId: String, actionId: String) = receipts?.value
+
+    override fun observeRecorded(threadId: String, actionId: String) = receipts
 
     override suspend fun send(
         threadId: String,

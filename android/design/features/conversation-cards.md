@@ -262,7 +262,9 @@ the directory loads to keep card layout stable.
   If access has changed, restore the appropriate permission or connection
   action. Show a changed default account for confirmation before continuing.
   A targeted reconnect must still match its verified account. A recorded
-  message outcome prevents another send.
+  message outcome prevents another send. Keep that outcome with the card
+  across chat switches, even if it arrived after the send reported an error
+  and the next transcript does not include it yet.
 
 ## Personal banking access
 

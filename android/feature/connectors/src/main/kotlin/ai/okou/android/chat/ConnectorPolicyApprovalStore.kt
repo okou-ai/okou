@@ -165,11 +165,6 @@ internal constructor(
             onPrepare = ::prepare,
             onPrune = ::pruneInactive,
             normalize = { it.withActivePermissions(clock.now()) },
-            canReconcile = {
-                it.request.prompt != null &&
-                    it.phase != Phase.Applying &&
-                    it.phase != Phase.Unavailable
-            },
         )
     val entries = book.entries
     private val actions = service.conversation
@@ -458,11 +453,11 @@ internal constructor(
             id = id,
             request = entry.request,
             onStarted = { book.put(id, entry.copy(phase = Phase.Applying)) },
-        ) { watch ->
+        ) {
             try {
-                applyPolicy(id, entry, effectiveDuration, watch)
+                applyPolicy(id, entry, effectiveDuration)
                 val applied = entries.value.getValue(id)
-                if (book.publishRecorded(id, applied, watch?.outcome)) return@launchExclusive
+                if (book.publishRecorded(id, applied)) return@launchExclusive
                 if (applied.phase != Phase.Applying) return@launchExclusive
                 val active = applied.withActivePermissions(clock.now())
                 if (active.needsPolicyChange) {
@@ -474,21 +469,21 @@ internal constructor(
                 if (prompt == null) {
                     book.put(id, target.copy(phase = Phase.Applied))
                 } else {
-                    book.sendFollowup(id, target, prompt, watch)
+                    book.sendFollowup(id, target, prompt)
                 }
             } catch (cancelled: CancellationException) {
                 val current = entries.value[id]
                 if (
                     current != null &&
                         current.phase == Phase.Applying &&
-                        !book.publishRecorded(id, current, watch?.outcome)
+                        !book.publishRecorded(id, current)
                 ) {
                     book.put(id, current.copy(phase = Phase.Ready))
                 }
                 throw cancelled
             } catch (error: ApiFailure) {
                 val current = entries.value.getValue(id)
-                if (!book.publishRecorded(id, current, watch?.outcome)) {
+                if (!book.publishRecorded(id, current)) {
                     val phase =
                         if (error.isConnectorUnavailable()) Phase.Unavailable else Phase.ApplyFailed
                     book.put(id, current.copy(phase = phase))
@@ -507,7 +502,6 @@ internal constructor(
         id: String,
         review: Entry,
         duration: PermissionDuration,
-        watch: ConnectorReceiptWatch?,
     ) {
         val remaining = review.permissionsNeedingChange.toMutableSet()
         var memberPending = review.action is MemberApproval
@@ -555,7 +549,7 @@ internal constructor(
                 // The operation was never submitted. Recompute the outstanding subset.
                 continue
             }
-            val needsFollowup = review.request.prompt != null && watch?.outcome?.isReceipt != true
+            val needsFollowup = review.request.prompt != null && !book.hasReceipt(id)
             if (remaining.isEmpty() && !needsFollowup) return
         }
     }
@@ -613,7 +607,7 @@ internal constructor(
     private fun pruneInactive(id: String) {
         val raw = entries.value[id] ?: return
         if (book.isBusyOffscreen(id, raw) || raw.phase == Phase.Applying) return
-        val entry = book.reconcile(id, raw)
+        val entry = book.put(id, raw)
         val retain =
             when {
                 entry.followup.isReceipt || entry.followup == FollowupState.Failed -> true

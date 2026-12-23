@@ -791,11 +791,12 @@ class ConnectorConversationReceiptTest {
             assertEquals(FollowupState.Sent, env.auth.currentEntry(id)?.followup)
 
             history.record(queued, revokedInput(id))
-            assertEquals(
-                FollowupState.Revoked,
-                env.auth.observeEntry(id, request).first()?.followup,
-            )
+            assertEquals(FollowupState.Revoked, env.auth.currentEntry(id)?.followup)
+            val _ =
+                env.auth.observeEntry(id, request).first { it?.followup == FollowupState.Revoked }
+            history.value = ConversationUiState(thread = testConfirmedChat(CHAT_PERSONAL))
             env.auth.deactivate(id)
+            history.value = ConversationUiState(thread = testConfirmedChat(threadId))
             env.auth.activate(id, request)
             runCurrent()
             assertEquals(FollowupState.Revoked, env.auth.currentEntry(id)?.followup)

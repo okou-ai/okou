@@ -129,7 +129,6 @@ internal constructor(
     val entries = book.entries
     private val panel = MutableStateFlow<AuthorizationPanel?>(null)
     val authorizing = panel.asStateFlow()
-    private var panelReceipt: ConnectorReceiptWatch? = null
 
     fun currentEntry(id: String): Entry? = book.currentEntry(id)
 
@@ -176,8 +175,8 @@ internal constructor(
                         verified.target.slug == requested.slug &&
                         (panel.connectionId == null || connectionId == panel.connectionId)
                 ) {
-                    val receipt = clearAuthorizationPanel()
-                    completeFollowup(id, entry.copy(verifiedConnectionId = connectionId), receipt)
+                    clearAuthorizationPanel()
+                    completeFollowup(id, entry.copy(verifiedConnectionId = connectionId))
                     pruneInactive(id)
                 } else if (!panel.presented) {
                     closeAuthorization(returnFocus = false)
@@ -200,8 +199,8 @@ internal constructor(
                         (panel.connectionId == null ||
                             connectionId.equals(panel.connectionId, ignoreCase = true))
                 ) {
-                    val receipt = clearAuthorizationPanel()
-                    completeFollowup(id, entry.copy(verifiedConnectionId = connectionId), receipt)
+                    clearAuthorizationPanel()
+                    completeFollowup(id, entry.copy(verifiedConnectionId = connectionId))
                     refreshSiblingCustomCards(
                         completedId = id,
                         connectorId =
@@ -381,7 +380,6 @@ internal constructor(
         ) {
             return false
         }
-        panelReceipt = book.watchReceipt(id, entry.request)
         panel.update { AuthorizationPanel(id, entry.account?.id, builtinSlug = action.slug) }
         return true
     }
@@ -426,7 +424,6 @@ internal constructor(
             return false
         }
         customAuthorization.open(connector, account, targetConnectionId)
-        panelReceipt = book.watchReceipt(id, entry.request)
         panel.update { AuthorizationPanel(id, targetConnectionId) }
         return true
     }
@@ -460,17 +457,13 @@ internal constructor(
         id?.let(::pruneInactive)
     }
 
-    private fun clearAuthorizationPanel(returnFocus: Boolean = false): FollowupState? {
-        val receipt = panelReceipt?.outcome
-        panelReceipt?.close()
-        panelReceipt = null
+    private fun clearAuthorizationPanel(returnFocus: Boolean = false) {
         customAuthorization.clear()
         panel.update { null }
         overlayAuthorization.release(
             ConversationAuthorizationOwner.ConnectorCard,
             returnFocus = returnFocus,
         )
-        return receipt
     }
 
     fun hideAuthorizationForNavigation() {
@@ -490,7 +483,7 @@ internal constructor(
         }
     }
 
-    private fun completeFollowup(id: String, entry: Entry, receipt: FollowupState? = null) {
+    private fun completeFollowup(id: String, entry: Entry) {
         // A refresh can hold the same exclusive job slot when authorization succeeds.
         book.cancelRead(id)
         val prompt = entry.request.prompt
@@ -498,7 +491,7 @@ internal constructor(
             book.put(id, entry.copy(phase = Phase.Applied))
             return
         }
-        if (book.publishRecorded(id, entry, receipt)) return
+        if (book.publishRecorded(id, entry)) return
         book.launchFollowup(id, entry, prompt)
     }
 
@@ -536,7 +529,7 @@ internal constructor(
     private fun pruneInactive(id: String) {
         val raw = entries.value[id] ?: return
         if (panel.value?.entryId == id || book.isBusyOffscreen(id, raw)) return
-        val entry = book.reconcile(id, raw)
+        val entry = book.put(id, raw)
         val retain =
             entry.followup.isReceipt ||
                 entry.followup == FollowupState.Failed ||
