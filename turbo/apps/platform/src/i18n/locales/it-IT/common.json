@@ -186,28 +186,6 @@
       "zoomIn": "Ingrandisci",
       "zoomOut": "Rimpicciolisci"
     },
-    "annotation": {
-      "attach": "Allega segni",
-      "draftOnly": "I segni restano nella bozza — puoi modificarli fino all'invio",
-      "inkLabel": "Colore {{color}}",
-      "notePlaceholder": "Cosa va cambiato?",
-      "open": "Annota",
-      "preparingCopy": "Preparazione della copia con segni di {{filename}}",
-      "redo": "Ripeti",
-      "removeMark": "Rimuovi segno",
-      "retryCopy": "Riprova la copia con segni di {{filename}}",
-      "subtitle_one": "{{count}} segno",
-      "subtitle_many": "{{count}} segni",
-      "subtitle_other": "{{count}} segni",
-      "textPlaceholder": "Scrivi qui",
-      "tools": {
-        "arrow": "Freccia",
-        "box": "Rettangolo",
-        "pen": "Disegna",
-        "text": "Testo"
-      },
-      "undo": "Annulla"
-    },
     "attachments": {
       "cancelUpload": "Annulla caricamento {{filename}}",
       "download": "Scarica {{filename}}",

@@ -1493,7 +1493,7 @@ Android reads the draft before retrying or clearing. A match with the
 attempted document confirms the save. A match with the previous document
 keeps the original work pending. Identical unversioned writes cannot be
 distinguished.
-If the server draft contains forwarded runs, annotations or other parts the
+If the server draft contains forwarded runs or other parts the
 ordinary composer cannot edit, Android pauses sync for that draft to avoid
 a partial overwrite.
 The full server draft remains available on Web,

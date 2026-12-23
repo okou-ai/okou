@@ -6,8 +6,7 @@ import {
   attachmentPreviewSignalsFor,
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
-import { command, computed, state, type Command } from "ccstate";
-import type { ChatAttachment } from "./chat-draft.ts";
+import { command, computed, state } from "ccstate";
 import {
   openArtifactSidebar$,
   openThreadArtifactSplitView$,
@@ -75,21 +74,6 @@ type AttachmentPreviewSource =
   | { readonly url: string; readonly file?: undefined }
   | { readonly url?: string; readonly file: File };
 
-/** The image a viewer hands to the annotation editor. */
-export interface AnnotationImage {
-  readonly url: string;
-  readonly preview?: AttachmentPreviewSignals;
-}
-
-/**
- * A composer draft attachment the viewer may mark up. The viewer reads its
- * upload and marks live, and its composer opens the editor on it.
- */
-export interface AttachmentAnnotationTarget {
-  readonly attachment: ChatAttachment;
-  readonly annotate$: Command<void, [ChatAttachment, AnnotationImage]>;
-}
-
 type AttachmentImageLightboxInput = AttachmentPreviewSource & {
   readonly kind: "image";
   readonly sourceEventId?: string;
@@ -98,12 +82,6 @@ type AttachmentImageLightboxInput = AttachmentPreviewSource & {
   readonly artifactKind?: "hosted-site" | "presentation-html" | undefined;
   /** Reuse the initiating surface's already resolved credential. */
   readonly preview?: AttachmentPreviewSignals;
-  /**
-   * Present only for an image the viewer is allowed to mark up — a composer
-   * draft. Artifacts and sent messages open the same lightbox without it, so
-   * the annotate affordance simply is not there for something immutable.
-   */
-  readonly annotationTarget?: AttachmentAnnotationTarget;
   readonly filename?: string;
   readonly threadId?: string;
   readonly shareAvailable?: boolean;
@@ -182,27 +160,8 @@ const disposeLightboxSession$ = command(({ set }) => {
   set(resetLightboxPreviewSignal$);
 });
 
-/**
- * Closes without the exit animation. Handing the screen to the annotation
- * editor used to animate the viewer out while the editor animated in, and the
- * two transitions read as the modal jumping.
- */
 export const closeLightboxImmediately$ = command(({ set }) => {
   set(disposeLightboxSession$);
-});
-
-/** Hands the previewed draft image to its composer's annotation editor. */
-export const annotateLightboxImage$ = command(({ get, set }) => {
-  const lightbox = get(internalLightboxState$);
-  if (lightbox?.kind !== "image" || !lightbox.annotationTarget) {
-    return;
-  }
-  const { attachment, annotate$ } = lightbox.annotationTarget;
-  set(annotate$, attachment, { url: lightbox.url, preview: lightbox.preview });
-  // The editor owns the whole surface while it is open, so the read-only
-  // viewer steps aside — instantly, or the two dialogs cross-fade and the
-  // modal appears to jump.
-  set(closeLightboxImmediately$);
 });
 
 export const lightboxUrl$ = computed((get) => {

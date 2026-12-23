@@ -66,9 +66,7 @@ future messages.
 - **Public projection parity:** Keep workspace file paths and skill names
   literal without uploading workspace files; keep private internal context,
   run provenance, and source identifiers hidden; show full wrapping trigger
-  subjects (and workflow brief/name above attachment-only workflow triggers);
-  label annotated images with `.annotated.png` (matching the shared PNG without
-  altering the chat attachment).
+  subjects (and workflow brief/name above attachment-only workflow triggers).
 - **Inline Options:** With ChatForms enabled, show the visible choice as
   read-only text. Keep link labels and image descriptions without adding
   hidden destinations. The selection affects the local preview only. Sharing

@@ -1,14 +1,7 @@
 import { command, type Command } from "ccstate";
-import type {
-  GenerationTemplateRequest,
-  ImageAnnotation,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import { formatUserPresentationTemplateId } from "@okouai/core/presentation-template-selection";
-import type {
-  ChatAttachment,
-  DraftSignals,
-  RestorableAttachment,
-} from "./chat-draft.ts";
+import type { DraftSignals, RestorableAttachment } from "./chat-draft.ts";
 import type { ComposerTaskChipsSignals } from "./composer-task-chips.ts";
 import type {
   ComposerTemplateAttachment,
@@ -184,30 +177,7 @@ export function createComposerDraftActions(
       );
     },
   );
-  const confirmAttachmentAnnotations$ = command(
-    async (
-      { get, set },
-      attachment: ChatAttachment,
-      annotations: ImageAnnotation | null,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      // The marks are stored on this call and the editor closes on it, so the
-      // copy is still uploading while the user can already leave the chat.
-      // Save the marks now, as the missing-copy draft a restore rebuilds, so a
-      // cancelled upload does not take them with it. Either failure stops the
-      // operation; a failed copy is also the chip's to show and retry.
-      const copy = set(attachment.confirmAnnotations$, annotations, signal);
-      await Promise.all([set(saveDraft$, signal), copy]);
-      signal.throwIfAborted();
-      // Then once more to record the finished copy, so a reload does not
-      // flatten and upload it again.
-      if (get(attachment.annotatedFileId$) !== null) {
-        await set(saveDraft$, signal);
-      }
-    },
-  );
   return {
     restorePastedAttachments$,
-    confirmAttachmentAnnotations$,
   };
 }

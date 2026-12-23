@@ -632,13 +632,9 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
         }
         const attachments = collectSuccessfulAttachmentInfos(files, infos).map(
           ({ attachment, info }) => {
-            const annotations = get(attachment.annotations$);
-            const annotatedFileId = get(attachment.annotatedFileId$);
             return {
               ...info,
               filename: attachment.filename,
-              ...(annotatedFileId ? { annotatedFileId } : {}),
-              ...(annotations ? { annotations } : {}),
             };
           },
         );
