@@ -80,7 +80,8 @@ class CaptureScenario {
             mode.nightMode = if (dark) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO
             val folder = ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, short, "directory")
             val mention = ComposerInlineMention(0, short.length + 1, folder)
-            val draft = "@$short " + (if (dark) "参考" else "see")
+            val prose = if (dark) "参考" else "see"
+            val draft = "@$short $prose"
             fixture.drafts["/api/chat-drafts/composer"] =
                 plainDraftDocument(draft, mentions = listOf(mention))
             withDisplayOverrides(
@@ -120,10 +121,12 @@ class CaptureScenario {
                         }
                     }
                     text(R.string.chat_new_message).click()
-                    checkNotNull(device.waitObject(editText(true).textContains(short)))
+                    // The visual label may include word joiners between CJK characters.
+                    checkNotNull(device.waitObject(editText(true).textContains(prose)))
                     val target = ComposerTarget()
                     composer {
                         checkNotNull(it.workspaceFiles)
+                        check(it.uiState.value.mentions(target).single() == mention)
                         it.selectDestination(target, DraftSendDestination(CHAT_PROJECT, "Research"))
                         check(
                             it.uiState.value.entry(target).workspaceProject(target) == CHAT_PROJECT,
