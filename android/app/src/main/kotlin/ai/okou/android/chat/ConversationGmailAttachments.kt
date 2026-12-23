@@ -34,7 +34,7 @@ internal class ConversationGmailAttachments(
             service,
             scope,
             enabled = { switches.value[GmailAttachmentSwitch] == true },
-            authorize = { access -> authorization?.authorizeGmail(access.reconnectId) },
+            authorize = { access -> authorization?.authorizeGmailWithTimeout(access.reconnectId) },
             onAccepted = onAccepted,
             onSessionFailure = onSessionFailure,
             recorded = { card -> history.value.recordedInput(card.threadId, card.inputId) },
@@ -50,12 +50,12 @@ internal class ConversationGmailAttachments(
 
 private val gmailOwner = ConversationAuthorizationOwner.Gmail
 
+internal suspend fun ConversationConnectorAuthorization.authorizeGmailWithTimeout(
+    reconnectId: String?,
+): String? = withTimeoutOrNull(15.minutes) { authorizeGmail(reconnectId) }
+
 /** Only this attempt can consume the verified account result. No default-account lookup. */
 internal suspend fun ConversationConnectorAuthorization.authorizeGmail(
-    reconnectId: String?,
-): String? = withTimeoutOrNull(15.minutes) { verifyGmailAccount(reconnectId) }
-
-private suspend fun ConversationConnectorAuthorization.verifyGmailAccount(
     reconnectId: String?,
 ): String? {
     if (owner.value != null || !tryAcquire(gmailOwner, "gmail")) return null

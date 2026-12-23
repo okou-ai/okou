@@ -588,7 +588,7 @@ private constructor(
                                 history,
                                 scope,
                                 featureSwitches.snapshot,
-                                { overlayAuthorization?.authorizeGmail(it) },
+                                { overlayAuthorization?.authorizeGmailWithTimeout(it) },
                                 refreshAfterSend,
                                 { error ->
                                     if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
