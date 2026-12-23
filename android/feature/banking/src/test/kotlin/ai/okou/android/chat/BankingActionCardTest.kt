@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.resolvePalette
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
@@ -362,8 +363,7 @@ abstract class BankingActionCardFixture {
 
     internal fun clickLast(label: String) = lastText(label).performClick()
 
-    internal fun nextActivityUrl(): String? =
-        shadowOf(compose.activity).nextStartedActivity?.dataString
+    internal fun nextStartedActivity(): Intent? = shadowOf(compose.activity).nextStartedActivity
 
     internal fun openManage() {
         waitForText("Manage")
@@ -461,7 +461,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
             waitForText("Waiting for bank connection…")
             text("Connect bank").assertIsEnabled()
             assertMissing("Select accounts")
-            assertEquals("https://connect.finicity.com/fixture", nextActivityUrl())
+            assertEquals("https://connect.finicity.com/fixture", nextStartedActivity()?.dataString)
             val connectBody =
                 api.requests
                     .single { it.path == "/api/banking/workspace/connect-sessions" }
@@ -470,17 +470,17 @@ class BankingActionCardTest : BankingActionCardFixture() {
                     .readUtf8()
             assertTrue(connectBody.contains("\"connect\""))
             assertFalse(connectBody.contains("institutionLoginId"))
-            assertNull(nextActivityUrl())
+            assertNull(nextStartedActivity())
             reopenActivity { api.readStatus = 400 }
             waitForText("Couldn’t load banking access.")
             text("Connect bank").assertIsEnabled()
-            assertNull(nextActivityUrl())
+            assertNull(nextStartedActivity())
             api.readStatus = 200
             api.connectUrl = "https://credential@connect.finicity.com/fixture"
             clickText("Connect bank")
             waitForText("Couldn’t start bank connection. Try again.")
             assertEquals(1, unavailable.get())
-            assertNull(nextActivityUrl())
+            assertNull(nextStartedActivity())
         }
 
     @Test
