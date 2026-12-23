@@ -28,6 +28,8 @@ data class EditableComposerDraft(
     val resetAfterSend: Boolean = false,
     val visualization: VisualizationSelection? = null,
     val visualizationEdit: VisualizationEdit? = null,
+    // A first input can be rejected before the workspace draft has been read.
+    val restoredBodyRevision: Long? = null,
 )
 
 // The body may still be saving when a choice is made or explicitly cleared.

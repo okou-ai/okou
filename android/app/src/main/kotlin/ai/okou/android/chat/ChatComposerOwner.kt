@@ -2284,12 +2284,7 @@ internal class ChatComposerOwner(
             return
         }
         val currentDraft = journal.drafts["new:"] ?: EditableComposerDraft()
-        // An explicit clear in the follow-up also supersedes the rejected selection.
-        val original =
-            if (currentDraft.visualizationEdit != null || currentDraft.visualization != null)
-                draft.copy(visualization = currentDraft.visualization)
-            else draft
-        val restored = draftSynchronizer.session("new:").restore(original, currentDraft)
+        val restored = draftSynchronizer.session("new:").restore(draft, currentDraft)
         val unavailable = error.code == "PROJECT_DESTINATION_UNAVAILABLE"
         replace(
             journal.copy(
@@ -2533,8 +2528,11 @@ internal class ChatComposerOwner(
                 !destinationHasDraft &&
                     pending.firstInput?.followUp?.moveTo(pending.threadId) == true
             if (local != null) {
-                val followUp = move && local.dirty && local.hasContent
-                if (followUp)
+                // A cleared follow-up belongs to the new chat too. Consume the edit without
+                // writing an empty draft to either destination.
+                val followUp =
+                    move && local.dirty && (local.hasContent || local.pendingBodyRevision == null)
+                if (followUp && local.hasContent)
                     drafts =
                         drafts +
                             (destination to

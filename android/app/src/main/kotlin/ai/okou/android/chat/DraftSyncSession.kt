@@ -80,6 +80,17 @@ internal class DraftSyncSession {
                 document.structuredContent()
             else document.editableContent()
         if (remote == null) return null
+        // Keep a different workspace message out of the first input's follow-up editor.
+        // A choice may come before or after this read. Reconcile at settlement in both cases.
+        if (
+            !sameBase &&
+                pending?.firstInput != null &&
+                local.pendingBodyRevision == null &&
+                remote.hasContent
+        ) {
+            readable = false
+            return local.copy(resetAfterSend = false)
+        }
         val submitted =
             sameBase &&
                 (local.resetAfterSend || pending != null && submission?.eventId == pending.eventId)
@@ -93,13 +104,13 @@ internal class DraftSyncSession {
         val useRemote = !submitted && (!local.dirty || separateEdits)
         val destination =
             if (useRemote) local.copy(resetAfterSend = false).refreshed(remote, snapshot)
+            else if (
+                !sameBase &&
+                    local.restoredBodyRevision != null &&
+                    local.pendingBodyRevision == local.restoredBodyRevision
+            )
+                local.recoverWorkspaceDraft(remote, snapshot)
             else if (!sameBase && local.dirty && local.pendingBodyRevision == null) {
-                // A first send can move the choice into a new chat. Read the workspace again
-                // at settlement instead of moving its independent message with that choice.
-                if (pending?.firstInput != null) {
-                    readable = false
-                    return local.copy(resetAfterSend = false)
-                }
                 // A replacement draft never belongs to the old send or its pending reset.
                 local
                     .copy(resetAfterSend = false)
@@ -120,7 +131,30 @@ internal class DraftSyncSession {
         // A rejected handoff must not advance the baseline or acknowledge a pending PATCH.
         loaded(document)
         if (!sameBase) submission = null
-        return updated
+        return if (updated.restoredBodyRevision == null) updated
+        else updated.copy(restoredBodyRevision = null)
+    }
+
+    // A copy of the submitted body may already be saved, with different files or preferences.
+    // Reuse the local attachment keys so the rejection merge keeps each occurrence once.
+    private fun EditableComposerDraft.recoverWorkspaceDraft(
+        remote: EditableDraftContent,
+        snapshot: JsonObject?,
+    ): EditableComposerDraft {
+        val incoming = EditableComposerDraft(attachments = attachments).refreshed(remote, snapshot)
+        val sameBody =
+            copy(visualization = remote.visualization).messageParts(emptyList()) ==
+                incoming.messageParts(emptyList())
+        val addition =
+            if (sameBody) EditableComposerDraft(attachments = incoming.attachments) else incoming
+        return mergeRejectedWith(addition)
+            .copy(
+                sync = snapshot,
+                resetAfterSend = false,
+                visualization =
+                    if (visualizationEdit == null && visualization == null) remote.visualization
+                    else visualization,
+            )
     }
 
     fun restore(
@@ -128,13 +162,20 @@ internal class DraftSyncSession {
         current: EditableComposerDraft,
     ): EditableComposerDraft {
         submission = null
+        val revision = current.revision + 1
+        // An explicit clear in the follow-up also supersedes the rejected selection.
+        val edited = current.visualizationEdit != null || current.visualization != null
         return original
             .mergeRejectedWith(current)
             .copy(
                 dirty = true,
-                revision = current.revision + 1,
+                revision = revision,
                 sync = current.sync,
                 resetAfterSend = current.resetAfterSend,
+                visualization = if (edited) current.visualization else original.visualization,
+                visualizationEdit = current.visualizationEdit ?: original.visualizationEdit,
+                restoredBodyRevision =
+                    revision.takeIf { !readable && current.pendingBodyRevision == null },
             )
     }
 

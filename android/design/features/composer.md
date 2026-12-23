@@ -135,7 +135,10 @@ Back, and returns.
   follow-up text, visualization choices, recordings and file/camera picks
   into that chat unless it already has a draft or the user started editing
   from another New Chat entry. Leave an independent workspace draft in New
-  Chat. On creation failure, keep follow-up edits with the restored draft.
+  Chat. Choosing and then clearing a preference for the follow-up must
+  leave the workspace preference alone. On creation failure, keep follow-up
+  edits with the restored draft. Include a different incoming workspace
+  message and its attachments once, even if the read finishes after rejection.
 - **Indicators & sync:** Update list draft indicators on meaningful local edits
   (pending/queued sends do not count as drafts). Persist locally and sync
   text, inline references, editable quotes, uploaded files, voice clips, and
@@ -450,6 +453,8 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
   retry with a newer choice. Refresh a draft from another device before and
   after send confirmation with only a chart edit pending. Also change a
   choice during a save and during a reset that requires a fresh read.
+  Race a workspace read against a first send, a chart edit or clear, and
+  either acceptance or rejection. Check both drafts and the saved files.
   Verify keyboard return and reachable Send at 200%.
 
 - Verify regular vs. compact composer bounds, IME inset tracking, voice tap and
