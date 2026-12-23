@@ -11,10 +11,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 
-import type {
-  ModelProviderSubscriptionUsageCache,
-  SharedSubscriptionUsage,
-} from "../jsonb-contracts/model-provider-account";
+import type { SharedSubscriptionUsage } from "../jsonb-contracts/model-provider-account";
 import { modelProviderAccountColumns } from "../columns/model-provider-account";
 
 /**
@@ -30,9 +27,6 @@ export const modelProviderAccounts = pgTable(
       length: 64,
     }),
     subscriptionNextResetAt: timestamp("subscription_next_reset_at"),
-    subscriptionUsageCache: jsonb(
-      "subscription_usage_cache",
-    ).$type<ModelProviderSubscriptionUsageCache>(),
     subscriptionUsageCachedAt: timestamp("subscription_usage_cached_at"),
   },
   (table) => {

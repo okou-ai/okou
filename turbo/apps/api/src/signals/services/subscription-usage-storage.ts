@@ -20,7 +20,7 @@ interface BindingColumns {
   readonly type: SQLWrapper;
   readonly externalAccountId: SQLWrapper;
   readonly needsReconnect: SQLWrapper;
-  readonly usageCredential: SQLWrapper;
+  readonly subscriptionUsageCache: SQLWrapper;
 }
 
 type IdentityColumns = Pick<
@@ -90,7 +90,7 @@ export function visibleUsage(account: BindingColumns = modelProviderAccounts) {
     eq(account.needsReconnect, false),
     or(
       ne(account.type, "codex-oauth-token"),
-      sql`${account.usageCredential}->>'codexWorkspaceConfirmed' = 'true'`,
+      sql`${account.subscriptionUsageCache}->>'codexWorkspaceConfirmed' = 'true'`,
     ),
   );
 }

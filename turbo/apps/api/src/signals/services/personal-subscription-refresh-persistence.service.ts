@@ -152,7 +152,7 @@ function encryptedSecretValuesSql(
 }
 
 function clearedUsageAuthBackoffSql() {
-  const cache = modelProviderAccounts.usageCredential;
+  const cache = modelProviderAccounts.subscriptionUsageCache;
   return sql`nullif(${cache} - 'usageAuthRetryAfterMs', '{}'::jsonb)`;
 }
 
@@ -215,7 +215,7 @@ export const persistPersonalSubscriptionRefresh$ = command(
             ? { needsReconnect: false, lastRefreshErrorCode: null }
             : {}),
           ...(args.type === "codex-oauth-token"
-            ? { usageCredential: clearedUsageAuthBackoffSql() }
+            ? { subscriptionUsageCache: clearedUsageAuthBackoffSql() }
             : {}),
           updatedAt: nowDate(),
         })
@@ -357,7 +357,7 @@ export const markPersonalSubscriptionGrantRejected$ = command(
         needsReconnect: true,
         lastRefreshErrorCode: args.errorCode,
         tokenExpiresAt: null,
-        usageCredential: null,
+        subscriptionUsageCache: null,
         updatedAt: nowDate(),
       })
       .where(

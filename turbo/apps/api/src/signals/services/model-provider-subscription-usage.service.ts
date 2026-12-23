@@ -41,7 +41,7 @@ export const readPersonalSubscriptions$ = command(
         ...getTableColumns(modelProviderAccounts),
         subscriptionResetPeriod: usage.subscriptionResetPeriod,
         subscriptionNextResetAt: usage.subscriptionNextResetAt,
-        subscriptionUsageCache: usage.subscriptionUsageCache,
+        sharedUsageCache: usage.subscriptionUsageCache,
         subscriptionUsageCachedAt: usage.subscriptionUsageCachedAt,
       })
       .from(modelProviderAccounts)
@@ -124,7 +124,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
     // even if the caller switches accounts while the provider is responding.
     const key = usageKey(accessTokenResult.account);
     const confirmed =
-      accessTokenResult.account.usageCredential?.codexWorkspaceConfirmed;
+      accessTokenResult.account.subscriptionUsageCache?.codexWorkspaceConfirmed;
     const invalidateUsage = async () => {
       const invalidatedAt = nowDate();
       const cache = usage.subscriptionUsageCache;

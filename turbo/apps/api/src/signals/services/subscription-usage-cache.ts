@@ -25,7 +25,7 @@ import {
 } from "./subscription-usage-windows";
 
 export type SubscriptionAccount = typeof modelProviderAccounts.$inferSelect & {
-  subscriptionUsageCache: SharedSubscriptionUsage | null;
+  sharedUsageCache: SharedSubscriptionUsage | null;
   subscriptionUsageCachedAt: Date | null;
   subscriptionNextResetAt: Date | null;
   subscriptionResetPeriod: string | null;
@@ -121,10 +121,9 @@ function serializeModelWindows(
 }
 
 export function storedSubscription(account: SubscriptionAccount) {
-  const snapshot = account.subscriptionUsageCache
-    ? storedSubscriptionUsageCacheSchema.safeParse(
-        account.subscriptionUsageCache,
-      ).data
+  const snapshot = account.sharedUsageCache
+    ? storedSubscriptionUsageCacheSchema.safeParse(account.sharedUsageCache)
+        .data
     : undefined;
   return {
     account,
@@ -385,7 +384,7 @@ function profileFields(
   { account }: StoredSubscription,
   { snapshot, startedAtMs }: ObservedSubscription,
 ) {
-  const prior = account.usageCredential;
+  const prior = account.subscriptionUsageCache;
   const planType = boundedText(snapshot.planType, PLAN_TYPE_MAX_LENGTH);
   if (account.type === "antigravity") {
     if (planType && startedAtMs > (prior?.profileObservedAtMs ?? 0)) {
@@ -450,7 +449,7 @@ function credentialObservation(
   account: SubscriptionAccount,
   observed: ObservedSubscription,
 ) {
-  const local = account.usageCredential;
+  const local = account.subscriptionUsageCache;
   const { snapshot, startedAtMs } = observed;
   const codex = account.type === "codex-oauth-token";
   const quota = observed.usage && startedAtMs > (local?.quotaObservedAtMs ?? 0);
@@ -479,7 +478,6 @@ export function subscriptionCacheUpdate(args: {
   const { account, observed, nowMs, backoff } = args;
   const stored = storedSubscription(account);
   const prior = stored.snapshot;
-  const local = account.usageCredential;
   const quota = observed && quotaFields(stored, observed, nowMs);
   const profile = observed && profileFields(stored, observed);
   const credits =
@@ -489,14 +487,21 @@ export function subscriptionCacheUpdate(args: {
     return null;
   }
   const { planType, ...profileData } = profile ?? {};
+  // Older writers put shared quota in this JSONB too. Keep only binding data.
+  const local = account.subscriptionUsageCache ?? {};
   const credential: SubscriptionCredentialState = {
-    ...local,
+    quotaObservedAtMs: local.quotaObservedAtMs,
+    profileObservedAtMs: local.profileObservedAtMs,
+    creditObservedAtMs: local.creditObservedAtMs,
+    workspaceName: local.workspaceName,
+    accountEmail: local.accountEmail,
+    codexWorkspaceConfirmed: local.codexWorkspaceConfirmed,
     ...profileData,
     ...evidence,
     usageAuthRetryAfterMs: backoff.usageAuthRetryAfterMs,
   };
   return {
-    binding: { planType, usageCredential: credential },
+    binding: { planType, subscriptionUsageCache: credential },
     shared: {
       ...persistedResetColumns(quota?.reset),
       subscriptionUsageCachedAt:
@@ -580,7 +585,7 @@ export function subscriptionResponse(
 
   return {
     ...provider,
-    ...responseProfileFields(account, provider, account.usageCredential),
+    ...responseProfileFields(account, provider, account.subscriptionUsageCache),
     ...accountResetFields(
       account,
       nowMs,

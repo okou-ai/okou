@@ -1,5 +1,5 @@
 {
-  "id": "bddaad68-3946-4543-bc1c-46382b8c5980",
+  "id": "11cf1868-e1d4-4915-b6f7-23b9c2cc8260",
   "prevId": "52bef5b9-a3e5-4b34-bf47-15fa1527260e",
   "version": "7",
   "dialect": "postgresql",
@@ -21778,8 +21778,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "usage_credential": {
-          "name": "usage_credential",
+        "subscription_usage_cache": {
+          "name": "subscription_usage_cache",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
@@ -21807,12 +21807,6 @@
         "subscription_next_reset_at": {
           "name": "subscription_next_reset_at",
           "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "subscription_usage_cache": {
-          "name": "subscription_usage_cache",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

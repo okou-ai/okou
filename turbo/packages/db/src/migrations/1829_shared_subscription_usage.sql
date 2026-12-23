@@ -11,26 +11,21 @@ CREATE TABLE "model_provider_subscription_usage" (
 	CONSTRAINT "subscription_usage_one_identity" CHECK (num_nonnulls("model_provider_subscription_usage"."external_account_id", "model_provider_subscription_usage"."binding_id") = 1 AND btrim("model_provider_subscription_usage"."external_account_id") <> '')
 );
 --> statement-breakpoint
-ALTER TABLE "model_provider_accounts" ADD COLUMN "usage_credential" jsonb;--> statement-breakpoint
 ALTER TABLE "model_provider_subscription_usage" ADD CONSTRAINT "model_provider_subscription_usage_binding_id_model_provider_accounts_id_fk" FOREIGN KEY ("binding_id") REFERENCES "public"."model_provider_accounts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "idx_subscription_usage_external" ON "model_provider_subscription_usage" USING btree ("type","external_account_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "idx_subscription_usage_binding" ON "model_provider_subscription_usage" USING btree ("binding_id");
 --> statement-breakpoint
--- Preserve credential evidence separately. A sibling's success must never
--- suppress this binding's authentication failure.
+-- Keep the outgoing cache readable and preserve each binding's own evidence.
+-- A sibling's successful request cannot confirm this binding's credentials.
 UPDATE model_provider_accounts
-SET usage_credential = NULLIF(jsonb_strip_nulls(jsonb_build_object(
-  'usageAuthRetryAfterMs', subscription_usage_cache->'usageAuthRetryAfterMs',
+SET subscription_usage_cache = subscription_usage_cache || jsonb_strip_nulls(jsonb_build_object(
   'quotaObservedAtMs', floor(extract(epoch FROM subscription_usage_cached_at) * 1000),
   'creditObservedAtMs', CASE WHEN type = 'codex-oauth-token' THEN subscription_usage_cache->'metadataObservedAtMs' END,
-  'profileObservedAtMs', CASE WHEN type = 'antigravity' THEN subscription_usage_cache->'metadataObservedAtMs'
-                              ELSE subscription_usage_cache->'profileObservedAtMs' END,
-  'workspaceName', subscription_usage_cache->'workspaceName',
-  'accountEmail', subscription_usage_cache->'accountEmail',
+  'profileObservedAtMs', CASE WHEN type = 'antigravity' THEN subscription_usage_cache->'metadataObservedAtMs' END,
   'codexWorkspaceConfirmed', CASE WHEN type = 'codex-oauth-token' AND
     (subscription_usage_cached_at IS NOT NULL OR subscription_usage_cache ?| ARRAY['profileObservedAtMs', 'metadataObservedAtMs', 'resetCreditExpiryObservedAtMs'])
     THEN true END
-)), '{}'::jsonb)
+))
 WHERE subscription_usage_cache IS NOT NULL AND disconnected_at IS NULL AND NOT needs_reconnect;
 --> statement-breakpoint
 -- Rank quota, credit summaries and credit expiry separately. The two Codex

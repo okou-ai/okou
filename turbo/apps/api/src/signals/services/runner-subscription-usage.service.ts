@@ -78,7 +78,7 @@ const accountFields = Object.freeze({
   subscriptionNextResetAt: usage.subscriptionNextResetAt,
   usageId: usage.id,
   invalidatedAt: usage.invalidatedAt,
-  subscriptionUsageCache: usage.subscriptionUsageCache,
+  sharedUsageCache: usage.subscriptionUsageCache,
   subscriptionUsageCachedAt: usage.subscriptionUsageCachedAt,
   updatedAtText: sql`${modelProviderAccounts.updatedAt}::text`.mapWith(
     pgTextDecoder,
@@ -129,7 +129,7 @@ export const claimRunSubscriptionUsage$ = command(
             connectedPersonalAccounts(scope, scope.accountId),
             eq(modelProviderAccounts.type, scope.providerType),
             eq(modelProviderAccounts.needsReconnect, false),
-            sql`coalesce((${modelProviderAccounts.usageCredential}->>'usageAuthRetryAfterMs')::bigint, 0) <= ${nowMs}`,
+            sql`coalesce((${modelProviderAccounts.subscriptionUsageCache}->>'usageAuthRetryAfterMs')::bigint, 0) <= ${nowMs}`,
           ),
         )
         .for("no key update", { skipLocked: true }),
@@ -497,9 +497,9 @@ function shouldIgnoreRunObservation(
     );
   }
   // A profile-only Codex usage response also confirms the credential worked.
-  const metadata = parsed.checkMetadata ? account.usageCredential : null;
+  const metadata = parsed.checkMetadata ? account.subscriptionUsageCache : null;
   const lastSuccess = Math.max(
-    account.usageCredential?.quotaObservedAtMs ?? 0,
+    account.subscriptionUsageCache?.quotaObservedAtMs ?? 0,
     metadata?.creditObservedAtMs ?? 0,
     metadata?.profileObservedAtMs ?? 0,
   );
@@ -532,9 +532,12 @@ function unchangedBinding(scope: EligibleRunScope, account: AccountRow) {
     eq(modelProviderAccounts.type, scope.providerType),
     eq(modelProviderAccounts.needsReconnect, false),
     eq(accountFields.updatedAtText, account.updatedAtText),
-    account.usageCredential
-      ? eq(modelProviderAccounts.usageCredential, account.usageCredential)
-      : isNull(modelProviderAccounts.usageCredential),
+    account.subscriptionUsageCache
+      ? eq(
+          modelProviderAccounts.subscriptionUsageCache,
+          account.subscriptionUsageCache,
+        )
+      : isNull(modelProviderAccounts.subscriptionUsageCache),
   );
 }
 
@@ -577,8 +580,8 @@ const persistUsageObservation$ = command(
         return { status: "ignored" };
       }
       const backoff = activeUsageBackoff(
+        account.sharedUsageCache,
         account.subscriptionUsageCache,
-        account.usageCredential,
         nowMs,
       );
       if (shouldIgnoreRunObservation(account, parsed, nowMs, backoff)) {
@@ -638,7 +641,7 @@ const persistUsageObservation$ = command(
       );
       const shared = cacheUpdate.shared;
       const published = db.$with("published_usage").as(
-        account.usageId && account.subscriptionUsageCache
+        account.usageId && account.sharedUsageCache
           ? db
               .update(usage)
               .set(shared)
@@ -646,10 +649,7 @@ const persistUsageObservation$ = command(
                 and(
                   exists(db.select().from(binding)),
                   eq(usage.id, account.usageId),
-                  eq(
-                    usage.subscriptionUsageCache,
-                    account.subscriptionUsageCache,
-                  ),
+                  eq(usage.subscriptionUsageCache, account.sharedUsageCache),
                   unchangedUsageTimes(account),
                 ),
               )

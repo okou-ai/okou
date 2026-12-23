@@ -38,8 +38,10 @@ export function modelProviderAccountColumns() {
     tokenExpiresAt: timestamp("token_expires_at"),
     needsReconnect: boolean("needs_reconnect").notNull().default(false),
     lastRefreshErrorCode: varchar("last_refresh_error_code", { length: 64 }),
-    usageCredential:
-      jsonb("usage_credential").$type<SubscriptionCredentialState>(),
+    // This existing JSONB column now holds only the binding's own observations.
+    subscriptionUsageCache: jsonb(
+      "subscription_usage_cache",
+    ).$type<SubscriptionCredentialState>(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   };
