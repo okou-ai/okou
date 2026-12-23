@@ -152,6 +152,10 @@ agent-browser plugin run okou changes.list --payload "$profile"
 - Use `fill` with the complete number for numeric inputs. Incremental `type`
   is rejected before the first character. Leave user edits alone. If a page
   changes the number during input, inspect the result before continuing.
+- Use `get value` with a current reference to verify an ordinary visible input,
+  textarea or select. Sensitive fields, autofill and active user edits stay
+  protected. After a click, inspect the destination with a fresh snapshot.
+  Never repeat an unconfirmed click to determine whether it happened.
 - Plain new-tab links open in the background in the source window and task
   group. This skips page click handlers and may omit the original referrer.
   Inspect `task.status` for the latest verified result in `opened` and use
