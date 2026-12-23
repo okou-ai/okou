@@ -1,4 +1,10 @@
 import {
+  gmailTriggerUrl,
+  gmailTriggerId,
+} from "@okouai/api-contracts/validators/gmail-trigger";
+import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
+import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
+import {
   mailContract,
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
@@ -35,9 +41,11 @@ import {
   SECOND_CAPABILITY_RUN_ID,
 } from "./chat-capability-test-helpers.ts";
 import {
+  completedEvent,
   createChatRunFixtures,
   findButton,
   promptEvent,
+  publishRunUpdate,
 } from "./chat-run-test-fixtures.ts";
 import { findNamedMenuItem } from "./chat-attachment-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -150,6 +158,291 @@ function action(name: string, container: ParentNode): HTMLElement {
   return found;
 }
 
+const inbox = "invoices@example.com";
+const triggerConfig = {
+  provider: "gmail",
+  event: "new_message",
+  match: { subject: { contains: "Invoice" } },
+} as const;
+
+function arrangeTrigger(mailbox: string | null = inbox) {
+  const sourceEventId = crypto.randomUUID();
+  const sourceUrl = gmailTriggerUrl(
+    RUN_THREAD_ID,
+    crypto.randomUUID(),
+    triggerConfig,
+    mailbox ?? undefined,
+  );
+  const events = completedConversation(
+    `Watch invoices.\n\n[Review Gmail trigger](${sourceUrl})`,
+  );
+  events[1] = { ...events[1]!, id: sourceEventId };
+  events.push(
+    completedEvent({
+      id: crypto.randomUUID(),
+      runId: FIRST_CAPABILITY_RUN_ID,
+      seqId: 3,
+    }),
+  );
+  installCapabilityChat({ events });
+  const triggerId = gmailTriggerId(RUN_THREAD_ID, sourceEventId);
+  const addReceipt = () => {
+    events.push(
+      promptEvent({
+        id: triggerId,
+        runId: SECOND_CAPABILITY_RUN_ID,
+        seqId: 4,
+        text: "The Gmail trigger is set up. Check that it’s enabled and continue.",
+      }),
+    );
+  };
+  const card = {
+    sourceUrl,
+    workflowName: "Invoice summary",
+    eventConfig: triggerConfig,
+    mailbox: mailbox ?? undefined,
+    created: false,
+  };
+  const open = async (enabled = true) => {
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: enabled },
+    });
+    await readyChat();
+    await screen.findByText(/Watch invoices/u);
+  };
+  return { open, card, triggerId, sourceEventId, addReceipt };
+}
+
+test("does not promote Gmail trigger links outside remediation", async () => {
+  const { open } = arrangeTrigger();
+  await open(false);
+  expect(screen.queryByText("Invoice summary")).toBeNull();
+  expect(screen.getByText("Review Gmail trigger")).toBeInTheDocument();
+});
+
+test("opening a completed Gmail trigger does not request another review", async () => {
+  const { open, addReceipt } = arrangeTrigger();
+  addReceipt();
+  let requests = 0;
+  context.mocks.api(
+    workflowAutomationsContract.reviewGmailTrigger,
+    ({ respond }) => {
+      requests++;
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Review unavailable" },
+      });
+    },
+  );
+  await open();
+  await screen.findByText("Gmail trigger created");
+  expect(requests).toBe(0);
+});
+
+test("a Gmail trigger confirmed in another tab keeps the reviewed rule and inbox in this chat", async () => {
+  const { open, card, addReceipt } = arrangeTrigger();
+  context.mocks.api(
+    workflowAutomationsContract.reviewGmailTrigger,
+    ({ respond }) => {
+      return respond(200, {
+        ...card,
+        mailboxes: [{ id: crypto.randomUUID(), email: inbox, action: "use" }],
+      });
+    },
+  );
+  await open();
+  const create = await findButton("Create trigger");
+  await screen.findByText(inbox);
+  addReceipt();
+  publishRunUpdate();
+  await expect(
+    screen.findByText("Gmail trigger created"),
+  ).resolves.toBeInTheDocument();
+  expect(create).not.toBeInTheDocument();
+  expect(screen.getByText("Invoice summary")).toBeInTheDocument();
+  expect(screen.getByText(/Subject contains.*Invoice/iu)).toBeInTheDocument();
+  expect(screen.getByText(inbox)).toBeInTheDocument();
+});
+
+test("Gmail trigger waits for an explicit choice between connected inboxes", async () => {
+  const { open, card, triggerId } = arrangeTrigger(null);
+  const chosen = crypto.randomUUID();
+  context.mocks.api(
+    workflowAutomationsContract.reviewGmailTrigger,
+    ({ respond }) => {
+      return respond(200, {
+        ...card,
+        mailboxes: [
+          {
+            id: crypto.randomUUID(),
+            email: "other@example.com",
+            action: "use",
+          },
+          { id: chosen, email: inbox, action: "use" },
+        ],
+      });
+    },
+  );
+  const requests: unknown[] = [];
+  context.mocks.api(
+    workflowAutomationsContract.confirmGmailTrigger,
+    ({ body, respond }) => {
+      requests.push(body);
+      return respond(201, { id: triggerId });
+    },
+  );
+  context.mocks.api(chatEventsContract.send, ({ respond }) => {
+    return respond(201, { threadId: RUN_THREAD_ID });
+  });
+  await open();
+  const approve = await findButton("Create trigger");
+  expect(approve).toBeDisabled();
+  click(
+    await screen.findByRole("combobox", {
+      name: "Which inbox should I watch?",
+    }),
+  );
+  click(await screen.findByRole("option", { name: inbox }));
+  await waitForEnabled(approve);
+  expect(requests).toHaveLength(0);
+  click(approve);
+  await screen.findByText("Gmail trigger created");
+  expect(requests).toStrictEqual([
+    {
+      sourceUrl: card.sourceUrl,
+      gmailConnectionId: chosen,
+      gmailSourceId: chosen,
+    },
+  ]);
+});
+
+test.each(["add", "cancel", "wrong", "retry"] as const)(
+  "Gmail trigger approval only resumes after creating the reviewed trigger (%s)",
+  async (scenario) => {
+    const { open, card, triggerId, sourceEventId } = arrangeTrigger();
+    const sourceId = crypto.randomUUID();
+    const connectionId = crypto.randomUUID();
+    const attempt = crypto.randomUUID();
+    const popup = Object.assign(context.mocks.browser.authWindow(), {
+      location: { href: "about:blank" },
+    });
+    const opened = context.mocks.browser.open(popup);
+    const completions = mockOAuthCompletions(context);
+    const authorizationUrl = "https://accounts.example.org/gmail-oauth";
+    context.mocks.api(
+      workflowAutomationsContract.reviewGmailTrigger,
+      ({ params, respond }) => {
+        expect(params.sourceEventId).toBe(sourceEventId);
+        return respond(200, {
+          ...card,
+          mailboxes: [{ id: sourceId, email: inbox, action: "add" }],
+        });
+      },
+    );
+    context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
+      return respond(200, {
+        connector: catalogConnector({
+          slug: "gmail",
+          label: "Gmail",
+          method: browserAuthMethod(),
+        }),
+      });
+    });
+    context.mocks.api(
+      builtinConnectorOauthStartContract.start,
+      ({ body, respond }) => {
+        expect(body.account).toStrictEqual({ intent: "add" });
+        return respond(200, { authorizationUrl, oauthAttemptId: attempt });
+      },
+    );
+    context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
+      return respond(
+        200,
+        connectorAccountFixture(
+          { kind: "builtin", connectorSlug: "gmail" },
+          { id: connectionId },
+        ),
+      );
+    });
+    const requests: unknown[] = [];
+    context.mocks.api(
+      workflowAutomationsContract.confirmGmailTrigger,
+      ({ params, body, respond }) => {
+        expect(params.sourceEventId).toBe(sourceEventId);
+        requests.push(body);
+        if (scenario === "wrong") {
+          return respond(400, {
+            error: { code: "GMAIL_MAILBOX_REQUIRED", message: "Choose Gmail" },
+          });
+        }
+        return respond(201, { id: triggerId });
+      },
+    );
+    const callbacks: string[] = [];
+    context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+      expect(body.threadId).toBe(RUN_THREAD_ID);
+      expect(body.clientEventId).toBe(triggerId);
+      expect(JSON.stringify(body.userMessage)).toContain(
+        "okou workflow automation show " + triggerId,
+      );
+      callbacks.push(body.clientEventId ?? "");
+      if (scenario === "retry" && callbacks.length === 1) {
+        return respond(503, {
+          error: { code: "SERVICE_UNAVAILABLE", message: "Try later" },
+        });
+      }
+      return respond(201, { threadId: RUN_THREAD_ID });
+    });
+    await open();
+    const approve = await findButton("Connect and create");
+    await screen.findByText(inbox);
+    await screen.findByText(/Subject contains.*Invoice/iu);
+    expect(opened.calls).toHaveLength(0);
+    click(approve);
+    fireEvent.click(approve);
+    await waitFor(() => {
+      expect(popup.location.href).toBe(authorizationUrl);
+    });
+    expect(opened.calls).toHaveLength(1);
+    expect(requests).toHaveLength(0);
+    if (scenario === "cancel") {
+      popup.close();
+      await waitForEnabled(approve);
+    } else {
+      completions.set(attempt, connectionId);
+      context.mocks.ably.trigger("connector:changed", {
+        connectorSlug: "gmail",
+      });
+      if (scenario === "wrong") {
+        await screen.findByText(/Choose the Gmail account shown/u);
+      } else {
+        if (scenario === "retry") {
+          const retry = await findButton("Continue");
+          await waitForEnabled(retry);
+          click(retry);
+        }
+        await screen.findByText("Gmail trigger created");
+      }
+    }
+    const callbackCount = { wrong: 0, cancel: 0, add: 1, retry: 2 };
+    await waitFor(() => {
+      expect(callbacks).toHaveLength(callbackCount[scenario]);
+    });
+    const expected = {
+      sourceUrl: card.sourceUrl,
+      gmailConnectionId: connectionId,
+      gmailSourceId: sourceId,
+    };
+    expect(requests).toStrictEqual(scenario === "cancel" ? [] : [expected]);
+  },
+);
+async function waitForEnabled(button: HTMLElement) {
+  await waitFor(() => {
+    expect(button).toBeEnabled();
+  });
+}
 const attachmentUrl = `${RUN_PATH}#gmail-attachment?connectionId=0bc97d7a-816c-4aab-995b-d3f4894f32b0&messageId=19a0b123abcde456&from=billing%40example.com&file=invoice%20%231.pdf&file=items.csv`;
 const attachmentRequest = `Review the invoice.\n\n[Review attachments](${attachmentUrl})`;
 

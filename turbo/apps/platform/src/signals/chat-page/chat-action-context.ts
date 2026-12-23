@@ -3,7 +3,7 @@ import { uuid } from "zod";
 export interface ChatActionContext {
   readonly threadId: string;
   readonly eventId?: string;
-  readonly gmailAttachmentEnabled?: boolean;
+  readonly gmailActionsEnabled?: boolean;
 }
 
 export type ChatActionParseResult<T> =

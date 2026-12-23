@@ -597,7 +597,7 @@ export function StandaloneDesktop({
   const devices = useLastResolved(remoteDeviceDirectory$);
   const device = devices?.find((item) => {
     return item.connections.some((c) => {
-      return c.id === connectionId && c.kind === "desktop";
+      return c.id === connectionId;
     });
   });
   return (
