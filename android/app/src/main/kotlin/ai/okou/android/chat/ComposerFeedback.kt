@@ -479,7 +479,6 @@ internal fun EditableComposerDraft.refreshed(
         mentions = remote.mentions,
         attachments = remote.restoreAttachments(attachments),
         structuredParts = remote.structuredParts,
-        visualization = remote.visualization,
         feedbackBlocks =
             if (!keepEditors) remote.feedbackBlocks
             else

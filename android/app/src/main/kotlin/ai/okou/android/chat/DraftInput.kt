@@ -10,6 +10,8 @@ internal class FollowUpDraft(
 ) {
     private val inputs = mutableSetOf<DraftInput>()
     private var keepInNewChat = false
+    // On rejection an explicit clear must win over the original choice.
+    var visualizationEdited = false
     var destination: ComposerTarget? = null
         private set
 

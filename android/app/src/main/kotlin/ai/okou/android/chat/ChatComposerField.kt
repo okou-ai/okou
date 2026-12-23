@@ -1867,7 +1867,7 @@ internal fun rememberComposerTargetSlice(
                 state.canSend(target),
                 feedbackCount = draft?.feedbackBlocks?.size ?: 0,
                 editorBlocks = draft?.editorBlocks().orEmpty(),
-                visualization = draft?.visualization,
+                visualization = state.visualization(target),
                 canEditVisualization = state.canEditVisualization(target),
             )
         }

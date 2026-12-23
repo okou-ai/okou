@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -46,7 +45,7 @@ data class VisualizationSelection(
     internal fun nonEmpty() = takeIf { output != null || charts.isNotEmpty() }
 
     // Match the Web composer's agent instructions separately from what the user actually chose.
-    internal fun preferredSection() = buildString {
+    private fun preferredSection() = buildString {
         append(PreferredHeader)
         appendLine("The user wants a visualized result for this run.")
         appendLine("- Preferred output format: ${output?.wire ?: "report"}")
@@ -60,7 +59,7 @@ data class VisualizationSelection(
         )
     }
 
-    internal fun selectionSection() = buildString {
+    private fun selectionSection() = buildString {
         append(SelectionHeader)
         appendLine("These are the preferences the user explicitly selected in the composer:")
         append("- User-selected output format: ${output?.wire ?: "none"}")
@@ -109,16 +108,4 @@ private fun String.readSelection(explicit: Boolean): VisualizationSelection? {
             ?.toList()
             .orEmpty()
     return VisualizationSelection(output, charts).nonEmpty()
-}
-
-/**
- * Display can ignore unknown text. Editing must account for the entire part before replacing it.
- */
-internal fun JsonObject.editableVisualization(): VisualizationSelection? {
-    if (keys != setOf("type", "text")) return null
-    val context = stringField("text") ?: return null
-    val selection = sequenceOf(context).visualizationSelection() ?: return null
-    return selection.takeIf {
-        context == it.selectionSection() || context == it.preferredSection() || this == it.part()
-    }
 }

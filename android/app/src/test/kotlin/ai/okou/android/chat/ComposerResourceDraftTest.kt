@@ -488,7 +488,7 @@ internal class ComposerResourceDraftTest {
                     .read(
                         EditableComposerDraft(),
                         document("$artifact,$fork"),
-                        pending = null,
+                        pendingEventId = null,
                         suggestion = document("$source,$lead"),
                     ),
             )

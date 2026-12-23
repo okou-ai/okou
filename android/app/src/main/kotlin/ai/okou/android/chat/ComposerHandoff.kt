@@ -55,7 +55,6 @@ internal fun EditableComposerDraft.prependSuggestion(
         revision = revision + 1,
         attachments = files + clips,
         structuredParts = content.structuredParts,
-        visualization = content.visualization,
         mentions = content.mentions,
         feedbackBlocks = content.feedbackBlocks,
         textGaps = content.textGaps,
@@ -63,8 +62,7 @@ internal fun EditableComposerDraft.prependSuggestion(
 }
 
 private fun EditableComposerDraft.handoffParts() =
-    if (structuredParts != null || visualization != null || mentions.isNotEmpty() || hasFeedback)
-        messageParts()
+    if (structuredParts != null || mentions.isNotEmpty() || hasFeedback) messageParts()
     else listOfNotNull(text.takeIf { it.isNotEmpty() }?.let(::textDraftPart))
 
 // The wire model checks field types but omits length, ID and URL constraints.

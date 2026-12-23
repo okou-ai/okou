@@ -61,7 +61,7 @@ internal class DraftSyncSession {
     fun read(
         current: EditableComposerDraft,
         document: ComposerDraft,
-        pending: PendingText?,
+        pendingEventId: String?,
         suggestion: ComposerDraft? = null,
     ): EditableComposerDraft? {
         val snapshot = document["sync"] as? JsonObject
@@ -80,20 +80,10 @@ internal class DraftSyncSession {
                 document.structuredContent()
             else document.editableContent()
         if (remote == null) return null
-        // Keep a different workspace message out of the first input's follow-up editor.
-        // A choice may come before or after this read. Reconcile at settlement in both cases.
-        if (
-            !sameBase &&
-                pending?.firstInput != null &&
-                local.pendingBodyRevision == null &&
-                remote.hasContent
-        ) {
-            readable = false
-            return local.copy(resetAfterSend = false)
-        }
         val submitted =
             sameBase &&
-                (local.resetAfterSend || pending != null && submission?.eventId == pending.eventId)
+                (local.resetAfterSend ||
+                    pendingEventId != null && submission?.eventId == pendingEventId)
         // The plain editor may have independent edits while a forwarded draft is paused.
         // Only an explicit handoff can combine the two, and only for an unseen document.
         val separateEdits =
@@ -104,18 +94,7 @@ internal class DraftSyncSession {
         val useRemote = !submitted && (!local.dirty || separateEdits)
         val destination =
             if (useRemote) local.copy(resetAfterSend = false).refreshed(remote, snapshot)
-            else if (
-                !sameBase &&
-                    local.restoredBodyRevision != null &&
-                    local.pendingBodyRevision == local.restoredBodyRevision
-            )
-                local.recoverWorkspaceDraft(remote, snapshot)
-            else if (!sameBase && local.dirty && local.pendingBodyRevision == null) {
-                // A replacement draft never belongs to the old send or its pending reset.
-                local
-                    .copy(resetAfterSend = false)
-                    .refreshed(remote.copy(visualization = local.visualization), snapshot)
-            } else
+            else
                 local.copy(
                     sync = document.syncForEdit(local),
                     resetAfterSend = sameBase && local.resetAfterSend,
@@ -131,30 +110,7 @@ internal class DraftSyncSession {
         // A rejected handoff must not advance the baseline or acknowledge a pending PATCH.
         loaded(document)
         if (!sameBase) submission = null
-        return if (updated.restoredBodyRevision == null) updated
-        else updated.copy(restoredBodyRevision = null)
-    }
-
-    // A copy of the submitted body may already be saved, with different files or preferences.
-    // Reuse the local attachment keys so the rejection merge keeps each occurrence once.
-    private fun EditableComposerDraft.recoverWorkspaceDraft(
-        remote: EditableDraftContent,
-        snapshot: JsonObject?,
-    ): EditableComposerDraft {
-        val incoming = EditableComposerDraft(attachments = attachments).refreshed(remote, snapshot)
-        val sameBody =
-            copy(visualization = remote.visualization).messageParts(emptyList()) ==
-                incoming.messageParts(emptyList())
-        val addition =
-            if (sameBody) EditableComposerDraft(attachments = incoming.attachments) else incoming
-        return mergeRejectedWith(addition)
-            .copy(
-                sync = snapshot,
-                resetAfterSend = false,
-                visualization =
-                    if (visualizationEdit == null && visualization == null) remote.visualization
-                    else visualization,
-            )
+        return updated
     }
 
     fun restore(
@@ -162,20 +118,13 @@ internal class DraftSyncSession {
         current: EditableComposerDraft,
     ): EditableComposerDraft {
         submission = null
-        val revision = current.revision + 1
-        // An explicit clear in the follow-up also supersedes the rejected selection.
-        val edited = current.visualizationEdit != null || current.visualization != null
         return original
             .mergeRejectedWith(current)
             .copy(
                 dirty = true,
-                revision = revision,
+                revision = current.revision + 1,
                 sync = current.sync,
                 resetAfterSend = current.resetAfterSend,
-                visualization = if (edited) current.visualization else original.visualization,
-                visualizationEdit = current.visualizationEdit ?: original.visualizationEdit,
-                restoredBodyRevision =
-                    revision.takeIf { !readable && current.pendingBodyRevision == null },
             )
     }
 
@@ -220,7 +169,6 @@ internal class DraftSyncSession {
         copy(
             dirty = dirty && revision != write.draft.revision,
             resetAfterSend = resetAfterSend && write.lastAcceptedEventId != lastAcceptedEventId,
-            visualizationEdit = visualizationEdit?.savedThrough(write.draft.revision),
         )
 
     // A save can finish during a send or after a subsequent edit. Its snapshot advances the
@@ -230,26 +178,16 @@ internal class DraftSyncSession {
         sent: EditableComposerDraft,
         write: Write,
         snapshot: JsonObject?,
-        refresh: Boolean,
     ): EditableComposerDraft {
         if (write is Write.Patch) {
             loaded(write.draft.draftDocument())
             return current.acknowledged(write)
         }
-        checkNotNull(snapshot)
-        // A refresh in a different epoch reports a replacement we have never read.
-        // Installing its snapshot now would let the next edit bypass hydration.
-        val replaced = refresh && snapshot["epoch"] != sent.sync?.get("epoch")
         val edited = current.revision != sent.revision
         return current.copy(
-            sync = snapshot.takeUnless { replaced },
+            sync = checkNotNull(snapshot),
             resetAfterSend = current.resetAfterSend && !sent.resetAfterSend,
-            dirty =
-                current.dirty &&
-                    (edited || sent.resetAfterSend && (current.hasContent || replaced)),
-            visualizationEdit =
-                if (sent.resetAfterSend || replaced) current.visualizationEdit
-                else current.visualizationEdit?.savedThrough(sent.revision),
+            dirty = current.dirty && (edited || (sent.resetAfterSend && current.hasContent)),
         )
     }
 }

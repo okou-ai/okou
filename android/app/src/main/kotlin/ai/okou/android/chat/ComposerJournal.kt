@@ -168,6 +168,8 @@ data class ComposerJournal(
     @SerialName("retainedDrafts") val legacyDrafts: Map<String, String> = emptyMap(),
     val newChatModel: DraftModelSelection? = null,
     val awaitingProjectChildren: Map<String, NewProjectChild> = emptyMap(),
+    // Keyed like drafts, but never part of a shared document or its save revision.
+    val visualizations: Map<String, VisualizationSelection> = emptyMap(),
 )
 
 @Serializable data class NewProjectChild(val threadId: String, val name: String)
@@ -193,6 +195,17 @@ internal fun ComposerJournal.unconfirmedProjectChildren(): Map<String, NewProjec
         }
         .toMap()
 
+internal fun ComposerJournal.withVisualization(key: String, selection: VisualizationSelection?) =
+    when (selection) {
+        visualizations[key] -> this
+        null -> copy(visualizations = visualizations - key)
+        else -> copy(visualizations = visualizations + (key to selection))
+    }
+
+private fun <T> Map<String, T>.withoutForks() =
+    if (keys.any { it.startsWith(ForkDraftPrefix) }) filterKeys { !it.startsWith(ForkDraftPrefix) }
+    else this
+
 internal fun ComposerJournal.withoutProcessPending(): ComposerJournal {
     var storedFormat = format
     val storedEntries =
@@ -210,10 +223,8 @@ internal fun ComposerJournal.withoutProcessPending(): ComposerJournal {
     return copy(
         format = storedFormat,
         entries = storedEntries,
-        drafts =
-            if (drafts.keys.any { it.startsWith(ForkDraftPrefix) })
-                drafts.filterKeys { !it.startsWith(ForkDraftPrefix) }
-            else drafts,
+        drafts = drafts.withoutForks(),
+        visualizations = visualizations.withoutForks(),
     )
 }
 
@@ -451,8 +462,16 @@ internal constructor(
 
     internal fun hasFeedback(target: ComposerTarget): Boolean = draft(target)?.hasFeedback == true
 
+    // A forwarded draft owns its hidden context. Keep any local choice for the plain editor.
+    internal fun visualization(target: ComposerTarget) =
+        journal?.visualizations?.get(draftKey(target))?.takeIf {
+            draft(target)?.structuredParts == null
+        }
+
     internal fun canEditVisualization(target: ComposerTarget): Boolean =
-        journal != null && target.suggestionId == null && canAddFeedback(target)
+        journal != null &&
+            target.suggestionId == null &&
+            (canAddFeedback(target) || visualization(target) != null)
 
     internal fun canAddFeedback(target: ComposerTarget): Boolean {
         val journal = journal ?: return target.fork == null

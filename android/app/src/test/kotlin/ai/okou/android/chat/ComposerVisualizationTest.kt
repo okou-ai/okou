@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.DraftReceipt
@@ -51,48 +52,60 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
     }
 
     @Test
-    fun webDraftRoundTripsMentionsQuotesAndAttachmentsAndClearsOnlyTheSelection() =
+    fun choicesSurviveSwitchingAndReopenWithoutSavingSharedDraftsOrEnablingSend() =
         check { service, store, create ->
+            val model = openIdle(create)
+            model.editVisualization(existing) { charts }
+            model.open(home)
+            advanceUntilIdle()
+            assertNull(model.uiState.value.visualization(home))
+            model.editVisualization(home) { report }
+            advanceUntilIdle()
+            assertFalse(model.canSend(home))
+            assertFalse(model.canSend())
+            assertEquals(
+                report,
+                model.uiState.value.visualization(ComposerTarget(projectId = CHAT_PROJECT)),
+            )
+            assertEquals(
+                mapOf(existing.key to charts, home.key to report),
+                store.journal().visualizations,
+            )
+            assertTrue(service.drafts.isEmpty())
+            assertTrue(service.requests.isEmpty())
+
+            service.draftRead = { throw networkError() }
+            val reopened = openIdle(create, replace = true)
+            assertEquals(charts, reopened.uiState.value.visualization(existing))
+            reopened.editVisualization(existing) { VisualizationSelection() }
+            advanceUntilIdle()
+            assertEquals(mapOf(home.key to report), store.journal().visualizations)
+            assertTrue(service.drafts.isEmpty())
+        }
+
+    @Test
+    fun webEditsAndLocalQuoteSavesKeepReferencesAndFilesButOnlySendIncludesTheChoice() =
+        check { service, _, create ->
             val file = attachmentRef()
             val chat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Planning")
             val body = listOf(textDraftPart("Compare "), chat.messagePart(), file.draftPart())
-            service.drafts[remote] = draftDocument(listOf(context(webReport)) + body, listOf(file))
             val model = openIdle(create)
-            assertEquals(report, model.uiState.value.draft(existing)?.visualization)
-            model.editVisualization(existing) { charts }
+            model.editVisualization(existing) { report }
             advanceUntilIdle()
-            val saved = checkNotNull(service.drafts[remote]?.messageParts())
-            assertEquals(body, saved.drop(1))
-            val chartText = checkNotNull(saved.first().stringField("text"))
-            assertTrue(chartText.contains("- Preferred output format: report\n"))
-            assertTrue(
-                chartText.endsWith(
-                    "- User-selected output format: none\n- User-selected chart types: bar, line",
-                ),
-            )
-            assertEquals(charts, store.journal().drafts.getValue(existing.key).visualization)
-
-            model.open(home)
+            assertTrue(service.drafts.isEmpty())
+            service.drafts[remote] = plainDraftDocument("Compare ", listOf(file), body)
+            model.open(existing)
             advanceUntilIdle()
-            assertNull(model.uiState.value.draft(home)?.visualization)
-            val reopened = openIdle(create, replace = true)
-            assertEquals(charts, reopened.uiState.value.draft(existing)?.visualization)
-            service.drafts[remote] = draftDocument(listOf(context(webReport)) + body, listOf(file))
-            reopened.open(existing)
-            advanceUntilIdle()
-            assertEquals(report, reopened.uiState.value.draft(existing)?.visualization)
-            reopened.editVisualization(existing) { VisualizationSelection() }
-            advanceUntilIdle()
+            assertEquals(report, model.uiState.value.visualization(existing))
             assertEquals(body, service.drafts[remote]?.messageParts())
-            assertTrue(reopened.addFeedback(existing, ComposerFeedbackSelection("Quote")))
-            reopened.editVisualization(existing) { report }
+            assertTrue(model.addFeedback(existing, ComposerFeedbackSelection("Quote")))
             advanceUntilIdle()
-            val draft = checkNotNull(service.drafts[remote]?.editableContent())
+            val saved = checkNotNull(service.drafts[remote])
+            val draft = checkNotNull(saved.editableContent())
             assertEquals("Quote", draft.feedbackBlocks.single().quote)
             assertEquals(chat, draft.textGaps.first().mentions.single().target)
             assertEquals(listOf(file), draft.attachments)
-            assertEquals(report, draft.visualization)
-            reopened.send(existing)
+            model.send(existing)
             runCurrent()
             assertEquals(
                 wireMessage(
@@ -103,434 +116,108 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
                 ),
                 service.requests.single().userMessage,
             )
+            assertNull(model.uiState.value.visualization(existing))
         }
 
     @Test
-    fun selectionDuringHydrationKeepsTheWebBodyAndNextSelectionFollowsTheSendReset() =
+    fun choicesDuringSignedReadSaveAndResetDoNotCauseCommitsOrChangeTheBody() =
         check { service, _, create ->
-            val gate = service.gate()
-            val file = attachmentRef()
-            val artifact =
-                ComposerMentionTarget.Artifact("22222222-2222-4222-8222-222222222222", "Q4 sales")
-            val body = listOf(textDraftPart("Compare "), artifact.messagePart(), file.draftPart())
-            val initial = DraftReceiptSync(1, 1, "initial", "first")
+            val version = DraftReceiptSync(1, 1, "initial", "first")
+            val read = service.gate()
             service.draftRead = {
-                gate.await()
-                draftDocument(listOf(context(webReport)) + body, listOf(file)) +
-                    ("sync" to Json.encodeToJsonElement(initial))
+                read.await()
+                plainDraftDocument("Web") + ("sync" to Json.encodeToJsonElement(version))
             }
+            val save = service.gate()
             val commits = mutableListOf<ComposerDraft>()
             service.draftCommit = { target, document ->
                 assertEquals(remote, target)
                 commits += document
-                DraftReceipt(initial.copy(revision = commits.size + 1L), refresh = false)
+                save.await()
+                DraftReceipt(version.copy(revision = commits.size + 1L), refresh = false)
             }
             val model = openModel(create)
-            assertEquals(ComposerSync.Loading, model.sync())
             model.editVisualization(existing) { charts }
-            gate.complete(Unit)
+            model.editVisualization(existing) { VisualizationSelection() }
+            read.complete(Unit)
             advanceUntilIdle()
-            assertEquals(listOf(charts.part()) + body, commits.single().messageParts())
-            assertEquals(Json.encodeToJsonElement(initial), commits.single()["sync"])
-            assertEquals(listOf(file), commits.single().attachmentReferences())
-            val accepted = service.gate()
+            assertEquals("Web", model.entry().text)
+            assertTrue(commits.isEmpty())
+            model.edit(existing, "Edited")
+            advanceUntilIdle()
+            assertEquals(listOf(textDraftPart("Edited")), commits.single().messageParts())
+            model.editVisualization(existing) { charts }
+            save.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, commits.size)
+            assertEquals(charts, model.uiState.value.visualization(existing))
+            val response = service.gate()
             service.write = {
-                accepted.await()
+                response.await()
                 AcceptedInput(CHAT_PERSONAL)
             }
             model.send(existing)
             runCurrent()
             model.editVisualization(existing) { report }
-            runCurrent()
-            assertEquals(1, commits.size)
-            accepted.complete(Unit)
+            response.complete(Unit)
             advanceUntilIdle()
             assertEquals(
-                listOf(false, true, false).map { JsonPrimitive(it) },
+                listOf(JsonPrimitive(false), JsonPrimitive(true)),
                 commits.map { it["sent"] },
             )
-            assertEquals(emptyList<JsonObject>(), commits[1].messageParts())
-            assertEquals(listOf(report.part()), commits[2].messageParts())
-            assertEquals(report, model.uiState.value.draft(existing)?.visualization)
-        }
-
-    @Test
-    fun firstReadDuringAQuickReplyKeepsTheWebMessageWithTheNextChoice() =
-        check { service, _, create ->
-            val read = service.gate()
-            val send = service.gate()
-            val file = attachmentRef()
-            val body = listOf(textDraftPart("From Web"), file.draftPart())
-            val version = DraftReceiptSync(1, 4, "remote", "current")
-            service.draftRead = {
-                read.await()
-                draftDocument(body, listOf(file)) + ("sync" to Json.encodeToJsonElement(version))
-            }
-            val commits = mutableListOf<ComposerDraft>()
-            service.draftCommit = { _, document ->
-                commits += document
-                DraftReceipt(version.copy(revision = 5), refresh = false)
-            }
-            service.write = {
-                send.await()
-                AcceptedInput(CHAT_PERSONAL)
-            }
-            val model = openModel(create)
-            editAndSend(model, existing, "Quick reply")
-            model.editVisualization(existing) { charts }
-            read.complete(Unit)
-            runCurrent()
-            assertEquals("From Web", model.entry().text)
-            assertTrue(commits.isEmpty())
-            send.complete(Unit)
-            advanceUntilIdle()
-            val saved = commits.single()
-            assertEquals(JsonPrimitive(false), saved["sent"])
-            assertEquals(Json.encodeToJsonElement(version), saved["sync"])
-            assertEquals(listOf(charts.part()) + body, saved.messageParts())
-            assertEquals(listOf(file), saved.attachmentReferences())
-            assertEquals("Quick reply", service.requests.single().prompt)
-        }
-
-    @Test
-    fun aRefreshAfterAcceptanceAppliesTheNextEditOnlyToTheReplacementDraft() {
-        for (replacement in listOf(false, true)) {
-            check { service, _, create ->
-                val original = plainDraftDocument("Original")
-                service.drafts[remote] = original
-                val model = openIdle(create)
-                val send = service.gate()
-                service.write = {
-                    send.await()
-                    AcceptedInput(CHAT_PERSONAL)
-                }
-                model.send(existing)
-                runCurrent()
-                val read = service.gate()
-                service.draftRead = {
-                    read.await()
-                    if (replacement) plainDraftDocument("From Web") else original
-                }
-                model.open(existing)
-                runCurrent()
-                send.complete(Unit)
-                runCurrent()
-                assertNull(model.entry().pending)
-                model.editVisualization(existing) { report }
-                read.complete(Unit)
-                advanceUntilIdle()
-                val expected = if (replacement) "From Web" else ""
-                assertEquals(expected, model.entry().text)
-                val saved = checkNotNull(service.drafts[remote]?.editableContent())
-                assertEquals(expected, saved.text)
-                assertEquals(report, saved.visualization)
-            }
-        }
-    }
-
-    @Test
-    fun aResetThatRequiresReloadKeepsTheReplacementOrPausesForHiddenContext() {
-        for (opaque in listOf(false, true)) {
-            check { service, _, create ->
-                val initial = DraftReceiptSync(1, 4, "original", "first")
-                val next = DraftReceiptSync(2, 6, "replacement", "second")
-                service.drafts[remote] =
-                    plainDraftDocument("Sent") + ("sync" to Json.encodeToJsonElement(initial))
-                val file = attachmentRef()
-                val parts = buildList {
-                    if (opaque) add(context("Private context"))
-                    add(textDraftPart("From Web"))
-                    add(file.draftPart())
-                }
-                val reset = service.gate()
-                val commits = mutableListOf<ComposerDraft>()
-                service.draftCommit = { _, document ->
-                    commits += document
-                    if (commits.size == 1) {
-                        reset.await()
-                        service.drafts[remote] =
-                            draftDocument(parts, listOf(file)) +
-                                ("sync" to Json.encodeToJsonElement(next))
-                        DraftReceipt(next, refresh = true)
-                    } else DraftReceipt(next.copy(revision = 7), refresh = false)
-                }
-                val model = openIdle(create)
-                model.send(existing)
-                runCurrent()
-                assertEquals(JsonPrimitive(true), commits.single()["sent"])
-                model.editVisualization(existing) { charts }
-                reset.complete(Unit)
-                advanceUntilIdle()
-                assertEquals(charts, model.uiState.value.draft(existing)?.visualization)
-                if (opaque) {
-                    assertEquals(ComposerSync.Unsupported, model.sync())
-                    assertEquals(1, commits.size)
-                } else {
-                    assertEquals("From Web", model.entry().text)
-                    assertEquals(2, commits.size)
-                    val saved = commits.last()
-                    assertEquals(JsonPrimitive(false), saved["sent"])
-                    assertEquals(Json.encodeToJsonElement(next), saved["sync"])
-                    assertEquals(listOf(charts.part()) + parts, saved.messageParts())
-                    assertEquals(listOf(file), saved.attachmentReferences())
-                }
-            }
-        }
-    }
-
-    @Test
-    fun aChoiceOrClearDuringAPatchKeepsTheLatestBodyAfterThePatchCompletes() {
-        for ((editAgain, clear) in listOf(false to false, false to true, true to false)) {
-            check { service, _, create ->
-                val model = openIdle(create)
-                val response = service.gate()
-                service.draftWrite = { target, text ->
-                    if (text == "Saved") {
-                        response.await()
-                        service.drafts[target] =
-                            draftDocument(
-                                listOf(charts.part(), textDraftPart("From Web")),
-                                emptyList(),
-                            )
-                    } else service.drafts[target] = plainDraftDocument(text)
-                }
-                model.edit(existing, "Saved")
-                advanceUntilIdle()
-                assertEquals("Saved", service.saves.single().second)
-                model.editVisualization(existing) { report }
-                if (clear) model.editVisualization(existing) { VisualizationSelection() }
-                if (editAgain) model.edit(existing, "New local edit")
-                model.open(existing)
-                runCurrent()
-                response.complete(Unit)
-                advanceUntilIdle()
-                val expected = if (editAgain) "New local edit" else "From Web"
-                assertEquals(expected, model.entry().text)
-                assertEquals(
-                    listOfNotNull(report.part().takeUnless { clear }, textDraftPart(expected)),
-                    service.drafts.getValue(remote).messageParts(),
-                )
-            }
-        }
-    }
-
-    @Test
-    fun firstSendMovesOnlyTheNextChoiceAndLeavesAnUnseenWorkspaceDraftInPlace() {
-        for ((readFirst, clear) in listOf(false to false, true to false, false to true)) {
-            check { service, _, create ->
-                val workspace = ServerDraftTarget()
-                val file = attachmentRef()
-                val original =
-                    draftDocument(
-                        listOf(report.part(), textDraftPart("Workspace"), file.draftPart()),
-                        listOf(file),
-                    )
-                service.drafts[workspace] = original
-                val read = service.gate()
-                val readDraft = service.draftRead
-                service.draftRead = {
-                    if (it == workspace) read.await()
-                    readDraft(it)
-                }
-                val send = service.holdFirstInput()
-                val model = openModel(create, home)
-                editAndSend(model, home, "First")
-                if (readFirst) {
-                    read.complete(Unit)
-                    runCurrent()
-                    assertEquals("", model.entry(home).text)
-                }
-                model.editVisualization(home) { charts }
-                if (clear) model.editVisualization(home) { VisualizationSelection() }
-                if (!readFirst) {
-                    read.complete(Unit)
-                    runCurrent()
-                }
-                send.complete(Unit)
-                advanceUntilIdle()
-                val thread = ServerDraftTarget(service.firstInputs.single().clientThreadId)
-                if (clear) assertNull(service.drafts[thread])
-                else assertEquals(listOf(charts.part()), service.drafts[thread]?.messageParts())
-                assertEquals(original, service.drafts[workspace])
-                val saved = checkNotNull(model.uiState.value.journal?.drafts?.get("new:"))
-                assertEquals(original, saved.draftDocument())
-            }
-        }
-    }
-
-    @Test
-    fun firstRejectionKeepsTheWorkspaceMessageAndFileWithTheLatestChoiceOrClear() {
-        for ((readFirst, clear) in listOf(true to false, false to false, false to true)) {
-            check { service, _, create ->
-                val file = attachmentRef()
-                val version = DraftReceiptSync(1, 4, "remote", "current")
-                val read = service.gate()
-                service.draftRead = {
-                    read.await()
-                    draftDocument(
-                        listOf(report.part(), textDraftPart("Workspace"), file.draftPart()),
-                        listOf(file),
-                    ) + ("sync" to Json.encodeToJsonElement(version))
-                }
-                val commits = mutableListOf<ComposerDraft>()
-                service.draftCommit = { target, document ->
-                    assertEquals(ServerDraftTarget(), target)
-                    commits += document
-                    DraftReceipt(version.copy(revision = 5), refresh = false)
-                }
-                val send = service.gate()
-                service.firstWrite = {
-                    send.await()
-                    throw httpError(422)
-                }
-                val model = openModel(create, home)
-                editAndSend(model, home, "First")
-                model.editVisualization(home) { charts }
-                if (clear) model.editVisualization(home) { VisualizationSelection() }
-                if (readFirst) {
-                    read.complete(Unit)
-                    runCurrent()
-                }
-                send.complete(Unit)
-                runCurrent()
-                if (!readFirst) read.complete(Unit)
-                advanceUntilIdle()
-                val saved = commits.single()
-                assertEquals(Json.encodeToJsonElement(version), saved["sync"])
-                assertEquals(
-                    listOfNotNull(
-                        charts.part().takeUnless { clear },
-                        textDraftPart("First\n\nWorkspace"),
-                        file.draftPart(),
-                    ),
-                    saved.messageParts(),
-                )
-                assertEquals(listOf(file), saved.attachmentReferences())
-                assertEquals("First\n\nWorkspace", model.entry(home).text)
-            }
-        }
-    }
-
-    @Test
-    fun reopeningAnOfflineRejectionNeitherRepeatsTheBodyNorReplacesNewEdits() {
-        for ((incoming, editBody) in listOf("First" to false, "Web" to false, "Web" to true)) {
-            check { service, _, create ->
-                service.draftRead = { throw networkError() }
-                service.firstWrite = { throw httpError(422) }
-                val model = openIdle(create, home)
-                model.editVisualization(home) { report }
-                editAndSend(model, home, "First")
-                advanceUntilIdle()
-                if (editBody) model.edit(home, "Changed")
-                model.editVisualization(home) { charts }
-                advanceUntilIdle()
-                val file = attachmentRef()
-                service.draftRead = {
-                    draftDocument(listOf(textDraftPart(incoming), file.draftPart()), listOf(file))
-                }
-                val reopened = openIdle(create, home, replace = true)
-                val expected =
-                    when {
-                        editBody -> "Changed"
-                        incoming == "First" -> "First"
-                        else -> "First\n\nWeb"
-                    }
-                assertEquals(expected, reopened.entry(home).text)
-                assertEquals(
-                    listOfNotNull(
-                        charts.part(),
-                        textDraftPart(expected),
-                        file.draftPart().takeUnless { editBody },
-                    ),
-                    service.drafts.getValue(ServerDraftTarget()).messageParts(),
-                )
-            }
-        }
-    }
-
-    @Test
-    fun clearingBeforeTheFirstReadCompletesDoesNotEraseTheWebMessage() =
-        check { service, _, create ->
-            val gate = service.gate()
-            service.draftRead = {
-                gate.await()
-                draftDocument(listOf(context(webReport), textDraftPart("Web")), emptyList())
-            }
-            val model = openModel(create)
-            model.editVisualization(existing) { charts }
-            model.editVisualization(existing) { VisualizationSelection() }
-            gate.complete(Unit)
-            advanceUntilIdle()
-            assertEquals("Web", model.entry().text)
-            assertEquals(plainDraftDocument("Web"), service.drafts[remote])
-        }
-
-    @Test
-    fun mixedPrivateAndFutureSelectionsRemainProtectedAgainstPartialWrites() =
-        check { service, _, create ->
-            val protected =
-                draftDocument(
-                    listOf(context("Private instructions\n\n$webReport"), textDraftPart("Web")),
-                    emptyList(),
-                )
-            service.drafts[remote] = protected
-            val model = openIdle(create)
-            assertEquals(ComposerSync.Unsupported, model.sync())
-            model.edit(existing, "Local")
-            model.editVisualization(existing) { charts }
-            advanceUntilIdle()
-            assertEquals(protected, service.drafts[remote])
-            assertEquals("Local", model.entry().text)
-            assertNull(model.uiState.value.draft(existing)?.visualization)
-            val future =
-                context(webReport.replace("chart types: line", "chart types: line, future"))
-            assertNull(draftDocument(listOf(future), emptyList()).editableContent())
-            assertNull(
-                draftDocument(listOf(report.part(), charts.part()), emptyList()).editableContent(),
+            assertEquals(emptyList<JsonObject>(), commits.last().messageParts())
+            assertEquals(report, model.uiState.value.visualization(existing))
+            val message = service.requests.single().userMessage
+            assertEquals(wireMessage(listOf(charts.part(), textDraftPart("Edited"))), message)
+            val text = checkNotNull(charts.part().stringField("text"))
+            assertTrue(text.contains("- Preferred output format: report\n"))
+            assertTrue(
+                text.endsWith(
+                    "- User-selected output format: none\n- User-selected chart types: bar, line",
+                ),
             )
         }
 
     @Test
-    fun selectionAloneSurvivesAnOfflineJournalReopenWithoutMakingSendAvailable() =
-        check { service, store, create ->
-            service.draftRead = { throw networkError() }
-            val model = openIdle(create)
-            model.editVisualization(existing) { charts }
-            advanceUntilIdle()
-            assertFalse(model.canSend())
-            assertEquals(charts, store.journal().drafts.getValue(existing.key).visualization)
-            val reopened = openIdle(create, replace = true)
-            assertEquals(charts, reopened.uiState.value.draft(existing)?.visualization)
-            reopened.editVisualization(existing) { VisualizationSelection() }
-            advanceUntilIdle()
-            assertFalse(store.journal().drafts.getValue(existing.key).hasContent)
+    fun aChoiceDuringAPatchDoesNotOverwriteALaterWebEdit() = check { service, _, create ->
+        val model = openIdle(create)
+        val response = service.gate()
+        service.draftWrite = { target, _ ->
+            response.await()
+            service.drafts[target] = plainDraftDocument("From Web")
         }
+        model.edit(existing, "Saved")
+        advanceUntilIdle()
+        assertEquals("Saved", service.saves.single().second)
+        model.editVisualization(existing) { report }
+        model.open(existing)
+        runCurrent()
+        response.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("From Web", model.entry().text)
+        assertEquals(report, model.uiState.value.visualization(existing))
+        assertEquals(plainDraftDocument("From Web"), service.drafts[remote])
+        assertEquals(1, service.saves.size)
+    }
 
     @Test
-    fun offlineSelectionMergesWithTheUnseenWebDraftOnlyUntilTheBodyIsEdited() {
-        for (editBody in listOf(false, true)) {
+    fun remoteContextIsNeverAdoptedAsAPickerChoiceOrRewritten() {
+        for (info in listOf(webReport, "Private instructions\n\n$webReport")) {
             check { service, _, create ->
-                val file = attachmentRef()
-                val body = listOf(textDraftPart("Web"), file.draftPart())
-                val read = service.draftRead
-                service.draftRead = { throw networkError() }
+                val protected =
+                    plainDraftDocument(
+                        "Web",
+                        structuredParts = listOf(context(info), textDraftPart("Web")),
+                    )
+                service.drafts[remote] = protected
                 val model = openIdle(create)
-                model.editVisualization(existing) { report }
-                if (editBody) model.edit(existing, "Android")
+                assertEquals(ComposerSync.Unsupported, model.sync())
+                model.edit(existing, "Local")
                 model.editVisualization(existing) { charts }
                 advanceUntilIdle()
-
-                service.drafts[remote] =
-                    if (editBody) plainDraftDocument("Web")
-                    else draftDocument(listOf(context(webReport)) + body, listOf(file))
-                service.draftRead = read
-                val reopened = openIdle(create, replace = true)
-                val saved = checkNotNull(service.drafts[remote])
-                val expected = if (editBody) listOf(textDraftPart("Android")) else body
-                assertEquals(listOf(charts.part()) + expected, saved.messageParts())
-                if (!editBody) assertEquals(listOf(file), saved.attachmentReferences())
-                assertEquals(if (editBody) "Android" else "Web", reopened.entry().text)
-                assertEquals(charts, reopened.uiState.value.draft(existing)?.visualization)
+                assertEquals(protected, service.drafts[remote])
+                assertEquals("Local", model.entry().text)
+                assertNull(model.uiState.value.visualization(existing))
             }
         }
     }
@@ -561,8 +248,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
                 wireMessage(listOf(context(webReport), textDraftPart("Trend"))),
                 original.userMessage,
             )
-            assertEquals(charts, model.uiState.value.draft(existing)?.visualization)
-            assertEquals(charts, service.drafts[remote]?.editableContent()?.visualization)
+            assertEquals(charts, model.uiState.value.visualization(existing))
+            assertTrue(service.drafts.values.all { it.messageParts().orEmpty().isEmpty() })
             assertFalse(model.canSend())
         }
 
@@ -586,23 +273,47 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
                 assertEquals("Trend", model.entry(home).text)
                 assertEquals(
                     (next ?: report).nonEmpty(),
-                    model.uiState.value.draft(home)?.visualization,
+                    model.uiState.value.visualization(home),
                 )
             }
         }
     }
 
     @Test
-    fun acceptanceMovesASelectionOnlyFollowUpToTheCreatedChat() =
-        checkOpened(home) { service, _, model ->
-            val response = service.gate()
-            service.firstWrite = {
-                response.await()
-                AcceptedInput(it.clientThreadId)
+    fun followUpFromAnotherNewChatEntryStaysInTheWorkspace() =
+        checkOpened(home) { service, store, model ->
+            val response = service.holdFirstInput()
+            editAndSend(model, home, "First")
+            val project = ComposerTarget(projectId = CHAT_PROJECT)
+            model.open(project)
+            model.editVisualization(project) { charts }
+            response.complete(Unit)
+            advanceUntilIdle()
+            val created = ComposerTarget(service.firstInputs.single().clientThreadId)
+            assertNull(model.uiState.value.visualization(created))
+            assertEquals(charts, model.uiState.value.visualization(project))
+            assertEquals(mapOf(home.key to charts), store.journal().visualizations)
+        }
+
+    @Test
+    fun acceptanceMovesOnlyTheFollowUpChoiceAndLeavesTheWorkspaceMessageInPlace() =
+        check { service, store, create ->
+            val workspace = ServerDraftTarget()
+            val original = plainDraftDocument("Workspace", listOf(attachmentRef()))
+            service.drafts[workspace] = original
+            val read = service.gate()
+            val readDraft = service.draftRead
+            service.draftRead = {
+                if (it == workspace) read.await()
+                readDraft(it)
             }
+            val response = service.holdFirstInput()
+            val model = openModel(create, home)
             model.editVisualization(home) { report }
             editAndSend(model, home, "First")
             model.editVisualization(home) { charts }
+            read.complete(Unit)
+            runCurrent()
             response.complete(Unit)
             advanceUntilIdle()
             val request = service.firstInputs.single()
@@ -611,7 +322,9 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
                 request.userMessage,
             )
             val created = ComposerTarget(request.clientThreadId)
-            assertEquals(charts, model.uiState.value.draft(created)?.visualization)
-            assertNull(model.uiState.value.journal?.drafts?.get("new:")?.visualization)
+            assertEquals(charts, model.uiState.value.visualization(created))
+            assertEquals(mapOf(created.key to charts), store.journal().visualizations)
+            assertEquals(mapOf(workspace to original), service.drafts)
+            assertEquals(original, store.journal().drafts.getValue(home.key).draftDocument())
         }
 }

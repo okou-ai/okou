@@ -103,7 +103,8 @@ creates no transcript notice.
 - **Visualization choices:** Below the message, wrap the selected output and
   chart names in a compact `bodySmall` line in `OnSurfaceVariant`. Use the
   [composer labels](composer.md#visualization) in selection order. Keep the
-  same summary while sending, on failure and in history. Show only recognized
+  summary from the submitted message while sending, on failure and in history.
+  Changes in the local draft leave the message unchanged. Show only recognized
   choices, never private instructions or an older automatic report default.
   Omit the entire row when there are no explicit choices.
 - **Inline references:** Keep adjacent plain text and valid inline references

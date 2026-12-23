@@ -26,32 +26,11 @@ data class EditableComposerDraft(
     val textGaps: List<ComposerTextGap> = emptyList(),
     val sync: JsonObject? = null,
     val resetAfterSend: Boolean = false,
-    val visualization: VisualizationSelection? = null,
-    val visualizationEdit: VisualizationEdit? = null,
-    // A first input can be rejected before the workspace draft has been read.
-    val restoredBodyRevision: Long? = null,
 )
-
-// The body may still be saving when a choice is made or explicitly cleared.
-@Serializable
-data class VisualizationEdit(val revision: Long, val pendingBodyRevision: Long? = null) {
-    internal fun savedThrough(saved: Long) =
-        if (revision <= saved) null
-        else copy(pendingBodyRevision = pendingBodyRevision?.takeIf { it > saved })
-}
 
 // A user edit (including an explicit deletion) and an accepted send can both be outstanding.
 internal val EditableComposerDraft.needsSave: Boolean
     get() = dirty || resetAfterSend
-
-// Text, references and attachments each advance the revision independently.
-internal val EditableComposerDraft.pendingBodyRevision: Long?
-    get() =
-        when {
-            !dirty -> null
-            visualizationEdit?.revision == revision -> visualizationEdit.pendingBodyRevision
-            else -> revision
-        }
 
 internal val EditableComposerDraft.inlineContent: ComposerInlineContent
     get() = ComposerInlineContent(text, mentions, structuredParts)
@@ -76,30 +55,22 @@ internal fun EditableComposerDraft.editedText(content: ComposerInlineContent) =
 
 internal val EditableComposerDraft.hasContent: Boolean
     get() =
-        inlineContent.hasContent ||
-            attachments.isNotEmpty() ||
-            visualization != null ||
-            hasFeedback ||
-            hasStructuredContent
+        inlineContent.hasContent || attachments.isNotEmpty() || hasFeedback || hasStructuredContent
 
 internal fun EditableComposerDraft.messageParts(
     files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },
     trimForSend: Boolean = false,
 ): List<JsonObject> {
-    val parts =
-        if (!hasFeedback) composerMessageParts(text, mentions, files, structuredParts)
-        else {
-            val (clips, uploads) = files.partition { it.voice }
-            buildList {
-                if (clips.isNotEmpty()) add(voicePart(clips))
-                for ((index, gap) in normalizedTextGaps().withIndex()) {
-                    addAll(gap.inlineContent.parts(trimEdges = trimForSend))
-                    feedbackBlocks.getOrNull(index)?.let { add(it.toDraftPart(trimForSend)) }
-                }
-                uploads.forEach { add(it.draftPart()) }
-            }
+    if (!hasFeedback) return composerMessageParts(text, mentions, files, structuredParts)
+    val (clips, uploads) = files.partition { it.voice }
+    return buildList {
+        if (clips.isNotEmpty()) add(voicePart(clips))
+        for ((index, gap) in normalizedTextGaps().withIndex()) {
+            addAll(gap.inlineContent.parts(trimEdges = trimForSend))
+            feedbackBlocks.getOrNull(index)?.let { add(it.toDraftPart(trimForSend)) }
         }
-    return if (visualization == null) parts else listOf(visualization.part()) + parts
+        uploads.forEach { add(it.draftPart()) }
+    }
 }
 
 internal fun EditableComposerDraft.sendMessageParts(
@@ -120,7 +91,6 @@ internal data class EditableDraftContent(
     val mentions: List<ComposerInlineMention> = emptyList(),
     val feedbackBlocks: List<ComposerFeedbackBlock> = emptyList(),
     val textGaps: List<ComposerTextGap> = emptyList(),
-    val visualization: VisualizationSelection? = null,
 ) {
     val inlineContent: ComposerInlineContent
         get() = ComposerInlineContent(text, mentions, structuredParts)
@@ -130,7 +100,6 @@ internal data class EditableDraftContent(
             inlineContent.hasContent ||
                 attachments.isNotEmpty() ||
                 feedbackBlocks.isNotEmpty() ||
-                visualization != null ||
                 structuredParts != null
 }
 
@@ -186,7 +155,6 @@ internal fun hydrateEditableDraftParts(
     files: List<ChatAttachmentReference>,
 ): EditableDraftContent? {
     var fileIndex = 0
-    var visualization: VisualizationSelection? = null
     val voice = mutableListOf<ChatAttachmentReference>()
     val feedbackBlocks = mutableListOf<ComposerFeedbackBlock>()
     val textGaps = mutableListOf<ComposerTextGap>()
@@ -207,10 +175,6 @@ internal fun hydrateEditableDraftParts(
 
     for (part in parts) {
         when (part["type"]) {
-            JsonPrimitive("additional_info") -> {
-                if (visualization != null) return null
-                visualization = part.editableVisualization() ?: return null
-            }
             JsonPrimitive("voice") -> {
                 val clips = part.voiceClipIds() ?: return null
                 if (voice.size + clips.size > MaxVoiceClips) return null
@@ -234,7 +198,6 @@ internal fun hydrateEditableDraftParts(
             text = currentText.toString(),
             attachments = files + voice,
             mentions = currentMentions.toList(),
-            visualization = visualization,
         )
     }
     flushGap()
@@ -243,7 +206,6 @@ internal fun hydrateEditableDraftParts(
         attachments = files + voice,
         feedbackBlocks = feedbackBlocks.toList(),
         textGaps = textGaps.toList(),
-        visualization = visualization,
     )
 }
 
@@ -331,11 +293,7 @@ internal fun textDraftPart(text: String) = buildJsonObject {
 }
 
 internal fun ComposerDraft.plainText() =
-    editableContent()
-        ?.takeIf {
-            it.attachments.isEmpty() && it.feedbackBlocks.isEmpty() && it.visualization == null
-        }
-        ?.text
+    editableContent()?.takeIf { it.attachments.isEmpty() && it.feedbackBlocks.isEmpty() }?.text
 
 internal fun JsonObject.stringField(key: String) =
     (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -408,7 +366,7 @@ internal fun EditableComposerDraft.draftDocument(
     files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },
 ): JsonObject = draftDocument(messageParts(files), files)
 
-internal fun draftDocument(
+private fun draftDocument(
     parts: List<JsonObject>,
     attachments: List<ChatAttachmentReference>,
 ): JsonObject = buildJsonObject {

@@ -125,33 +125,26 @@ quotes exist, and `Send`), keeping the shared composer card frame.
 ## Draft persistence
 
 Existing chats store individual drafts (text, inline mentions, quotes,
-attachments, visualization choices). Home New Chat and Project New Chat share
-one workspace new-chat
-draft (entry point chooses default destination; reopening restores chosen
+attachments). Home New Chat and Project New Chat share one workspace new-chat
+draft (entry point chooses default destination, reopening restores chosen
 destination). Retain input, selection, scroll, and keyboard across resize,
 Back, and returns.
 
-- **First-send handoff:** When the first message establishes a chat, move
-  follow-up text, visualization choices, recordings and file/camera picks
-  into that chat unless it already has a draft or the user started editing
-  from another New Chat entry. Leave an independent workspace draft in New
-  Chat. Choosing and then clearing a preference for the follow-up must
-  leave the workspace preference alone. On creation failure, keep follow-up
-  edits with the restored draft. Include a different incoming workspace
-  message and its attachments once, even if the read finishes after rejection.
+- **Visualization choices** stay on this Android device with the local draft.
+  Keep them through chat switches, reopen and changes to the shared draft from
+  another device. Fork choices last only while the fork editor is open.
+  Changing or clearing a choice never writes a shared draft.
+- **First-send handoff:** When the first message establishes a chat, move any
+  follow-up text, visualization choices, recording, or file/camera pick into
+  that chat unless it already has a draft or the user started editing from
+  another New Chat entry. Leave independent workspace content in New Chat.
+  On creation failure, keep follow-up edits with the restored draft.
 - **Indicators & sync:** Update list draft indicators on meaningful local edits
   (pending/queued sends do not count as drafts). Persist locally and sync
-  text, inline references, editable quotes, uploaded files, voice clips, and
-  visualization choices silently with bounded retry. When only the choices
-  change before a read succeeds, keep the incoming message, references and
-  attachments, including after an offline restart. During a send, apply new
-  choices or a clear to a newer draft without bringing back the sent body.
-  If a body save finishes while the user edits the choices, keep only the
-  outstanding edits. When another device has sent the previous draft, read
-  the replacement before applying those choices or clearing them.
-  Pause sync and leave the server draft untouched if Android cannot edit
-  any part of it, including unknown attachment details or malformed
-  references in the body or quote notes. An empty list of parts
+  text, inline references, editable quotes, uploaded files, and voice clips
+  silently with bounded retry. Pause sync and leave the server draft untouched
+  if Android cannot edit any part of it, including unknown attachment details
+  or malformed references in the body or quote notes. An empty list of parts
   in a saved message is invalid. Each uploaded file needs an ID, filename and
   content type. File parts and attachment rows must agree on these fields
   and the number of copies. Each copy remains independently removable.
@@ -278,9 +271,10 @@ Ellipsize overflow while announcing all choices. Tap the summary to edit and
 return directly to the composer. When the row would crowd the editor above the
 keyboard, keep the summary in Chat options and announce it on `+`.
 
-Selections alone keep a draft but cannot be sent alone. Keep them with the
-message through retry. On first-send rejection keep newer choices or a later
-clear. Leave drafts with unrecognized context intact on the other client.
+A preference alone cannot enable Send. Only submission attaches the current
+choices to a message. Retry sends that same message and leaves the next
+draft alone. If chat creation fails, restore the original choices unless the
+user picked or cleared a preference in the meantime.
 
 ### Per-chat settings
 
@@ -449,13 +443,11 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
 
 ## Verification
 
-- Check chart-only, multiple charts, edit, clear, switching chats, reopen and
-  retry with a newer choice. Refresh a draft from another device before and
-  after send confirmation with only a chart edit pending. Also change a
-  choice during a save and during a reset that requires a fresh read.
-  Race a workspace read against a first send, a chart edit or clear, and
-  either acceptance or rejection. Check both drafts and the saved files.
-  Verify keyboard return and reachable Send at 200%.
+- Check chart-only, multiple charts, edit, clear, switching and reopen.
+  Verify no shared draft write for choices alone and no choices in body
+  saves, including during a late read or write. Check accepted and rejected
+  sends, newer picks, explicit clear and retry. Verify keyboard return and
+  reachable Send at 200%.
 
 - Verify regular vs. compact composer bounds, IME inset tracking, voice tap and
   hold-to-record circular reveal (including RTL and 60s cap), and quoted

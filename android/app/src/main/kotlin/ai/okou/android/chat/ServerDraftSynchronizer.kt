@@ -108,7 +108,7 @@ internal class ServerDraftSynchronizer(
         val journal = state.value.journal ?: return false
         val local = journal.drafts[target.key] ?: EditableComposerDraft()
         val pending = journal.pendingFor(target)
-        val updated = session(target.key).read(local, document, pending, suggestion?.draft)
+        val updated = session(target.key).read(local, document, pending?.eventId, suggestion?.draft)
         if (updated == null) {
             if (suggestion == null) syncStatus(target.key, ComposerSync.Unsupported)
             return false
@@ -195,7 +195,6 @@ internal class ServerDraftSynchronizer(
                 session.pendingPatch(write)
                 when {
                     draft.structuredParts != null ||
-                        draft.visualization != null ||
                         draft.mentions.isNotEmpty() ||
                         draft.hasFeedback ||
                         attachments.any { it.voice } ->
@@ -232,11 +231,10 @@ internal class ServerDraftSynchronizer(
         val journal = state.value.journal ?: return false
         val latest = journal.drafts[target.key] ?: return false
         val snapshot = receipt?.let { Json.encodeToJsonElement(it.sync).jsonObject }
-        val needsRefresh = receipt?.refresh == true
-        val updated = session.saved(latest, draft, write, snapshot, needsRefresh)
+        val updated = session.saved(latest, draft, write, snapshot)
         if (updated != latest)
             replace(journal.copy(drafts = journal.drafts + (target.key to updated)))
-        if (needsRefresh) refresh = true
+        if (receipt?.refresh == true) refresh = true
         return true
     }
 
