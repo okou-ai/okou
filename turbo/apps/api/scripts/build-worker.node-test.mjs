@@ -474,6 +474,87 @@ test("Worker decrypts a WeChat attachment from the provider stream", async (t) =
   assert.equal(await response.text(), text);
 });
 
+test("Worker sends a WeChat file that the recipient can decrypt", async (t) => {
+  const { createDecipheriv } = await import("node:crypto");
+  const file = Buffer.from("WeChat attachment with a partial final block.");
+  const bot = "https://ilinkai.weixin.qq.com/ilink/bot";
+  let encrypted;
+  let media;
+  const provider = [
+    http.post(`${bot}/getuploadurl`, () => {
+      return HttpResponse.json({ ret: 0, upload_param: "upload" });
+    }),
+    http.post(
+      "https://novac2c.cdn.weixin.qq.com/c2c/upload",
+      async ({ request }) => {
+        encrypted = Buffer.from(await request.arrayBuffer());
+        return new HttpResponse(null, {
+          headers: { "x-encrypted-param": "download" },
+        });
+      },
+    ),
+    http.post(`${bot}/sendmessage`, async ({ request }) => {
+      const { msg } = await request.json();
+      media = msg.item_list[0].file_item.media;
+      return HttpResponse.json({ ret: 0, message_id: "123" });
+    }),
+  ];
+  const runtime = await startTestWorker(
+    t,
+    `
+      import { WECHAT_ORIGIN } from "@okouai/core/wechat-client";
+      import { uploadWechatMedia, sendWechatMedia } from "./src/signals/external/wechat-media";
+      export default {
+        async fetch(request) {
+          const { signal } = request;
+          const chat = { baseUrl: WECHAT_ORIGIN, token: "fixture", senderId: "recipient@im.wechat" };
+          const item = await uploadWechatMedia({
+            ...chat, filename: "notes.txt", contentType: "text/plain",
+            bytes: new Uint8Array(await request.arrayBuffer()),
+          }, signal);
+          return Response.json(await sendWechatMedia({
+            ...chat, item, contextToken: "context", clientId: "client",
+          }, signal));
+        },
+      };
+    `,
+    {
+      name: "wechat-outbound",
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+        }),
+      },
+      async outboundService(request) {
+        const response = await getResponse(provider, request);
+        assert.ok(response, "Unexpected outbound WeChat request");
+        return response;
+      },
+    },
+  );
+  const response = await runtime.dispatchFetch(
+    "https://api.test/wechat-output",
+    {
+      method: "POST",
+      body: file,
+    },
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { message_id: "123" });
+  assert.equal(media.encrypt_query_param, "download");
+  const hex = Buffer.from(media.aes_key, "base64").toString("ascii");
+  const decipher = createDecipheriv(
+    "aes-128-ecb",
+    Buffer.from(hex, "hex"),
+    null,
+  );
+  assert.deepEqual(
+    Buffer.concat([decipher.update(encrypted), decipher.final()]),
+    file,
+  );
+});
+
 test("Worker sends the signed content length on streamed prefill PUTs", async (t) => {
   const bytes = Buffer.from("prefill attachment");
   const digest = createHash("sha256").update(bytes).digest();

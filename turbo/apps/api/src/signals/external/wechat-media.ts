@@ -303,7 +303,7 @@ export async function uploadWechatMedia(
   }
   const key = randomBytes(16);
   const filekey = randomBytes(16).toString("hex");
-  const cipher = createCipheriv("aes-128-ecb", key, null);
+  const cipher = createCipheriv("aes-128-ecb", key, Buffer.alloc(0));
   const encrypted = Buffer.concat([cipher.update(args.bytes), cipher.final()]);
   const image = args.contentType.startsWith("image/");
   const video = args.contentType.startsWith("video/");
