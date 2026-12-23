@@ -78,7 +78,7 @@ final class ComputerDashboardTests: XCTestCase {
           connections: [
             .init(
               supportsTerminal: terminal, supportsRemoteDesktop: desktop, id: id, kind: .desktop,
-              hostKind: .desktop, displayName: name, lastSeenAt: nil, sshDependencyIds: [])
+              hostKind: .desktop, displayName: name, lastSeenAt: nil)
           ], sharedWithMe: shared, supportsResources: resources, supportsTunnelV3: true,
           serviceSessions: true),
         excluding: nil))

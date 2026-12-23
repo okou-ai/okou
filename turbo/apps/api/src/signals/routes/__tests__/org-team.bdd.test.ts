@@ -7,6 +7,7 @@ import { slackConnectRoutes } from "../slack-connect";
 import { expectApiError, type ApiTestUser } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
+import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
 import { createRouteMocks } from "./helpers/route-test";
 import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
 
@@ -307,6 +308,82 @@ describe("org-team.bdd", () => {
     expectApiError(uploadForbidden.body);
     expect(uploadForbidden.body.error.message).toBe("Access denied");
   });
+
+  it.each([
+    {
+      clerkMessage: "Image decode error",
+      code: "WORKSPACE_LOGO_DECODE_FAILED",
+      message: "Could not read the image. Check if the file is damaged.",
+    },
+    {
+      clerkMessage: "Unsupported image type",
+      code: "WORKSPACE_LOGO_UNSUPPORTED_TYPE",
+      message: "Unsupported image format. Use PNG, JPEG, GIF, or WebP.",
+    },
+    {
+      clerkMessage: "Request body invalid",
+      code: "WORKSPACE_LOGO_REJECTED",
+      message: "Image upload failed. Choose another image and try again.",
+    },
+    {
+      clerkMessage: "Rejected private-logo.png",
+      code: "WORKSPACE_LOGO_REJECTED",
+      message: "Image upload failed. Choose another image and try again.",
+    },
+  ])(
+    "explains a logo rejection safely for $clerkMessage",
+    async ({ clerkMessage, code, message }) => {
+      const api = createAuthOrgBddApi(context);
+      const admin = api.user({ orgRole: "org:admin" });
+      context.mocks.clerk.organizations.updateOrganizationLogo.mockRejectedValue(
+        new ClerkTransportTestError(400, [
+          {
+            code: "request_body_invalid",
+            message: clerkMessage,
+            longMessage: "Provider details about private-logo.png",
+          },
+        ]),
+      );
+
+      const response = await api.requestUploadOrgLogo(
+        admin,
+        logoFormData(
+          new Uint8Array([137, 80, 78, 71]),
+          "private-logo.png",
+          "image/png",
+        ),
+        [400],
+      );
+      expect(response.body).toStrictEqual({ error: { code, message } });
+    },
+  );
+
+  it.each([
+    [400, "unexpected_error"],
+    [503, "service_unavailable"],
+  ] as const)(
+    "keeps unexpected Clerk logo errors visible (%i %s)",
+    async (status, code) => {
+      const api = createAuthOrgBddApi(context);
+      const admin = api.user({ orgRole: "org:admin" });
+      context.mocks.clerk.organizations.updateOrganizationLogo.mockRejectedValue(
+        new ClerkTransportTestError(status, [
+          { code, message: "Upload failed" },
+        ]),
+      );
+
+      const response = await api.requestUploadOrgLogo(
+        admin,
+        logoFormData(
+          new Uint8Array([137, 80, 78, 71]),
+          "brand.png",
+          "image/png",
+        ),
+        [500],
+      );
+      expect(response.body).toStrictEqual({ error: "Internal server error" });
+    },
+  );
 
   it("org-team.bdd-003 (1/2) maps no-org update, admin rename, and admin leave failure arms", async () => {
     const api = createAuthOrgBddApi(context);
