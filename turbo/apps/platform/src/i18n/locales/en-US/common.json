@@ -4750,6 +4750,17 @@
         "title": "Choose a format (optional)",
         "tooLong": "Shorten your task to choose another format."
       },
+      "passkey": {
+        "added": "Passkey added",
+        "addedCopy": "You can use it next time you’re asked to verify your identity.",
+        "copy": "Your admin requires you to verify your identity before sensitive actions like granting access. With a passkey, you can use Face ID, your fingerprint, or your device PIN.",
+        "error": "We couldn’t set up your passkey. Try again or choose Maybe later.",
+        "later": "Maybe later",
+        "mobileCopy": "Your admin requires verification for sensitive actions. A passkey lets you use Face ID, your fingerprint, or your PIN.",
+        "privacy": "Your biometric data stays on your device.",
+        "setup": "Set up a passkey",
+        "title": "Verify with a passkey"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} characters (including output instructions)",
         "connectorsDescription": "Connect your apps to help Okou understand your work.",

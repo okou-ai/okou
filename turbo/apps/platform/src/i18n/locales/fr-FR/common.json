@@ -4800,6 +4800,17 @@
         "title": "Choisissez un format (facultatif)",
         "tooLong": "Raccourcissez la tâche pour choisir un autre format."
       },
+      "passkey": {
+        "added": "Clé d’accès ajoutée",
+        "addedCopy": "Vous pourrez utiliser cette clé lors de la prochaine vérification d’identité.",
+        "copy": "Votre administrateur exige une vérification d’identité avant toute action sensible, comme l’octroi d’un accès. Avec une clé d’accès, vous pouvez utiliser Face ID, votre empreinte digitale ou le code PIN de votre appareil.",
+        "error": "Impossible de configurer la clé d’accès. Réessayez ou choisissez « Plus tard ».",
+        "later": "Plus tard",
+        "mobileCopy": "Votre administrateur exige une vérification pour les actions sensibles. Une clé d’accès vous permet d’utiliser Face ID, votre empreinte ou votre code PIN.",
+        "privacy": "Vos données biométriques restent sur votre appareil.",
+        "setup": "Configurer une clé d’accès",
+        "title": "Vérifiez votre identité avec une clé d’accès"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} caractères (instructions de sortie incluses)",
         "connectorsDescription": "Connectez vos applications pour aider Okou à mieux comprendre votre travail.",

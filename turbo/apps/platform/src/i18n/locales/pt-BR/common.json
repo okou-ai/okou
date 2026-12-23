@@ -4800,6 +4800,17 @@
         "title": "Escolha um formato (opcional)",
         "tooLong": "Encurte a tarefa para escolher outro formato."
       },
+      "passkey": {
+        "added": "Chave de acesso adicionada",
+        "addedCopy": "Você poderá usar esta chave na próxima verificação de identidade.",
+        "copy": "Seu administrador exige que você verifique sua identidade antes de ações sensíveis, como conceder acesso. Com uma chave de acesso, você pode usar o Face ID, a impressão digital ou o PIN do dispositivo.",
+        "error": "Não foi possível configurar a chave de acesso. Tente de novo ou escolha “Mais tarde”.",
+        "later": "Mais tarde",
+        "mobileCopy": "Seu administrador exige verificação para ações sensíveis. Com uma chave de acesso, você pode usar o Face ID, a impressão digital ou o PIN.",
+        "privacy": "Seus dados biométricos permanecem no dispositivo.",
+        "setup": "Configurar chave de acesso",
+        "title": "Verifique sua identidade com uma chave de acesso"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} caracteres (incluindo instruções de saída)",
         "connectorsDescription": "Conecte seus aplicativos para ajudar o Okou a entender melhor seu trabalho.",
