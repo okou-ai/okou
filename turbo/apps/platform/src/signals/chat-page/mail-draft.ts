@@ -205,14 +205,16 @@ function mailReads(signal?: AbortSignal) {
       );
       return response.status === 200 ? response.body.mailDraft : null;
     },
-    batch(client: ApiClientFactory, batchId: string) {
+    batch(client: ApiClientFactory, batchId: string, appSignal: AbortSignal) {
+      const owner = signal ?? appSignal;
+      owner.throwIfAborted();
       return accept(
         client(mailContract).getBatch({
           params: { batchId },
-          fetchOptions: { signal },
+          fetchOptions: { signal: owner },
         }),
         [200, 404],
-        signal,
+        owner,
       );
     },
     async list(client: ApiClientFactory, threadId: string) {
@@ -252,11 +254,13 @@ function mailReads(signal?: AbortSignal) {
   };
 }
 
+export type MailReads = ReturnType<typeof mailReads>;
+
 export type MailDraftCardSignalsRegistry = CardSignalsRegistry<
   MailDraftDescriptor,
   MailDraftSignals
 > & {
-  readonly reads$: Computed<ReturnType<typeof mailReads>>;
+  readonly reads$: Computed<MailReads>;
   readonly bindReads$: Command<void, [AbortSignal]>;
 };
 

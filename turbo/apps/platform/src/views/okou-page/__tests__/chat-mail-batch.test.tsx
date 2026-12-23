@@ -2145,3 +2145,161 @@ test("Ably mailDraftChanged reloads a batch card only when the changed draft bel
   await within(card).findByText("Sent");
   expect(mailbox.batchReads).toStrictEqual([batchId, batchId]);
 });
+
+test("Disposing the app cancels a pending batch preview while the document stays open", async () => {
+  const app = createTestRuntime(context);
+  const started = app.mocks.deferred<AbortSignal>();
+  app.mocks.api(mailContract.getBatch, ({ request, never }) => {
+    started.resolve(request.signal);
+    return never();
+  });
+  createChatCapabilityHelpers(app).installCapabilityChat({
+    events: completedConversation(batchMailUrl(app, [batchMailId(1)])),
+  });
+  await setupPage({
+    context: app,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  const request = await started.promise;
+  await expect(findMailButton("Review batch emails")).resolves.toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  expect(request.aborted).toBeFalsy();
+  app.dispose();
+  expect(window._okou?.rootSignal.aborted).toBeFalsy();
+  expect(request.aborted).toBeTruthy();
+});
+
+test("Switching batches cancels the previous panel read while the chat stays open", async () => {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  const firstUrl = batchMailUrl(context, [first], "First review");
+  const secondUrl = batchMailUrl(context, [second], "Second review");
+  installBatchMailApi(context, [
+    [first, batchGmailDraft(1)],
+    [second, batchGmailDraft(2)],
+  ]);
+  installCapabilityChat({
+    events: completedConversation(`${firstUrl}\n\n${secondUrl}`),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  const firstCard = await screen.findByText("First review");
+  const secondCard = await screen.findByText("Second review");
+  const started = context.mocks.deferred<AbortSignal>();
+  const firstBatch = new URL(firstUrl).searchParams.get("batch");
+  context.mocks.api(
+    mailContract.getBatch,
+    ({ params, request, never, respond }) => {
+      if (params.batchId === firstBatch) {
+        started.resolve(request.signal);
+        return never();
+      }
+      return respond(200, {
+        title: "Second review",
+        drafts: [{ mailDraftId: second, provider: "gmail", status: "draft" }],
+      });
+    },
+  );
+  click(firstCard);
+  const request = await started.promise;
+  expect(request.aborted).toBeFalsy();
+  click(secondCard);
+  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  await within(panel).findByRole("checkbox", { name: "Select Proposal 2" });
+  expect(request.aborted).toBeTruthy();
+});
+
+test("Discarding a reviewed draft keeps its label without allowing another action", async () => {
+  const id = batchMailId(1);
+  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+  installCapabilityChat({
+    events: completedConversation(batchMailUrl(context, [id], "Review")),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+  const panel = await openBatch();
+  await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
+  click(await findMailButton("Expand all", panel));
+  click(await findMailButton(/Discard/i, batchRow(panel, id)));
+  const dialog = await screen.findByRole("dialog", { name: /Discard/i });
+  click(await findMailButton(/Discard/i, dialog));
+  await findBatchStatus(panel, id, "Discarded");
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  const row = batchRow(panel, id);
+  expect(row).toHaveTextContent("Proposal 1");
+  expect(row).toHaveTextContent("reviewer@example.com");
+  expect(within(row).queryByRole("checkbox")).toBeNull();
+  expect(mailbox.discards).toStrictEqual([id]);
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
+test("Restoring a batch follows a draft notice that overtakes the initial read", async () => {
+  const id = batchMailId(1);
+  const url = batchMailUrl(context, [id], "Mail review");
+  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+  // The URL panel and the transcript now have independent batch readers.
+  const reading = context.mocks.deferred<void>();
+  const bothReading = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(mailContract.getBatch, async ({ respond }) => {
+    const { provider, status } = mailbox.drafts.get(id)!;
+    if (status === "draft") {
+      if (!reading.settled()) {
+        reading.resolve();
+      } else if (!bothReading.settled()) {
+        bothReading.resolve();
+      }
+      await release.promise;
+    }
+    return respond(200, {
+      title: "Mail review",
+      drafts: [{ mailDraftId: id, provider, status }],
+    });
+  });
+  installCapabilityChat({ events: completedConversation(url) });
+  const params = new URLSearchParams({
+    pnl_type: "mail-batch",
+    pnl_threadId: RUN_THREAD_ID,
+    pnl_batchId: new URL(url).searchParams.get("batch")!,
+  });
+  try {
+    await setupPage({
+      context,
+      path: `${RUN_PATH}?${params.toString()}`,
+      host: "app.okou.ai",
+      ...batchMailPageFixture(),
+    });
+    await bothReading.promise;
+    const card = await findMailButton("Review batch emails");
+    expect(card).toHaveAttribute("aria-busy", "true");
+    mailbox.drafts.set(
+      id,
+      batchGmailDraft(1, { status: "sent", sentAt: MAIL_BATCH_TIMESTAMP }),
+    );
+    notifyDraftChanged(id);
+    await within(card).findByText("Sent");
+  } finally {
+    release.resolve();
+  }
+  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  await findBatchStatus(panel, id, "Sent");
+  expectSelectionBlocked(batchRow(panel, id), "Proposal 1");
+  await expect(
+    findMailButton("Review batch emails"),
+  ).resolves.toHaveTextContent("Sent");
+});

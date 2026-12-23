@@ -16,7 +16,7 @@ import type {
 import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import { mailDraftBatchRefUrl } from "@okouai/core/mail-draft-batch";
 
-import { apiClient$ } from "../api-client.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { rootVersion$ } from "../root-signal.ts";
 import { detach, onRef, Reason, resetSignal } from "../utils.ts";
@@ -33,6 +33,7 @@ import {
   parseMailDraftChangedId,
   type MailDraftCardSignalsRegistry,
   type MailDraftOutcome,
+  type MailReads,
   type MailDraftSignals,
 } from "./mail-draft.ts";
 import {
@@ -46,6 +47,26 @@ import {
 } from "./thread-mail.ts";
 
 const MAIL_DRAFT_BATCH_PAGE_SIZE = 20;
+
+// Shared previews outlive their route. The panel registry can bind a shorter
+// selection lifetime. Neither owner should capture a particular session's client.
+function createBatchReader(signal: AbortSignal) {
+  return async (
+    reads: MailReads,
+    client: ApiClientFactory,
+    batchId: string,
+  ) => {
+    const response = await reads.batch(client, batchId, signal);
+    return response.status === 200 ? response.body : null;
+  };
+}
+
+const batchReader$ = state<ReturnType<typeof createBatchReader> | null>(null);
+export const setupMailBatchReader$ = command(({ set }, signal: AbortSignal) => {
+  set(batchReader$, () => {
+    return createBatchReader(signal);
+  });
+});
 
 // Bounded session-scoped presentation cache so switching back to a chat keeps
 // showing the previous batch card while `getBatch` revalidates in the background.
@@ -202,8 +223,8 @@ export interface MailDraftBatchSignals extends BatchBulk {
   readonly reloadIfMember$: Command<void, [string]>;
   /** Reload the streaming review + batch summary. */
   readonly refresh$: Command<void, [AbortSignal]>;
-  /** Record the latest card preview into the bounded session cache on unmount. */
-  readonly rememberPreview$: Command<void, []>;
+  /** Commit only the current mounted card's validated preview. */
+  readonly previewRef$: Computed<ReturnType<typeof onRef<HTMLDivElement>>>;
 }
 
 export interface MailDraftBatchCardSignalsRegistry {
@@ -256,9 +277,8 @@ function buildBatchRow(
 function createMailDraftBatchRow(
   signals: MailDraftSignals,
   reviewReader$: Computed<MailReviewReader | null>,
+  snapshot$: State<MailReviewDraft | null>,
 ) {
-  let snapshot: MailReviewDraft | null = null;
-  let readSeq = 0;
   return computed(async (get): Promise<MailDraftBatchRow | null> => {
     // A confirmed send updates draft versions and replaces the review reader
     // in the same turn. Read both together to avoid fetching each draft body.
@@ -269,19 +289,16 @@ function createMailDraftBatchRow(
     if (review === null) {
       return null;
     }
-    const seq = ++readSeq;
     const readPromise =
       version !== (review.versions.get(signals.mailDraftId) ?? 0)
         ? get(signals.draft$)
         : review.read(signals.mailDraftId);
     const [draftResult] = await Promise.allSettled([readPromise]);
-    if (
-      seq === readSeq &&
-      draftResult.status === "fulfilled" &&
-      draftResult.value
-    ) {
-      snapshot = draftResult.value;
-    }
+    // A fallback may label a discarded row. It never authorizes an action.
+    const snapshot =
+      draftResult.status === "fulfilled" && draftResult.value
+        ? draftResult.value
+        : get(snapshot$);
     return buildBatchRow(signals, outcome, draftResult, snapshot);
   });
 }
@@ -326,18 +343,36 @@ function createBatchScrollEndRef(
 
 /** Restore this filter's scroll offset while keeping matching email rows mounted. */
 function createBatchRowsRef() {
-  let scrollTop = 0;
+  const scrollTop$ = state(0);
   return onRef(
-    command((_, viewport: HTMLDivElement, signal: AbortSignal) => {
-      viewport.scrollTop = scrollTop;
+    command(({ get, set }, viewport: HTMLDivElement, signal: AbortSignal) => {
+      viewport.scrollTop = get(scrollTop$);
       viewport.addEventListener(
         "scroll",
         () => {
-          scrollTop = viewport.scrollTop;
+          set(scrollTop$, viewport.scrollTop);
         },
         { passive: true, signal },
       );
     }),
+  );
+}
+
+function createBatchPreviewRef(
+  request: Promise<StoredMailDraftBatch | null>,
+  storedBatch$: MailDraftBatchSignals["storedBatch$"],
+  commitBatch$: Command<void, [StoredMailDraftBatch | null]>,
+) {
+  return onRef(
+    command(
+      async ({ get, set }, _card: HTMLDivElement, signal: AbortSignal) => {
+        const [result] = await Promise.allSettled([request]);
+        signal.throwIfAborted();
+        if (result.status === "fulfilled" && request === get(storedBatch$)) {
+          set(commitBatch$, result.value);
+        }
+      },
+    ),
   );
 }
 
@@ -346,49 +381,24 @@ function createBatchSummarySignals(
   registry: MailDraftCardSignalsRegistry,
 ) {
   const batchReloadVersion$ = state(0);
-  let lastPreview: MailDraftBatchCardPreview | null | undefined;
-  let knownMembers: ReadonlyMap<string, MailDraftStatus | null> | null = null;
-  let storedBatchSeq = 0;
-  let previewSeq = 0;
-
-  const storedBatch$ = computed(
-    async (get): Promise<StoredMailDraftBatch | null> => {
-      get(batchReloadVersion$);
-      const seq = ++storedBatchSeq;
-      const response = await get(registry.reads$).batch(
-        get(apiClient$),
-        batchId,
-      );
-      if (response.status === 200) {
-        if (seq === storedBatchSeq) {
-          knownMembers = new Map(
-            response.body.drafts.map((draft) => {
-              return [draft.mailDraftId.toLowerCase(), draft.status] as const;
-            }),
-          );
-        }
-        return response.body;
-      }
-      if (seq === storedBatchSeq) {
-        knownMembers = new Map();
-      }
-      return null;
-    },
-  );
-
-  const cardSummary$ = computed(
-    async (get): Promise<MailDraftBatchCardPreview | null> => {
-      const seq = ++previewSeq;
-      const batch = await get(storedBatch$);
-      const preview = batch
-        ? mailDraftBatchCardPreview(batch.title, batch.drafts)
-        : null;
-      if (seq === previewSeq) {
-        lastPreview = preview;
-      }
-      return preview;
-    },
-  );
+  const members$ = computed((get) => {
+    get(authenticatedSessionKey$);
+    get(rootVersion$);
+    return state<ReadonlyMap<string, MailDraftStatus | null> | null>(null);
+  });
+  const storedBatch$ = computed((get): Promise<StoredMailDraftBatch | null> => {
+    get(batchReloadVersion$);
+    get(members$);
+    const read = get(batchReader$);
+    if (!read) {
+      throw new Error("Mail batch reads require application bootstrap");
+    }
+    return read(get(registry.reads$), get(apiClient$), batchId);
+  });
+  const cardSummary$ = computed(async (get) => {
+    const batch = await get(storedBatch$);
+    return batch ? mailDraftBatchCardPreview(batch.title, batch.drafts) : null;
+  });
 
   const cachedPreview$ = computed((get) => {
     return get(get(recentBatchPreviews$)).find((entry) => {
@@ -396,18 +406,34 @@ function createBatchSummarySignals(
     })?.preview;
   });
 
-  const rememberPreview$ = command(({ get, set }) => {
-    if (lastPreview === undefined) {
-      return;
-    }
-    const previews$ = get(recentBatchPreviews$);
-    const entries = get(previews$).filter((entry) => {
-      return entry.id !== batchId;
-    });
-    if (lastPreview) {
-      entries.push({ id: batchId, preview: lastPreview });
-    }
-    set(previews$, entries.slice(-MAX_RECENT_BATCH_PREVIEWS));
+  const commitBatch$ = command(
+    ({ get, set }, batch: StoredMailDraftBatch | null) => {
+      set(
+        get(members$),
+        new Map(
+          batch?.drafts.map((draft) => {
+            return [draft.mailDraftId.toLowerCase(), draft.status] as const;
+          }),
+        ),
+      );
+      const previews$ = get(recentBatchPreviews$);
+      const entries = get(previews$).filter((entry) => {
+        return entry.id !== batchId;
+      });
+      if (batch) {
+        entries.push({
+          id: batchId,
+          preview: mailDraftBatchCardPreview(batch.title, batch.drafts),
+        });
+      }
+      set(previews$, entries.slice(-MAX_RECENT_BATCH_PREVIEWS));
+    },
+  );
+
+  // A new request owns a new ref. React retires the previous one on refresh
+  // or unmount. Its failure remains visible through the card loadable.
+  const previewRef$ = computed((get) => {
+    return createBatchPreviewRef(get(storedBatch$), storedBatch$, commitBatch$);
   });
 
   const reloadBatch$ = command(({ set }) => {
@@ -416,66 +442,81 @@ function createBatchSummarySignals(
     });
   });
 
-  const reloadIfMember$ = command(({ set }, mailDraftId: string) => {
+  const reloadIfMember$ = command(({ get, set }, mailDraftId: string) => {
+    const knownMembers = get(get(members$));
     if (knownMembers === null || knownMembers.has(mailDraftId.toLowerCase())) {
       set(reloadBatch$);
     }
   });
 
-  const readStoredStatus = (
-    mailDraftId: string,
-  ): MailDraftStatus | null | undefined => {
-    return knownMembers?.get(mailDraftId.toLowerCase());
-  };
-
   return {
-    storedBatch$,
-    cardSummary$,
-    cachedPreview$,
-    rememberPreview$,
-    reloadBatch$,
-    reloadIfMember$,
-    readStoredStatus,
+    card: {
+      storedBatch$,
+      cardSummary$,
+      cachedPreview$,
+      previewRef$,
+      reloadBatch$,
+      reloadIfMember$,
+    },
+    commitBatch$,
+    members$,
   };
 }
 
-function buildBatchRowMap(
-  drafts: readonly MailDraftSignals[],
+function createReviewRows(
+  registry: MailDraftCardSignalsRegistry,
   reviewReader$: Computed<MailReviewReader | null>,
 ) {
-  return new Map(
-    drafts.map((draft) => {
-      return [
-        draft.mailDraftId,
-        createMailDraftBatchRow(draft, reviewReader$),
-      ] as const;
-    }),
-  );
-}
-
-function createBatchReviewSignals(
-  batchId: string,
-  registry: MailDraftCardSignalsRegistry,
-  storedBatch$: Computed<Promise<StoredMailDraftBatch | null>>,
-  reloadBatch$: Command<void, []>,
-  readStoredStatus: (mailDraftId: string) => MailDraftStatus | null | undefined,
-) {
   const memberDrafts$ = state<readonly MailDraftSignals[]>([]);
-  const resetReviewSignal$ = resetSignal();
-  const reviewReaderState$ = state<MailReviewReader | null>(null);
-  const reviewReader$ = computed((get) => {
-    return get(reviewReaderState$);
-  });
-  const reviewStatusesState$ = state<
-    ReadonlyMap<string, MailDraftStatus | null>
-  >(new Map());
-  const rowByIdState$ = state<
-    ReadonlyMap<string, Computed<Promise<MailDraftBatchRow | null>>>
-  >(new Map());
-  const rowById$ = computed((get) => {
-    return get(rowByIdState$);
-  });
+  const registerMembers$ = command(
+    ({ get, set }, batch: StoredMailDraftBatch) => {
+      if (get(memberDrafts$).length > 0) {
+        return;
+      }
+      const drafts = batch.drafts.map(({ mailDraftId }) => {
+        const draftHref = `/mail/drafts/${mailDraftId}`;
+        return set(registry.register$, {
+          mailDraftId,
+          href: draftHref,
+          originalUrl: new URL(draftHref, window.location.origin).href,
+        });
+      });
+      set(memberDrafts$, drafts);
+    },
+  );
 
+  // One slot per row, so a streamed chunk never copies or invalidates
+  // every draft that arrived earlier.
+  const entries$ = computed((get) => {
+    const snapshots = new Map<string, State<MailReviewDraft | null>>();
+    const rows = new Map<string, Computed<Promise<MailDraftBatchRow | null>>>();
+    for (const draft of get(memberDrafts$)) {
+      const snapshot$ = state<MailReviewDraft | null>(null);
+      snapshots.set(draft.mailDraftId, snapshot$);
+      rows.set(
+        draft.mailDraftId,
+        createMailDraftBatchRow(draft, reviewReader$, snapshot$),
+      );
+    }
+    return { snapshots, rows };
+  });
+  const rememberRows$ = command(
+    (
+      { get, set },
+      rows: readonly { mailDraftId: string; draft: MailReviewDraft | null }[],
+    ) => {
+      const { snapshots } = get(entries$);
+      for (const row of rows) {
+        const snapshot$ = snapshots.get(row.mailDraftId);
+        if (snapshot$ && row.draft) {
+          set(snapshot$, row.draft);
+        }
+      }
+    },
+  );
+  const rowById$ = computed((get) => {
+    return get(entries$).rows;
+  });
   const rows$ = computed(async (get): Promise<readonly MailDraftBatchRow[]> => {
     const map = get(rowById$);
     if (map.size === 0) {
@@ -491,17 +532,45 @@ function createBatchReviewSignals(
     });
   });
 
+  return { memberDrafts$, registerMembers$, rowById$, rows$, rememberRows$ };
+}
+
+function createBatchReviewSignals(
+  batchId: string,
+  registry: MailDraftCardSignalsRegistry,
+  summary: ReturnType<typeof createBatchSummarySignals>,
+) {
+  const {
+    card: { storedBatch$, reloadBatch$ },
+    members$,
+    commitBatch$,
+  } = summary;
+  const resetReviewSignal$ = resetSignal();
+  const reviewReaderState$ = state<MailReviewReader | null>(null);
+  const reviewReader$ = computed((get) => {
+    return get(reviewReaderState$);
+  });
+  const reviewStatusesState$ = state<
+    ReadonlyMap<string, MailDraftStatus | null>
+  >(new Map());
+  const { memberDrafts$, registerMembers$, rowById$, rows$, rememberRows$ } =
+    createReviewRows(registry, reviewReader$);
   const consumeReviewStream$ = command(
-    async ({ set }, reader: MailReviewReader, signal: AbortSignal) => {
+    async ({ get, set }, reader: MailReviewReader, signal: AbortSignal) => {
       for await (const items of reader.items) {
         signal.throwIfAborted();
+        if (get(reviewReader$) !== reader) {
+          return;
+        }
+        set(rememberRows$, items);
+        const stored = get(get(members$));
         set(reviewStatusesState$, (current) => {
           let next: Map<string, MailDraftStatus | null> | null = null;
           for (const item of items) {
             const status = item.draft?.status ?? null;
             const previous = current.has(item.mailDraftId)
               ? current.get(item.mailDraftId)
-              : readStoredStatus(item.mailDraftId);
+              : stored?.get(item.mailDraftId.toLowerCase());
             if (status === previous) {
               continue;
             }
@@ -551,23 +620,31 @@ function createBatchReviewSignals(
   });
 
   const preparePanel$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const batch = await get(storedBatch$);
-    signal.throwIfAborted();
+    const owner = get(members$);
+    // A notice can replace the read while restoring the sidebar from the URL.
+    // Follow the replacement in this session, including when the old read fails.
+    let batch: StoredMailDraftBatch | null;
+    while (true) {
+      const request = get(storedBatch$);
+      const [result] = await Promise.allSettled([request]);
+      signal.throwIfAborted();
+      if (get(members$) !== owner) {
+        return null;
+      }
+      if (get(storedBatch$) !== request) {
+        continue;
+      }
+      if (result.status === "rejected") {
+        throw result.reason;
+      }
+      batch = result.value;
+      break;
+    }
+    set(commitBatch$, batch);
     if (!batch) {
       return null;
     }
-    if (get(memberDrafts$).length === 0) {
-      const drafts = batch.drafts.map(({ mailDraftId }) => {
-        const draftHref = `/mail/drafts/${mailDraftId}`;
-        return set(registry.register$, {
-          mailDraftId,
-          href: draftHref,
-          originalUrl: new URL(draftHref, window.location.origin).href,
-        });
-      });
-      set(memberDrafts$, drafts);
-      set(rowByIdState$, buildBatchRowMap(drafts, reviewReader$));
-    }
+    set(registerMembers$, batch);
     set(registry.subscribe$, signal);
     set(startReview$, signal);
     return batch;
@@ -582,6 +659,7 @@ function createBatchReviewSignals(
     }),
     rowById$,
     rows$,
+    rememberRows$,
     preparePanel$,
     refresh$,
   };
@@ -732,16 +810,11 @@ export function createMailDraftBatchSignals(
   const originalUrl = url.href;
   const href = `${url.pathname}${url.search}`;
 
-  const { readStoredStatus, ...summary } = createBatchSummarySignals(
+  const summary = createBatchSummarySignals(batchId, registry);
+  const { rememberRows$, ...review } = createBatchReviewSignals(
     batchId,
     registry,
-  );
-  const review = createBatchReviewSignals(
-    batchId,
-    registry,
-    summary.storedBatch$,
-    summary.reloadBatch$,
-    readStoredStatus,
+    summary,
   );
 
   const filter$ = state<ThreadMailFilter>("all");
@@ -806,7 +879,7 @@ export function createMailDraftBatchSignals(
     originalUrl,
     href,
     threadId,
-    ...summary,
+    ...summary.card,
     ...review,
     selectionPolicy$: selection.selectionPolicy$,
     initialSelection$: selection.initialSelection$,
@@ -831,6 +904,15 @@ export function createMailDraftBatchSignals(
     }),
     expand$,
     ...bulk,
+    confirm$: command(async ({ get, set }, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      const pending = get(pending$);
+      // Individual reads after an edit may be newer than the review stream.
+      if (pending?.action === "delete") {
+        set(rememberRows$, pending.mails);
+      }
+      await set(bulk.confirm$, signal);
+    }),
     prepareRow$,
     result$: computed((get) => {
       return get(result$);
@@ -842,37 +924,28 @@ export function createMailDraftBatchCardSignalsRegistry(
   threadId: string | undefined,
   registry: MailDraftCardSignalsRegistry,
 ): MailDraftBatchCardSignalsRegistry {
-  const byId = new Map<string, MailDraftBatchSignals>();
-
-  const onDraftNotice$ = command(({ set }, notice: unknown): boolean => {
+  const onDraftNotice$ = command(({ get, set }, notice: unknown): boolean => {
     const mailDraftId = parseMailDraftChangedId(notice);
     if (mailDraftId) {
-      for (const batch of byId.values()) {
+      for (const batch of get(batches.values$)) {
         set(batch.reloadIfMember$, mailDraftId);
       }
     }
     return false;
   });
 
-  const onConnectorNotice$ = command(({ set }, payload: unknown): boolean => {
-    if (isMailConnectorChange(payload)) {
-      for (const batch of byId.values()) {
-        set(batch.reloadBatch$);
+  const onConnectorNotice$ = command(
+    ({ get, set }, payload: unknown): boolean => {
+      if (isMailConnectorChange(payload)) {
+        for (const batch of get(batches.values$)) {
+          set(batch.reloadBatch$);
+        }
       }
-    }
-    return false;
-  });
+      return false;
+    },
+  );
 
   const subscribeBatches$ = command(({ set }, signal: AbortSignal) => {
-    signal.addEventListener(
-      "abort",
-      () => {
-        for (const batch of byId.values()) {
-          set(batch.rememberPreview$);
-        }
-      },
-      { once: true },
-    );
     set(
       setAblyPayloadLoop$,
       {
@@ -899,14 +972,11 @@ export function createMailDraftBatchCardSignalsRegistry(
       return batchId.toLowerCase();
     },
     (batchId) => {
-      const normalized = batchId.toLowerCase();
-      const signals = createMailDraftBatchSignals(
-        normalized,
+      return createMailDraftBatchSignals(
+        batchId.toLowerCase(),
         threadId,
         registry,
       );
-      byId.set(normalized, signals);
-      return signals;
     },
     subscribeBatches$,
   );
