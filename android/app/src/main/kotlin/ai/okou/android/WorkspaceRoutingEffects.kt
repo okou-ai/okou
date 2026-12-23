@@ -144,6 +144,23 @@ internal fun WorkspaceConversationSession.runPresentation(
     )
 }
 
+private val WorkspaceState.detailPaneVisible: Boolean
+    get() =
+        navigation.settings == null &&
+            !hub.showingDirectWorkflow &&
+            !hub.showingDirectConnector &&
+            !hub.hubShowingDirectoryDetail &&
+            resourcesId == null &&
+            inlineArtifactLink == null &&
+            draftPreviewVisit == null &&
+            codeVisit == null &&
+            !showingFind &&
+            (listWidth != null || !hub.searchActive)
+
+// Navigation can cover the same chat before its next frame is composed.
+internal val WorkspaceState.conversationInputVisible: Boolean
+    get() = detailPaneVisible && models.sharing?.visit?.value == null
+
 @Composable
 internal fun rememberWorkspaceConversationSession(
     state: WorkspaceState,
@@ -162,12 +179,7 @@ internal fun rememberWorkspaceConversationSession(
     val selection = state.selection
     val hub = state.hub
     val listWidth = state.listWidth
-    val resourcesId = state.resourcesId
-    val inlineArtifactLink = state.inlineArtifactLink
-    val draftPreviewVisit = state.draftPreviewVisit
-    val codeVisit = state.codeVisit
     val codeVisible = state.codeVisible
-    val showingFind = state.showingFind
     val findVisit = state.findVisit
     val findVisible = state.findVisible
     val showList = state.showList
@@ -254,17 +266,7 @@ internal fun rememberWorkspaceConversationSession(
             }
         }
     val actionableThread = thread.takeUnless { conversationMissing }
-    val detailPaneVisible =
-        settings == null &&
-            !hub.showingDirectWorkflow &&
-            !showingDirectConnector &&
-            !hub.hubShowingDirectoryDetail &&
-            resourcesId == null &&
-            inlineArtifactLink == null &&
-            draftPreviewVisit == null &&
-            codeVisit == null &&
-            !showingFind &&
-            (listWidth != null || !hub.searchActive)
+    val detailPaneVisible = state.detailPaneVisible
     val visibleConversationId =
         (actionableThread?.id
                 ?: provisionalId?.takeIf { it == controlThreadId && !conversationMissing })

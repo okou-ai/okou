@@ -15,6 +15,7 @@ import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
@@ -73,6 +74,42 @@ import org.robolectric.shadow.api.Shadow
 internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     private val app
         get() = compose.activity.application as ComposerRootApplication
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1200dp-h800dp")
+    fun openingSettingsBlocksTheOldSendBeforeTheSameChatRecomposes() {
+        app.contextGate.countDown()
+        openChat("Personal chat", waitJournal = true)
+        waitTag("conversation")
+        val draft = "Keep this while in settings"
+        input().performTextInput(draft)
+        val openSettings =
+            checkNotNull(
+                desc("Settings").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+            )
+        val send =
+            checkNotNull(
+                sendButton()
+                    .assertIsEnabled()
+                    .fetchSemanticsNode()
+                    .config[SemanticsActions.OnClick]
+                    .action,
+            )
+
+        compose.runOnIdle {
+            assertTrue(openSettings())
+            assertTrue(send())
+        }
+        waitExists(hasText("Settings") and hasClickAction().not())
+        clickBack()
+        waitTag("conversation")
+        input().assertTextContains(draft)
+        assertTrue(app.fixture.inputs.isEmpty())
+        app.sendGate.countDown()
+        sendButton().assertIsEnabled().performClick()
+        awaitConversation { receipt(ComposerTarget(CHAT_PERSONAL)) != null }
+        assertEquals(1, app.fixture.inputs.size)
+    }
 
     @Test
     fun rejectedFirstSendRestoresBothEditsAndShowsFeedbackAgainOnRetry() {

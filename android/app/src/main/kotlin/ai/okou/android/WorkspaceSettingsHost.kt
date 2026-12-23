@@ -434,7 +434,7 @@ internal fun WorkspaceOverlayHost(
             state.attachmentPicker,
             models.chatArtifacts?.inlineImages,
             session.conversationSnackbar,
-            isSourceVisible = { state.visibleThread?.id == it },
+            isSourceVisible = { state.activeChatId == it && state.conversationInputVisible },
         ) { created ->
             val latest = models.listState.value
             val confirmed = latest.threads.firstOrNull { it.id == created && it.hidden != true }
