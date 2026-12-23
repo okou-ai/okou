@@ -36,6 +36,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.TemplateUsage,
     FeatureSwitchKey.ImageModelGuidance,
+    FeatureSwitchKey.HolidayTemplates,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.DesktopComputers,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
@@ -52,16 +53,6 @@ describe("isFeatureEnabled", () => {
       expect(isFeatureEnabled(key, context)).toBe(enabled);
       expect(getAllFeatureStates(context)[key]).toBe(enabled);
     }
-  });
-
-  it("requires opt-in for holiday templates even for staff", () => {
-    const key = FeatureSwitchKey.HolidayTemplates;
-    const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-    expect(key).toBe("holidayTemplates");
-    expect(isFeatureEnabled(key, {})).toBe(false);
-    expect(isFeatureEnabled(key, { orgId })).toBe(false);
-    const overrides = filterFeatureSwitchOverrides({ [key]: true });
-    expect(isFeatureEnabled(key, { orgId, overrides })).toBe(true);
   });
 
   it("keeps session restore opt-in even for staff", () => {
