@@ -63,9 +63,17 @@ private val feedbackEndPadding = 8.dp
 private val feedbackVerticalPadding = 14.dp
 private const val feedbackDurationMillis = 5_000L
 
+enum class WorkspaceFeedbackLayer {
+    Pane,
+    Sheet,
+    Overlay,
+}
+
+val LocalWorkspaceFeedbackLayer = compositionLocalOf { WorkspaceFeedbackLayer.Pane }
+
 /** One workspace error, bound once to a visible pane even if its host moves into a sheet. */
 class WorkspaceFeedbackRequest(private val message: String, private val dismiss: () -> Unit) {
-    private class Host(val state: SnackbarHostState, val sheet: Boolean)
+    private class Host(val state: SnackbarHostState, val layer: WorkspaceFeedbackLayer)
 
     private class Origin(val state: SnackbarHostState, val page: Any?, val queued: Boolean)
 
@@ -75,10 +83,13 @@ class WorkspaceFeedbackRequest(private val message: String, private val dismiss:
     private var origin by mutableStateOf<Origin?>(null)
 
     @Composable
-    internal fun Observe(state: SnackbarHostState, sheet: Boolean = false) {
+    internal fun Observe(
+        state: SnackbarHostState,
+        layer: WorkspaceFeedbackLayer = LocalWorkspaceFeedbackLayer.current,
+    ) {
         if (!LocalDestinationInteractive.current) return
-        DisposableEffect(this, state, sheet) {
-            val host = Host(state, sheet)
+        DisposableEffect(this, state, layer) {
+            val host = Host(state, layer)
             hosts.add(host)
             onDispose { hosts.remove(host) }
         }
@@ -104,7 +115,8 @@ class WorkspaceFeedbackRequest(private val message: String, private val dismiss:
         val bound = origin
         if (bound == null) {
             val active =
-                hosts.lastOrNull { it.sheet }?.state
+                hosts.lastOrNull { it.layer == WorkspaceFeedbackLayer.Overlay }?.state
+                    ?: hosts.lastOrNull { it.layer == WorkspaceFeedbackLayer.Sheet }?.state
                     ?: hosts.firstOrNull { it.state === conversation }?.state
                     ?: hosts.lastOrNull { it.state !== workspace }?.state
                     ?: hosts.firstOrNull()?.state

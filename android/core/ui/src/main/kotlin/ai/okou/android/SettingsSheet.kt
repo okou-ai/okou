@@ -328,7 +328,7 @@ fun <P : Any> SettingsSheet(
 ) {
     // A popup host can stay unmounted until its first message arrives.
     if (feedback != null)
-        LocalWorkspaceFeedbackRequest.current?.Observe(feedback.state, sheet = true)
+        LocalWorkspaceFeedbackRequest.current?.Observe(feedback.state, WorkspaceFeedbackLayer.Sheet)
     val contentKey = pageKey(page)
     val navigationDepth = pageDepth(page)
     val scroll = pageScroll(page)

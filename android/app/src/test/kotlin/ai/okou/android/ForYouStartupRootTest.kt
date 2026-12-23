@@ -33,6 +33,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -103,8 +104,10 @@ class ConversationCardStartupApplication : HeldConversationStartupApplication() 
                     jsonResponse(browserSessionWire(name = "Restored browser"))
                 "/api/mail/drafts/$StartupMailId" ->
                     jsonResponse(
-                        """{"mailDraftId":"$StartupMailId","mailDraft":{"from":"sender@example.com","to":["recipient@example.com"],"cc":[],"bcc":[],"subject":"Restored draft","body":"Review this email before sending.","status":"draft","detailAvailable":true,"attachments":[],"provider":"gmail"}}""",
+                        """{"mailDraftId":"$StartupMailId","mailDraft":{"from":"sender@example.com","to":["recipient@example.com"],"cc":[],"bcc":[],"subject":"Restored draft","body":"Review this email before sending.","status":"draft","detailAvailable":true,"attachments":[{"filename":"notes.txt","contentType":"text/plain","size":16,"partId":"1"}],"provider":"gmail"}}""",
                     )
+                "/api/mail/drafts/$StartupMailId/attachments/1" ->
+                    MockResponse().setBody("Attachment notes")
                 "/api/mail/batches/$StartupBatchId" ->
                     jsonResponse(
                         """{"title":"Restored batch","drafts":[{"mailDraftId":"$StartupMailId","provider":"gmail","status":"draft"}]}""",
@@ -469,6 +472,29 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         waitExists(hasText("Notification destination"), 5_000)
         text("Notification destination").assertIsDisplayed()
         tag("connector-sheet").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(application = ConversationCardStartupApplication::class)
+    fun switchFailureAppearsInTheAttachmentViewerAndRetiresOnReturnToMail() {
+        openCachedChat()
+        authorizeCards()
+        val draft = hasTestTag("mail-review-card") and hasText("Restored draft")
+        waitExists(draft, 5_000)
+        node(draft).performClick()
+        waitExists(hasText("notes.txt"))
+        text("notes.txt").performScrollTo().performClick()
+        waitExists(hasText("Attachment notes"))
+
+        tapUnavailableWorkspaceNotification()
+        val failure = str(R.string.auth_switch_workspace_failed)
+        waitExists(hasText(failure) and hasAnyAncestor(hasTestTag("artifact_action_feedback")))
+        text(failure).assertIsDisplayed()
+        node(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("artifact_image_toolbar")))
+            .performClick()
+        waitGone(hasTestTag("artifact_image_toolbar"))
+        tag("mail-review-panel").assertIsDisplayed()
+        text(failure).assertDoesNotExist()
     }
 
     @Test

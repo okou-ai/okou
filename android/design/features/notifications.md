@@ -46,6 +46,8 @@ highlights the target run, and returns to that workspace's list on Back.
   [error Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) in the
   active pane. Give an open conversation or draft precedence over the adjacent
   list. Keep the composer clear and leave the other pane's feedback alone.
+  When a full-screen attachment viewer covers Mail review or a reply fork,
+  show the error in the viewer. Closing the viewer retires that error.
   If workspace access is confirmed while the same page or panel stays open,
   keep the message and its remaining display time.
   Use the session Snackbar only on the initial workspace chooser.
