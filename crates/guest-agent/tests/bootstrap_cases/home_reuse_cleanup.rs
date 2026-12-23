@@ -4,7 +4,9 @@ use std::path::Path;
 use std::process::Output;
 use std::time::Duration;
 
-use guest_contracts::home_cache_history::TerminalHomeCachePreparationReport;
+use guest_contracts::home_cache_history::{
+    TerminalHomeCachePreparationReport, session_recovery_exit,
+};
 use guest_contracts::reuse_preparation::{ReusePreparationReport, ReusePreparationRequest};
 use tokio::process::Command;
 
@@ -168,8 +170,21 @@ fi
 test ! -e "$OKOU_HOME/.codex/auth.json"
 if [ "$OKOU_PRESSURE" = insufficient ]; then
     test "$(stat -c %s "$OKOU_HOME/workspace/large-output")" -eq 100663296
+    if [ "$OKOU_PREPARATION" = prepare-for-cache ]; then
+        status=0
+        output=$(printf %s "$OKOU_RUN_ID" | "$OKOU_HELPER" stage-home-session 2>&1) || status=$?
+        test "$status" -eq "$OKOU_SOURCE_MISSING"
+        test -z "$output"
+    fi
 fi
 if [ "$OKOU_PRESSURE" = idle-then-terminal ]; then
+    # Allow the recovery directory, but no inode for the private Session copy.
+    /usr/bin/mount -t tmpfs -o nr_inodes=2 tmpfs "$OKOU_TEST_DISK_CLEANUP_ROOT/run"
+    status=0
+    output=$(printf %s "$OKOU_RUN_ID" | "$OKOU_HELPER" stage-home-session 2>&1) || status=$?
+    test "$status" -eq "$OKOU_STORAGE_FULL"
+    test -z "$output"
+    /usr/bin/umount "$OKOU_TEST_DISK_CLEANUP_ROOT/run"
     stage=$(printf %s "$OKOU_RUN_ID" | "$OKOU_HELPER" stage-home-session)
     test "$stage" = '"staged"'
     /usr/bin/mount -t tmpfs -o size=128m,nr_inodes=512 tmpfs "$OKOU_HOME"
@@ -226,6 +241,14 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
         .env("OKOU_ORIGINAL_HOME", &original_home)
         .env("OKOU_METADATA", "private metadata")
         .env("OKOU_PRESSURE", pressure)
+        .env(
+            "OKOU_SOURCE_MISSING",
+            session_recovery_exit::SOURCE_MISSING.to_string(),
+        )
+        .env(
+            "OKOU_STORAGE_FULL",
+            session_recovery_exit::STORAGE_FULL.to_string(),
+        )
         .env("OKOU_REPORT", root.path().join("report.json"))
         .env("OKOU_INSTALL_REPORT", root.path().join("install.json"))
         .env("OKOU_REQUEST", root.path().join("request.json"))
