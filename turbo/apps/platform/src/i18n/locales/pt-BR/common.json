@@ -1210,12 +1210,10 @@
       "starting": "Iniciando…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} está trabalhando",
       "handBack": "Devolver",
       "handBackMessage": "Terminei no navegador. Pode continuar.",
       "memberInControl": "Você está no controle",
-      "takeOver": "Assumir",
-      "takeOverMessage": "Assumi o controle do navegador. Não use até eu devolver."
+      "takeOver": "Assumir"
     },
     "reclaimHint_one": "Mantido com o painel aberto; liberado após {{formattedCount}} minuto ocioso.",
     "reclaimHint_many": "Mantido com o painel aberto; liberado após {{formattedCount}} minutos ociosos.",

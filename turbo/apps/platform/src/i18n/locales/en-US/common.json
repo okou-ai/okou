@@ -1201,12 +1201,10 @@
       "starting": "Starting…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} is working",
       "handBack": "Hand back",
       "handBackMessage": "I'm done in the browser. Please continue.",
       "memberInControl": "You're in control",
-      "takeOver": "Take over",
-      "takeOverMessage": "I've taken over the browser. Don't use it until I hand it back."
+      "takeOver": "Take over"
     },
     "reclaimHint_one": "Kept while open; reclaimed after {{formattedCount}} idle minute.",
     "reclaimHint_other": "Kept while open; reclaimed after {{formattedCount}} idle minutes.",

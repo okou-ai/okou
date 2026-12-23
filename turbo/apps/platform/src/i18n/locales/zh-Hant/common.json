@@ -1197,12 +1197,10 @@
       "starting": "正在啟動…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} 正在工作",
       "handBack": "交還",
       "handBackMessage": "我在瀏覽器裡操作完了，請繼續。",
       "memberInControl": "你正在操作",
-      "takeOver": "接管",
-      "takeOverMessage": "我先接管瀏覽器，在我交還之前請不要操作它。"
+      "takeOver": "接管"
     },
     "reclaimHint_one": "面板開啟時保留，閒置 {{formattedCount}} 分鐘後回收。",
     "reclaimHint_other": "面板開啟時保留，閒置 {{formattedCount}} 分鐘後回收。",

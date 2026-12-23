@@ -1201,12 +1201,10 @@
       "starting": "Wird gestartet…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} arbeitet",
       "handBack": "Zurückgeben",
       "handBackMessage": "Ich bin im Browser fertig. Bitte mach weiter.",
       "memberInControl": "Du hast die Kontrolle",
-      "takeOver": "Übernehmen",
-      "takeOverMessage": "Ich habe den Browser übernommen. Bitte nutze ihn nicht, bis ich ihn zurückgebe."
+      "takeOver": "Übernehmen"
     },
     "reclaimHint_one": "Bleibt bei offenem Panel; Freigabe nach {{formattedCount}} Minute Inaktivität.",
     "reclaimHint_other": "Bleibt bei offenem Panel; Freigabe nach {{formattedCount}} Minuten Inaktivität.",

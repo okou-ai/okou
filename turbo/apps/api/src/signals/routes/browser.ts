@@ -92,6 +92,13 @@ const leaseBrowserByThreadInner$ = browserActionRoute(
     return { browser };
   },
 );
+const takeOverBrowserInner$ = browserActionRoute(
+  bodyResultOf(browserContract.takeOver),
+  threadBrowser.takeOver$,
+  (value) => {
+    return value;
+  },
+);
 const closeBrowserInner$ = browserActionRoute(
   bodyResultOf(browserContract.close),
   threadBrowser.close$,
@@ -196,6 +203,17 @@ export const browserRoutes: readonly RouteEntry[] = [
   {
     route: browserContract.open,
     handler: authRoute(browserViewerAuth, openBrowserInner$),
+  },
+  {
+    route: browserContract.takeOver,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        accept: ["session"],
+      },
+      takeOverBrowserInner$,
+    ),
   },
   {
     route: browserContract.close,

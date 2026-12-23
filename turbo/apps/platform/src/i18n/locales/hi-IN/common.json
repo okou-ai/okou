@@ -1201,12 +1201,10 @@
       "starting": "शुरू हो रहा है…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} काम कर रहा है",
       "handBack": "वापस सौंपें",
       "handBackMessage": "मैंने ब्राउज़र में काम पूरा कर लिया है। कृपया जारी रखें।",
       "memberInControl": "नियंत्रण आपके पास है",
-      "takeOver": "नियंत्रण लें",
-      "takeOverMessage": "मैंने ब्राउज़र का नियंत्रण ले लिया है। जब तक मैं इसे वापस न सौंपूँ, कृपया इसका उपयोग न करें।"
+      "takeOver": "नियंत्रण लें"
     },
     "reclaimHint_one": "पैनल खुला रहने तक सुरक्षित; {{formattedCount}} मिनट निष्क्रिय रहने पर मुक्त।",
     "reclaimHint_other": "पैनल खुला रहने तक सुरक्षित; {{formattedCount}} मिनट निष्क्रिय रहने पर मुक्त।",

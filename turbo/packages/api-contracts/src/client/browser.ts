@@ -91,6 +91,17 @@ export const browserContract: ClientDescriptor<typeof OriginalBrowserContract> =
         503: true,
       },
     },
+    takeOver: {
+      method: "POST",
+      path: "/api/chat-threads/:threadId/browser/take-over",
+      statuses: {
+        200: true,
+        400: true,
+        401: true,
+        403: true,
+        404: true,
+      },
+    },
     close: {
       method: "POST",
       path: "/api/chat-threads/:threadId/browser/close",

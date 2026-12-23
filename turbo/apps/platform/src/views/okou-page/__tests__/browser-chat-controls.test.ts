@@ -1,20 +1,27 @@
+import { browserContract } from "@okouai/api-contracts/contracts/browser";
+import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { RUN_THREAD_ID } from "./chat-capability-test-helpers.ts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { click, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
+  mockBrowserViewer,
   openBrowserChat,
   remoteBrowserInput,
 } from "./conversation-browser-fixtures.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { sendText } from "./chat-run-test-fixtures.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 
 const context = testContext();
 
-const takeover =
-  "I've taken over the browser. Don't use it until I hand it back.";
 const handback = "I'm done in the browser. Please continue.";
 
 async function openPage(working: boolean) {
@@ -51,31 +58,68 @@ async function giveBack() {
   });
   click(button);
   await screen.findByText(handback);
-  await screen.findByText(/is working$/);
-}
-test("chat-navigation-browser-029 Repeated live keyboard input takes control once and Hand back returns it to the working run", async () => {
-  const { input } = await openPage(true);
-  await screen.findByText(/is working$/);
-  const user = userEvent.setup({ delay: null });
-  input.focus();
-  await user.keyboard("j");
-  await screen.findByText("You're in control");
-  await screen.findByText(takeover);
-  await user.keyboard("k");
-  await giveBack();
-  expect(screen.getAllByText(takeover)).toHaveLength(1);
   await expect(findFastControl("button", "Take over")).resolves.toBeEnabled();
+}
+
+test("chat-navigation-browser-029 A browser URL accepts repeated input while takeover is pending and hands back in order", async () => {
+  const { cdp } = mockBrowserViewer(context, "live");
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const sent = context.mocks.deferred<void>();
+  const actions: string[] = [];
+  context.mocks.api(browserContract.takeOver, async ({ params, respond }) => {
+    started.resolve();
+    await release.promise;
+    actions.push("take over " + params.threadId);
+    return respond(200, {});
+  });
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    actions.push(body.prompt + " " + body.threadId);
+    sent.resolve();
+    return respond(201, {
+      threadId: RUN_THREAD_ID,
+      createdAt: "2026-11-20T12:00:01.000Z",
+    });
+  });
+  await setupPage({
+    context,
+    path: "/?pnl_type=browser&pnl_threadId=" + RUN_THREAD_ID,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.CloudBrowserPanel]: true },
+  });
+  const input = await remoteBrowserInput();
+  input.focus();
+  try {
+    await userEvent.setup({ delay: null }).keyboard("jk");
+    await started.promise;
+    await screen.findByText("You're in control");
+    await waitFor(() => {
+      return expect(cdp.inputForTarget("review-page")).toContainEqual(
+        expect.objectContaining({
+          method: "Input.dispatchKeyEvent",
+          params: expect.objectContaining({ key: "k" }),
+        }),
+      );
+    });
+    click(await findFastControl("button", "Hand back"));
+    await expect(findFastControl("button", "Take over")).resolves.toBeEnabled();
+  } finally {
+    release.resolve();
+  }
+  await sent.promise;
+  expect(actions).toStrictEqual([
+    "take over " + RUN_THREAD_ID,
+    handback + " " + RUN_THREAD_ID,
+  ]);
 });
 test("chat-navigation-browser-032 A letterbox click leaves the run working while accepted page typing transfers control", async () => {
   const { input, cdp, touch } = await openPage(true);
-  await screen.findByText(/is working$/);
+  const button = await findFastControl("button", "Take over");
   touch(4, 200);
-  expect(screen.queryByText(takeover)).toBeNull();
-  expect(screen.getByText(/is working$/)).toBeVisible();
+  expect(button).toHaveTextContent("Take over");
   input.focus();
   await userEvent.setup({ delay: null }).keyboard("k");
   await screen.findByText("You're in control");
-  await screen.findByText(takeover);
   await waitFor(() => {
     return expect(cdp.inputForTarget("review-page")).toContainEqual(
       expect.objectContaining({
@@ -96,10 +140,18 @@ test("chat-navigation-browser-032 A letterbox click leaves the run working while
 test("chat-navigation-browser-036 A member signs in between runs and Hand back starts one continuing chat turn", async () => {
   const { touch } = await openPage(false);
   await screen.findByText(/Please sign in to the billing site\./);
-  expect(screen.queryByText(/is working$/)).toBeNull();
   touch(800, 200);
+  await expect(screen.findByText("You're in control")).resolves.toBeVisible();
+  await giveBack();
+});
+
+test("A new chat turn leaves the browser under member control until explicit handback", async () => {
+  await openPage(false);
+  click(await findFastControl("button", "Take over"));
   await screen.findByText("You're in control");
-  expect(screen.queryByText(takeover)).toBeNull();
+  await sendText("Summarize the invoices while I sign in");
+  await screen.findByText("Summarize the invoices while I sign in");
+  expect(screen.getByText("You're in control")).toBeVisible();
   await giveBack();
 });
 

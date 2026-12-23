@@ -1197,12 +1197,10 @@
       "starting": "Memulai…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} sedang bekerja",
       "handBack": "Serahkan kembali",
       "handBackMessage": "Saya sudah selesai di browser. Silakan lanjutkan.",
       "memberInControl": "Anda yang mengendalikan",
-      "takeOver": "Ambil alih",
-      "takeOverMessage": "Saya mengambil alih browser. Jangan gunakan sampai saya menyerahkannya kembali."
+      "takeOver": "Ambil alih"
     },
     "reclaimHint_one": "Dipertahankan selama panel terbuka; dilepas setelah {{formattedCount}} menit tidak aktif.",
     "reclaimHint_other": "Dipertahankan selama panel terbuka; dilepas setelah {{formattedCount}} menit tidak aktif.",

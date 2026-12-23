@@ -22,6 +22,9 @@ async function sidebar() {
   context.mocks.api(browserContract.open, ({ respond }) => {
     return respond(200, { browser: viewer.browser, viewer });
   });
+  context.mocks.api(browserContract.takeOver, ({ respond }) => {
+    return respond(200, {});
+  });
   context.mocks.api(browserContract.close, ({ respond }) => {
     return respond(200, {});
   });

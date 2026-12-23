@@ -1210,12 +1210,10 @@
       "starting": "Avvio…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} sta lavorando",
       "handBack": "Restituisci",
       "handBackMessage": "Ho finito nel browser. Continua pure.",
       "memberInControl": "Hai il controllo",
-      "takeOver": "Prendi il controllo",
-      "takeOverMessage": "Ho preso il controllo del browser. Non usarlo finché non te lo restituisco."
+      "takeOver": "Prendi il controllo"
     },
     "reclaimHint_one": "Mantenuto con il pannello aperto; rilasciato dopo {{formattedCount}} minuto di inattività.",
     "reclaimHint_many": "Mantenuto con il pannello aperto; rilasciato dopo {{formattedCount}} minuti di inattività.",
