@@ -371,10 +371,11 @@ function CapabilityCards({
  * A template page keeps its lines in place and scrolls its catalog itself,
  * across the whole pane, so the page is not a scroller; the gutter insets the
  * lines and the catalog to the home's column. It runs under the composer by the
- * same 36px as the home's own scroller below.
+ * same 36px as the home's own scroller below, and reserves the scrollbar gutter
+ * the composer's footer does, so the two columns share their edges.
  */
 const TEMPLATE_PAGE_MAIN = cn(
-  "isolate -mb-9 flex min-h-0 flex-1 flex-col",
+  "isolate -mb-9 flex min-h-0 flex-1 flex-col overflow-hidden [scrollbar-gutter:stable]",
   "[--template-page-gutter:max(1rem,calc((100%_-_900px)_/_2))]",
   "sm:[--template-page-gutter:max(1.5rem,calc((100%_-_900px)_/_2))]",
 );
