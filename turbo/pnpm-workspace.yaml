@@ -54,9 +54,9 @@ overrides:
   # zod below 4.6.6 can exhaust memory while validating oversized collections
   # (GHSA-mrhx-c7xc-m3w5). Remove when every workspace dependency requires >=4.6.6.
   zod: ^4.6.6
-  # Slack SDK 7.x still permits vulnerable axios releases. Remove when upstream
-  # requires axios >=1.20.0, which fixes the data-URL parser ReDoS.
-  "@slack/web-api>axios": 1.20.0
+  # Slack SDK 7.x still permits axios versions affected by GHSA-6746-99mh-37fc.
+  # Remove when the SDK requires axios >=1.21.1, which requires follow-redirects >=1.16.2.
+  "@slack/web-api>axios": 1.21.1
   # AJV and express-rate-limit still permit vulnerable transitive releases.
   # Remove these floors when upstream requires the patched versions.
   "ajv>fast-uri": ^3.1.7
@@ -64,10 +64,9 @@ overrides:
   # Express still pins proxy-addr 2.0.7, vulnerable to IPv4-mapped IPv6 trust
   # subnet spoofing (GHSA-jqcg-44mw-7w3h). Remove when upstream requires 2.0.8.
   "express>proxy-addr": 2.0.8
-  # axios 1.20.0 still permits follow-redirects releases vulnerable to
-  # credential leaks, including cross-realm sensitiveHeaders handling
-  # (GHSA-mrwp-f3q8-3g9p). Remove when axios requires >=1.16.2.
-  "axios>follow-redirects": ^1.16.2
+  # htmlparser2 10 requires domutils 3, affected by traversal and feed DoS
+  # advisories. Remove when the parser graph requires domutils >=4.1.0.
+  "htmlparser2@10.1.0>domutils": 4.1.2
   # readdir-glob requires minimatch 10, vulnerable to globparts amplification
   # (GHSA-g3hv-75wg-m249). Its named APIs are compatible with v11.
   # Remove when upstream requires >=11.0.10 (GHSA-3924-r96c-gp9w).
