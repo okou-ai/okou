@@ -447,18 +447,27 @@ function startDraftWhenCreated(
   save$: Command<Promise<void>, [AbortSignal]>,
   dirty$: State<boolean>,
 ) {
+  if (threadId === null) {
+    return start$;
+  }
+  // The pane owns its subscription, but a deferred save belongs to the draft
+  // until a live pane finishes opening it and persists any local edits.
+  const deferred$ = state(false);
   const resume$ = command(async ({ get, set }, signal: AbortSignal) => {
     await set(start$, signal);
     signal.throwIfAborted();
     if (get(dirty$)) {
       await set(save$, signal);
+      signal.throwIfAborted();
     }
+    set(deferred$, false);
   });
-  return command(async ({ set }, signal: AbortSignal) => {
-    if (threadId && set(deferDraftUntilCreated$, threadId, resume$, signal)) {
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    if (set(deferDraftUntilCreated$, threadId, resume$, signal)) {
+      set(deferred$, true);
       return;
     }
-    await set(start$, signal);
+    await set(get(deferred$) ? resume$ : start$, signal);
   });
 }
 

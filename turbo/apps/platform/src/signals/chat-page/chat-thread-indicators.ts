@@ -64,27 +64,8 @@ export const startChatThreadIndicatorsRefresh$ = command(({ get, set }) => {
   );
 });
 
-const refreshIndicatorsAndClearOptimisticReadMark$ = command(
-  async (
-    { get, set },
-    threadId: string,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const priorMark = get(optimisticReadMarks$).get(threadId);
-    await set(get(chatThreadIndicatorsRefreshThrottle$), signal);
-    signal.throwIfAborted();
-    if (
-      priorMark !== undefined &&
-      get(optimisticReadMarks$).get(threadId) === priorMark
-    ) {
-      set(clearOptimisticReadMark$, threadId);
-    }
-  },
-);
-
 export const handleChatThreadReadCursorUpdated$ = command(
-  ({ get, set }, payload: unknown) => {
-    const signal = get(rootSignal$);
+  ({ set }, payload: unknown) => {
     if (
       typeof payload === "object" &&
       payload !== null &&
@@ -93,18 +74,10 @@ export const handleChatThreadReadCursorUpdated$ = command(
       "lastReadAt" in payload
     ) {
       if (payload.lastReadAt === null) {
-        detach(
-          set(
-            refreshIndicatorsAndClearOptimisticReadMark$,
-            payload.threadId,
-            signal,
-          ),
-          Reason.Daemon,
-          "chat thread indicators read-cursor refresh",
-        );
-        return;
-      }
-      if (typeof payload.lastReadAt === "string") {
+        // Invalidate the previous read before waiting on the shared refresh.
+        // Its late receipt must not hide this unread or override a newer read.
+        set(clearOptimisticReadMark$, payload.threadId);
+      } else if (typeof payload.lastReadAt === "string") {
         const parsed = Date.parse(payload.lastReadAt);
         if (!Number.isNaN(parsed)) {
           set(recordOptimisticReadMark$, payload.threadId, parsed);

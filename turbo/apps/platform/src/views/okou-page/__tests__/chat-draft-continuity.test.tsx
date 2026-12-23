@@ -701,22 +701,36 @@ test("realtime thread waits for message acceptance before starting the next draf
   });
 });
 
-test.each([false, true])(
-  "a new chat waits for creation, ignores its own save and applies the next phone edit (retry %s)",
-  async (retry) => {
+async function leaveCreatingChat() {
+  window.history.pushState(null, "", "/works");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await screen.findByRole("heading", { name: "Other channels" });
+}
+
+test.each([
+  "first send",
+  "retry",
+  "leave during retry",
+  "leave during subscription",
+])(
+  "a new chat saves the web draft and applies the next phone edit (%s)",
+  async (scenario) => {
+    const retry = scenario !== "first send";
     const sync = {
       epoch: 0,
       revision: 1,
       ydoc: "initial",
       signature: "1".repeat(64),
     };
-    const saved = context.mocks.deferred<void>();
+    const sent = context.mocks.deferred<void>();
     const receipt = { epoch: 0, revision: 2, signature: "2".repeat(64) };
     const creating = context.mocks.deferred<string>();
     const confirm = context.mocks.deferred<void>();
-    const reads: string[] = [];
     createChatRunFixtures(context).installRunChat({
       selectedModel: "claude-sonnet-5",
+      onRunCreate() {
+        sent.resolve();
+      },
     });
     installChatListRunModels(context);
     installChatListStream(context, { caseId: 771, snapshot: [] });
@@ -754,20 +768,21 @@ test.each([false, true])(
         });
       },
     );
-    let current = { ...textContinuityDraft("First draft from phone"), sync };
-    context.mocks.api(chatThreadDraftContract.get, ({ params, respond }) => {
-      reads.push(params.id);
+    let current = { ...textContinuityDraft(""), sync };
+    context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
       return respond(200, current);
     });
-    context.mocks.api(chatThreadDraftContract.sync, ({ params, respond }) => {
-      current = {
-        ...textContinuityDraft("Web edit"),
-        sync: { ...receipt, ydoc: "web" },
-      };
-      context.mocks.ably.trigger("draftChanged:" + params.id, receipt);
-      saved.resolve();
-      return respond(200, { sync: current.sync, refresh: false });
-    });
+    context.mocks.api(
+      chatThreadDraftContract.sync,
+      ({ body, params, respond }) => {
+        current = {
+          ...textContinuityDraft(draftPlainText(body.draftUserMessage)),
+          sync: { ...receipt, ydoc: "web" },
+        };
+        context.mocks.ably.trigger("draftChanged:" + params.id, receipt);
+        return respond(200, { sync: current.sync, refresh: false });
+      },
+    );
     await setupPage({
       context,
       path: "/",
@@ -783,25 +798,47 @@ test.each([false, true])(
       expect(location.pathname).toBe("/chats/" + id);
     });
     await screen.findByText("Start the conversation");
-    expect(reads).toStrictEqual([]);
     const subscription = context.mocks.ably.deferSubscribeOnChannel(
       "user-org:test-user-123:org_default",
       "draftChanged:" + id,
     );
     if (retry) {
-      click(await findEnabledButton("Retry sending message"));
+      const retryButton = await findEnabledButton("Retry sending message");
+      await fill(await findComposerEditor(), "Web edit");
+      click(retryButton);
+    }
+    if (scenario === "leave during retry") {
+      await leaveCreatingChat();
     }
     confirm.resolve();
+    await sent.promise;
+    if (scenario === "leave during subscription") {
+      await subscription.started;
+      await leaveCreatingChat();
+    }
+    if (
+      scenario === "leave during retry" ||
+      scenario === "leave during subscription"
+    ) {
+      window.history.pushState(null, "", "/chats/" + id);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }
     await subscription.started;
-    expect(reads).toStrictEqual([]);
+    current = { ...textContinuityDraft("First draft from phone"), sync };
     subscription.attach();
     const next = await findComposerEditor();
     await waitFor(() => {
-      expect(next).toHaveTextContent("First draft from phone");
+      expect(next).toHaveTextContent(
+        retry ? "Web edit" : "First draft from phone",
+      );
     });
-    expect(reads).toStrictEqual([id]);
-    await fill(next, "Web edit");
-    await saved.promise;
+    if (!retry) {
+      await fill(next, "Web edit");
+    }
+    await waitFor(() => {
+      expect(next).toHaveTextContent("Web edit");
+      expect(draftPlainText(current.draftUserMessage)).toBe("Web edit");
+    });
     const topic = "draftChanged:" + id;
     context.mocks.ably.trigger(topic, {
       epoch: 0,
@@ -817,7 +854,6 @@ test.each([false, true])(
     await waitFor(() => {
       expect(next).toHaveTextContent("Updated on phone");
     });
-    expect(reads).toStrictEqual([id, id]);
   },
 );
 
