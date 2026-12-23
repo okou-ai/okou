@@ -371,6 +371,7 @@ class AndroidNodeHostController(
                     if (prevHost != null) engine.close(prevHost.hostHandle)
                     job?.join()
                 }
+                if (!isCurrent(retired)) return
                 val hostId =
                     prevHost?.hostId
                         ?: lastKnownHostId
@@ -393,6 +394,7 @@ class AndroidNodeHostController(
                             finalized = true
                             return
                         }
+                if (!isCurrent(retired)) return
                 if (hostId != null) {
                     try {
                         api.deleteHost(hostId)
@@ -422,8 +424,13 @@ class AndroidNodeHostController(
                         )
                         finalized = true
                         return
+                    } catch (error: IllegalStateException) {
+                        // CanonicalWorkspaceSession.close() closes ApiTransport concurrently.
+                        if (!isCurrent(retired)) return
+                        throw error
                     }
                 }
+                if (!isCurrent(retired)) return
                 withContext(NonCancellable + dispatcher) {
                     lastKnownHostId = null
                     try {
@@ -516,7 +523,7 @@ class AndroidNodeHostController(
                 if (prevIdentity != 0L) engine.close(prevIdentity)
                 if (prevHost != null) engine.close(prevHost.hostHandle)
                 job?.join()
-                if (prevHost != null) {
+                if (prevHost != null && isCurrent(retired)) {
                     bestEffortUnregister(prevHost.hostId, prevHost.connectionGeneration)
                 }
                 publishStateIfCurrent(

@@ -1162,6 +1162,86 @@ class AndroidNodeHostControllerTest {
     }
 
     @Test
+    fun closeRacingUnlinkDoesNotThrowOrClearIdentityPostClose() = runTest {
+        // 1. close() + ApiTransport.close() firing mid-deleteHost (hostId != null):
+        // unlink() catches the post-close IllegalStateException cleanly and does not wipe disk.
+        run {
+            val dir = File(tempDir.root, "unlink-close-delete-store")
+            val storageKey = scopeHash(listOf("https://api.example/", "user-1", "org-1"))
+            val backing = FileAndroidHostIdentityStore(directoryProvider = { dir }, storageKey)
+            val clearCalls = AtomicInteger(0)
+            val store =
+                object : AndroidHostIdentityStore by backing {
+                    override fun clear() {
+                        clearCalls.incrementAndGet()
+                        backing.clear()
+                    }
+                }
+            val api = FakeHostApi()
+            val (controller, _, _) = newController(api = api, identityStore = store)
+            controller.start()
+            advanceUntilIdle()
+
+            val deleteStarted = CompletableDeferred<Unit>()
+            val deleteGate = CompletableDeferred<Unit>()
+            api.deleteHandler = {
+                deleteStarted.complete(Unit)
+                deleteGate.await()
+                throw IllegalStateException("API owner has closed")
+            }
+
+            val unlinkJob = launch { controller.unlink() }
+            advanceUntilIdle()
+            assertTrue(deleteStarted.isCompleted)
+
+            // Simulate CanonicalWorkspaceSession.close() retiring the controller and ApiTransport.
+            controller.close()
+            deleteGate.complete(Unit)
+            advanceUntilIdle()
+            unlinkJob.join()
+
+            assertEquals(0, clearCalls.get())
+            assertEquals("host-1", backing.read()?.hostId)
+            assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+            assertNull(controller.state.value.hostId)
+        }
+
+        // 2. close() firing during unlink() when hostId == null:
+        // unlink() must not enter NonCancellable clear() and delete a workspace's persisted file.
+        run {
+            val dir = File(tempDir.root, "unlink-close-no-host-store")
+            val storageKey = scopeHash(listOf("https://api.example/", "user-1", "org-1"))
+            val backing = FileAndroidHostIdentityStore(directoryProvider = { dir }, storageKey)
+            val persisted = backing.getOrCreateInstallationId()
+            val clearCalls = AtomicInteger(0)
+            var onRead: () -> Unit = {}
+            val store =
+                object : AndroidHostIdentityStore by backing {
+                    override fun read(): StoredAndroidHostIdentity? {
+                        val value = backing.read()
+                        onRead()
+                        return value
+                    }
+
+                    override fun clear() {
+                        clearCalls.incrementAndGet()
+                        backing.clear()
+                    }
+                }
+            val (controller, api, _) = newController(identityStore = store)
+            onRead = { controller.close() }
+
+            controller.unlink()
+            advanceUntilIdle()
+
+            assertTrue(api.deleteCalls.isEmpty())
+            assertEquals(0, clearCalls.get())
+            assertEquals(persisted, backing.read())
+            assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+        }
+    }
+
+    @Test
     fun wireCodecsPreserveIntegerTimestampsForAblyAndCanonicalAndroidRegistrationPayload() =
         runTest {
             val tokenJson =
