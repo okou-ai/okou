@@ -160,7 +160,7 @@ class CreditBalanceSettings(
     private val workspaceDismissed = DismissedOrderSlot()
     private val orgMembersDismissed = DismissedOrderSlot()
     private var billingRevision = 0L
-    private var workspaceAccessConfirmed = false
+    private var workspaceAccessRevision: Long? = null
     private var workspaceMembersRequested = false
     private var orgMembersSkipAdminCheck = false
 
@@ -229,7 +229,7 @@ class CreditBalanceSettings(
             canRead = ::canReadWorkspaceCredits,
             onStart = {
                 workspaceDismissed.promoteOnStart()
-                workspaceAccessConfirmed = false
+                workspaceAccessRevision = null
                 mutable.update { current ->
                     val credits = current.workspaceCredits
                     current.copy(
@@ -244,11 +244,11 @@ class CreditBalanceSettings(
             },
             read = {
                 workspaceDismissed.promoteOnStart()
-                // A billing change during retry also needs a fresh role check for the directory.
-                if (!workspaceAccessConfirmed || workspaceMembersRequested) {
+                // A retry can consume a resync while the directory is still busy.
+                if (workspaceAccessRevision != billingRevision) {
                     val dismissedAtStart = workspaceDismissed.active
                     if (!confirmWorkspaceCreditAccess(dismissedAtStart)) return@CoalescedRead null
-                    workspaceAccessConfirmed = true
+                    workspaceAccessRevision = billingRevision
                     if (workspaceMembersRequested) {
                         workspaceMembersRequested = false
                         refreshOrgMembers(dismissedAtStart, skipAdminCheck = true)

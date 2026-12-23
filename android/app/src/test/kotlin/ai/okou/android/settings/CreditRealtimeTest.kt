@@ -209,6 +209,39 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
     }
 
     @Test
+    fun billingRetryAfterResyncRechecksRoleWhileDirectoryIsBusy() = withSettingsSession { api ->
+        val service = CreditService(api.service)
+        val directory = gate()
+        service.awaitDirectory = { directory.await() }
+        service.awaitBilling = { if (service.billingReads == 1) throw http(503, retryAfter = 1) }
+        var admin = true
+        val model =
+            settings(
+                api,
+                admin = true,
+                service = service,
+                readWorkspaceAdmin = { admin },
+                realtimeInvalidations = changes,
+            )
+        val balance = model.creditBalance.state
+        showAndRun(model, Dest.CreditBalance)
+        assertEquals(1, service.directoryReads)
+        assertEquals(1, service.billingReads)
+
+        // The directory cannot run its queued role check before the billing retry.
+        admin = false
+        changes.emit(resync)
+        runCurrent()
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertFalse(balance.value.showWorkspaceCredits)
+        assertNull(balance.value.workspaceCredits.value)
+        assertNull(balance.value.memberCredits.value)
+        assertEquals(98L, balance.value.usagePack.value?.totalCredits)
+        assertEquals(1, service.billingReads)
+    }
+
+    @Test
     fun resyncDuringDirectoryBackoffRechecksAccessBeforeRetrying() = withSettingsSession { api ->
         val service = CreditService(api.service)
         var admin = true
