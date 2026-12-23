@@ -10,14 +10,11 @@
     <string name="updates_required_incompatible">此裝置暫時無法更新 Okou</string>
     <string name="updates_newer_android_required">此更新需要較新版本的 Android。</string>
     <string name="updates_required_incompatible_description">目前的 Okou 版本已不受支援。請更新 Android 系統，再回來檢查可用版本。</string>
-    <string name="updates_required_incompatible_short">裝置暫時無法更新</string>
     <string name="updates_ready">繼續安裝</string>
     <string name="updates_downloading">下載中 %1$s</string>
     <string name="updates_needed">有新版本</string>
     <string name="updates_not_needed">已是最新版</string>
     <string name="updates_status_check_failed">檢查失敗</string>
-    <string name="updates_package_size">安裝套件 %1$s</string>
-    <string name="updates_version">新版本 %1$s</string>
     <string name="updates_error_check">暫時無法檢查更新。</string>
     <string name="updates_error_download">下載未完成。</string>
     <string name="updates_error_integrity">無法驗證安裝包。</string>
@@ -33,4 +30,7 @@
     <string name="updates_later">稍後</string>
     <string name="updates_allow_install">允許安裝更新</string>
     <string name="updates_permission">請在 Android 設定中允許 Okou 安裝應用程式。授權後回到這裡，繼續安裝已下載的更新。</string>
+    <string name="updates_fact_installed">目前版本</string>
+    <string name="updates_fact_available">新版本</string>
+    <string name="updates_fact_size">大小</string>
 </resources>

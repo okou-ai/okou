@@ -35,6 +35,8 @@ import ai.okou.android.connectors.ConnectorDirectorySkeleton
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.settings.EffectiveFeatureSwitches
 import ai.okou.android.settings.FeatureSwitchContent
@@ -121,6 +123,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -176,7 +180,7 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
 
         title.assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         text("Project Alpha").assertIsDisplayed()
-        assertEquals(22.sp, title.textLayoutResult().layoutInput.style.fontSize)
+        assertEquals(17.sp, title.textLayoutResult().layoutInput.style.fontSize)
 
         val backTouch = back.fetchSemanticsNode().touchBoundsInRoot
         assertEquals(12.dp, with(compose.density) { backTouch.left.toDp() })
@@ -244,6 +248,7 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
                     title = "Settings",
                     modifier = Modifier.testTag("settings_top_bar"),
                     onBack = {},
+                    showDivider = true,
                 )
                 SettingsPage(rememberScrollState()) {
                     Text("Account", Modifier.testTag("settings_body"))
@@ -722,13 +727,18 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
                 )
             },
         ) {
-            val originChat = hasText("Origin chat") and hasClickAction()
-            waitExists(originChat, 8_000)
+            compose.waitUntilExactlyOneExists(
+                hasText("Origin chat") and hasClickAction(),
+                8_000,
+            )
             val backTouch = desc("Back").fetchSemanticsNode().touchBoundsInRoot
             assertEquals(28.dp, with(compose.density) { backTouch.left.toDp() })
 
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-            val rowPixels = node(originChat).captureToImage().toPixelMap()
+            val row = compose.onNode(hasText("Origin chat") and hasClickAction())
+            val rowPixels = row.captureToImage().toPixelMap()
+            // The row's leading tile is the iOS logo tile: the `state-hover` fill
+            // (surfaceVariant) inside a hairline edge.
             val leadingBounds =
                 colorBoundingBox(
                     rowPixels,
@@ -736,9 +746,13 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
                     0 until rowPixels.height,
                     colors.surfaceVariant.toArgb(),
                 )
-            val placeholderPixels = tag("artifact_row_skeleton").captureToImage().toPixelMap()
+            val placeholder = tag("artifact_row_skeleton")
+            val placeholderPixels = placeholder.captureToImage().toPixelMap()
+            // The skeleton block shimmers (never to the full page colour), so find it as the run
+            // of pixels unlike the card's fill across its middle row and down its middle column,
+            // clear of the card's rounded corners; its text bars start past this leading area.
             val placeholderLeading =
-                colorBoundingBox(
+                crossBoundingBox(
                     placeholderPixels,
                     0 until
                         minOf(
@@ -746,16 +760,16 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
                             placeholderPixels.width,
                         ),
                     0 until placeholderPixels.height,
-                    colors.surfaceContainerHigh.toArgb(),
+                    colors.surfaceContainerLow.toArgb(),
                 )
-            assertEquals(40, with(compose.density) { leadingBounds.width.toDp().value.toInt() })
-            assertEquals(
-                40,
-                with(compose.density) { leadingBounds.height.toDp().value.toInt() },
-            )
-            assertEquals(placeholderLeading.left, leadingBounds.left)
-            assertEquals(placeholderLeading.width, leadingBounds.width)
-            assertEquals(placeholderLeading.height, leadingBounds.height)
+            val tile = with(compose.density) { OkouControl.logoTile.roundToPx() }
+            val edge = with(compose.density) { ceil(OkouSpace.hairline.toPx()).toInt() }
+            assertEquals(tile, placeholderLeading.width)
+            assertEquals(tile, placeholderLeading.height)
+            // The tile's fill sits inside its hairline edge; the placeholder block has none.
+            assertTrue(leadingBounds.width in tile - 2 * edge..tile)
+            assertTrue(leadingBounds.height in tile - 2 * edge..tile)
+            assertTrue(abs(placeholderLeading.left - leadingBounds.left) <= edge)
         }
     }
 
@@ -970,8 +984,6 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
         }
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        assertNotEquals(colors.surface.toArgb(), colors.surfaceContainerLow.toArgb())
-
         val imagePixels = tag("image_startup_host").captureToImage().toPixelMap()
         assertEquals(
             colors.surface.toArgb(),
@@ -1064,6 +1076,25 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
     }
 
     private data class PixelBox(val left: Int, val top: Int, val width: Int, val height: Int)
+
+    private fun crossBoundingBox(
+        pixels: PixelMap,
+        xs: IntRange,
+        ys: IntRange,
+        groundArgb: Int,
+    ): PixelBox {
+        val midY = (ys.first + ys.last) / 2
+        val across = xs.filter { pixels[it, midY].toArgb() != groundArgb }
+        assertTrue("Expected pixels unlike the ground across the middle", across.isNotEmpty())
+        val midX = (across.first() + across.last()) / 2
+        val down = ys.filter { pixels[midX, it].toArgb() != groundArgb }
+        return PixelBox(
+            across.first(),
+            down.first(),
+            across.last() - across.first() + 1,
+            down.last() - down.first() + 1,
+        )
+    }
 
     private fun colorBoundingBox(
         pixels: PixelMap,

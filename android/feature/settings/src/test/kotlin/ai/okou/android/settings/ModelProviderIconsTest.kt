@@ -648,8 +648,8 @@ class ModelProviderIconsTest {
     ) {
         val rowBounds = row.getUnclippedBoundsInRoot()
         val textBounds = textNode.getUnclippedBoundsInRoot()
-        // 16dp start padding + 20dp SettingsIcon + 12dp row gap = 48dp.
-        assertEquals(label, 48f, (textBounds.left - rowBounds.left).value, 1f)
+        // 16dp row edge + 28dp leading slot + 12dp gap = 56dp.
+        assertEquals(label, 56f, (textBounds.left - rowBounds.left).value, 1f)
         if (verifyNoContentDescription) {
             assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
         }

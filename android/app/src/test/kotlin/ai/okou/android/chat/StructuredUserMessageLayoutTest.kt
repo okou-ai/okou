@@ -7,6 +7,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
+import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.historyEventWire
 import ai.okou.android.node
 import ai.okou.android.tag
@@ -325,8 +326,12 @@ internal class StructuredUserMessageLayoutTest : ComposeRuleFixture {
             val layout = text(sample, useUnmergedTree = true).textLayoutResult()
             assertEquals(1, layout.lineCount)
             assertTrue(layout.isLineEllipsized(0))
-            assertEquals(if (sample == label) 14.sp else 16.sp, layout.layoutInput.style.fontSize)
-            assertEquals(if (sample == label) 20.sp else 24.sp, layout.layoutInput.style.lineHeight)
+            assertEquals(if (sample == label) 15.sp else 17.sp, layout.layoutInput.style.fontSize)
+            assertEquals(
+                if (sample == label) (15 * OkouLineHeightRatio).sp
+                else (17 * OkouLineHeightRatio).sp,
+                layout.layoutInput.style.lineHeight,
+            )
         }
         source.performTouchInput { down(Offset(right - 2f, centerY)) }
         compose.runOnIdle { assertEquals(null, opened) }

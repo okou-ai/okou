@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.artifacts.AnimatedImageBadge
 import ai.okou.android.artifacts.ArtifactKind
@@ -17,6 +16,7 @@ import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
@@ -155,7 +155,7 @@ internal fun ConversationInlineImage(
             animateFloatAsState(
                 targetOpacity,
                 animationSpec =
-                    if (shouldAnimate) tween(OkouMotion.Short3, easing = OkouMotion.Enter)
+                    if (shouldAnimate) tween(OkouMotion.pressMillis, easing = OkouMotion.decelerate)
                     else snap(),
                 label = "Inline image opacity",
             )

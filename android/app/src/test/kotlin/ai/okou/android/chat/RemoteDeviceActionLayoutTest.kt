@@ -28,7 +28,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
@@ -36,7 +35,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -249,7 +247,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun firstReadShowsAnAccessibleStaticSkeletonWithAndWithoutMotion() {
+    fun firstReadShowsAnAccessibleSkeletonWithAndWithoutMotion() {
         val reading = CompletableDeferred<RemoteDeviceDirectorySnapshot>()
         val service =
             remoteDeviceService(
@@ -258,9 +256,6 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                 approveService = { _, _, _ -> error("The grant must stay disabled while reading") },
             )
         val skeleton = tag("remote_device_name_skeleton")
-        val fill = resolvePalette(OkouColorPalette.DEFAULT, dark = false).surfaceContainerHigh
-        fun sampleFill() =
-            skeleton.captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2] }
 
         try {
             compose.runWithManualClock {
@@ -269,13 +264,10 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                 skeleton.assertDoesNotExist()
                 advance(64)
                 skeleton.assertContentDescriptionEquals("Checking request…")
-                assertEquals(fill, sampleFill())
-                advance(800)
-                assertEquals(fill, sampleFill())
 
                 compose.runOnIdle { animationScale.floatValue = 0f }
                 advance(800)
-                assertEquals(fill, sampleFill())
+                skeleton.assertIsDisplayed()
             }
         } finally {
             reading.cancel()

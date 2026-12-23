@@ -159,7 +159,7 @@ class ConnectorPermissionsScreenTest {
             compose.waitText(CONNECT_PROMPT)
             shown("读取邮件", "Other endpoints")
             assertTrue(
-                compose.onAllNodesWithText("Ask each time").fetchSemanticsNodes().isNotEmpty(),
+                compose.onAllNodesWithText("Ask every time").fetchSemanticsNodes().isNotEmpty(),
             )
             absent("Apply", "Cancel")
             desc("More actions").assertDoesNotExist()

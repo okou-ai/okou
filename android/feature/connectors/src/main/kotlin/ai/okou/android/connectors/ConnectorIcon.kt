@@ -1,12 +1,11 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.LocalOkouDarkMode
-import ai.okou.android.OkouMotion
 import ai.okou.android.api.imageVersion
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -130,7 +129,7 @@ fun ConnectorMark(
                         else
                             animateFloatAsState(
                                 targetValue = if (result != null) 1f else 0f,
-                                animationSpec = tween(OkouMotion.Short3, easing = OkouMotion.Enter),
+                                animationSpec = OkouMotion.press(),
                             )
                     Image(
                         painter = painter,

@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
@@ -22,9 +22,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 
-internal val ConversationJumpEnter = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Enter)
-internal val ConversationJumpExit = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Exit)
-private val RoomForArrival = tween<IntOffset>(OkouMotion.Short4, easing = OkouMotion.Standard)
+internal val ConversationJumpEnter =
+    tween<Float>(OkouMotion.pressMillis, easing = OkouMotion.decelerate)
+internal val ConversationJumpExit =
+    tween<Float>(OkouMotion.pressMillis, easing = OkouMotion.accelerate)
+private val RoomForArrival = tween<IntOffset>(OkouMotion.chromeMillis, easing = OkouMotion.standard)
 private val ImmediatePlacement = snap<IntOffset>()
 
 internal enum class ConversationEntrance {
@@ -167,7 +169,8 @@ internal class ConversationArrivalAnimation(
     val hasFollowup: Boolean,
 ) {
     private val progress = Animatable(0f)
-    private val duration = if (placementTimeline != null) OkouMotion.Short4 else OkouMotion.Short3
+    private val duration =
+        if (placementTimeline != null) OkouMotion.chromeMillis else OkouMotion.pressMillis
 
     suspend fun play() {
         progress.animateTo(1f, tween(duration, easing = LinearEasing))
@@ -175,8 +178,8 @@ internal class ConversationArrivalAnimation(
 
     val entered: Float
         get() =
-            OkouMotion.Enter.transform(
-                (progress.value * duration / OkouMotion.Short3).coerceAtMost(1f),
+            OkouMotion.decelerate.transform(
+                (progress.value * duration / OkouMotion.pressMillis).coerceAtMost(1f),
             )
 }
 

@@ -30,16 +30,15 @@ import ai.okou.android.connectors.ConnectorRead
 import ai.okou.android.connectors.ConnectorRenameEditor
 import ai.okou.android.connectors.ConnectorRenameSheet
 import ai.okou.android.connectors.ConnectorServiceDetail
-import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountProvider
 import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.ModelAccountType
 import ai.okou.android.settings.ModelAccounts
-import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.settings.SettingsRead
 import ai.okou.android.settings.WorkspaceSettingsState
 import androidx.activity.ComponentActivity
@@ -47,7 +46,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -181,8 +179,9 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
             listOf("primary_button" to "Primary", "outline_button" to "Outline")) {
             val buttonBounds = tag(tagName).assertMaterialActionButton().bounds()
             val textBounds = text(label, useUnmergedTree = true).bounds()
-            assertEquals(24.dp, textBounds.left - buttonBounds.left)
-            assertEquals(24.dp, buttonBounds.right - textBounds.right)
+            // iOS full-width button padding: 20 dp at each side of the title.
+            assertEquals(20.dp, textBounds.left - buttonBounds.left)
+            assertEquals(20.dp, buttonBounds.right - textBounds.right)
         }
         text("Cancel").assertMaterialActionButton()
         text("Save").assertMaterialActionButton()
@@ -372,7 +371,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
 
     @Test
     fun firstInputDestinationSheetUsesSharedChoiceRowsWrapsLongNamesAndSkipsTouchFocus() {
-        val colors = defaultLightPalette()
         val longProjectName =
             "Quarterly planning notes for international customer operations and launch readiness"
         var naming = false
@@ -395,7 +393,10 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                 .assertHeightIsAtLeast(56.dp)
                 .assertRadioButton(selected = true)
                 .assertIsNotFocused()
-            row.pixels().assertHasColor(colors.secondaryContainer)
+            // As on iOS the chosen row has no fill: its checkmark alone carries the choice.
+            val chosen = row.pixels()
+            val plain = dialogText("New Project").pixels()
+            chosen.assertPixel(8, chosen.height / 2, plain[8, plain.height / 2])
             val labelLayout = text(longProjectName, useUnmergedTree = true).textLayoutResult()
             assertTrue(labelLayout.lineCount > 1)
             assertFalse(labelLayout.hasVisualOverflow)
@@ -427,7 +428,7 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                     .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             val moveBounds = moveRow.bounds()
             val moveLabel = text("Operations", useUnmergedTree = true).bounds()
-            assertEquals(52f, (moveLabel.left - moveBounds.left).value, 1f)
+            assertEquals(56f, (moveLabel.left - moveBounds.left).value, 1f)
             assertEquals(16f, (moveBounds.right - moveLabel.right).value, 1f)
 
             dialogText("Outside Projects")
@@ -485,10 +486,8 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
             val standbyPixels = standbyRow.pixels()
             activePixels.assertPixel(activePixels.width / 2, 8, colors.surfaceContainerLow)
             standbyPixels.assertPixel(standbyPixels.width / 2, 8, colors.surfaceContainerLow)
-            assertFalse(activePixels.containsColor(colors.secondaryContainer, COLOR_TOLERANCE))
+            activePixels.assertPixel(4, activePixels.height / 2, colors.surfaceContainerLow)
             activePixels.assertHasColor(colors.primary)
-            standbyPixels.assertHasColor(colors.onSurfaceVariant)
-            assertFalse(standbyPixels.containsColor(colors.primary, COLOR_TOLERANCE))
             assertEquals(1, text(activeEmail, useUnmergedTree = true).textLayoutResult().lineCount)
             val activeEmailBounds = text(activeEmail, useUnmergedTree = true).bounds()
             val quotaBounds =
@@ -685,7 +684,8 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
             )
             text("Read-only info").assertIsEnabled().assert(hasClickAction().not())
             assertEquals(colors.onSurface, textColor("Read-only info"))
-            assertEquals(colors.onSurfaceVariant, textColor("Info value"))
+            // The value is a step lighter than the title, as iOS draws it.
+            assertEquals(OkouLightColors.trailingValue, textColor("Info value"))
 
             val switchRow = tag("switch_row")
             switchRow.pixels().assertPixel(8, 8, colors.surface)
@@ -713,7 +713,7 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
         }
 
     @Test
-    fun userBubblesMarkdownTablesImagesAndSkeletonsPaintSurfaceContainerHigh() {
+    fun userBubblesMarkdownTablesAndImagesPaintSurfaceContainerHigh() {
         val containerHigh = Color(0xFF225588)
         val userMessage =
             ConversationMessage(
@@ -762,12 +762,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                                     find = null,
                                 )
                             }
-                            Box(Modifier.testTag("settings_skeleton")) {
-                                SettingsPlaceholder(visible = true)
-                            }
-                            Box(Modifier.testTag("connector_skeleton")) {
-                                ConnectorSkeleton(label = "Loading", rows = 1, visible = true)
-                            }
                         }
                     }
                 }
@@ -777,8 +771,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                         "message_body_user-1",
                         "markdown_table",
                         "inline_image_wrap",
-                        "settings_skeleton",
-                        "connector_skeleton",
                     )) {
                     tag(tagName).pixels().assertHasColor(containerHigh, tagName)
                 }
@@ -865,7 +857,9 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
         val confirm = text("Disconnect").focus(assertSuccess = false).assertIsFocused()
         val original = confirm.bounds()
         val enabledAppearance = confirm.bitmap()
-        confirm.performClick()
+        // A pointer press starts the platform press ripple, whose fade runs on wall-clock time in
+        // Robolectric, outside the test clock, so it would leak into the bitmaps compared below.
+        confirm.performSemanticsAction(SemanticsActions.OnClick)
         val progress = text("Disconnecting…").assertIsFocused().assertIsNotEnabled()
         assertEquals(original, progress.bounds())
         val pendingImage = progress.captureToImage()
@@ -969,7 +963,7 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
     private fun SemanticsNodeInteraction.bitmap() = captureToImage().asAndroidBitmap()
 
     private fun SemanticsNodeInteraction.assertMaterialActionButton() =
-        assertHeightIsEqualTo(ButtonDefaults.MinHeight).assertTouchHeightIsEqualTo(48.dp)
+        assertHeightIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
 
     private fun SemanticsNodeInteraction.assertRadioButton(selected: Boolean) =
         assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).let {

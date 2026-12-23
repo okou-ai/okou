@@ -8,6 +8,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -23,11 +24,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
@@ -85,18 +88,30 @@ fun OkouFloatingSurface(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
     content: @Composable () -> Unit,
 ) {
     val interactions = remember { MutableInteractionSource() }
+    val shape = OkouFloatingControlDefaults.shape
+    // Surface has no long press, so one gesture handler owns both presses. It sits on the surface
+    // itself: the control is a single node for TalkBack, with the caller's label, role and tag.
     Surface(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier,
-        shape = OkouFloatingControlDefaults.shape,
+        modifier =
+            modifier
+                .clip(shape)
+                .combinedClickable(
+                    interactionSource = interactions,
+                    indication = ripple(focusRingShape = shape),
+                    enabled = enabled,
+                    onLongClickLabel = onLongClickLabel.takeIf { onLongClick != null },
+                    onLongClick = onLongClick,
+                    onClick = onClick,
+                ),
+        shape = shape,
         color = floatingContainerColor(interactions),
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = OkouFloatingControlDefaults.edge,
-        interactionSource = interactions,
         content = content,
     )
 }
@@ -151,12 +166,16 @@ fun OkouFloatingCapsule(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val okou = LocalOkouColors.current
     OkouFloatingSurface(
         onClick = onClick,
         enabled = enabled,
+        onLongClick = onLongClick,
+        onLongClickLabel = onLongClickLabel,
         modifier = modifier.semantics { role = Role.Button },
     ) {
         Row(

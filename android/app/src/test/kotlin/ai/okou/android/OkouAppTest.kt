@@ -22,6 +22,7 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.openChatCache
+import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.preferences.MemberPreferences
@@ -643,8 +644,8 @@ internal class OkouAppTest : ComposeRuleFixture {
                 .assert(hasText("Archived"))
                 .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         val headingStyle = heading.textLayoutResult().layoutInput.style
-        assertEquals(16.sp, headingStyle.fontSize)
-        assertEquals(24.sp, headingStyle.lineHeight)
+        assertEquals(17.sp, headingStyle.fontSize)
+        assertEquals((17 * OkouLineHeightRatio).sp, headingStyle.lineHeight)
         assertEquals(FontWeight.Normal, headingStyle.fontWeight)
         val backToInbox = text("Back to Inbox")
         backToInbox.assertIsDisplayed().assertHasClickAction()
@@ -652,8 +653,8 @@ internal class OkouAppTest : ComposeRuleFixture {
         assertTrue(backToInboxBounds.bottom - backToInboxBounds.top >= 48.dp)
         val backToInboxStyle =
             text("Back to Inbox", useUnmergedTree = true).textLayoutResult().layoutInput.style
-        assertEquals(16.sp, backToInboxStyle.fontSize)
-        assertEquals(24.sp, backToInboxStyle.lineHeight)
+        assertEquals(17.sp, backToInboxStyle.fontSize)
+        assertEquals((17 * OkouLineHeightRatio).sp, backToInboxStyle.lineHeight)
         assertEquals(FontWeight.Normal, backToInboxStyle.fontWeight)
         text("New chat").assertIsDisplayed()
         desc("Filter")
@@ -900,8 +901,8 @@ internal class OkouAppTest : ComposeRuleFixture {
         input.performTextReplacement(draft)
         input.focus(assertSuccess = false).assertIsFocused()
         input.performTextInputSelection(selection)
-        // Six complete 24dp lines plus 6dp above and below fit under the 160dp cap.
-        input.assertHeightIsEqualTo(156.dp)
+        // Six complete body lines plus the vertical padding fit under the 160dp cap.
+        input.assertHeightIsEqualTo(149.dp)
         waitForSendBeforeResize()
 
         setWindowSize(400, 479)
@@ -921,11 +922,11 @@ internal class OkouAppTest : ComposeRuleFixture {
 
         setWindowSize(400, 480)
         // At the 144dp cap only five complete lines fit with the same padding.
-        input.assertHeightIsEqualTo(132.dp).assertIsFocused()
+        input.assertHeightIsEqualTo(126.dp).assertIsFocused()
         assertDraftAndSelection()
 
         setWindowSize(400, 520)
-        input.assertHeightIsEqualTo(156.dp).assertIsFocused()
+        input.assertHeightIsEqualTo(149.dp).assertIsFocused()
         assertDraftAndSelection()
     }
 
@@ -939,7 +940,8 @@ internal class OkouAppTest : ComposeRuleFixture {
         val input = tag("message_input").assertIsDisplayed()
         input.performTextReplacement("First line\nSecond line")
 
-        val scaledLineHeight = with(Density(density, fontScale = 2f)) { 24.sp.toDp() }
+        val scaledLineHeight =
+            with(Density(density, fontScale = 2f)) { (17 * OkouLineHeightRatio).sp.toDp() }
         input.assertHeightIsEqualTo(scaledLineHeight + 16.dp)
         val layout = input.textLayoutResult()
         assertEquals(1, layout.lineCount)
@@ -959,7 +961,7 @@ internal class OkouAppTest : ComposeRuleFixture {
         val draft = (1..20).joinToString("\n") { "Draft line $it" }
         input.performTextReplacement(draft)
         input.performClick().assertIsFocused()
-        input.assertHeightIsEqualTo(156.dp)
+        input.assertHeightIsEqualTo(149.dp)
         waitForSendBeforeResize()
 
         // Model the space lost to the IME while the editor stays focused.

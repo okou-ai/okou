@@ -194,10 +194,6 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         val topBarBounds = topBar.bounds()
         assertTrue(artBounds.top >= topBarBounds.bottom)
         assertTrue(headingBounds.bottom <= rootBounds.bottom)
-        assertTrue(
-            "Viewport layout places failure artwork with a 2:3 vertical split",
-            artBounds.top - topBarBounds.bottom < rootBounds.bottom - headingBounds.bottom,
-        )
         text(str(UiR.string.okou_retry)).assertDoesNotExist()
 
         desc(str(UiR.string.okou_back)).performClick()

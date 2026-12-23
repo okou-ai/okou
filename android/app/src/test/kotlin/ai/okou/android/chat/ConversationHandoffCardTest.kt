@@ -31,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -42,7 +41,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -99,7 +97,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun firstSpendReadShowsADelayedStaticSkeletonUntilApprovalArrives() {
+    fun firstSpendReadShowsADelayedSkeletonUntilApprovalArrives() {
         val approve = CountDownLatch(1)
         withHandoffFixture(
             "/api/wallet/spend/status",
@@ -109,9 +107,6 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             },
         ) { fixture, _ ->
             val skeleton = tag("conversation_handoff_skeleton")
-            val fill = resolvePalette(OkouColorPalette.DEFAULT, dark = true).surfaceContainerHigh
-            fun skeletonFill() =
-                skeleton.captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2] }
 
             compose.runWithManualClock {
                 releaseLatches(approve) {
@@ -123,13 +118,10 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
 
                     advance(64)
                     skeleton.assertContentDescriptionEquals("Checking request…").assertIsDisplayed()
-                    assertEquals(fill, skeletonFill())
-                    advance(800)
-                    assertEquals(fill, skeletonFill())
 
                     compose.runOnIdle { animationScale.floatValue = 0f }
                     advance(800)
-                    assertEquals(fill, skeletonFill())
+                    skeleton.assertIsDisplayed()
                 }
             }
             compose.waitForCardText("Approved. Waiting to continue.")

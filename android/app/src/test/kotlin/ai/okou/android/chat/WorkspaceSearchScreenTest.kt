@@ -12,6 +12,8 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.desc
+import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
+import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
@@ -238,10 +240,12 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         val field = tag("chat_search_query")
         val bounds = field.bounds()
         assertEquals(barBounds, bounds)
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val okou = okouColors(dark = false)
         fun assertSurface() {
             val pixels = bar.captureToImage().toPixelMap()
-            assertEquals(colors.surfaceContainerHigh.toArgb(), pixels[pixels.width / 2, 0].toArgb())
+            val center = pixels.width / 2
+            assertEquals(okou.floatingControlEdge.toArgb(), pixels[center, 0].toArgb())
+            assertEquals(okou.floatingControl.toArgb(), pixels[center, pixels.height / 6].toArgb())
         }
         assertSurface()
 
@@ -331,8 +335,8 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
                 match + keyword.length <=
                     layout.getLineEnd(layout.lineCount - 1, visibleEnd = true),
         )
-        assertEquals(14.sp, layout.layoutInput.style.fontSize)
-        assertEquals(20.sp, layout.layoutInput.style.lineHeight)
+        assertEquals(15.sp, layout.layoutInput.style.fontSize)
+        assertEquals((15 * OkouLineHeightRatio).sp, layout.layoutInput.style.lineHeight)
         val style = text.spanStyles.single()
         assertEquals(match, style.start)
         assertEquals(match + keyword.length, style.end)
@@ -925,9 +929,9 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
                 resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary,
                 style.color,
             )
-            assertEquals(14.sp, style.fontSize)
-            assertEquals(20.sp, style.lineHeight)
-            assertEquals(FontWeight.Medium, style.fontWeight)
+            assertEquals(15.sp, style.fontSize)
+            assertEquals((15 * OkouLineHeightRatio).sp, style.lineHeight)
+            assertEquals(FontWeight.SemiBold, style.fontWeight)
         }
         viewAllArtifacts.performClick()
         query.assertTextContains("Launch")
@@ -955,7 +959,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         query.assertTextContains("Missing")
         all.assertIsSelected().assertIsFocused()
         assertEquals(16.dp, all.bounds().left)
-        text("No matching results").assertIsDisplayed()
+        text("No results").assertIsDisplayed()
     }
 
     @Test
@@ -1081,7 +1085,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
 
         compose.runOnIdle { chats = ChatListUiState(confirmedAt = 1) }
         failure.assertIsDisplayed()
-        text("No matching results").assertDoesNotExist()
+        text("No results").assertDoesNotExist()
         all.assertIsSelected()
         query.assertTextContains("Missing")
 
@@ -1099,7 +1103,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         partial.assertDoesNotExist()
         compose.runOnIdle { workflows = ready() }
         all.performClick()
-        text("No matching results").assertIsDisplayed()
+        text("No results").assertIsDisplayed()
         query.assertTextContains("Missing")
 
         val emptyMessages = text("No matching messages")
@@ -1389,7 +1393,8 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
 
         val art = tag("content-empty-illustration")
         val compact = art.assertIsDisplayed().bounds()
-        assertEquals(91f, (compact.bottom - compact.top).value, 1f)
+        // The iOS empty-state mark: a 52 dp circle.
+        assertEquals(52f, (compact.bottom - compact.top).value, 1f)
 
         compose.runOnIdle {
             height = 200.dp

@@ -1,7 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.OkouMotion
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsApiFixture
@@ -12,6 +11,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.settings.ModelAccountFramework as SubFramework
 import ai.okou.android.settings.ModelAccountSubscription as SubItem
 import ai.okou.android.settings.ModelAccountType as SubType
@@ -705,7 +705,7 @@ class ModelAccountResetUiTest {
             // mounted, active reads stop immediately, and loaded rows stay intact without
             // page-local retainLivePageContent.
             applyOnIdle { activeDestination.value = null }
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
+            compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis / 3L)
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(1, mountedCount())
             assertEquals(ModelUsageRange.Last7Days, model.creditUsage.state.value.myRange)
@@ -726,7 +726,7 @@ class ModelAccountResetUiTest {
 
             // Finish exit animation: once the Settings scene unmounts, leaveSettings() resets
             // transient tab/range state cleanly.
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 100L)
+            compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis.toLong() + 100L)
             awaitSnapshotCondition("CreditUsage exit unmounts and resets") {
                 mountedCount() == 0 &&
                     model.creditUsage.state.value.myRange == ModelUsageRange.Today &&
@@ -752,7 +752,7 @@ class ModelAccountResetUiTest {
 
             val modelCallsBeforeExit = fixture.modelUsageReads.size
             applyOnIdle { activeDestination.value = null }
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
+            compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis / 3L)
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(1, mountedCount())
             assertEquals(ModelUsageRange.Last7Days, model.modelUsage.state.value.selectedRange)
@@ -767,7 +767,7 @@ class ModelAccountResetUiTest {
             )
             assertEquals(modelCallsBeforeExit, fixture.modelUsageReads.size)
 
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 100L)
+            compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis.toLong() + 100L)
             awaitSnapshotCondition("ModelUsage exit unmounts and resets") {
                 mountedCount() == 0 &&
                     model.modelUsage.state.value.selectedRange == ModelUsageRange.Today &&
@@ -792,12 +792,12 @@ class ModelAccountResetUiTest {
             // Today before CreditUsagePage re-enters show(), and settling must not wipe the
             // new visit.
             applyOnIdle { activeDestination.value = null }
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
+            compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis / 3L)
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(1, mountedCount())
 
             applyOnIdle { activeDestination.value = SettingsDestination.CreditUsage }
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 100L)
+            compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis.toLong() + 100L)
             awaitSnapshotCondition("Rewound CreditUsage resets to Today and reloads") {
                 model.creditUsage.state.value.myRange == ModelUsageRange.Today &&
                     model.creditUsage.state.value.myData.value != null
@@ -811,10 +811,10 @@ class ModelAccountResetUiTest {
                 model.creditUsage.state.value.myRange == ModelUsageRange.BillingPeriod
             }
             applyOnIdle { activeDestination.value = null }
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
+            compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis / 3L)
             shadowOf(Looper.getMainLooper()).idle()
             applyOnIdle { activeDestination.value = SettingsDestination.Overview }
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 100L)
+            compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis.toLong() + 100L)
             awaitSnapshotCondition("Overview re-entry resets prior CreditUsage cleanly") {
                 mountedCount() == 1 &&
                     model.creditUsage.state.value.myRange == ModelUsageRange.Today &&

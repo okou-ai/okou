@@ -15,6 +15,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.containsColor
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.desc
+import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.historyEventWire
 import ai.okou.android.node
 import ai.okou.android.resolvePalette
@@ -404,7 +405,12 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
         val regularLabel = label.getUnclippedBoundsInRoot()
         val regularValue = value.getUnclippedBoundsInRoot()
         assertEquals(12.dp, regularValue.left - regularLabel.right)
-        assertEquals(regularLabel.top, regularValue.top)
+        // iOS `OkouValueRow`: the label and its value share one vertical centre.
+        assertEquals(
+            (regularLabel.top + regularLabel.bottom).value / 2f,
+            (regularValue.top + regularValue.bottom).value / 2f,
+            1f,
+        )
         assertEquals(
             8.dp,
             nextLabel.getUnclippedBoundsInRoot().top -
@@ -414,7 +420,7 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
         fun assertStacked() {
             val stackedLabel = label.getUnclippedBoundsInRoot()
             val stackedValue = value.getUnclippedBoundsInRoot()
-            assertEquals(4.dp, stackedValue.top - stackedLabel.bottom)
+            assertEquals(2.dp, stackedValue.top - stackedLabel.bottom)
             assertEquals(stackedLabel.left, stackedValue.left)
             assertEquals(8.dp, nextLabel.getUnclippedBoundsInRoot().top - stackedValue.bottom)
         }
@@ -662,8 +668,8 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
         val layout = text(summary).textLayoutResult()
         assertEquals(1, layout.lineCount)
         assertTrue(layout.isLineEllipsized(0))
-        assertEquals(12.sp, layout.layoutInput.style.fontSize)
-        assertEquals(16.sp, layout.layoutInput.style.lineHeight)
+        assertEquals(13.sp, layout.layoutInput.style.fontSize)
+        assertEquals((13 * OkouLineHeightRatio).sp, layout.layoutInput.style.lineHeight)
     }
 
     @Test
@@ -688,7 +694,7 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
         compose.runOnIdle {
             val outer = checkNotNull(outerBounds)
             val surface = checkNotNull(surfaceBounds)
-            val sideGap = with(compose.density) { 12.dp.roundToPx().toFloat() }
+            val sideGap = with(compose.density) { 16.dp.roundToPx().toFloat() }
             val bottomGap = with(compose.density) { 4.dp.roundToPx().toFloat() }
             assertEquals(
                 Rect(

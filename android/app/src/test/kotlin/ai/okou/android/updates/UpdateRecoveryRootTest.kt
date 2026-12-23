@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -93,14 +94,14 @@ class UpdateRecoveryRootTest {
     @Test
     fun recoveryKeepsPackageIdentityAndControlsUnavailableAcrossRecreation() {
         compose.onNodeWithText("Preparing…").assertIsDisplayed().assertHasNoClickAction()
-        compose.onNodeWithText("New version: 99.0.0").assertExists()
+        compose.onNodeWithText("99.0.0").assertExists()
         compose.onNodeWithText("Download update").assertDoesNotExist()
         compose.onNodeWithText("Allow update installation").assertDoesNotExist()
         compose.activityRule.scenario.recreate()
         compose.onNodeWithText("Preparing…").assertIsDisplayed().assertHasNoClickAction()
         app.fixture.heldRecovery!!.complete(Unit)
         compose.waitUntil(10_000) { app.updates.state.value.canInstall }
-        compose.onNodeWithText("New version: 99.0.0").assertExists()
+        compose.onNodeWithText("99.0.0").assertExists()
         compose.onNodeWithText("Continue installation").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText("Allow update installation").assertDoesNotExist()
         assertTrue(app.fixture.downloadedReleases.isEmpty())
@@ -117,7 +118,10 @@ class UpdateRecoveryRootTest {
         val install = compose.onNodeWithText("Continue installation")
         install.performClick()
         compose.waitUntil(10_000) { app.updates.state.value.problem == UpdateProblem.Install }
-        compose.onNodeWithText("Android couldn’t install the update.").assertIsDisplayed()
+        compose
+            .onNodeWithText("Android couldn’t install the update.")
+            .performScrollTo()
+            .assertIsDisplayed()
         install.assertIsDisplayed().assertIsEnabled()
         assertTrue(installer.mySessions.isEmpty())
         assertTrue(app.cachedFile.isFile)
@@ -131,7 +135,7 @@ class UpdateRecoveryRootTest {
         app.fixture.downloaded = null
         app.fixture.heldRecovery!!.complete(Unit)
         compose.waitUntil(10_000) { app.updates.state.value.canDownload }
-        compose.onNodeWithText("New version: 99.1.0").assertExists()
+        compose.onNodeWithText("99.1.0").assertExists()
         compose.onNodeWithText("The download was interrupted.").assertDoesNotExist()
         compose
             .onNodeWithText("Download update")

@@ -1,6 +1,10 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
+import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBarDefaults
+import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBarIconButton
+import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -23,15 +27,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,7 +46,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -79,7 +78,10 @@ fun WorkspaceDetailEmptyPlaceholder(
     @StringRes label: Int,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+    Box(
+        modifier.fillMaxSize().pageInsets().pageBottomInset().padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
             stringResource(label),
             textAlign = TextAlign.Center,
@@ -126,15 +128,15 @@ fun AnimatedTitleText(
         modifier = container,
         transitionSpec = {
             val enter =
-                fadeIn(tween(TitleEnterFadeMillis, TitleEnterDelayMillis, OkouMotion.Enter)) +
+                fadeIn(tween(TitleEnterFadeMillis, TitleEnterDelayMillis, OkouMotion.decelerate)) +
                     slideInVertically(
-                        tween(TitleEnterFadeMillis, TitleEnterDelayMillis, OkouMotion.Enter),
+                        tween(TitleEnterFadeMillis, TitleEnterDelayMillis, OkouMotion.decelerate),
                     ) {
                         minOf(driftPx, it / 3)
                     }
             val exit =
-                fadeOut(tween(TitleExitFadeMillis, easing = OkouMotion.Exit)) +
-                    slideOutVertically(tween(TitleExitFadeMillis, easing = OkouMotion.Exit)) {
+                fadeOut(tween(TitleExitFadeMillis, easing = OkouMotion.accelerate)) +
+                    slideOutVertically(tween(TitleExitFadeMillis, easing = OkouMotion.accelerate)) {
                         -minOf(driftPx, it / 3)
                     }
             (enter togetherWith exit).using(SizeTransform(clip = false) { _, _ -> snap() })
@@ -156,14 +158,21 @@ fun AnimatedTitleText(
     }
 }
 
+/**
+ * A detail page's top bar: Material's small top app bar themed as the iOS inline bar
+ * ([OkouTopAppBarDefaults]). The bar is the page's colour with no divider by default, as iOS draws
+ * it; the title takes the iOS inline title role (Headline, `titleMedium`) and starts 64 dp in after
+ * Back, Material's title inset. Back is `arrow-left` in the plain 48 dp [OkouTopAppBarIconButton];
+ * a chat page passes [floatingBack] for the opaque, flat round header button.
+ */
 @Composable
 fun WorkspaceDetailTopBar(
     title: String,
     modifier: Modifier = Modifier,
     titleTransitionKey: Any? = null,
-    subtitle: (@Composable () -> Unit)? = null,
     titleActionModifier: Modifier? = null,
-    titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
+    subtitle: (@Composable () -> Unit)? = null,
+    titleStyle: TextStyle = OkouTopAppBarDefaults.titleStyle,
     wrapTitle: Boolean = false,
     onBack: (() -> Unit)? = null,
     backLabel: String = stringResource(R.string.okou_back),
@@ -172,9 +181,11 @@ fun WorkspaceDetailTopBar(
     backIcon: Int = R.drawable.okou_ic_arrow_back,
     horizontalInset: Dp = 12.dp,
     noBackTitleStartInset: Dp = horizontalInset,
-    showDivider: Boolean = true,
+    titleGap: Dp = DetailTitleGap,
+    showDivider: Boolean = false,
     containerColor: Color = MaterialTheme.colorScheme.background,
     windowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
+    floatingBack: Boolean = false,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Column(
@@ -183,22 +194,23 @@ fun WorkspaceDetailTopBar(
         Layout(
             modifier = Modifier.fillMaxWidth(),
             content = {
-                if (onBack != null) {
-                    IconButton(
+                if (onBack != null && floatingBack) {
+                    // A chat page's Back is the opaque, flat round header button (iOS glass).
+                    OkouFloatingIconButton(
+                        icon = backIcon,
+                        contentDescription = backLabel,
+                        onClick = onBack,
+                        enabled = backEnabled,
+                        modifier = Modifier.layoutId(DETAIL_TOP_BAR_BACK).then(backModifier),
+                    )
+                } else if (onBack != null) {
+                    OkouTopAppBarIconButton(
+                        icon = backIcon,
+                        contentDescription = backLabel,
                         onClick = onBack,
                         modifier = Modifier.layoutId(DETAIL_TOP_BAR_BACK).then(backModifier),
                         enabled = backEnabled,
-                        colors =
-                            IconButtonDefaults.iconButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                            ),
-                    ) {
-                        Icon(
-                            painterResource(backIcon),
-                            backLabel,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
+                    )
                 }
                 Column(
                     Modifier.layoutId(DETAIL_TOP_BAR_TITLE)
@@ -245,7 +257,7 @@ fun WorkspaceDetailTopBar(
             val visibleActions =
                 actionsMeasurable?.measure(childConstraints)?.takeIf { it.width > 0 }
             val titleStart =
-                if (backPlaceable != null) startInset + backPlaceable.width + gap
+                if (backPlaceable != null) startInset + backPlaceable.width + titleGap.roundToPx()
                 else noBackTitleStartInset.roundToPx()
             // Grow the action into the gaps while keeping the original text bounds.
             val outset = if (titleActionModifier != null) gap else 0
@@ -289,7 +301,10 @@ fun WorkspaceFormPaneLayout(
     controls: @Composable () -> Unit,
 ) {
     val scroll = rememberScrollState()
-    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    BoxWithConstraints(
+        modifier.fillMaxSize().pageBottomInset(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
         val viewportHeight = constraints.maxHeight
         Layout(
             content = {

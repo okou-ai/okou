@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import android.app.Dialog
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -334,7 +335,8 @@ class SettingsModalLayoutTest {
         val access = text("Access")
         val linkHeading = text("Link heading")
         val accessHeading = text("Access heading")
-        fun headingEnd() = sheet.bounds().right - 16.dp
+        // The title starts where the row text in the sheet's cards does, 16 dp inside the cards.
+        fun headingEnd() = sheet.bounds().right - 32.dp
         val previewLeft = preview.bounds().left
         val previewHeight = sheet.bounds().height
 
@@ -350,7 +352,8 @@ class SettingsModalLayoutTest {
             assertEquals(headingEnd(), linkHeading.bounds().right)
             compose.drawFrames(3)
             val growingHeight = sheet.bounds().height
-            compose.mainClock.advanceTimeBy(250)
+            // Well past the disclosure spring's rest.
+            compose.mainClock.advanceTimeBy(1_000)
             val linkBounds = link.bounds()
             val settledHeight = sheet.bounds().height
             assertTrue(
@@ -435,9 +438,10 @@ class SettingsModalLayoutTest {
         val details = text("Details")
         val optionsBounds = sheet.bounds()
         val titleBounds = options.bounds()
-        val detailTitleStart = titleBounds.left + 48.dp
+        // Back's arrow takes the title's place on the row text's edge, and the title follows it.
+        val detailTitleStart = optionsBounds.left + 66.dp
         val bodyGap = tag("options-body").bounds().top - titleBounds.top
-        assertEquals(optionsBounds.left + 16.dp, titleBounds.left)
+        assertEquals(optionsBounds.left + 32.dp, titleBounds.left)
         val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
 
         compose.withManualClock {
@@ -606,13 +610,11 @@ class SettingsModalLayoutTest {
                             ->
                             Column(Modifier.fillMaxWidth()) {
                                 choices.forEach { choice ->
-                                    SettingsRadioRow(
+                                    OkouCheckRow(
                                         choice,
                                         selected = choice == choices[16],
-                                        enabled = true,
-                                        supportingText = null,
-                                        modifier = position(choice),
                                         onClick = {},
+                                        modifier = position(choice),
                                     )
                                 }
                             }

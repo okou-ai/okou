@@ -300,9 +300,9 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
         val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         text("First update.").assertIsDisplayed()
         text("Second update.").assertIsDisplayed()
-        assertStyledText("summary.pdf", 14.sp, palette.onSurfaceVariant)
-        assertStyledText("Design doc", 12.sp, palette.onSurfaceVariant)
-        assertStyledText("Reference", 12.sp, palette.onSurfaceVariant)
+        assertStyledText("summary.pdf", 15.sp, palette.onSurfaceVariant)
+        assertStyledText("Design doc", 13.sp, palette.onSurfaceVariant)
+        assertStyledText("Reference", 13.sp, palette.onSurfaceVariant)
         text("Hidden error").assertDoesNotExist()
         text("Hidden unsupported").assertDoesNotExist()
     }
@@ -360,8 +360,8 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
         val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         text("Review spec.md before release").assertIsDisplayed()
         text("spec.md").assertDoesNotExist()
-        assertStyledText("Reference", 12.sp, palette.onSurfaceVariant)
-        assertStyledText("brief.pdf", 14.sp, palette.onSurfaceVariant)
+        assertStyledText("Reference", 13.sp, palette.onSurfaceVariant)
+        assertStyledText("brief.pdf", 15.sp, palette.onSurfaceVariant)
         assertEquals(
             1,
             text("Scheduled run started.").assertIsDisplayed().textLayoutResult().lineCount,
@@ -412,10 +412,10 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
                 if (isSelected) palette.onSecondaryContainer else palette.onSurfaceVariant
 
             assertSubstringsAbsent("launch-plan.md")
-            assertStyledText("Ship on Tuesday.", 14.sp, expectedMuted, useUnmergedTree = true)
+            assertStyledText("Ship on Tuesday.", 15.sp, expectedMuted, useUnmergedTree = true)
             assertStyledText(
                 "Check checklist.md first.",
-                16.sp,
+                17.sp,
                 expectedForeground,
                 useUnmergedTree = true,
             )

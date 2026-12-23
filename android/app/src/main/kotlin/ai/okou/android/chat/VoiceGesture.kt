@@ -1,10 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
@@ -196,7 +196,7 @@ internal fun ComposerActionButton(
         else
             animateFloatAsState(
                 target,
-                tween(OkouMotion.Short4, easing = OkouMotion.Standard),
+                tween(OkouMotion.chromeMillis, easing = OkouMotion.standard),
                 label = "Composer microphone",
             )
     var hold by remember { mutableStateOf<VoiceHold?>(null) }
@@ -411,7 +411,10 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
             val mic = with(density) { MicDiameter.toPx() / 2 }
             LaunchedEffect(activeHeld, reduced) {
                 if (activeHeld == null) {
-                    opacity.animateTo(0f, tween(OkouMotion.Short3, easing = OkouMotion.Exit))
+                    opacity.animateTo(
+                        0f,
+                        tween(OkouMotion.pressMillis, easing = OkouMotion.accelerate),
+                    )
                     return@LaunchedEffect
                 }
                 try {
@@ -420,7 +423,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                         launch {
                             reveal.animateTo(
                                 1f,
-                                tween(OkouMotion.Medium4, easing = FastOutSlowInEasing),
+                                tween(400, easing = FastOutSlowInEasing),
                             )
                         }
                         // The card diagonal covers every possible mic position, including RTL.
@@ -566,7 +569,7 @@ private fun VoiceBubble(center: Offset, radius: Float, icon: Int, label: Int, se
         else
             animateFloatAsState(
                     target,
-                    tween(OkouMotion.Short3, easing = OkouMotion.Standard),
+                    tween(OkouMotion.pressMillis, easing = OkouMotion.standard),
                     label = "Voice target",
                 )
                 .value

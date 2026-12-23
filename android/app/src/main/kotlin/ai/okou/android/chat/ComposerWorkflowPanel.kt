@@ -4,12 +4,12 @@ import ai.okou.android.CommittedSearchInput
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
-import ai.okou.android.OkouMotion
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentSettingsSheetBodyHeight
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.hasPendingSearchText
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
@@ -180,8 +180,10 @@ private fun Density.workflowMinimumHeight(grouped: Boolean): Int =
 private val ComposerSuggestionGap = 8.dp
 private val ComposerSuggestionOffsetY = 6.dp
 private const val ComposerSuggestionMinScale = 0.96f
-private val ComposerSuggestionEnter = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Enter)
-private val ComposerSuggestionExit = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Exit)
+private val ComposerSuggestionEnter =
+    tween<Float>(OkouMotion.pressMillis, easing = OkouMotion.decelerate)
+private val ComposerSuggestionExit =
+    tween<Float>(OkouMotion.pressMillis, easing = OkouMotion.accelerate)
 private val ComposerSuggestionOpenProperties =
     PopupProperties(
         focusable = false,

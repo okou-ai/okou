@@ -536,7 +536,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             titleNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
                 assertTrue(it(titleLayouts))
             }
-            assertEquals(16.sp, titleLayouts.single().layoutInput.style.fontSize)
+            assertEquals(17.sp, titleLayouts.single().layoutInput.style.fontSize)
 
             val selectAllBounds = selectAll().getUnclippedBoundsInRoot()
             val rowCheckboxBounds = checkbox(firstMailId).getUnclippedBoundsInRoot()

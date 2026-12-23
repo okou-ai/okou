@@ -13,6 +13,7 @@ import ai.okou.android.chat.MentionCandidate
 import ai.okou.android.chat.WorkflowCandidates
 import ai.okou.android.chat.WorkflowMatch
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.workflows.ComposerWorkflow
 import android.view.View
 import android.view.WindowManager
@@ -201,7 +202,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             range.assertExists()
             advanceAndIdle(32)
             val entering = opacityAtCurrentPhase()
-            assertEquals("Decelerated entry at 48 ms", 0.76f, entering, 0.035f)
+            assertEquals("Entry at 48 ms of the press ease-out", 0.47f, entering, 0.035f)
 
             // The read settles before entry completes. Its semantics end with that read.
             val exitStart = startFade(false)
@@ -209,7 +210,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             assertTrue(exitStart >= entering && exitStart < 1f)
             advanceAndIdle(48)
             val exiting = opacityAtCurrentPhase()
-            assertEquals("Accelerated exit at 64 ms", 0.706f, exiting / exitStart, 0.035f)
+            assertEquals("Exit at 64 ms of the press ease-out", 0.397f, exiting / exitStart, 0.035f)
 
             val reversal = startFade(true)
             assertTrue("Reversal starts during exit", reversal > 0f && reversal <= exiting)
@@ -217,7 +218,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             val returning = opacityAtCurrentPhase()
             assertEquals(
                 "Reversed entry at 48 ms",
-                0.76f,
+                0.47f,
                 (returning - reversal) / (1f - reversal),
                 0.05f,
             )
@@ -226,9 +227,10 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             range.assertExists()
 
             assertEquals(1f, startFade(false), 0.01f)
-            advanceAndIdle(128)
+            // The end of an ease-out is too faint to see in a pixel, so look a little earlier.
+            advanceAndIdle(96)
             assertTrue(opacityAtCurrentPhase() > 0f)
-            advanceAndIdle(32)
+            advanceAndIdle(64)
             bar.assertDoesNotExist()
             assertEquals(0f, opacityAtCurrentPhase(), 0.01f)
         }
@@ -798,7 +800,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                         transition,
                         Modifier.size(400.dp, 320.dp).background(Color.White).testTag("pane"),
                         toolbar = {
-                            WorkspaceListSearchToolbar(
+                            InboxSearchToolbar(
                                 widthDp = 400,
                                 listWidth = null,
                                 transition = it,
@@ -959,7 +961,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     }
 
     private fun settlePopupMotion() {
-        advance(OkouMotion.Short3.toLong() + 32)
+        advance(OkouMotion.pressMillis.toLong() + 32)
         compose.waitForIdle()
     }
 

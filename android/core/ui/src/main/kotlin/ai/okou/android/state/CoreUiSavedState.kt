@@ -4,8 +4,11 @@ import ai.okou.android.DirectoryReturnFocus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 
@@ -21,6 +24,16 @@ const val MAX_SAVED_SEARCH_QUERY_CHARS = 256
 
 @Composable
 fun rememberSettingsFlag(): MutableState<Boolean> = rememberSaveable { mutableStateOf(false) }
+
+/** Whether a request's details sheet is open. */
+@Composable
+fun rememberApprovalDetails(): MutableState<Boolean> = rememberSaveable { mutableStateOf(false) }
+
+/** Whether a preview's window has already risen, so a recreated one does not rise again. */
+@Composable
+fun rememberPreviewWindowOpened(): MutableState<Boolean> = rememberSaveable {
+    mutableStateOf(false)
+}
 
 @Composable
 fun rememberSettingsChoiceFocus(): MutableState<String?> = rememberSaveable { mutableStateOf(null) }
@@ -94,4 +107,25 @@ fun rememberDirectoryReturnFocus(vararg inputs: Any?): DirectoryReturnFocus {
     ) {
         DirectoryReturnFocus()
     }
+}
+
+/**
+ * Keys each page's state by its content key's class and text: a `SaveableStateHolder` takes only
+ * keys a Bundle can hold, and most routes are plain classes.
+ */
+private class PageStateHolder(private val holder: SaveableStateHolder) : SaveableStateHolder {
+    @Composable
+    override fun SaveableStateProvider(key: Any, content: @Composable () -> Unit) =
+        holder.SaveableStateProvider(text(key), content)
+
+    override fun removeState(key: Any) = holder.removeState(text(key))
+
+    private fun text(key: Any) = "${key.javaClass.name}:$key"
+}
+
+/** The saved state of the pages in a stack, one entry per page. */
+@Composable
+internal fun rememberPageStateHolder(): SaveableStateHolder {
+    val holder = rememberSaveableStateHolder()
+    return remember(holder) { PageStateHolder(holder) }
 }

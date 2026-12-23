@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,8 +17,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 
+/** iOS `ComputerStatus`: a 6 dp status dot beside the words that name the state. */
 @Composable
 fun OkouStatusBadge(
     text: String,
@@ -27,12 +28,12 @@ fun OkouStatusBadge(
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(OkouSpace.six)) {
         if (dotColor != null) {
             // Keep the dot next to the first line even when a status wraps.
             val lineHeight = with(LocalDensity.current) { style.lineHeight.toDp() }
             Box(Modifier.height(lineHeight), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(7.dp).background(dotColor, CircleShape))
+                Box(Modifier.size(OkouSpace.six).background(dotColor, CircleShape))
             }
         }
         Text(text, style = style, color = color, maxLines = maxLines, overflow = overflow)

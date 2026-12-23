@@ -112,7 +112,7 @@ internal class SettingsChoiceListTest : ComposeRuleFixture {
                         )
                         SettingsRow(
                             setting,
-                            leading = {},
+                            leading = null,
                             modifier = Modifier.testTag("setting"),
                             supportingText = supporting,
                         )
@@ -132,16 +132,16 @@ internal class SettingsChoiceListTest : ComposeRuleFixture {
         val choiceBounds = choiceRow.bounds()
         val settingsBounds = settingsRow.bounds()
         val choiceLabel = text(choice, useUnmergedTree = true).bounds()
-        val title = text(setting).bounds()
-        val description = text(supporting).bounds()
+        val title = text(setting, useUnmergedTree = true).bounds()
+        val description = text(supporting, useUnmergedTree = true).bounds()
         assertTrue(choiceBounds.bottom - choiceBounds.top > 56.dp)
         assertTrue(settingsBounds.bottom - settingsBounds.top > 72.dp)
         assertEquals(16.dp, choiceLabel.left - choiceBounds.left)
-        assertEquals(10.dp, choiceLabel.top - choiceBounds.top)
-        assertEquals(10.dp, choiceBounds.bottom - choiceLabel.bottom)
+        assertEquals(15.dp, choiceLabel.top - choiceBounds.top)
+        assertEquals(15.dp, choiceBounds.bottom - choiceLabel.bottom)
         assertEquals(16.dp, title.left - settingsBounds.left)
-        assertEquals(10.dp, title.top - settingsBounds.top)
-        assertEquals(10.dp, settingsBounds.bottom - description.bottom)
+        assertEquals(15.dp, title.top - settingsBounds.top)
+        assertEquals(15.dp, settingsBounds.bottom - description.bottom)
     }
 
     @Test

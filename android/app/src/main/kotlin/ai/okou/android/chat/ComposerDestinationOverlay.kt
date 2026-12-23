@@ -1,9 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
@@ -57,8 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 
 private val CardTop = HorizontalAlignmentLine(::minOf)
-private val DestinationEnter = tween<Float>(OkouMotion.Short4, easing = OkouMotion.Enter)
-private val DestinationExit = tween<Float>(OkouMotion.Short4, easing = OkouMotion.Exit)
+private val DestinationEnter = tween<Float>(OkouMotion.chromeMillis, easing = OkouMotion.decelerate)
+private val DestinationExit = tween<Float>(OkouMotion.chromeMillis, easing = OkouMotion.accelerate)
 private val DestinationGap = 6.dp
 private val CardAnchor = Modifier.layout { measurable, constraints ->
     val card = measurable.measure(constraints)

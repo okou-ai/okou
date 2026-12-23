@@ -11,6 +11,8 @@ import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.displayUnreadAt
 import ai.okou.android.chat.isUnread
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.push.NotificationDestination
 import ai.okou.android.settings.DefaultModelPreference
 import ai.okou.android.settings.UserModelCatalog
@@ -2525,7 +2527,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             awaitListAndNames()
             val status = text(loadFailure).assertIsDisplayed()
             val illustration = tag("content-read-failure-illustration")
-            illustration.assertIsDisplayed().assertWidthIsEqualTo(160.dp)
+            illustration.assertIsDisplayed().assertWidthIsEqualTo(OkouControl.emptyStateMark)
             assertMissing(
                 desc(loading),
                 text("No unread chats"),
@@ -2545,8 +2547,8 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
                 status.fetchSemanticsNode().config[SemanticsProperties.LiveRegion],
             )
             val style = status.textLayoutResult().layoutInput.style
-            assertEquals(16.sp, style.fontSize)
-            assertEquals(24.sp, style.lineHeight)
+            assertEquals(17.sp, style.fontSize)
+            assertEquals(22.sp, style.lineHeight)
             assertEquals(FontWeight.Medium, style.fontWeight)
             assertEquals(toolbarBounds, filter.bounds())
         }
@@ -2897,8 +2899,8 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
         awaitInlineLink("Release notes")
         val linkNode = text("Release notes", substring = true)
         val layout = linkNode.textLayoutResult().layoutInput
-        assertEquals(16.sp, layout.style.fontSize)
-        assertEquals(24.sp, layout.style.lineHeight)
+        assertEquals(17.sp, layout.style.fontSize)
+        assertEquals((17 * OkouLineHeightRatio).sp, layout.style.lineHeight)
         val linkStyle =
             checkNotNull(
                 layout.text.getLinkAnnotations(0, layout.text.length).single().item.styles?.style,
@@ -3842,7 +3844,8 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun findKeepsTheMatchedTextVisibleWhenTheExcerptWraps() {
         val fixture = chatApp.fixture
-        val term = "M".repeat(38)
+        // Longer than one line of the bold excerpt but within two (18 Ms a line at w400dp).
+        val term = "M".repeat(30)
         val reply = "W".repeat(26) + " " + term
         fixture.setEmptyCatchUp()
         fixture.historyRows = { request ->
@@ -4197,7 +4200,8 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             (undoBounds.top + undoBounds.bottom).value / 2,
             1f,
         )
-        assertEquals(4f, (dismissBounds.left - undoBounds.right).value, 1f)
+        // The snackbar's actions keep the iOS 8 dp spacing.
+        assertEquals(8f, (dismissBounds.left - undoBounds.right).value, 1f)
         assertMinTouchTarget(undoBounds)
         assertMinTouchTarget(dismissBounds)
         awaitRowActionSettled(CHAT_PERSONAL)
@@ -4863,15 +4867,15 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
                 .textLayoutResult()
                 .layoutInput
                 .style
-        assertEquals(16.sp, actionStyle.fontSize)
-        assertEquals(24.sp, actionStyle.lineHeight)
+        assertEquals(17.sp, actionStyle.fontSize)
+        assertEquals((17 * OkouLineHeightRatio).sp, actionStyle.lineHeight)
         assertEquals(FontWeight.Normal, actionStyle.fontWeight)
         openFilter("Archived")
         waitText("No archived chats")
         val emptyBounds = archiveEmpty.assertIsDisplayed().bounds()
         val backToInbox = text("Back to Inbox")
         val art = tag("content-empty-illustration").assertIsDisplayed().bounds()
-        assertEquals(130f, (art.bottom - art.top).value, 1f)
+        assertEquals(52f, (art.bottom - art.top).value, 1f)
         assertEquals(16f, (emptyBounds.top - art.bottom).value, 1f)
         assertTrue(art.top > backToInbox.bounds().bottom)
         assertEquals((emptyBounds.left + emptyBounds.right).value, (art.left + art.right).value, 2f)

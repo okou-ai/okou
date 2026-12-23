@@ -7,10 +7,10 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouLinearProgressIndicator
-import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
@@ -220,9 +220,9 @@ internal fun Transition<VoicePanel>.VoiceComposerPanel(
     }
     AnimatedContent(
         transitionSpec = {
-            val enter = fadeIn(tween(OkouMotion.Short3, easing = OkouMotion.Enter))
-            val exit = fadeOut(tween(OkouMotion.Short3, easing = OkouMotion.Exit))
-            (enter togetherWith exit).using(SizeTransform { _, _ -> OkouMotion.ContentSize })
+            val enter = fadeIn(tween(OkouMotion.pressMillis, easing = OkouMotion.decelerate))
+            val exit = fadeOut(tween(OkouMotion.pressMillis, easing = OkouMotion.accelerate))
+            (enter togetherWith exit).using(SizeTransform { _, _ -> OkouMotion.transition() })
         },
         contentAlignment = Alignment.BottomStart,
     ) { displayed ->
@@ -381,8 +381,8 @@ private fun VoiceUploadProgress(uploading: Boolean, modifier: Modifier) {
     AnimatedVisibility(
         visible = uploading,
         modifier = modifier,
-        enter = fadeIn(tween(OkouMotion.Short3, easing = OkouMotion.Enter)),
-        exit = fadeOut(tween(OkouMotion.Short3, easing = OkouMotion.Exit)),
+        enter = fadeIn(tween(OkouMotion.pressMillis, easing = OkouMotion.decelerate)),
+        exit = fadeOut(tween(OkouMotion.pressMillis, easing = OkouMotion.accelerate)),
     ) {
         OkouLinearProgressIndicator(bounds, reducedMotion = false)
     }

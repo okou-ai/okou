@@ -79,7 +79,9 @@ import org.robolectric.shadows.ShadowPackageInstaller
 
 class UpdateRootApplication : TestOkouApplication() {
     val installs = ConcurrentLinkedQueue<CommittedUpdate>()
+
     var requestedUserAction: Int? = null
+
     var evictOnOpenWrite: File? = null
 
     internal val fixture =
@@ -114,7 +116,9 @@ class UpdateSessionParamsShadow {
 @Implements(PackageInstaller.Session::class)
 class UpdateSessionShadow : ShadowPackageInstaller.ShadowSession() {
     private val app = RuntimeEnvironment.getApplication() as UpdateRootApplication
+
     private val apk = ByteArrayOutputStream()
+
     private var submitted: CommittedUpdate? = null
 
     @Implementation
@@ -255,9 +259,7 @@ class UpdateRootTest {
         completeCheck()
         waitForState { it.available }
         openUpdateDetails()
-        compose
-            .onNodeWithText(app.getString(UpdatesR.string.updates_version, "99.0.0"))
-            .assertExists()
+        fact(UpdatesR.string.updates_fact_available, "99.0.0").assertExists()
         compose.onNodeWithText("Download update").clickAction()
         compose.waitUntil(10_000) { app.fixture.progress != null }
         app.fixture.progress!!(617)
@@ -396,8 +398,7 @@ class UpdateRootTest {
                 val header = compose.onNodeWithTag("compact-panel-top-app-bar")
                 val headerBounds = header.displayedBounds()
                 val title = updateDetailsHeading().assertIsDisplayed()
-                val installed =
-                    app.getString(UiR.string.updates_installed, app.installedVersion.name)
+                val installed = app.getString(UpdatesR.string.updates_fact_installed)
                 val reader =
                     compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(installed)))
                 reader.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
@@ -443,6 +444,21 @@ class UpdateRootTest {
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h200dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun updateDetailsTooShortToPinTheActionsScrollToThem() {
+        withFontScale(1.5f) {
+            app.fixture.response = UpdateInfo(null, updateRelease("99.0.0"))
+            completeCheck()
+            waitForState { it.canDownload }
+            openUpdateDetails()
+            installedDetailText().performScrollTo().assertIsDisplayed()
+            updateDetailText("Download update").performScrollTo().assertIsDisplayed()
+            updateDetailText("Close").performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h300dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortUpdateDetailsKeepTheCurrentVersionInViewOnFailure() {
         withFontScale(1.5f) {
             app.fixture.response = UpdateInfo(null, updateRelease("99.0.0").copy(minimumSdk = 36))
@@ -475,7 +491,7 @@ class UpdateRootTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w340dp-h200dp")
+    @Config(qualifiers = "en-rUS-w340dp-h300dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortUpdateDetailsRetainReadingPositionWhenDiscoveringAnUpdate() {
         withFontScale(1.5f) {
@@ -492,14 +508,11 @@ class UpdateRootTest {
 
             completeCheck()
             waitForState { it.canDownload }
-            val version =
-                updateDetailText(app.getString(UpdatesR.string.updates_version, release.version))
+            val version = fact(UpdatesR.string.updates_fact_available, release.version)
             val size =
-                compose.onNodeWithContentDescription(
-                    app.getString(
-                        UpdatesR.string.updates_package_size,
-                        Formatter.formatShortFileSize(app, release.size),
-                    ),
+                fact(
+                    UpdatesR.string.updates_fact_size,
+                    Formatter.formatShortFileSize(app, release.size),
                 )
             assertEquals(installedTop, installed.displayedBounds().top)
             assertEquals(headingBounds, heading.getUnclippedBoundsInRoot())
@@ -528,16 +541,17 @@ class UpdateRootTest {
             )
         fun progressFillsCorner(): Boolean {
             val pixels = progress.assertIsDisplayed().captureToImage().toPixelMap()
-            // A point outside the full-screen action's pill.
-            val (x, y) = with(compose.density) { 8.dp.roundToPx() to 3.dp.roundToPx() }
-            return pixels[x, y] == pixels[pixels.width / 2, y]
+            // The top row, at a point outside the full-screen action's pill and at its middle,
+            // where the progress frame draws its edge.
+            val x = with(compose.density) { 8.dp.roundToPx() }
+            return pixels[x, 0] == pixels[pixels.width / 2, 0]
         }
         assertFalse("Checking uses the full-screen entry pill", progressFillsCorner())
 
         completeCheck()
         waitForState { it.canDownload }
         val update = compose.onNodeWithText("Download update")
-        compose.onNodeWithText("Update required").assertIsDisplayed()
+        compose.onNodeWithText("Update Okou to continue").assertIsDisplayed()
         val bounds = update.displayedBounds()
         update.performClick()
         waitForState { it.transfer is UpdateTransfer.Downloading }
@@ -560,16 +574,9 @@ class UpdateRootTest {
 
             val action = compose.onNodeWithText(app.getString(UpdatesR.string.updates_download))
             val bounds = action.displayedBounds()
-            compose
-                .onNodeWithText(
-                    app.getString(UiR.string.updates_installed, app.installedVersion.name),
-                )
-                .performScrollTo()
-                .assertIsDisplayed()
+            installedDetailText().performScrollTo().assertIsDisplayed()
             assertEquals(bounds, action.displayedBounds())
-            compose
-                .onNodeWithText(app.getString(UiR.string.updates_required_short))
-                .performScrollTo()
+            compose.onNodeWithText(app.getString(UiR.string.updates_required)).performScrollTo()
             action.performClick()
             assertEquals(
                 bounds,
@@ -605,9 +612,9 @@ class UpdateRootTest {
                 }
                 val heading =
                     compose.onNodeWithText(
-                        app.getString(UpdatesR.string.updates_required_incompatible_short),
+                        app.getString(UpdatesR.string.updates_required_incompatible),
                     )
-                val headingBounds = heading.displayedBounds()
+                heading.assertIsDisplayed()
                 val actionBounds =
                     compose
                         .onNodeWithText(app.getString(UpdatesR.string.updates_check_compatible))
@@ -626,12 +633,10 @@ class UpdateRootTest {
                 val initialOffset = scroll.value()
                 reader.performKeyInput { pressKey(Key.PageDown) }
                 compose.waitUntil(5_000) { scroll.value() > initialOffset }
-                val installed =
-                    compose.onNodeWithText(
-                        app.getString(UiR.string.updates_installed, app.installedVersion.name),
-                    )
+                val installed = installedDetailText()
                 val installedBounds = installed.performScrollTo().displayedBounds()
                 val readingOffset = scroll.value()
+                val headingBounds = heading.getUnclippedBoundsInRoot()
 
                 compose.runOnIdle {
                     app.fixture.failCheck = true
@@ -663,9 +668,7 @@ class UpdateRootTest {
             app.updates.requireUpdate(RequiredUpdate("99.0.0"))
             waitForState { it.required && it.check == UpdateCheck.Checking }
             compose.onNodeWithText("Update Okou to continue").assertIsDisplayed()
-            compose
-                .onNodeWithText("Current version: ${app.installedVersion.name}")
-                .assertIsDisplayed()
+            installedDetailText().assertIsDisplayed()
             compose.onNodeWithText("Checking…").assertIsDisplayed()
             compose.onNodeWithText("You are up to date").assertDoesNotExist()
 
@@ -723,6 +726,7 @@ class UpdateRootTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w360dp-h640dp")
     fun authorizationDenialAndInstallerCancellationKeepThePackageForExplicitContinuation() {
         completeCheck()
         val packageManager = shadowOf(app.packageManager)
@@ -973,8 +977,14 @@ class UpdateRootTest {
     }
 
     private fun installedDetailText() =
-        updateDetailText(
-            app.getString(UiR.string.updates_installed, app.installedVersion.name),
+        fact(UpdatesR.string.updates_fact_installed, app.installedVersion.name)
+
+    private fun fact(label: Int, value: String) =
+        compose.onNode(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.Text,
+                listOf(AnnotatedString(app.getString(label)), AnnotatedString(value)),
+            ),
         )
 
     private fun SemanticsNodeInteraction.displayedBounds() =

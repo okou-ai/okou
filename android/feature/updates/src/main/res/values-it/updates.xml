@@ -10,14 +10,11 @@
     <string name="updates_required_incompatible">Questo dispositivo non può aggiornare Okou</string>
     <string name="updates_newer_android_required">Questo aggiornamento richiede una versione più recente di Android.</string>
     <string name="updates_required_incompatible_description">Questa versione di Okou non è più supportata. Aggiorna Android, poi cerca una versione disponibile.</string>
-    <string name="updates_required_incompatible_short">Impossibile aggiornare</string>
     <string name="updates_ready">Continua l’installazione</string>
     <string name="updates_downloading">Download in corso · %1$s</string>
     <string name="updates_needed">Nuova versione</string>
     <string name="updates_not_needed">Aggiornata</string>
     <string name="updates_status_check_failed">Verifica non riuscita</string>
-    <string name="updates_package_size">Pacchetto: %1$s</string>
-    <string name="updates_version">Nuova versione: %1$s</string>
     <string name="updates_error_check">Impossibile cercare aggiornamenti.</string>
     <string name="updates_error_download">Il download non è terminato.</string>
     <string name="updates_error_integrity">Impossibile verificare il pacchetto.</string>
@@ -33,4 +30,7 @@
     <string name="updates_later">Più tardi</string>
     <string name="updates_allow_install">Consenti installazione</string>
     <string name="updates_permission">Android richiede il permesso per installare questo aggiornamento. Consenti a Okou di installare app nelle Impostazioni, poi torna qui.</string>
+    <string name="updates_fact_installed">Installata</string>
+    <string name="updates_fact_available">Disponibile</string>
+    <string name="updates_fact_size">Dimensioni</string>
 </resources>

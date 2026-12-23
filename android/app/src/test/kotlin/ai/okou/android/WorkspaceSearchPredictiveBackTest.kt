@@ -378,7 +378,7 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
                         transition,
                         paneMod,
                         toolbar = {
-                            WorkspaceListSearchToolbar(
+                            InboxSearchToolbar(
                                 widthDp = viewport.width,
                                 listWidth = null,
                                 transition = it,

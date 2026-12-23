@@ -121,7 +121,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         val hit = copy.fetchSemanticsNode().touchBoundsInRoot
         assertEquals(48.dp, with(compose.density) { hit.width.toDp() })
         assertEquals(48.dp, with(compose.density) { hit.height.toDp() })
-        assertTrue(copyBounds.right < card.bounds().right)
+        // iOS `OkouCodeCopyButton`: a 48dp slot flush with the header's end edge.
+        assertTrue(copyBounds.right <= card.bounds().right)
 
         val preview = tag("conversation_code_source")
         compose.waitUntil(5_000) {
@@ -149,8 +150,9 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(pane.left + 12.dp, with(compose.density) { backTouch.left.toDp() })
         val toolbarPixels = tag("conversation_code_toolbar").captureToImage().toPixelMap()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        // The detail top bar is the page's colour with no divider, as the iOS inline bar.
         assertEquals(
-            colors.outlineVariant.toArgb(),
+            colors.surface.toArgb(),
             toolbarPixels[toolbarPixels.width / 2, toolbarPixels.height - 1].toArgb(),
         )
         val source = tag("conversation_code_source")

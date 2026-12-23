@@ -355,9 +355,9 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         val modelRow = tag("chat-options-model").assertIsDisplayed().bounds()
         val modelLabel = text(str(R.string.chat_options_model), useUnmergedTree = true).bounds()
         // ChatOptionsHeading has 16dp start inset, matching ConnectorOptionRow's 16dp start padding
-        // before its 24dp leading icon + 12dp gap (= 52dp text start).
+        // before its 20dp leading icon + 12dp gap (= 48dp text start).
         assertEquals(16.dp, heading.left - modelRow.left)
-        assertEquals(52.dp, modelLabel.left - modelRow.left)
+        assertEquals(48.dp, modelLabel.left - modelRow.left)
         assertTrue((modelRow.bottom - modelRow.top) >= 56.dp)
     }
 

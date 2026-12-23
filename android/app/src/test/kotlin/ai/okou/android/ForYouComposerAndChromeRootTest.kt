@@ -168,7 +168,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h800dp")
-    fun conversationTitlesUseCompact18SpExceptionWhileSettingsAndForYouKeepTitleLarge() {
+    fun conversationAndSettingsTitlesStayCompactWhileForYouKeepsTitleLarge() {
         application.releaseSummary.countDown()
         val personalChat = "chat_$CHAT_PERSONAL"
         waitTag(personalChat)
@@ -199,7 +199,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         compose.openChatListSettings(settings = str(R.string.settings))
         val settingsTitle = nonClickableText(str(R.string.settings))
         waitExists(settingsTitle)
-        assertTextStyle(node(settingsTitle), OkouTypography.titleLarge)
+        assertTextStyle(node(settingsTitle), OkouTypography.titleMedium)
     }
 
     @Test
@@ -366,7 +366,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             node,
             fontSize = 18.sp,
             lineHeight = 24.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.sp,
         )
 

@@ -156,7 +156,7 @@ internal fun WorkspaceListPaneHost(
                     .testTag("chat_search")
             } else modifier,
         toolbar = { searchTransition ->
-            WorkspaceListSearchToolbar(
+            InboxSearchToolbar(
                 widthDp = frame.windowWidthDp,
                 listWidth = listWidth,
                 transition = searchTransition,

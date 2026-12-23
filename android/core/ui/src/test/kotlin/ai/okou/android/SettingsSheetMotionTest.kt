@@ -222,7 +222,7 @@ class SettingsSheetMotionTest {
     }
 
     @Test
-    fun pagedHeaderSlidesRootHeadingThroughStartInsetAndClipsStationaryBackTitle() {
+    fun pagedHeaderSlidesRootHeadingPastItsRestingEdgeAndClipsStationaryBackTitle() {
         val page = mutableIntStateOf(0)
         setPagedSheet(
             page = { page.intValue },
@@ -242,14 +242,15 @@ class SettingsSheetMotionTest {
 
         val sheet = compose.onNodeWithTag("header-clip-sheet")
         val density = compose.density
-        val startInsetX = with(density) { 4.dp.roundToPx()..15.dp.roundToPx() }
+        // Just before the title's 32 dp resting edge, where a slide of up to 20 dp takes it.
+        val startInsetX = with(density) { 18.dp.roundToPx()..31.dp.roundToPx() }
         val backGapX = with(density) { 54.dp.roundToPx()..62.dp.roundToPx() }
         val headerY = with(density) { 6.dp.roundToPx()..42.dp.roundToPx() }
 
         val restingPixels = sheet.captureToImage().toPixelMap()
         val background = restingPixels[startInsetX.first, headerY.first]
         assertInk(
-            "Resting 16dp start inset should match sheet background",
+            "The space before a resting title should match sheet background",
             restingPixels,
             startInsetX,
             headerY,
@@ -260,12 +261,12 @@ class SettingsSheetMotionTest {
         compose.withManualClock {
             trigger { page.intValue = 1 }
             // Frame 1 launches animateTo, Frame 2 is t=0ms, Frame 3 is ~16ms, Frame 4 is ~32ms
-            // (~8dp leftward slide into the 16dp start inset while alpha is still ~0.65).
+            // (~8dp leftward slide past the resting edge while alpha is still ~0.65).
             compose.drawFrames(4)
             compose.onNodeWithText("WWWWWWWWWW").assertExists()
             compose.onNodeWithText("MMMMMMMMMM").assertDoesNotExist()
             assertInk(
-                "Departing root heading should slide into 16dp start inset without inner clipping",
+                "Departing root heading should slide past its resting edge without inner clipping",
                 sheet.captureToImage().toPixelMap(),
                 startInsetX,
                 headerY,
@@ -446,7 +447,8 @@ class SettingsSheetMotionTest {
                 1.dp,
             )
         }
-        compose.mainClock.advanceTimeBy(300)
+        // The height follows the disclosure spring, which has no fixed end; this is well past it.
+        compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         return heights to sheet.getUnclippedBoundsInRoot()
     }
@@ -667,7 +669,8 @@ class SettingsSheetMotionTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w600dp-h170dp")
+    // Short enough that two title lines and two action rows (160 dp) do not fit, so actions scroll.
+    @Config(qualifiers = "en-rUS-w600dp-h160dp")
     fun shortWindowWithScrolledActionsKeepsLivePageMountedAcrossBackTransition() {
         depth = 1
         renderPredictiveBack(longChild = true, pinnedActions = true)

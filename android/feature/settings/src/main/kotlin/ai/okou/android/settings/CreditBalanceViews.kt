@@ -3,12 +3,12 @@ package ai.okou.android.settings
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouCategoricalPalette
 import ai.okou.android.OkouMonogramAvatar
-import ai.okou.android.OkouMotion
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -444,7 +444,8 @@ private fun MemberCreditBalanceCard(
                 else
                     animateFloatAsState(
                             targetValue = target,
-                            animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
+                            animationSpec =
+                                tween(OkouMotion.transitionMillis, easing = OkouMotion.standard),
                             label = "MemberCreditAdditionsChevron",
                         )
                         .value

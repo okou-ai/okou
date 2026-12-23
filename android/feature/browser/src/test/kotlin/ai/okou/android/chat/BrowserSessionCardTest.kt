@@ -5,6 +5,7 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.artifacts.ArtifactImageFiles
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
 import android.util.Base64
@@ -202,19 +203,19 @@ class BrowserSessionCardTest {
                 assertStatusColor("Live", colors.primary)
                 compose
                     .onNodeWithTag("browser-session-header", useUnmergedTree = true)
-                    .assertHeightIsEqualTo(60.dp)
+                    .assertHeightIsEqualTo(64.dp)
                 val trailingIcon =
                     compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
                 trailingIcon.assertWidthIsEqualTo(20.dp).assertHeightIsEqualTo(20.dp)
                 assertTrue(
-                    "Browser trailing icon should render in OnSurfaceVariant",
-                    colors.onSurfaceVariant.toArgb() in
+                    "Browser trailing icon should render in the trailing value colour",
+                    OkouLightColors.trailingValue.toArgb() in
                         trailingIcon.captureToImage().toPixelMap().buffer,
                 )
                 compose
                     .onNodeWithTag("browser-session-card")
                     .assertWidthIsEqualTo(480.dp)
-                    .assertHeightIsEqualTo(360.dp)
+                    .assertHeightIsEqualTo(364.dp)
                 compose.onNodeWithText("Old browser").assertDoesNotExist()
             }
         }

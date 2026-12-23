@@ -5,13 +5,13 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
-import ai.okou.android.OkouMotion
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.markdown.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.restoreFocusIfKeyboard
@@ -244,7 +244,7 @@ fun ConversationCodeCard(
                 // snap() otherwise reuses the unpadded loading height for one frame.
                 Modifier.okouAnimateContentSize(
                     enabled = diagram != null,
-                    animationSpec = if (animateSource) OkouMotion.ContentSize else snap(),
+                    animationSpec = if (animateSource) OkouMotion.transition() else snap(),
                 ),
             ) {
                 if (result != null && diagram == null) {

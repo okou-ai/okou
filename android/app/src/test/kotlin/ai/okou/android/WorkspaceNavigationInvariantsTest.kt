@@ -368,7 +368,7 @@ internal class WorkspaceNavigationInvariantsTest {
 
         assertPanePushPopRoundTrip(compactStart, compactDetail, WorkspacePageMotion.Standard)
         assertPanePushPopRoundTrip(compactStart, compactHubDetail, WorkspacePageMotion.Standard)
-        assertPanePushPopRoundTrip(compactStart, compactImage, WorkspacePageMotion.ImageViewer)
+        assertPanePushPopRoundTrip(compactStart, compactImage, WorkspacePageMotion.Preview)
 
         val wideBase = paneStack(WorkspacePane.Start, listWidth = 320, previousPane = null)
         val wideExpanded = paneStack(WorkspacePane.ExpandedCode, listWidth = 320)
@@ -535,7 +535,7 @@ internal class WorkspaceNavigationInvariantsTest {
         val peer = WorkspaceTarget.Chat("peer")
         val chat = directionMain(original)
         val image = chat.inlineArtifact("image", stateKey = "preview", opensImage = true)
-        assertDirectionPushPop(chat, image, WorkspacePageMotion.ImageViewer)
+        assertDirectionPushPop(chat, image, WorkspacePageMotion.Preview)
         assertDirectionInPlace(image, directionMain(peer))
     }
 

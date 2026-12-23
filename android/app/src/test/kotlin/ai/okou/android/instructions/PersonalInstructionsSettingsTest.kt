@@ -41,6 +41,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
@@ -367,7 +368,7 @@ class PersonalInstructionsSettingsTest {
                 .assertTextEquals(app.getString(UiR.string.chat_list_first_load_failed))
         val failureStyle = failureNode.textLayoutResult().layoutInput.style
         assertEquals(OkouTypography.titleMedium.fontSize, failureStyle.fontSize)
-        assertEquals(OkouTypography.titleMedium.lineHeight, failureStyle.lineHeight)
+        assertEquals(22.sp, failureStyle.lineHeight)
         assertEquals(OkouTypography.titleMedium.letterSpacing, failureStyle.letterSpacing)
         assertEquals(FontWeight.Medium, failureStyle.fontWeight)
         placeholder.assertDoesNotExist()

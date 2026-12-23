@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouMotion
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberReducedMotion
@@ -179,7 +179,8 @@ private fun BrowserSessionScreenshot(
         val animatedOpacity by
             animateFloatAsState(
                 targetOpacity,
-                if (shouldAnimate) tween(OkouMotion.Short3, easing = OkouMotion.Enter) else snap(),
+                if (shouldAnimate) tween(OkouMotion.pressMillis, easing = OkouMotion.decelerate)
+                else snap(),
                 label = "browser-session-screenshot",
             )
         val opacity = if (shouldAnimate) animatedOpacity else targetOpacity

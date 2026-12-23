@@ -117,7 +117,8 @@ class ProactiveSettingsPageTest {
                 val morning = waitForNode(switchMatcher("Morning Brief"))
                 morning.assertIsOff()
                 val bounds = morning.getUnclippedBoundsInRoot()
-                assertEquals(24.dp, bounds.left)
+                // iOS inset-grouped cards sit 16dp from a phone's edges.
+                assertEquals(16.dp, bounds.left)
                 assertTrue(bounds.bottom - bounds.top >= 72.dp)
             }
         }

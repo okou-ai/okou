@@ -318,7 +318,8 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
                 .getUnclippedBoundsInRoot()
         val deny = compose.onNodeWithText("Don't allow")
         assertTrue(
-            once.bottom <= always.top && always.bottom <= deny.getUnclippedBoundsInRoot().top,
+            "Short actions share one row, as on iOS",
+            once.right <= always.left && always.right <= deny.getUnclippedBoundsInRoot().left,
         )
         deny.assertIsEnabled().performClick()
         await("Response submitted")

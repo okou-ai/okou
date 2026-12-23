@@ -7,7 +7,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
@@ -36,6 +38,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -340,6 +343,39 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
     }
 
     @Test
+    fun backReturnsToThePageAsItWasLeftAndAPoppedPageStartsOver() {
+        // A route a Bundle cannot hold, as most of the app's are.
+        class Route(val name: String) {
+            override fun toString() = name
+        }
+        val index = Route("index")
+        val detail = Route("detail")
+        var stack by mutableStateOf(listOf(index))
+        setThemedContent {
+            Box(Modifier.size(300.dp, 240.dp)) {
+                OkouNavDisplay(backStack = stack, onBack = { stack = stack.dropLast(1) }) { route ->
+                    LazyColumn(Modifier.fillMaxSize().testTag(route.name)) {
+                        items(100) { Text("${route.name} $it", Modifier.height(48.dp)) }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("index").performScrollToIndex(40)
+        compose.onNodeWithText("index 40").assertIsDisplayed()
+
+        compose.runOnIdle { stack = listOf(index, detail) }
+        compose.onNodeWithTag("detail").performScrollToIndex(60)
+        compose.onNodeWithText("detail 60").assertIsDisplayed()
+        compose.onNodeWithTag("index").assertDoesNotExist()
+
+        compose.runOnIdle { backInput.backCompleted() }
+        compose.onNodeWithText("index 40").assertIsDisplayed()
+
+        compose.runOnIdle { stack = listOf(index, detail) }
+        compose.onNodeWithText("detail 0").assertIsDisplayed()
+    }
+
+    @Test
     fun duplicateSceneKeyBackStackDisablesPredictiveBackAndDefersToOuterHandler() {
         var duplicateStack by mutableStateOf(listOf(0, 1))
         var navBacks = 0
@@ -496,7 +532,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
             advanceUntilExists("nav-page-0")
             // Page 0 stayed mounted since the interrupted rewind so advanceTimeUntil returns on
             // frame 0; 48ms advances past the SeekableTransitionState start frame to 32ms of
-            // animation play time, where OkouMotion.Standard accelerates past 25% width (~26.8%)
+            // animation play time, where OkouMotion.standard accelerates past 25% width (~26.8%)
             // while linear seek would be at 12.8%.
             compose.mainClock.advanceTimeBy(48)
             pageNode(0).assertIsDisplayed()

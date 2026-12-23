@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.MailDraftBounceReason as BounceReason
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.resolvePalette
 import android.provider.Settings
 import androidx.compose.ui.graphics.toArgb
@@ -328,18 +329,18 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
         withMailFixture(standalone = true, draft = draft) { fixture ->
             waitText("Draft")
             val card = compose.onNodeWithTag("mail-review-card")
-            card.assertHeightIsEqualTo(60.dp).assertHasClickAction()
+            card.assertHeightIsEqualTo(64.dp).assertHasClickAction()
             val chevron =
                 compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
-            chevron.assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
-            val tint = resolvePalette(OkouColorPalette.DEFAULT, false).onSurfaceVariant
+            chevron.assertWidthIsEqualTo(16.dp).assertHeightIsEqualTo(16.dp)
             assertTrue(
-                "Mail chevron should render in OnSurfaceVariant",
-                tint.toArgb() in chevron.captureToImage().toPixelMap().buffer,
+                "Mail chevron should render in the trailing value colour",
+                OkouLightColors.trailingValue.toArgb() in
+                    chevron.captureToImage().toPixelMap().buffer,
             )
             onIdle { fixture.replaceFirstDraft(draft.copy(status = MailDraftStatus.DELETED)) }
             waitText("Deleted")
-            card.assertHeightIsEqualTo(60.dp).assertHasNoClickAction().assert(isFocusable())
+            card.assertHeightIsEqualTo(64.dp).assertHasNoClickAction().assert(isFocusable())
             chevron.assertDoesNotExist()
             assertTextNotShown("No recipients")
         }

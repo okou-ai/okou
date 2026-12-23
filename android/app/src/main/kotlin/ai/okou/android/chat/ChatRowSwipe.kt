@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -72,9 +72,9 @@ import kotlinx.coroutines.launch
 private val swipeResistanceStart = 40.dp
 private val swipeRevealLimit = 112.dp
 private const val SwipeHorizontalRatio = 1.5f
-private val swipeReturn = tween<Float>(OkouMotion.Short4, easing = OkouMotion.Standard)
-private val swipeFeedback = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Standard)
-private val swipeExit = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Exit)
+private val swipeReturn = tween<Float>(OkouMotion.chromeMillis, easing = OkouMotion.standard)
+private val swipeFeedback = tween<Float>(OkouMotion.pressMillis, easing = OkouMotion.standard)
+private val swipeExit = tween<Float>(OkouMotion.pressMillis, easing = OkouMotion.accelerate)
 
 internal class ChatSwipeTransition(
     val thread: ConfirmedChat,

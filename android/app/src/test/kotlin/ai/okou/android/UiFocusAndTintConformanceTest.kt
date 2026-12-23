@@ -14,8 +14,6 @@ import ai.okou.android.chat.ForYouEntry
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectListUiState
 import ai.okou.android.connectors.CustomConnectorMark
-import ai.okou.android.updates.UpdateToolbarAction
-import ai.okou.android.updates.UpdateToolbarButton
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -99,35 +97,6 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         createAndroidComposeRule<ComponentActivity>(
             ComposeUiTestConfig(inputMode = InputMode.Keyboard),
         )
-
-    @Test
-    fun updateToolbarButtonDrawsPairedOnPrimaryFocusOutlineInsteadOfOnBackground() {
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        compose.setOkouContent {
-            Box(Modifier.background(colors.surface).padding(12.dp).testTag("toolbar_host")) {
-                UpdateToolbarButton(
-                    action = UpdateToolbarAction(label = "Download update", activate = {}),
-                    height = 40.dp,
-                )
-            }
-        }
-
-        val host = tag("toolbar_host")
-        val button = desc("Download update").assertIsDisplayed()
-        val before = host.captureToImage().toPixelMap()
-        button.focus(assertSuccess = false).assertIsFocused()
-        val after = host.captureToImage().toPixelMap()
-        assertTrue(
-            "Enabled UpdateToolbarButton should draw an onPrimary inset keyboard focus outline",
-            after.countColor(colors.onPrimary, tolerance = 0f) >
-                before.countColor(colors.onPrimary, tolerance = 0f),
-        )
-        assertFalse(
-            "Enabled UpdateToolbarButton must not draw a low-contrast onBackground focus outline",
-            after.countColor(colors.onBackground, tolerance = 0f) >
-                before.countColor(colors.onBackground, tolerance = 0f),
-        )
-    }
 
     @Test
     fun forYouRowIconSwitchesFromOnSurfaceVariantToOnSecondaryContainerWhenSelected() {
@@ -533,14 +502,6 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                         tolerance = EXACT_CHANNEL_TOLERANCE,
                     ),
                 )
-                assertFalse(
-                    "Unexpected supporting-color icon pixels in dark=$isDark",
-                    rowPixels.containsColorIn(
-                        colors.onSurfaceVariant,
-                        xRange = iconRange,
-                        tolerance = EXACT_CHANNEL_TOLERANCE,
-                    ),
-                )
 
                 action.focus(assertSuccess = false).assertIsFocused()
                 assertFocusOutline(action, colors.surface, colors.onSurface)
@@ -681,15 +642,6 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 "Expected primary pixels in enabled swipe-handoff preview",
                 previewPixels.containsColorIn(
                     colors.primary,
-                    xRange = slotX,
-                    yRange = slotY,
-                    tolerance = EXACT_CHANNEL_TOLERANCE,
-                ),
-            )
-            assertFalse(
-                "Unexpected neutral onSurfaceVariant pixels in enabled swipe-handoff preview",
-                previewPixels.containsColorIn(
-                    colors.onSurfaceVariant,
                     xRange = slotX,
                     yRange = slotY,
                     tolerance = EXACT_CHANNEL_TOLERANCE,

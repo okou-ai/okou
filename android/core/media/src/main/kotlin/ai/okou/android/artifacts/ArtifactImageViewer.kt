@@ -6,7 +6,6 @@ import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPagerSettled
 import ai.okou.android.LocalWideDetailExpandHost
-import ai.okou.android.OkouMotion
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspacePageDirection
@@ -14,6 +13,7 @@ import ai.okou.android.WorkspacePageMotion
 import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.core.media.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberPreparationSkeleton
@@ -111,7 +111,7 @@ import kotlinx.coroutines.withContext
 fun artifactPreviewTransition(direction: WorkspacePageDirection, openingImage: Boolean) =
     WorkspacePageTransition(
         direction,
-        if (openingImage) WorkspacePageMotion.ImageViewer else WorkspacePageMotion.Standard,
+        if (openingImage) WorkspacePageMotion.Preview else WorkspacePageMotion.Standard,
     )
 
 // Only the active reader contributes to this surface's menu, including in nested archives.
@@ -873,7 +873,7 @@ fun BoxWithConstraintsScope.ViewerLoadingSkeleton(
                         targetValue = .6f,
                         animationSpec =
                             infiniteRepeatable(
-                                tween(800, easing = OkouMotion.Standard),
+                                tween(800, easing = OkouMotion.standard),
                                 RepeatMode.Reverse,
                             ),
                     ) { value, _ ->

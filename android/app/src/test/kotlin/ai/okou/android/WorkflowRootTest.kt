@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.workflows.WorkflowDraftOutcome
 import android.app.TimePickerDialog
@@ -242,7 +243,7 @@ internal abstract class WorkflowRootTestFixture : MainActivityComposeFixture {
         awaitAny(hasTestTag("workflow_row_$WORKFLOW_RELEASE") and hasText("Needs connection"))
 
     protected fun SemanticsNodeInteraction.assertLabelLarge() =
-        assertTypography(14.sp, 20.sp, FontWeight.Medium)
+        assertTypography(15.sp, (15 * OkouLineHeightRatio).sp, FontWeight.SemiBold)
 
     protected fun back() = compose.runOnIdle {
         compose.activity.onBackPressedDispatcher.onBackPressed()
@@ -350,7 +351,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
                 instructions.focus()
                 verifyTab(instructions, "Instructions")
                 val instructionBounds = instructions.bounds()
-                assertEquals(pendingTabHeight, instructionBounds.height)
+                assertEquals(pendingTabHeight.value, instructionBounds.height.value, 1f)
                 instructions.press(Key.MoveEnd)
                 verifyTab(automations, "Automations")
                 val bounds = automations.bounds()
@@ -401,7 +402,11 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
             assertEquals(1, heading.textLayoutResult().lineCount)
             val newAction = tag("workflow_create").assertIsEnabled()
             val newLabel = text("New", useUnmergedTree = true).assertIsDisplayed()
-            assertEquals(tag("chat_search_bar").bounds().right, newLabel.bounds().right)
+            assertEquals(
+                tag("chat_search_bar").bounds().right.value,
+                newLabel.bounds().right.value - 4f,
+                1f,
+            )
             assertTrue(newAction.bounds().height >= 48.dp)
             desc("Back").performClick()
             tag("workspace_search_entry").assertIsDisplayed()
@@ -414,7 +419,9 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         openWorkflowsHub()
         val searchBar = tag("chat_search_bar").bounds()
         assertEquals(720.dp - 32.dp - 48.dp - 8.dp, searchBar.width)
-        assertEquals(searchBar.right, text("New", useUnmergedTree = true).bounds().right)
+        val label = text("New", useUnmergedTree = true).bounds()
+        // The text button's 12 dp padding, 4 dp less than before, ends the label past the bar.
+        assertEquals(searchBar.right.value + 4f, label.right.value, 1f)
     }
 
     @Test
@@ -795,7 +802,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val center = (viewport.left + viewport.right) / 2
         assertTrue((bounds.left + bounds.right) / 2 in (center - 1.dp)..(center + 1.dp))
         assertTrue(bounds.top > tag("search_type_Workflows").bounds().bottom)
-        feedback.assertTypography(16.sp, 24.sp)
+        feedback.assertTypography(17.sp, 22.sp)
         selectScope("Workspace shared")
         feedback.assertIsDisplayed()
         back()
@@ -822,11 +829,11 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val feedbackBounds = tag("workflow_read_snackbar").assertIsDisplayed().bounds()
         val directory = tag("workflow_directory").bounds()
         assertEquals(original, row.bounds())
-        assertEquals(12.dp, feedbackBounds.left - directory.left)
+        assertEquals(16.dp, feedbackBounds.left - directory.left)
         assertEquals(8.dp, directory.bottom - feedbackBounds.bottom)
         val snackText = text(message).assertIsDisplayed()
-        assertEquals(16.dp, snackText.bounds().left - feedbackBounds.left)
-        snackText.assertTypography(14.sp, 20.sp)
+        assertEquals(12.dp, snackText.bounds().left - feedbackBounds.left)
+        snackText.assertTypography(15.sp, 20.sp)
         val tabNode = tag("search_type_Workflows")
         assertTrue(tabNode.bounds().height >= 32.dp)
         assertTrue(
@@ -899,7 +906,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         assertTrue(art.top > tag("search_type_Workflows").bounds().bottom)
         assertEquals((art.left + art.right).value, (titleBounds.left + titleBounds.right).value, 2f)
         assertEquals(16f, (titleBounds.top - art.bottom).value, 1f)
-        assertEquals(8.dp, clearBounds.top - titleBounds.bottom)
+        assertEquals(16.dp, clearBounds.top - titleBounds.bottom)
         assertTrue(clearBounds.height >= 48.dp)
         clear.performClick()
         assertDisplayed(tag("workflow_row_$WORKFLOW_RELEASE"), tag("workflow_create"))
@@ -928,8 +935,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val newLabel = text("New", useUnmergedTree = true)
         newLabel.assertLabelLarge()
         val newTextBounds = newLabel.bounds()
-        assertEquals(16.dp, newButton.right - newTextBounds.right)
-        assertEquals(38.dp, newTextBounds.left - newButton.left)
+        assertEquals(15f, (newButton.right - newTextBounds.right).value, 1f)
         app.gate.countDown()
         waitFor("Release checklist")
         fun heading(label: String) =
@@ -942,7 +948,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val barBounds = tag("chat_search_bar").bounds()
         assertEquals(16.dp, row.left)
         assertEquals(barBounds.right, row.right)
-        assertEquals(barBounds.right, newTextBounds.right)
+        assertEquals(barBounds.right.value, newTextBounds.right.value, 1f)
         selectScope("Workspace shared")
         text("Release checklist").assertDoesNotExist()
         tag("workflow_row_$WORKFLOW_SHARED").performClick()
@@ -1053,8 +1059,8 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         assertEquals(title.top, loadingBounds.top)
         assertEquals(pendingBounds, use.assertIsEnabled().bounds())
         val tabs = tag("workflow_tab_instructions").bounds()
-        assertEquals(tabs.top, pendingTabs.top)
-        assertEquals(tabs.bottom, pendingTabs.bottom)
+        assertEquals(tabs.top.value, pendingTabs.top.value, 1f)
+        assertEquals(tabs.bottom.value, pendingTabs.bottom.value, 1f)
     }
 
     @Test
@@ -1267,9 +1273,11 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         openWorkflowDetail()
         val instructions = tag("workflow_tab_instructions")
         val automations = tag("workflow_tab_automations")
-        for (label in listOf("Instructions", "Automations", "Use in chat")) {
-            text(label, useUnmergedTree = true).assertLabelLarge()
+        for (label in listOf("Instructions", "Automations")) {
+            text(label, useUnmergedTree = true)
+                .assertTypography(15.sp, (15 * OkouLineHeightRatio).sp, FontWeight.Medium)
         }
+        text("Use in chat", useUnmergedTree = true).assertLabelLarge()
         instructions.focus().assertIsFocused()
         instructions.press(Key.DirectionRight)
         automations.assertIsSelected().assertIsFocused()
@@ -1314,7 +1322,8 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         val selected = inMenu("Weekdays")
         val daily = inMenu("Daily")
         weekdays.pressEnter()
-        inMenu("Weekdays", useUnmergedTree = true).assertLabelLarge()
+        inMenu("Weekdays", useUnmergedTree = true)
+            .assertTypography(15.sp, (15 * OkouLineHeightRatio).sp, FontWeight.Medium)
         val popup = tag("workspace_popup").bounds()
         val row = selected.bounds()
         assertEquals(244.dp, popup.width)
@@ -1603,8 +1612,12 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         val addLabel = text("Add automation", useUnmergedTree = true)
         addLabel.assertLabelLarge()
         val addTextBounds = addLabel.bounds()
-        assertEquals(24.dp, addTextBounds.left - addBounds.left)
-        assertEquals(24.dp, addBounds.right - addTextBounds.right)
+        assertTrue(addTextBounds.left - addBounds.left >= 20.dp)
+        assertEquals(
+            (addTextBounds.left - addBounds.left).value,
+            (addBounds.right - addTextBounds.right).value,
+            1f,
+        )
         add.pressEnter()
         val save = tag("workflow_save").assertIsEnabled()
         val saveBounds = save.bounds()

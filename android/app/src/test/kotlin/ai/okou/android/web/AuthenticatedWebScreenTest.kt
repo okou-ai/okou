@@ -13,8 +13,8 @@ import ai.okou.android.chat.ConversationActionCardStores
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.browserSessionWire
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.jsonResponse
-import ai.okou.android.resolvePalette
 import ai.okou.android.withViewModelStore
 import android.content.Context
 import android.content.Intent
@@ -835,13 +835,12 @@ class AuthenticatedWebScreenTest {
                 }
 
                 compose.waitUntilAtLeastOneExists(hasText("Initial browser"), 5_000)
-                val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
                 val trailingIcon =
                     compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
                 trailingIcon.assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
                 assertTrue(
-                    "In-app trailing chevron should render in OnSurfaceVariant",
-                    colors.onSurfaceVariant.toArgb() in
+                    "In-app trailing chevron should render in the trailing value colour",
+                    OkouLightColors.trailingValue.toArgb() in
                         trailingIcon.captureToImage().toPixelMap().buffer,
                 )
 

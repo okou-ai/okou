@@ -44,7 +44,7 @@ internal class WorkspacePagePredictiveBackTest : ComposeRuleFixture {
 
     @Test
     fun imageViewerKeepsPageGestureCompletionTimingAfterAShortDrag() {
-        render(pageMotion = WorkspacePageMotion.ImageViewer)
+        render(pageMotion = WorkspacePageMotion.Preview)
         navigate(1)
         compose.runWithManualClock {
             drag(progress = 0.05f)

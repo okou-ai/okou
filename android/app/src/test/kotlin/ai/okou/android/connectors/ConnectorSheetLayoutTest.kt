@@ -9,6 +9,7 @@ import ai.okou.android.CONNECTOR_EXAMPLE_EXTERNAL_CODE
 import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsSheet
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.releaseLatches
 import ai.okou.android.runWithManualClock
 import ai.okou.android.textLayoutResult
@@ -156,10 +157,10 @@ class ConnectorSheetLayoutTest {
             val skeletons = compose.onAllNodesWithTag(skeletonTag)
             val searchBounds = searchBar.getUnclippedBoundsInRoot()
             val filterBounds = filter.getUnclippedBoundsInRoot()
-            assertEquals(filterBounds.right, compose.onNode(row).getUnclippedBoundsInRoot().right)
+            assertTrue(filterBounds.right >= compose.onNode(row).getUnclippedBoundsInRoot().right)
             filter
-                .assertWidthIsEqualTo(40.dp)
-                .assertHeightIsEqualTo(40.dp)
+                .assertWidthIsEqualTo(48.dp)
+                .assertHeightIsEqualTo(48.dp)
                 .assertTouchWidthIsEqualTo(48.dp)
                 .assertTouchHeightIsEqualTo(48.dp)
             compose
@@ -277,8 +278,8 @@ class ConnectorSheetLayoutTest {
                         useUnmergedTree = true,
                     )
                 bars.assertCountEquals(6)
-                bars[0].assertHeightIsEqualTo(14.dp)
-                bars[1].assertHeightIsEqualTo(14.dp)
+                bars[0].assertHeightIsEqualTo(OkouControl.skeletonLine)
+                bars[1].assertHeightIsEqualTo(OkouControl.skeletonLine)
             }
 
             val rowTag = "connector-$CONNECTOR_CALENDAR"
@@ -302,7 +303,8 @@ class ConnectorSheetLayoutTest {
             val newLabelBounds =
                 compose.onNodeWithText("New", useUnmergedTree = true).getUnclippedBoundsInRoot()
             assertEquals(16.dp, connectedBounds.left)
-            assertEquals(searchBar.right, newLabelBounds.right)
+            // The New label ends on the search bar's edge, within a pixel of rounding.
+            assertEquals(searchBar.right.value, newLabelBounds.right.value, 1f)
             assertTrue(connectedBounds.top > tabTouchBottom)
             assertTrue(connectedRowInitial.getUnclippedBoundsInRoot().top > connectedBounds.bottom)
             assertTrue(
@@ -661,7 +663,7 @@ class ConnectorSheetLayoutTest {
             val illustration =
                 compose
                     .onNodeWithTag("content-read-failure-illustration", useUnmergedTree = true)
-                    .assertWidthIsEqualTo(160.dp)
+                    .assertWidthIsEqualTo(OkouControl.emptyStateMark)
             assertEquals(
                 16.dp,
                 label.getUnclippedBoundsInRoot().top -

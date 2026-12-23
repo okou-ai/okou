@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.artifactPreviewTransition
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
@@ -216,51 +215,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             assertOpaqueRightOf(settled.center, label = "pop opaque exiting detail")
             advance(250)
             assertSettled(detail = false, expected = Marker(settled.center, 1f))
-        }
-    }
-
-    @Test
-    fun imageOpeningAndInterruptedCloseRemainCenteredInLtr() {
-        val preview = mutableStateOf(false)
-        compose.setOkouContent {
-            OkouNavDisplay(
-                backStack = if (preview.value) listOf(false, true) else listOf(false),
-                modifier = Modifier.size(240.dp).testTag("viewport"),
-                transition = { _, opening, _ ->
-                    artifactPreviewTransition(
-                        if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                        openingImage = true,
-                    )
-                },
-            ) { image ->
-                Box(
-                    Modifier.fillMaxSize()
-                        .background(if (image) Color.Blue else Color.Red)
-                        .testTag(if (image) "viewer" else "source")
-                        .clickable {},
-                )
-            }
-        }
-        compose.runWithManualClock {
-            assertEquals(Color.Red, pixels("viewport").center())
-            compose.runOnIdle { preview.value = true }
-            val opening = transitionFrame("viewport") { it.blue in 0.05f..0.95f }
-            assertEquals(Color.Red, opening[0, opening.height / 2])
-            assertEquals(Color.Red, opening[opening.width - 1, opening.height / 2])
-            tag("source").assertDoesNotExist()
-
-            compose.runOnIdle { preview.value = false }
-            advanceFrame()
-            tag("viewer").assertDoesNotExist()
-            val reversing = pixels("viewport").center().blue
-            assertTrue(
-                "Expected the live opening to reverse, saw $reversing",
-                reversing in 0.05f..0.95f,
-            )
-            advance(48)
-            assertTrue(pixels("viewport").center().blue < reversing)
-            advance(OkouMotion.Short4.toLong())
-            assertEquals(Color.Red, pixels("viewport").center())
         }
     }
 

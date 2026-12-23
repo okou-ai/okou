@@ -21,7 +21,7 @@
     <string name="chat_more_actions">Weitere Aktionen</string>
     <string name="chat_rename_save_failed">Speichern fehlgeschlagen. Deine Änderungen sind noch da.</string>
     <string name="chat_search_all">Alle</string>
-    <string name="chat_search_no_results">Keine passenden Ergebnisse</string>
+    <string name="chat_search_no_results">Keine Ergebnisse</string>
     <string name="connector_accounts_failed">Konten konnten nicht geladen werden.</string>
     <string name="instructions_save">Speichern</string>
     <string name="settings_saving">Wird gespeichert…</string>
@@ -118,5 +118,11 @@
     <string name="updates_required_short">Update erforderlich</string>
     <string name="updates_required">Aktualisiere Okou, um fortzufahren</string>
     <string name="updates_required_description">Diese Version wird nicht mehr unterstützt. Aktualisiere die App, um weiterzuarbeiten.</string>
+    <string name="settings_support">Support</string>
     <string name="okou_action_select">Auswählen</string>
+    <string name="conversation_action_done">Fertig</string>
+    <string name="conversation_approval_waiting">Wartet auf Ihre Bestätigung</string>
+    <string name="conversation_approval_loading">Anfrage wird geladen…</string>
+    <string name="conversation_approval_continues">Der Chat wird nach der Bestätigung fortgesetzt.</string>
+    <string name="conversation_action_cancel_request">Anfrage abbrechen</string>
 </resources>

@@ -1,6 +1,14 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
+import ai.okou.android.designsystem.components.navigationandsearch.OkouNavigationBackButton
+import ai.okou.android.designsystem.components.navigationandsearch.OkouSheetDefaults
+import ai.okou.android.designsystem.components.navigationandsearch.OkouSheetTitle
+import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBarDefaults
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
@@ -37,11 +45,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -64,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -79,12 +86,8 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -98,6 +101,13 @@ private const val SettingsSheetCompactDistanceDp = 20
 private const val SettingsSheetCompactExitMillis = 72
 
 val SettingsSheetSidePadding = 16.dp
+
+/** The title row to the content under it. */
+private val SettingsSheetHeaderGap = 8.dp
+
+/** Back's 20 dp arrow is centred in a 48 dp target; this puts the arrow on the title's edge. */
+private val SettingsSheetBackInset =
+    OkouSheetDefaults.TitleInset - (OkouControl.minimumTarget - OkouIconSize.standard) / 2
 
 enum class SettingsSheetScroll {
     Panel,
@@ -162,7 +172,10 @@ private fun <P : Any> rememberSettingsSheetPageTransition(
             return@LaunchedEffect
         }
         if (animate && settingsSheetShouldAnimate(current, target)) {
-            state.animateTo(target, animationSpec = tween(OkouMotion.Short4, easing = LinearEasing))
+            state.animateTo(
+                target,
+                animationSpec = tween(OkouMotion.chromeMillis, easing = LinearEasing),
+            )
         } else {
             state.snapTo(target)
         }
@@ -180,11 +193,11 @@ private fun settingsSheetCompactTransform(
     val rtlSign = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
     val dirSign = if (to.depth >= from.depth) 1 else -1
     val offset = distancePx * dirSign * rtlSign
-    val enterDuration = OkouMotion.Short4 - SettingsSheetCompactExitMillis
+    val enterDuration = OkouMotion.chromeMillis - SettingsSheetCompactExitMillis
     return ContentTransform(
         targetContentEnter =
             slideInHorizontally(
-                animationSpec = tween(OkouMotion.Short4, easing = OkouMotion.Standard),
+                animationSpec = tween(OkouMotion.chromeMillis, easing = OkouMotion.standard),
             ) {
                 offset
             } +
@@ -193,12 +206,12 @@ private fun settingsSheetCompactTransform(
                         tween(
                             durationMillis = enterDuration,
                             delayMillis = SettingsSheetCompactExitMillis,
-                            easing = OkouMotion.Enter,
+                            easing = OkouMotion.decelerate,
                         ),
                 ),
         initialContentExit =
             slideOutHorizontally(
-                animationSpec = tween(OkouMotion.Short4, easing = OkouMotion.Standard),
+                animationSpec = tween(OkouMotion.chromeMillis, easing = OkouMotion.standard),
             ) {
                 -offset
             } +
@@ -206,7 +219,7 @@ private fun settingsSheetCompactTransform(
                     animationSpec =
                         tween(
                             durationMillis = SettingsSheetCompactExitMillis,
-                            easing = OkouMotion.Exit,
+                            easing = OkouMotion.accelerate,
                         ),
                 ),
         sizeTransform = sizeTransform,
@@ -256,6 +269,7 @@ fun SettingsSheet(
     alwaysFullScreen: Boolean = false,
     secure: Boolean = false,
     contentHandlesHorizontalPadding: Boolean = false,
+    containerColor: Color = OkouSheetDefaults.containerColor,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     SettingsSheet(
@@ -287,6 +301,7 @@ fun SettingsSheet(
         alwaysFullScreen = alwaysFullScreen,
         secure = secure,
         contentHandlesHorizontalPadding = contentHandlesHorizontalPadding,
+        containerColor = containerColor,
     ) {
         content()
     }
@@ -324,6 +339,7 @@ fun <P : Any> SettingsSheet(
     alwaysFullScreen: Boolean = false,
     secure: Boolean = false,
     contentHandlesHorizontalPadding: Boolean = false,
+    containerColor: Color = OkouSheetDefaults.containerColor,
     content: @Composable ColumnScope.(P) -> Unit,
 ) {
     val contentKey = pageKey(page)
@@ -360,7 +376,11 @@ fun <P : Any> SettingsSheet(
         if (!fullScreen && contentHandlesHorizontalPadding)
             Modifier.padding(horizontal = SettingsSheetSidePadding)
         else Modifier
-    val titleStyle = MaterialTheme.typography.titleLarge
+    val headerRow =
+        Modifier.fillMaxWidth()
+            .padding(bottom = SettingsSheetHeaderGap)
+            .heightIn(min = OkouControl.minimumTarget)
+    val titleStyle = OkouSheetDefaults.titleStyle
     SettingsModal(
         onDismiss,
         dismissible = dismissible,
@@ -374,6 +394,7 @@ fun <P : Any> SettingsSheet(
             },
         onBack = onBack,
         secure = secure,
+        containerColor = containerColor,
     ) { centered ->
         val header:
             @Composable
@@ -400,29 +421,27 @@ fun <P : Any> SettingsSheet(
                             titleMaxLines = titleMaxLines,
                         )
                     } else if (hasHeaderBack) {
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .padding(bottom = if (separateBody) 8.dp else 0.dp)
-                                .heightIn(min = if (separateBody) 48.dp else 64.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        Row(headerRow, verticalAlignment = Alignment.CenterVertically) {
                             SettingsSheetBackButton(
                                 headerBackAction,
                                 dismissible,
                                 backFocus,
                             )
-                            SettingsSheetHeading(
+                            OkouSheetTitle(
                                 title,
                                 Modifier.weight(1f).settingsSheetHeading(titleFocus),
                                 titleMaxLines,
                             )
                         }
                     } else {
-                        SettingsSheetHeading(
-                            title,
-                            Modifier.padding(bottom = 8.dp).settingsSheetHeading(titleFocus),
-                            titleMaxLines,
-                        )
+                        Box(headerRow, contentAlignment = Alignment.CenterStart) {
+                            OkouSheetTitle(
+                                title,
+                                Modifier.padding(horizontal = OkouSheetDefaults.TitleInset)
+                                    .settingsSheetHeading(titleFocus),
+                                titleMaxLines,
+                            )
+                        }
                     }
                     if (progress != null) {
                         Box(Modifier.align(Alignment.BottomCenter)) { progress() }
@@ -449,7 +468,7 @@ fun <P : Any> SettingsSheet(
                 val bodyLineHeight = MaterialTheme.typography.bodyMedium.lineHeight
                 val compactBarHeight =
                     TopAppBarDefaults.TopAppBarExpandedHeight + CompactPanelDividerThickness
-                val headerGap = 8.dp
+                val headerGap = SettingsSheetHeaderGap
                 val preferredActionGap = actionSpacing.coerceAtLeast(8.dp)
                 val preferredGaps = headerGap + preferredActionGap
                 val compactPinnedHeight =
@@ -686,7 +705,9 @@ private fun <P : Any> PagedSettingsSheetHeader(
     titleMaxLines: Int,
 ) {
     val animate = LocalDestinationInteractive.current && !rememberReducedMotion()
-    val rowModifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+    val rowModifier = Modifier.fillMaxWidth().heightIn(min = OkouControl.minimumTarget)
+    // Without Back the title starts on the row text's edge, as in an unpaged sheet.
+    val titleInset = { hasBack: Boolean -> if (hasBack) 0.dp else OkouSheetDefaults.TitleInset }
     val distancePx by
         rememberUpdatedState(
             with(LocalDensity.current) { SettingsSheetCompactDistanceDp.dp.roundToPx() },
@@ -706,7 +727,7 @@ private fun <P : Any> PagedSettingsSheetHeader(
             label = "Settings sheet header row",
         )
     rowTransition.AnimatedContent(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = SettingsSheetHeaderGap),
         transitionSpec = {
             settingsSheetCompactTransform(
                 from = initialState,
@@ -723,18 +744,31 @@ private fun <P : Any> PagedSettingsSheetHeader(
             retainLivePageContent(rowActive, if (rowActive) currentPage.title else rowEntry.title)
         if (!rowActive) {
             Row(
-                rowModifier.clearAndSetSemantics { hideFromAccessibility() },
+                rowModifier
+                    .clearAndSetSemantics { hideFromAccessibility() }
+                    .padding(start = titleInset(rowEntry.hasBack)),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (rowEntry.hasBack) {
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(R.drawable.okou_ic_arrow_back), null)
+                    Box(
+                        Modifier.padding(start = SettingsSheetBackInset)
+                            .size(OkouControl.minimumTarget),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.okou_ic_arrow_back),
+                            null,
+                            Modifier.size(OkouTopAppBarDefaults.iconSize),
+                        )
                     }
                 }
-                SettingsSheetHeading(retainedRowTitle, Modifier.weight(1f), latestTitleMaxLines)
+                OkouSheetTitle(retainedRowTitle, Modifier.weight(1f), latestTitleMaxLines)
             }
         } else {
-            Row(rowModifier, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                rowModifier.padding(start = titleInset(currentPage.hasBack)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (currentPage.hasBack) {
                     SettingsSheetBackButton(latestOnBack, latestBackEnabled, latestBackFocus)
                 }
@@ -770,13 +804,13 @@ private fun <P : Any> PagedSettingsSheetHeader(
                             if (titleActive) currentTitlePage.title else titleEntry.title,
                         )
                     if (titleActive) {
-                        SettingsSheetHeading(
+                        OkouSheetTitle(
                             displayedTitle,
                             Modifier.fillMaxWidth().settingsSheetHeading(latestTitleFocus),
                             latestTitleMaxLines,
                         )
                     } else {
-                        SettingsSheetHeading(
+                        OkouSheetTitle(
                             displayedTitle,
                             Modifier.fillMaxWidth().clearAndSetSemantics {
                                 hideFromAccessibility()
@@ -797,30 +831,17 @@ private fun SettingsSheetBackButton(
     focus: FocusRequester?,
 ) {
     val focused = if (focus == null) Modifier else Modifier.focusRequester(focus)
-    IconButton(
+    OkouNavigationBackButton(
         onBack,
-        focused.size(48.dp),
+        Modifier.padding(start = SettingsSheetBackInset)
+            .then(focused)
+            .size(OkouControl.minimumTarget),
         enabled = enabled,
-    ) {
-        Icon(painterResource(R.drawable.okou_ic_arrow_back), stringResource(R.string.okou_back))
-    }
-}
-
-private fun Modifier.settingsSheetHeading(focus: FocusRequester?): Modifier {
-    val focusableHeading = if (focus == null) this else focusRequester(focus).focusable()
-    return focusableHeading.semantics { heading() }
-}
-
-@Composable
-private fun SettingsSheetHeading(title: String, modifier: Modifier, maxLines: Int) {
-    Text(
-        title,
-        modifier,
-        style = MaterialTheme.typography.titleLarge,
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
     )
 }
+
+private fun Modifier.settingsSheetHeading(focus: FocusRequester?): Modifier =
+    if (focus == null) this else focusRequester(focus).focusable()
 
 private fun Modifier.trackSettingsSheetBodyBottom(outsideAnchor: MutableState<Int?>?): Modifier =
     if (outsideAnchor == null) this
@@ -1161,14 +1182,10 @@ private fun SettingsSheetInlineNotice(
     }
 }
 
+/** A sheet's explanation: iOS's section note, on the same edge as the title and the row text. */
 @Composable
 fun SettingsSheetDescription(text: String) {
-    Text(
-        text,
-        Modifier.padding(horizontal = 8.dp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium,
-    )
+    OkouSectionNote(text)
 }
 
 @Composable

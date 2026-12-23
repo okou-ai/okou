@@ -835,11 +835,11 @@ class WorkspaceComputersScreenTest {
         compose
             .onNodeWithText("Mac Studio")
             .assertIsDisplayed()
-            .assertTextContains("Ask each time", substring = true)
+            .assertTextContains("Ask every time", substring = true)
         compose
             .onNodeWithText("Shared Build Mac")
             .assertIsDisplayed()
-            .assertTextContains("Shared with you · Ask each time", substring = true)
+            .assertTextContains("Shared with you · Ask every time", substring = true)
     }
 
     @Test

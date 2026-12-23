@@ -1,10 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberReducedMotion
@@ -217,7 +217,7 @@ internal fun ConversationReplyActions(
                 val opacity by
                     animateFloatAsState(
                         if (credits == null) 0f else 1f,
-                        tween(OkouMotion.Short3, easing = OkouMotion.Enter),
+                        tween(OkouMotion.pressMillis, easing = OkouMotion.decelerate),
                         label = "reply-credit-usage",
                     )
                 Modifier.graphicsLayer { alpha = opacity }

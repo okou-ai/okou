@@ -491,12 +491,12 @@ class NativeUpdateTest {
             )
             assertFalse(device.hasObject(moreAction))
             captureState("toolbar-current")
-            val updateTarget = app.getString(UpdatesR.string.updates_version, "99.0.0")
+            val updateTarget = "99.0.0"
             val installedVersion =
                 app.getString(UiR.string.updates_installed, app.installedVersion.name)
             val close = app.pkgText(UiR.string.updates_close)
-            fun detailsBounds() =
-                checkNotNull(text(installedVersion)).visibleBounds to button(close).visibleBounds
+            // The sheet stands on its actions: facts that arrive grow it upwards.
+            fun detailsBounds() = button(close).visibleBounds
             fun closeDetails() {
                 assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
                 assertTrue("Back did not dismiss the update details", device.waitGone(close))
@@ -612,14 +612,7 @@ class NativeUpdateTest {
             recheck.complete(Unit)
             exists(UpdatesR.string.updates_android_unsupported)
             assertNotNull(text(updateTarget))
-            assertNotNull(
-                text(
-                    app.getString(
-                        UpdatesR.string.updates_package_size,
-                        Formatter.formatShortFileSize(app, release.size),
-                    ),
-                ),
-            )
+            assertNotNull(text(Formatter.formatShortFileSize(app, release.size)))
             captureState("details-incompatible")
             closeDetails()
             backToChatList()
@@ -798,7 +791,7 @@ class NativeUpdateTest {
             candidate.set(release.copy(version = "99.1.0", minimumSdk = 36))
             instrumentation.runOnMainSync { owner.check() }
             exists(UpdatesR.string.updates_android_unsupported)
-            assertNotNull(text(app.getString(UpdatesR.string.updates_version, "99.1.0")))
+            assertNotNull(text("99.1.0"))
             val downloadError = app.pkgText(UpdatesR.string.updates_error_download)
             assertFalse(device.hasObject(downloadError))
             assertDetailsUnchanged()
@@ -963,11 +956,11 @@ class NativeUpdateTest {
             exists(UpdatesR.string.updates_required_incompatible)
             exists(UpdatesR.string.updates_newer_android_required)
             exists(UpdatesR.string.updates_required_incompatible_description)
-            assertNotNull(text(app.getString(UpdatesR.string.updates_version, "99.1.0")))
+            assertNotNull(text("99.1.0"))
             assertEquals(checkVersionsBounds, button(checkVersions).visibleBounds)
             captureState("required-incompatible")
             withShortWindowAndLargeText(width = 1000) {
-                exists(UpdatesR.string.updates_required_incompatible_short)
+                exists(UpdatesR.string.updates_required_incompatible)
                 val action = button(checkVersions)
                 assertTrue(action.visibleBounds.height() >= (48 * density).roundToInt() - 1)
                 focusReadingRegion(checkVersions)

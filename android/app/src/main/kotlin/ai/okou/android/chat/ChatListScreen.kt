@@ -8,7 +8,6 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
-import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceMenu
@@ -16,6 +15,7 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
@@ -150,8 +150,10 @@ private val ChatListRowMinHeight = 56.dp
 internal val ChatListLeadingIconSize = 18.dp
 internal val ChatListLeadingIconGap = 8.dp
 private val ChatListRowFocusInset = 3.dp
-private val projectPlacement = tween<IntOffset>(OkouMotion.Medium1, easing = OkouMotion.Standard)
-private val projectExpansionTween = tween<Float>(OkouMotion.Medium1, easing = OkouMotion.Standard)
+private val projectPlacement =
+    tween<IntOffset>(OkouMotion.transitionMillis, easing = OkouMotion.standard)
+private val projectExpansionTween =
+    tween<Float>(OkouMotion.transitionMillis, easing = OkouMotion.standard)
 private val immediatePlacement = snap<IntOffset>()
 internal const val ForYouRowKey = "for-you"
 

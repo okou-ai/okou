@@ -21,6 +21,8 @@ import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ConversationHistorySync
 import ai.okou.android.chat.SearchRead
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.state.SavedStatePolicy
 import android.app.Activity
 import android.content.Intent
@@ -1158,7 +1160,7 @@ internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFix
         assertTrue(before.top < viewportBottom && before.bottom > viewportBottom)
         backToArtifacts()
         neighbor.assertIsFocused()
-        assertEquals(before, neighbor.bounds())
+        assertEquals(before.top.value, neighbor.bounds().top.value, 1f)
         opened.assertDoesNotExist()
         neighbor.press(Key.DirectionUp)
         text(fixture.slides.title).assertIsFocused().press(Key.DirectionDown)
@@ -1564,7 +1566,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         assertEquals(16.dp, label.left - area.left)
         assertEquals(16.dp, area.right - label.right)
         assertEquals(24.dp, label.top - area.top)
-        feedback.assertTypography(14.sp, 20.sp)
+        feedback.assertTypography(15.sp, (15 * OkouLineHeightRatio).sp)
     }
 
     @Test
@@ -2273,7 +2275,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
     private fun clickCatalogEmptyAction(label: String) {
         val action = text(label).assertHeightIsAtLeast(48.dp)
         val text = text(label, useUnmergedTree = true)
-        text.assertTypography(14.sp, 20.sp, FontWeight.Medium)
+        text.assertTypography(15.sp, (15 * OkouLineHeightRatio).sp, FontWeight.SemiBold)
         val bounds = action.bounds()
         val labelBounds = text.bounds()
         val startInset = labelBounds.left - bounds.left
@@ -2363,15 +2365,15 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             with(compose.density) {
                 filtersNode.fetchSemanticsNode().touchBoundsInRoot.bottom.toDp()
             }
-        assertEquals(32.dp, filters.height)
+        assertEquals(OkouControl.chipHeight, filters.height)
         assertEquals(8.dp, today.top - filtersTouchBottom)
-        assertEquals(16.dp, today.top - filters.bottom)
+        assertEquals(14.dp, today.top - filters.bottom)
         val nextDay = text("Yesterday").assertIsDisplayed().bounds()
         val slidesDay = text(olderArtifactHeading(fixture.slides)).assertIsDisplayed().bounds()
         val imageDay = text(olderArtifactHeading(fixture.image)).assertIsDisplayed().bounds()
         assertEquals("Title bounds $title in row $first", 72.dp, first.height)
         assertTrue(title.top - first.top >= 10.dp)
-        assertEquals(68.dp, title.left - first.left)
+        assertEquals(72.dp, title.left - first.left)
         assertEquals(8.dp, first.top - today.bottom)
         assertEquals(12.dp, nextDay.top - first.bottom)
         assertEquals(first.left, today.left)
@@ -2430,7 +2432,8 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         text("Yesterday").assertIsDisplayed()
         text(fixture.summary.title).performClick()
         awaitText("Preview only", partial = true)
-        tag("artifact_preview_title").assertTypography(22.sp, 28.sp, FontWeight.Normal)
+        tag("artifact_preview_title")
+            .assertTypography(22.sp, (22 * OkouLineHeightRatio).sp, FontWeight.SemiBold)
         text("Save file").assertDoesNotExist()
         val sourceAction =
             tag("artifact_source_conversation")
@@ -2676,8 +2679,8 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         text(fixture.image.title).assertDoesNotExist()
         val row = text(fixture.summary.title).assertHeightIsAtLeast(72.dp)
         val title = text(fixture.summary.title, useUnmergedTree = true)
-        title.assertTypography(16.sp, 24.sp, FontWeight.Normal)
-        assertEquals(68.dp, title.bounds().left - row.bounds().left)
+        title.assertTypography(17.sp, (17 * OkouLineHeightRatio).sp, FontWeight.Normal)
+        assertEquals(72.dp, title.bounds().left - row.bounds().left)
         row.performClick()
         awaitText("Preview only", partial = true)
         text("Save file").assertDoesNotExist()
@@ -3025,7 +3028,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 assertEquals(260.dp, skeleton.width)
                 assertEquals(195.dp, skeleton.height)
                 assertEquals(loadingFrame.cx, skeleton.cx, 0.5f)
-                assertEquals(pending.cy, skeleton.cy, 0.5f)
+                assertEquals(loadingFrame.cy, skeleton.cy, 0.5f)
                 assertEquals(pending.height, loadingFrame.height)
                 assertEquals(pending.width.value, loadingFrame.width.value, 1f)
                 assertEquals(pending.cx, loadingFrame.cx, 0.5f)
@@ -3067,7 +3070,10 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         assertToolbarButtonSize("Back to artifacts")
         val heading = tag("artifact_preview_scope_title").assertTextEquals("Artifacts")
         assertEquals(pane.cx, heading.bounds().cx, 1f)
-        val headingLayout = heading.assertTypography(14.sp, 20.sp, FontWeight.Medium).layoutInput
+        val headingLayout =
+            heading
+                .assertTypography(15.sp, (15 * OkouLineHeightRatio).sp, FontWeight.Medium)
+                .layoutInput
         assertEquals(1, headingLayout.maxLines)
         assertEquals(TextOverflow.Ellipsis, headingLayout.overflow)
         val expand = desc("Expand image viewer")

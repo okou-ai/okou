@@ -3,21 +3,25 @@ package ai.okou.android.chat
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.ProvideDetailsCardWidth
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.ChatCardActions
+import ai.okou.android.designsystem.components.content.ChatCardDefaults
+import ai.okou.android.designsystem.components.content.ChatCardDetails
+import ai.okou.android.designsystem.components.content.ChatCardHeader
+import ai.okou.android.designsystem.components.content.ChatCardSurface
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberPreparationSkeleton
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -60,7 +64,20 @@ val LocalConversationCardModelsPending = compositionLocalOf { false }
 
 val LocalConversationBrowserUnavailable = compositionLocalOf<(() -> Unit)?> { null }
 
-data class ActionStatusNote(@get:StringRes val labelRes: Int, val error: Boolean = false)
+/** The tone of a card's status line, as iOS `OkouApprovalStatusRow.Tone`. */
+enum class ConversationNoteTone {
+    Muted,
+    Success,
+    Warning,
+    Error,
+}
+
+data class ActionStatusNote(
+    @get:StringRes val labelRes: Int,
+    val error: Boolean = false,
+    val tone: ConversationNoteTone =
+        if (error) ConversationNoteTone.Error else ConversationNoteTone.Muted,
+)
 
 fun followupStatusCopy(
     followup: FollowupState,
@@ -75,6 +92,13 @@ fun followupStatusCopy(
         FollowupState.Idle -> null
     }
 
+/**
+ * A transcript action card, iOS `ChatActionCard` on [ChatCardSurface] (Material `OutlinedCard`: the
+ * card fill, a hairline edge, 16 dp corners), 16 × 12 dp inside. The heading is iOS
+ * `ChatCardHeader`'s: with an [icon], a 16 dp muted glyph on the title's first line and the
+ * description and [details] under the title; without one, the title and its details alone. The
+ * [content] (notes, fields, `ConversationActionButtons`) follows at the card's full width.
+ */
 @Composable
 fun ConversationActionCard(
     @StringRes title: Int?,
@@ -82,25 +106,41 @@ fun ConversationActionCard(
     @StringRes description: Int? = null,
     testTag: String = "conversation_action_card",
     titleText: String? = null,
+    @DrawableRes icon: Int? = null,
+    details: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable () -> Unit = {},
 ) {
-    Surface(
-        modifier.fillMaxWidth().conversationFrame().testTag(testTag),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
+    ChatCardSurface(modifier.fillMaxWidth().conversationFrame().testTag(testTag)) {
         ProvideDetailsCardWidth {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(ChatCardDefaults.contentPadding)) {
                 val heading = titleText ?: title?.let { stringResource(it) }
-                if (heading != null) Text(heading, style = MaterialTheme.typography.titleMedium)
-                if (description != null)
-                    Text(
-                        stringResource(description),
-                        modifier = Modifier.padding(top = 4.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                if (heading != null && icon != null) {
+                    ChatCardHeader(heading, icon) {
+                        if (description != null) Text(stringResource(description))
+                        details?.invoke(this)
+                    }
+                } else {
+                    if (heading != null) {
+                        Text(
+                            heading,
+                            style = ChatCardDefaults.titleStyle(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    if (description != null) {
+                        Text(
+                            stringResource(description),
+                            modifier = Modifier.padding(top = ChatCardDefaults.detailGap),
+                            style = ChatCardDefaults.detailStyle(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (details != null) {
+                        Column(Modifier.padding(top = ChatCardDefaults.detailGap)) {
+                            ChatCardDetails(details)
+                        }
+                    }
+                }
                 content()
             }
         }
@@ -119,6 +159,7 @@ fun ConversationUnavailableActionCard(
             if (retiredRemoteAccess) UiR.string.chat_remote_authorization_unavailable
             else UiR.string.conversation_action_unavailable_description,
         testTag = "conversation_unavailable_action_card",
+        icon = UiR.drawable.okou_ic_circle_alert,
     )
 }
 
@@ -133,24 +174,35 @@ fun ConversationActionWithoutModel(modifier: Modifier) {
     }
 }
 
+/**
+ * A card's status line in the detail style: muted, or in the success, warning or error tone (iOS
+ * `OkouApprovalStatusRow` tones). An [announced] note is a polite live region.
+ */
 @Composable
 fun ConversationActionNote(
     text: String,
     error: Boolean = false,
     announced: Boolean = error,
+    tone: ConversationNoteTone =
+        if (error) ConversationNoteTone.Error else ConversationNoteTone.Muted,
 ) {
+    val okou = LocalOkouColors.current
     Text(
         text,
         modifier =
-            Modifier.padding(top = 8.dp)
+            Modifier.padding(top = OkouSpace.sm)
                 .then(
                     if (announced) Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                     else Modifier,
                 ),
-        style = MaterialTheme.typography.bodyMedium,
+        style = ChatCardDefaults.detailStyle(),
         color =
-            if (error) MaterialTheme.colorScheme.error
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            when (tone) {
+                ConversationNoteTone.Muted -> MaterialTheme.colorScheme.onSurfaceVariant
+                ConversationNoteTone.Success -> okou.success
+                ConversationNoteTone.Warning -> okou.warning
+                ConversationNoteTone.Error -> MaterialTheme.colorScheme.error
+            },
     )
 }
 
@@ -160,28 +212,28 @@ fun ConversationActionNote(note: ActionStatusNote) {
         stringResource(note.labelRes),
         error = note.error,
         announced = true,
+        tone = note.tone,
     )
 }
 
+/** A detail line on a card: muted Subheadline (iOS `ChatCardHeader` details). */
 @Composable
 fun ConversationActionText(text: String) {
     Text(
         text,
-        Modifier.padding(top = 4.dp),
-        style = MaterialTheme.typography.bodyMedium,
+        Modifier.padding(top = OkouSpace.xs),
+        style = ChatCardDefaults.detailStyle(),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
+/**
+ * A card's actions, 12 dp under its information, laid out as iOS `ChatCardButtonStyle` buttons:
+ * sharing one row 12 dp apart when every label fits, otherwise stacked full width 8 dp apart.
+ */
 @Composable
 fun ConversationActionButtons(content: @Composable () -> Unit) {
-    FlowRow(
-        Modifier.padding(top = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        content()
-    }
+    ChatCardActions(Modifier.fillMaxWidth().padding(top = OkouSpace.md), content = content)
 }
 
 @Composable
@@ -190,7 +242,7 @@ fun ConversationActionSkeleton(
     testTag: String,
     @StringRes loadingLabel: Int = UiR.string.conversation_action_checking,
     topPadding: Dp = 4.dp,
-    lineStyle: TextStyle = MaterialTheme.typography.bodyMedium,
+    lineStyle: TextStyle = ChatCardDefaults.detailStyle(),
 ) {
     val textMeasurer = rememberTextMeasurer(cacheSize = 1)
     val mergedStyle = LocalTextStyle.current.merge(lineStyle)

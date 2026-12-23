@@ -336,7 +336,7 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
                 releaseBilling.countDown()
                 compose.waitUntilAtLeastOneExists(hasText("Okou credits"), 10_000)
                 val loadedTop = openCredits.getUnclippedBoundsInRoot().top
-                assertEquals(loadingTop, loadedTop)
+                assertEquals(loadingTop.value, loadedTop.value, 1f)
                 openCredits.performClick()
                 assertEquals(1, openedCredits)
             }

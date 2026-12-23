@@ -759,7 +759,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
                 ?.isEmpty() == true
         }
         compose.mainClock.advanceTimeBy(280)
-        text("No matching results").assertDoesNotExist()
+        text("No results").assertDoesNotExist()
         desc("Searching…").assertExists()
         tag("search_type_Workflows").performScrollTo().performClick()
         compose.mainClock.advanceTimeBy(280)
@@ -767,7 +767,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         tag("workflow_loading").assertExists()
         tag("search_type_All").performScrollTo().performClick()
         complete(prefs = true)
-        waitAny(hasText("No matching results"))
+        waitAny(hasText("No results"))
     }
 
     @Test

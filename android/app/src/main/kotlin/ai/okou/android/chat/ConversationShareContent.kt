@@ -7,7 +7,6 @@ import ai.okou.android.LiveTransitionContent
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouLinearProgressIndicator
-import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
@@ -21,6 +20,7 @@ import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.shareLinkScopeLabel
 import android.content.ActivityNotFoundException
@@ -336,9 +336,9 @@ internal fun ConversationShareChrome(
         }
     LiveTransitionContent(
         transition,
-        enterMillis = OkouMotion.Short3,
+        enterMillis = OkouMotion.pressMillis,
         enterDelayMillis = 0,
-        exitMillis = OkouMotion.Short3,
+        exitMillis = OkouMotion.pressMillis,
         contentAlignment = alignment,
         fillMaxSize = false,
         content = content,

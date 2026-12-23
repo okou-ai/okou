@@ -1124,7 +1124,8 @@ fun MailReviewPanel(
                         }
                         FlowRow(
                             Modifier.weight(1f)
-                                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                                // The batch cards inset their titles by 12 dp more than the row.
+                                .padding(start = 28.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                             itemVerticalAlignment = Alignment.CenterVertically,

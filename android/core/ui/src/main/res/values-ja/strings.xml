@@ -21,7 +21,7 @@
     <string name="chat_more_actions">その他の操作</string>
     <string name="chat_rename_save_failed">保存できませんでした。変更内容は保持されています。</string>
     <string name="chat_search_all">すべて</string>
-    <string name="chat_search_no_results">一致する結果はありません</string>
+    <string name="chat_search_no_results">結果がありません</string>
     <string name="connector_accounts_failed">アカウントを読み込めませんでした。</string>
     <string name="instructions_save">保存</string>
     <string name="settings_saving">保存中…</string>
@@ -118,5 +118,11 @@
     <string name="updates_required_short">アップデートが必要</string>
     <string name="updates_required">続行するには Okou を更新してください</string>
     <string name="updates_required_description">このバージョンはサポートされていません。作業を続けるには更新してください。</string>
+    <string name="settings_support">サポート</string>
     <string name="okou_action_select">選択</string>
+    <string name="conversation_action_done">完了</string>
+    <string name="conversation_approval_waiting">確認を待っています</string>
+    <string name="conversation_approval_loading">リクエストを読み込み中…</string>
+    <string name="conversation_approval_continues">確認後にチャットが続行されます。</string>
+    <string name="conversation_action_cancel_request">リクエストをキャンセル</string>
 </resources>
