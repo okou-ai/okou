@@ -158,10 +158,14 @@ private struct GalleryPages: View {
           .scrollIndicators(.hidden)
           .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
           .scrollPosition(id: $position, anchor: .center)
-          .onScrollPhaseChange { _, newPhase in phase = newPhase }
+          .onScrollPhaseChange { _, newPhase in scrollingChanged(to: newPhase) }
         }
       }
       .animation(reduceMotion ? nil : OkouMotion.transition, value: ratio)
+  }
+
+  private func scrollingChanged(to nextPhase: ScrollPhase) {
+    phase = nextPhase
   }
 
   private func page(_ image: UIImage?, data: Data?) -> some View {

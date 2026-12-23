@@ -46,8 +46,9 @@ final class MessageArtifactResources {
     card(artifact, size: thumbnail ? .standard : nil)
   }
 
-  func card(_ artifact: ChatArtifact, size: ChatArtifacts.ThumbnailSize?) -> MessageArtifactCardRead
-  {
+  func card(
+    _ artifact: ChatArtifact, size: ChatArtifacts.ThumbnailSize?
+  ) -> MessageArtifactCardRead {
     let key = Key(artifact: artifact, size: size)
     if let existing = cards.lookup(key) { return existing }
     let read = MessageArtifactCardRead(owner: self, artifact: artifact, size: size)
