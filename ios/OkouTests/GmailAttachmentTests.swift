@@ -15,7 +15,8 @@ private let url =
   "/chats/\(threadID)#gmail-attachment?connectionId=\(GmailFixtures.siblingID)"
   + "&messageId=abc01&from=a%2Bb%40example.org&file=a+b.pdf&file=%E5%9B%BE%2B.png"
 private let ready = #"{"kind":"ready"}"#
-private let add = #"{"kind":"connect","email":"me@example.org","account":{"intent":"add"}}"#
+private let addAccountResponse =
+  #"{"kind":"connect","email":"me@example.org","account":{"intent":"add"}}"#
 private let reconnect = """
   {"kind":"connect","email":"me@example.org","account":{"intent":"reconnect","connectionId":"\(GmailFixtures.accountID)"}}
   """
@@ -71,7 +72,7 @@ final class GmailAttachmentTests: XCTestCase {
       XCTAssertEqual(request.httpMethod, "GET")
       XCTAssertEqual(request.url?.path, path)
       requests.withLock { $0 += 1 }
-      return ChatHTTPResponse(body: add)
+      return ChatHTTPResponse(body: addAccountResponse)
     }
     let connector = store(fixture)
     defer { connector.close() }
@@ -153,7 +154,8 @@ final class GmailAttachmentTests: XCTestCase {
       if route == path {
         if request.httpMethod == "GET" {
           return ChatHTTPResponse(
-            body: outcome == .staleGrant ? ready : outcome == .addAccount ? add : reconnect)
+            body: outcome == .staleGrant
+              ? ready : outcome == .addAccount ? addAccountResponse : reconnect)
         }
         let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
         XCTAssertEqual(body["sourceUrl"], url)
@@ -231,7 +233,7 @@ final class GmailAttachmentTests: XCTestCase {
     }
     XCTAssertEqual(posts.withLock { $0 }, expected)
     if outcome == .wrongAccount || outcome == .rejected || outcome == .expired {
-      XCTAssertEqual(try model.graph.get(model.phase), .unavailable)
+      XCTAssertEqual(try model.graph.get(model.phase), GmailAttachmentStore.Phase.unavailable)
     }
     XCTAssertEqual(
       try model.graph.get(model.phase) == .submitted,
@@ -248,7 +250,7 @@ final class GmailAttachmentTests: XCTestCase {
         value += 1
         return value == 1
       }
-      return ChatHTTPResponse(body: initial ? add : #"{"kind":"submitted"}"#)
+      return ChatHTTPResponse(body: initial ? addAccountResponse : #"{"kind":"submitted"}"#)
     }
     let connector = store(fixture)
     defer { connector.close() }
