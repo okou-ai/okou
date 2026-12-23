@@ -153,6 +153,31 @@ function registerNewAccounts(...userIds: string[]) {
 }
 
 describe("Onboarding draft", () => {
+  it("restores the developer plan and its skill import reference for this member", async () => {
+    const { orgId, memberId } = newWorkspace();
+    signIn(memberId, orgId, "org:member");
+    const draft = draftApi();
+    const body = {
+      revision: null,
+      step: "skills" as const,
+      answers: {
+        ...draftBody(null).answers,
+        industry: null,
+        experienced: true,
+        provider: "codex" as const,
+        flow: "developer" as const,
+        skillImportKey: randomUUID(),
+        skillImportOutcome: "imported" as const,
+      },
+    };
+    const saved = await accept(draft.save({ headers, body }), [200]);
+    const restored = await accept(draft.get({ headers }), [200]);
+    expect(restored.body.draft).toStrictEqual({
+      ...body,
+      revision: saved.body.revision,
+    });
+  });
+
   it("onboarding-001 restores one member's draft and refuses stale edits or another member's reads", async () => {
     const { orgId, adminId, memberId } = newWorkspace();
     signIn(memberId, orgId, "org:member");

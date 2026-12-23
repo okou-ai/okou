@@ -1,5 +1,6 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { mockOnboardingDraft } from "../../../__tests__/mock-onboarding-draft.ts";
@@ -146,10 +147,94 @@ test("developer onboarding keeps the optional Claude Code import through Back an
   expect(location.pathname + location.search).toBe("/");
 });
 
+test("restarting at Home resumes the developer plan and counts only a successful skip", async () => {
+  newcomer();
+  const saved = mockOnboardingDraft(context);
+  const events = context.mocks.posthog().events;
+  const completions = () => {
+    return events.filter((event) => {
+      return event.name === "Onboarding: Completed";
+    });
+  };
+  let available = false;
+  context.mocks.api(onboardingCompleteContract.complete, ({ respond }) => {
+    if (!available) {
+      return respond(500, {
+        error: {
+          code: "UNAVAILABLE",
+          message: "Workspace setup is unavailable.",
+        },
+      });
+    }
+    context.mocks.data.onboardingStatus({
+      needsOnboarding: false,
+      onboardingComplete: true,
+    });
+    return respond(200, { needsOnboarding: false, onboardingComplete: true });
+  });
+  await setupPage({ context, path });
+  click(await screen.findByText("Codex"));
+  click(await findAction("button", "Continue"));
+  await screen.findByLabelText("Skill import prompt");
+  await waitFor(() => {
+    expect(saved()?.step).toBe("skills");
+  });
+  cleanup();
+  await setupPage({ context: createTestRuntime(context), path: "/" });
+  await screen.findByLabelText("Skill import prompt");
+  expect(location.pathname + location.search).toBe(
+    "/onboarding/skills?flow=developer",
+  );
+  expect(screen.queryAllByRole("progressbar", { hidden: true })).toHaveLength(
+    0,
+  );
+  click(await findAction("button", "Not now"));
+  const retry = await findAction("button", "Retry");
+  expect(completions()).toHaveLength(0);
+  available = true;
+  click(retry);
+  await screen.findByRole("textbox", { name: "Message" });
+  expect(location.pathname + location.search).toBe("/");
+  expect(completions()).toMatchObject([
+    {
+      properties: {
+        flow: "developer",
+        provider: "codex",
+        skill_import: "skipped",
+        step_count: 2,
+      },
+    },
+  ]);
+});
+
+test("a disabled developer switch cannot resume halfway through standard onboarding", async () => {
+  newcomer();
+  const saved = mockOnboardingDraft(context);
+  await setupPage({ context, path });
+  click(await screen.findByText("Codex"));
+  click(await findAction("button", "Continue"));
+  await screen.findByLabelText("Skill import prompt");
+  await waitFor(() => {
+    expect(saved()?.step).toBe("skills");
+  });
+  cleanup();
+  await setupPage({
+    context: createTestRuntime(context),
+    path: "/onboarding",
+    featureSwitches: { [FeatureSwitchKey.DeveloperOnboarding]: false },
+  });
+  await screen.findByRole("heading", { name: "What kind of work do you do?" });
+  expect(location.pathname).toBe("/onboarding");
+});
+
 test("returning developers go straight to Home", async () => {
+  const events = context.mocks.posthog().events;
   await setupPage({ context, path });
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");
+  expect(events).not.toContainEqual(
+    expect.objectContaining({ name: "Onboarding: Completed" }),
+  );
 });
 
 test("the disabled developer switch keeps the standard onboarding entry", async () => {

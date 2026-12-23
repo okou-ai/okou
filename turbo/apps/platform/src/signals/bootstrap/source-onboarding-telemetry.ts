@@ -9,6 +9,7 @@ import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-id
 import type { OnboardingIndustry } from "@okouai/core/onboarding-industry";
 import { captureOnboardingEvent } from "../../lib/posthog.ts";
 import {
+  sourcesFirstDraft$,
   sourcesFirstFlow$,
   sourcesFirstSteps$,
   type ChatChannelId,
@@ -47,6 +48,18 @@ const captureStepEvent$ = command(
 export const captureSourceOnboardingStepViewed$ = command(
   ({ set }, step: SourcesFirstStep): void => {
     set(captureStepEvent$, step, "StepViewed");
+  },
+);
+
+/** Only a successful completion counts. A copied prompt is not an import. */
+export const captureSourceOnboardingCompleted$ = command(
+  ({ get, set }, step: "skills" | "ready"): void => {
+    const { provider, skillImportOutcome } = get(sourcesFirstDraft$);
+    set(captureStepEvent$, step, "Completed", {
+      provider: provider ?? "none",
+      skill_import:
+        skillImportOutcome ?? (provider ? "unknown" : "not_offered"),
+    });
   },
 );
 

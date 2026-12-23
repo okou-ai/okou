@@ -41,6 +41,7 @@ import {
 } from "./onboarding-sources-first-state.ts";
 import type { OnboardingIndustry } from "@okouai/core/onboarding-industry";
 import {
+  captureSourceOnboardingCompleted$,
   captureSourceOnboardingExperienceAnswered$,
   captureSourceOnboardingIndustrySelected$,
   captureSourceOnboardingPromptEdited$,
@@ -101,6 +102,9 @@ export const completeOnboarding$ = command(
       [200],
     );
     signal.throwIfAborted();
+    if (get(pathname$) === ROUTES.onboardingReady) {
+      set(captureSourceOnboardingCompleted$, "ready");
+    }
     // Completion provisions organization state these routes read. Snapshots
     // prefetched into the onboarding page's HTML predate them.
     for (const route of [
@@ -142,6 +146,14 @@ const completeAutomaticOnboarding$ = command(
     const params = get(searchParams$);
     if (status.needsOnboarding) {
       await set(completeOnboarding$, signal);
+      const draft = get(sourcesFirstDraft$);
+      if (
+        params.get("flow") === "developer" &&
+        draft.flow === "developer" &&
+        draft.skillImportOutcome
+      ) {
+        set(captureSourceOnboardingCompleted$, "skills");
+      }
       set(clearSourcesFirstDraft$);
     }
     set(continueToPromptOrHome$, params);

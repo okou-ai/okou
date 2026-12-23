@@ -3,7 +3,7 @@ import { featureSwitches$ } from "../external/feature-switch.ts";
 import { discardRetiredTaskLink$ } from "../prompt-page/retired-task-link.ts";
 import { OnboardingCapabilitiesPage } from "../../views/onboarding-sources-first/onboarding-capabilities-page.tsx";
 import { startOnboardingCapabilitiesDiscovery$ } from "./onboarding-capabilities.ts";
-import { command, type Command } from "ccstate";
+import { command, computed, type Command } from "ccstate";
 import { createElement, type ComponentType } from "react";
 import { OnboardingSkillsPage } from "../../views/onboarding-sources-first/onboarding-import-pages.tsx";
 import { OnboardingSlackPage } from "../../views/onboarding-sources-first/onboarding-chat-channels-page.tsx";
@@ -50,6 +50,7 @@ import {
   setSourcesFirstFlow$,
   SOURCES_FIRST_STEP_ROUTES,
   sourcesFirstDraft$,
+  sourcesFirstFlow$,
   sourcesFirstSteps$,
   type SourcesFirstStep,
 } from "./onboarding-sources-first-state.ts";
@@ -74,11 +75,27 @@ interface SourcesFirstPageConfig {
 }
 
 /** Preserve the prefilled task as the visitor moves between onboarding steps. */
-const redirectTo$ = command(({ get, set }, path: RoutePath) => {
-  set(detachedNavigateTo$, path, {
-    searchParams: new URLSearchParams(get(searchParams$)),
-    replace: true,
-  });
+const redirectTo$ = command(
+  ({ get, set }, path: RoutePath, developer = false) => {
+    const searchParams = new URLSearchParams(get(searchParams$));
+    if (developer) {
+      searchParams.set("flow", "developer");
+    }
+    set(detachedNavigateTo$, path, {
+      searchParams,
+      replace: true,
+    });
+  },
+);
+
+// Home does not carry a flow parameter. An explicit link takes precedence
+// over the member's saved plan, and both respect the rollout switch.
+const developerOnboarding$ = computed(async (get) => {
+  const flow = get(searchParams$).get("flow") ?? get(sourcesFirstDraft$).flow;
+  return (
+    flow === "developer" &&
+    (await get(featureSwitches$))[FeatureSwitchKey.DeveloperOnboarding]
+  );
 });
 
 function createSourcesFirstPageSetup(
@@ -104,6 +121,10 @@ function createSourcesFirstPageSetup(
       set(continueToPromptOrHome$, get(searchParams$));
       return;
     }
+    const savedDeveloper = get(sourcesFirstFlow$).developer;
+    const developer = await get(developerOnboarding$);
+    signal.throwIfAborted();
+    set(setSourcesFirstFlow$, { isOwner: status.isAdmin, developer });
     if (await set(trySkipOnboarding$, signal)) {
       return;
     }
@@ -113,11 +134,6 @@ function createSourcesFirstPageSetup(
       set(redirectTo$, ROUTES.onboarding);
       return;
     }
-    const developer =
-      get(searchParams$).get("flow") === "developer" &&
-      (await get(featureSwitches$))[FeatureSwitchKey.DeveloperOnboarding];
-    signal.throwIfAborted();
-    set(setSourcesFirstFlow$, { isOwner: status.isAdmin, developer });
     // The developer plan always includes import, but it needs a selected tool
     // before either a saved draft or a direct link can open that screen.
     const steps = new Set(get(sourcesFirstSteps$));
@@ -126,15 +142,16 @@ function createSourcesFirstPageSetup(
     }
     if (
       config.step === "industry" &&
+      savedDeveloper === developer &&
       resumeStep !== null &&
       resumeStep !== "industry" &&
       steps.has(resumeStep)
     ) {
-      set(redirectTo$, SOURCES_FIRST_STEP_ROUTES[resumeStep]);
+      set(redirectTo$, SOURCES_FIRST_STEP_ROUTES[resumeStep], developer);
       return;
     }
     if (!steps.has(config.step)) {
-      set(redirectTo$, ROUTES.onboardingExperience);
+      set(redirectTo$, ROUTES.onboardingExperience, developer);
       return;
     }
     // The run started, whichever step this setup ended up on: a guard redirect

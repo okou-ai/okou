@@ -39,7 +39,10 @@ export type SubscriptionProvider = OnboardingSubscriptionProvider;
 /** The other places a mention works, offered beside Slack on the same step. */
 export type ChatChannelId = "telegram" | "imessage" | "teams" | "discord";
 
-export interface SourcesFirstDraft {
+export interface SourcesFirstDraft extends Pick<
+  OnboardingDraftPayload["answers"],
+  "flow" | "skillImportKey" | "skillImportOutcome"
+> {
   readonly industry: OnboardingIndustry | null;
   /** Null until the step is answered, so nothing is pre-chosen for the user. */
   readonly experienced: boolean | null;
@@ -93,6 +96,9 @@ function restoredDraft(
       : null;
   return {
     ...emptyDraft(),
+    flow: saved.flow,
+    skillImportKey: saved.skillImportKey,
+    skillImportOutcome: saved.skillImportOutcome,
     industry: saved.industry,
     experienced: saved.experienced,
     provider: saved.provider,
@@ -191,6 +197,10 @@ const syncSourcesFirstDraft$ = command(({ get, set }): void => {
 
 export const saveSourcesFirstStep$ = command(
   ({ get, set }, step: SourcesFirstStep): void => {
+    const draft = get(internalDraft$);
+    if (step === "skills" && !draft.skillImportKey) {
+      set(internalDraft$, { ...draft, skillImportKey: crypto.randomUUID() });
+    }
     if (get(internalDraftIdentity$) === null) {
       return;
     }
@@ -210,10 +220,7 @@ export const clearSourcesFirstDraft$ = command(({ set }): void => {
 /**
  * Keep workspace role for funnel telemetry; both roles use the same steps.
  */
-const internalFlow$ = state<SourcesFirstFlow>({
-  isOwner: true,
-  developer: false,
-});
+const internalOwner$ = state(true);
 
 /**
  * One `onboarding-start` per application start, beside the draft it belongs
@@ -252,13 +259,21 @@ export const updateSourcesFirstUi$ = command(
   },
 );
 
-export const sourcesFirstFlow$ = computed((get) => {
-  return get(internalFlow$);
+export const sourcesFirstFlow$ = computed((get): SourcesFirstFlow => {
+  return {
+    isOwner: get(internalOwner$),
+    developer: get(internalDraft$).flow === "developer",
+  };
 });
 
 export const setSourcesFirstFlow$ = command(
-  ({ set }, flow: SourcesFirstFlow) => {
-    set(internalFlow$, flow);
+  ({ get, set }, flow: SourcesFirstFlow) => {
+    set(internalOwner$, flow.isOwner);
+    const draft = get(internalDraft$);
+    const selected = flow.developer ? "developer" : "source_first";
+    if (draft.flow !== selected) {
+      set(internalDraft$, { ...draft, flow: selected });
+    }
   },
 );
 
@@ -273,7 +288,11 @@ export const updateSourcesFirstDraft$ = command(
       -readonly [Key in keyof SourcesFirstDraft]: SourcesFirstDraft[Key];
     }>,
   ) => {
-    const next = { ...get(internalDraft$), ...patch };
+    const draft = get(internalDraft$);
+    const next = { ...draft, ...patch };
+    if (next.provider !== draft.provider) {
+      next.skillImportOutcome = undefined;
+    }
     if (patch.startingPromptKey === "") {
       next.startingPromptOutput = null;
     }

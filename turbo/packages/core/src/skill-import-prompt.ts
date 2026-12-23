@@ -15,6 +15,7 @@ export interface SkillImportPromptInput {
   readonly token: string;
   readonly limits: SkillImportLimits;
   readonly provider: OnboardingSubscriptionProvider;
+  readonly onboarding?: boolean;
 }
 
 /**
@@ -202,6 +203,14 @@ export function buildSkillImportPrompt(input: SkillImportPromptInput): string {
   const discovery =
     input.provider === "codex" ? CODEX_DISCOVERY : CLAUDE_DISCOVERY;
   const noSkillsNote = input.provider === "codex" ? "" : CLAUDE_NO_SKILLS_NOTE;
+  const onboardingHint = input.onboarding
+    ? `
+If no new skills were imported, explain why. If all uploads were skipped
+because the skills already exist, tell me where to find them in Workflows.
+Tell me I can select "Not now" if Okou is still waiting. This keeps existing
+skills. If results are visible, I can select "Continue".
+`
+    : "";
   const noLocalFileLine =
     input.provider === "codex"
       ? ""
@@ -597,5 +606,5 @@ If no eligible skills are found, say:
 ${noSkillsNote}
 
 Do not conclude that no skills exist anywhere on the machine.
-`;
+${onboardingHint}`;
 }
