@@ -100,7 +100,7 @@ internal constructor(
         val customAccount
             get() = (review as? Review.Custom)?.account
 
-        val reuseAccount
+        internal val hasConnectedDefault
             get() =
                 when (action) {
                     is Authorize -> action.connectionId == null && account?.connected == true
@@ -112,6 +112,7 @@ internal constructor(
     data class CardState(
         val entry: Entry? = null,
         val canOpenAuthorization: Boolean = true,
+        val reuseAccount: Boolean = false,
     )
 
     data class AuthorizationPanel(
@@ -154,7 +155,12 @@ internal constructor(
         val available =
             (owner == null || owner == ConversationAuthorizationOwner.ConnectorCard) &&
                 panel?.canReopen(id) != false
-        return CardState(entry = entry, canOpenAuthorization = available)
+        return CardState(
+            entry = entry,
+            canOpenAuthorization = available,
+            // A refreshed default can look healthy before this card's own verification finishes.
+            reuseAccount = entry?.hasConnectedDefault == true && panel?.entryId != id,
+        )
     }
 
     init {
@@ -351,80 +357,47 @@ internal constructor(
         return Review.Custom(connector, account)
     }
 
-    fun openAuthorization(
-        id: String,
-        reviewedAccount: ConnectorConnectionReview?,
-    ): Boolean {
-        val entry = currentEntry(id) ?: return false
-        val action = entry.action as? Authorize ?: return false
+    fun openAuthorization(id: String, reviewed: Entry?): Boolean {
+        val card = currentCard(id)
+        val entry = card.entry ?: return false
         if (
-            entry.phase != Phase.Ready ||
-                entry.followup != FollowupState.Idle ||
-                entry.account != reviewedAccount ||
-                entry.reuseAccount && entry.request.prompt == null
+            entry != reviewed || entry.phase != Phase.Ready || entry.followup != FollowupState.Idle
         ) {
             return false
         }
         if (book.publishRecorded(id, entry)) return false
-        if (entry.reuseAccount) {
-            completeFollowup(id, entry)
+        if (card.reuseAccount) {
+            if (entry.request.prompt != null) completeFollowup(id, entry)
             return false
         }
-        val existing = panel.value
-        if (existing != null) return reopenExistingPanel(id, existing)
-        if (
-            !overlayAuthorization.tryAcquire(
-                ConversationAuthorizationOwner.ConnectorCard,
-                action.slug,
-            )
-        ) {
-            return false
+        panel.value?.let {
+            return reopenExistingPanel(id, it)
         }
-        panel.update { AuthorizationPanel(id, entry.account?.id, builtinSlug = action.slug) }
-        return true
-    }
-
-    fun openCustomAuthorization(
-        id: String,
-        reviewedConnector: CustomConnectorDefinition?,
-        reviewedAccount: CustomConnectorAccountReview?,
-    ): Boolean {
-        val entry = currentEntry(id) ?: return false
-        val action = entry.action
-        if (action !is CustomAuthorization) return false
-        if (
-            entry.phase != Phase.Ready ||
-                entry.followup != FollowupState.Idle ||
-                entry.customConnector != reviewedConnector ||
-                entry.customAccount != reviewedAccount
-        ) {
-            return false
-        }
-        if (entry.reuseAccount && entry.request.prompt == null) return false
-        if (book.publishRecorded(id, entry)) return false
-        val connector = entry.customConnector ?: return false
-        val account = entry.customAccount
-        if (entry.reuseAccount) {
-            completeFollowup(id, entry)
-            return false
-        }
-        val existing = panel.value
-        if (existing != null) return reopenExistingPanel(id, existing)
-        val targetConnectionId =
-            when (action) {
-                is CustomReconnect -> action.connectionId
-                is CustomConnect -> if (connector.integrationManaged) null else account?.id
+        val owner = ConversationAuthorizationOwner.ConnectorCard
+        when (val action = entry.action) {
+            is Authorize -> {
+                if (!overlayAuthorization.tryAcquire(owner, action.slug)) return false
+                panel.update {
+                    AuthorizationPanel(id, entry.account?.id, builtinSlug = action.slug)
+                }
             }
-        if (
-            !overlayAuthorization.tryAcquireCustom(
-                ConversationAuthorizationOwner.ConnectorCard,
-                customAuthorization::canDismiss,
-            )
-        ) {
-            return false
+            is CustomAuthorization -> {
+                val connector = entry.customConnector ?: return false
+                val account = entry.customAccount
+                val targetConnectionId =
+                    when (action) {
+                        is CustomReconnect -> action.connectionId
+                        is CustomConnect -> if (connector.integrationManaged) null else account?.id
+                    }
+                if (
+                    !overlayAuthorization.tryAcquireCustom(owner, customAuthorization::canDismiss)
+                ) {
+                    return false
+                }
+                customAuthorization.open(connector, account, targetConnectionId)
+                panel.update { AuthorizationPanel(id, targetConnectionId) }
+            }
         }
-        customAuthorization.open(connector, account, targetConnectionId)
-        panel.update { AuthorizationPanel(id, targetConnectionId) }
         return true
     }
 

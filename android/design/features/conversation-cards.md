@@ -228,11 +228,13 @@ the directory loads to keep card layout stable.
   monogram fallback), account display name + distinct email/username, and
   `Reauthorization required` when unhealthy. A healthy default account (or
   connected managed integration) allows continuing directly (or shows
-  `Connected` when no follow-up exists). Unhealthy accounts open the
-  connector authorization panel (supporting OAuth, automatic, manual with
-  protected secret entry and in-memory cleanup on dismissal, and no-sign-in
-  modes; integration-managed connectors whose reconnect is unsupported render
-  targeted reconnect cards as `Action unavailable`).
+  `Connected` when no follow-up exists). If this card still has a pending
+  authorization, tapping it reopens that panel even when a refresh shows a
+  healthy default. Wait for verification before sending the follow-up.
+  Unhealthy accounts open the connector authorization panel (supporting OAuth,
+  automatic, manual with protected secret entry and in-memory cleanup on
+  dismissal, and no-sign-in modes). Integration-managed connectors whose
+  reconnect is unsupported render targeted reconnect cards as `Action unavailable`.
 - **Member-wide access:** Explain workspace scope before approval (removing the
   scope note once confirmed or recorded), offer the shared `Access duration`
   selector (`1 hour`, `24 hours`, `7 days`, `Always`, persisted in the approval

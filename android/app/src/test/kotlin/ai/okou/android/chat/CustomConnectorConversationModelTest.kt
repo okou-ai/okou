@@ -515,7 +515,7 @@ class CustomConnectorConversationModelTest {
             // Reopen and verify transient readback failure keeps sheet non-dismissible.
             model.closeAuthorization()
             api.failValuesWriteStatus = null
-            model.openCustomAuthorization(id, entry.customConnector, entry.customAccount)
+            model.openAuthorization(id, entry)
             model.authorizing.first { it?.custom == true }
             api.failConnectionsReadStatus = 503
             customAuth.submitValues(
@@ -580,9 +580,11 @@ class CustomConnectorConversationModelTest {
     fun hiddenNonDismissibleCustomAuthorizationBlocksMailDraftUntilReleased() =
         runCustomTest(CustomConnectorTestApi()) {
             val id = "custom-blocks-mail"
-            openReady(id, connectRequest())
+            val request = connectRequest()
+            openReady(id, request)
             model.authorizing.first { it?.presented == true }
 
+            customAuth.pause()
             api.failConnectionsReadStatus = 503
             customAuth.submitValues(
                 mapOf("api_token" to "tok", "base_url" to "https://crm.example"),
@@ -594,9 +596,18 @@ class CustomConnectorConversationModelTest {
             assertFalse(overlay.canDismiss)
             assertFalse(overlay.tryAcquire(ConversationAuthorizationOwner.MailDraft, "gmail"))
 
+            model.deactivate(id)
             api.failConnectionsReadStatus = null
+            model.activate(id, request)
+            val refreshed = awaitPhase(id, Phase.Ready)
+            assertTrue(refreshed.customAccount?.connected == true)
+            assertFalse(model.currentCard(id).reuseAccount)
+            assertTrue(model.openAuthorization(id, refreshed))
+            assertTrue(model.authorizing.value?.presented == true)
+            model.hideAuthorizationForNavigation()
             customAuth.checkAuthorization()
             awaitPhase(id, Phase.Applied)
+            assertEquals(1, api.valuesWriteBodies.size)
             assertNull(model.authorizing.value)
             assertTrue(overlay.tryAcquire(ConversationAuthorizationOwner.MailDraft, "gmail"))
         }
@@ -664,7 +675,7 @@ class CustomConnectorConversationModelTest {
             assertFalse(ready.getValue(siblingReconnectId).customAccount?.connected == true)
 
             val primary = ready.getValue(connectId)
-            model.openCustomAuthorization(connectId, primary.customConnector, primary.customAccount)
+            model.openAuthorization(connectId, primary)
             customAuth.state.first { it != null }
             customAuth.submitValues(mapOf("api_token" to "fresh-secret"))
 
@@ -799,7 +810,7 @@ class CustomConnectorConversationModelTest {
         suspend fun openReady(id: String, request: ConnectorConversationRequest) =
             model.activate(id, request).let {
                 val entry = awaitPhase(id, Phase.Ready)
-                model.openCustomAuthorization(id, entry.customConnector, entry.customAccount)
+                model.openAuthorization(id, entry)
                 entry
             }
 

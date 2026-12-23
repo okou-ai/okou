@@ -165,7 +165,7 @@ class ConnectorConversationModelTest {
 
             val id = "new-authorization"
             val ready = env.auth.activateReady(id, authorizeRequest("gmail"))
-            env.auth.openAuthorization(id, ready.account)
+            env.auth.openAuthorization(id, ready)
             env.auth.authorizing.first { it?.entryId == id }
             env.auth.deactivate(id)
             assertEquals(Phase.Ready, env.auth.entries.value[id]?.phase)
@@ -449,7 +449,7 @@ class ConnectorConversationModelTest {
             val readyAuth = env.auth.activateReady(authId, authRequest)
             val readyMember = env.policy.activateReady(memberId, memberRequest)
 
-            env.auth.openAuthorization(authId, readyAuth.account)
+            env.auth.openAuthorization(authId, readyAuth)
             env.policy.confirmPolicy(memberId, readyMember)
             env.auth.entries.awaitConnectorFollowup(authId, FollowupState.Failed)
             env.policy.entries.awaitConnectorFollowup(memberId, FollowupState.Failed)
@@ -494,7 +494,7 @@ class ConnectorConversationModelTest {
         ) { fixture, env ->
             val auth = env.auth
             val ready = auth.activateReady(id, authorizeRequest("gmail", "Continue"))
-            assertFalse(auth.openAuthorization(id, ready.account))
+            assertFalse(auth.openAuthorization(id, ready))
             auth.entries.awaitConnectorFollowup(id, FollowupState.Failed)
 
             if (replacement == null) {
@@ -509,7 +509,7 @@ class ConnectorConversationModelTest {
             assertEquals(Phase.Ready, changed.phase)
             assertEquals(FollowupState.Idle, changed.followup)
             assertEquals(replacement, changed.account?.id)
-            assertEquals(replacement != null, changed.reuseAccount)
+            assertEquals(replacement != null, auth.currentCard(id).reuseAccount)
             auth.retryFollowup(id)
             runCurrent()
             assertNull(auth.authorizing.value)
@@ -680,7 +680,7 @@ class ConnectorConversationReceiptTest {
         ) { _, env ->
             val model = env.auth
             val ready = model.activateReady(id, authorizeRequest("gmail", "Continue"))
-            model.openAuthorization(id, ready.account)
+            model.openAuthorization(id, ready)
             sending.await()
             history.record(promptInput(id, "Continue"))
             runCurrent()
@@ -829,7 +829,7 @@ class ConnectorConversationReceiptTest {
             history.value = ConversationUiState(thread = history.value.thread)
             val ready =
                 model.activateReady(authId, authorizeRequest(CONNECTOR_MANUAL_EXAMPLE, "Continue"))
-            model.openAuthorization(authId, ready.account)
+            model.openAuthorization(authId, ready)
             model.authorizing.first { it?.entryId == authId }
             model.authorization.uiState.first {
                 it.detail.data?.entry?.slug == CONNECTOR_MANUAL_EXAMPLE && it.accounts.data != null
@@ -988,10 +988,10 @@ class ConnectorConversationAuthorizationTest {
             },
         ) { _, env ->
             val ready = env.auth.activateReady(id, authorizeRequest("gmail", "Continue with gmail"))
-            assertTrue(ready.reuseAccount)
+            assertTrue(env.auth.currentCard(id).reuseAccount)
             assertTrue(env.overlay.tryAcquire(ConversationAuthorizationOwner.MailDraft, "gmail"))
             assertFalse(env.auth.currentCard(id).canOpenAuthorization)
-            assertFalse(env.auth.openAuthorization(id, ready.account))
+            assertFalse(env.auth.openAuthorization(id, ready))
             env.auth.entries.awaitConnectorFollowup(id, FollowupState.Sent)
             assertEquals(listOf(id), sent.map { it.clientEventId })
             assertTrue(env.overlay.isOwnedBy(ConversationAuthorizationOwner.MailDraft))

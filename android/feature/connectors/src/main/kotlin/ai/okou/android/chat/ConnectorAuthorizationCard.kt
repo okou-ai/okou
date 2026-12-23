@@ -54,7 +54,7 @@ internal fun ConnectorAuthorizationCard(
     }
     val account = entry?.account
     val builtin = entry?.review as? ConnectorAuthorizationCardStore.Review.Builtin
-    val reuseAccount = entry?.reuseAccount == true
+    val reuseAccount = card.reuseAccount
     val title =
         when (action) {
             is Authorize ->
@@ -170,17 +170,7 @@ internal fun ConnectorAuthorizationCard(
             if (entry?.canRetryFollowup == true) {
                 model.retryFollowup(id)
             } else {
-                val open = {
-                    when (action) {
-                        is Authorize -> model.openAuthorization(id, account)
-                        is CustomAuthorization ->
-                            model.openCustomAuthorization(
-                                id,
-                                entry?.customConnector,
-                                entry?.customAccount,
-                            )
-                    }
-                }
+                val open = { model.openAuthorization(id, entry) }
                 if (!reuseAccount) {
                     authFocus.trackAuthorization(open)
                 } else {
