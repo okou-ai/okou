@@ -98,11 +98,7 @@ private struct BrowserUserActionCardContent: View {
       OkouApprovalSheet(
         title: action?.title ?? String(localized: "Browser input")
       ) {
-        if let error {
-          Section {
-            OkouApprovalStatusRow(message: error, icon: "circle-alert", tone: .destructive)
-          }
-        } else if presentation.preflightFailed {
+        if error == nil, presentation.preflightFailed {
           Section {
             OkouApprovalStatusRow(
               message: String(
@@ -111,7 +107,7 @@ private struct BrowserUserActionCardContent: View {
               ),
               icon: "circle-alert", tone: .warning)
           }
-        } else if let statusRow = terminalStatusRow {
+        } else if error == nil, let statusRow = terminalStatusRow {
           Section {
             OkouApprovalStatusRow(
               message: statusRow.message, icon: statusRow.icon, tone: statusRow.tone)
@@ -142,6 +138,9 @@ private struct BrowserUserActionCardContent: View {
           OkouApprovalLinkRow(title: "Open on Web", destination: store.link.originalURL)
         }
       } footer: {
+        if let error {
+          OkouApprovalStatusRow(message: error, icon: "circle-alert", tone: .destructive)
+        }
         footerActions
       }
       .task(id: showsDetails) {
