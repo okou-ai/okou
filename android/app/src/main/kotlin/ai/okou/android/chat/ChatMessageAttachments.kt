@@ -398,7 +398,7 @@ internal fun ChatAttachmentImage(
                                 .testTag("chat_attachment_animated_badge"),
                     )
                 }
-            } else if (failed && images != null && request != null) {
+            } else if (failed && images != null) {
                 IconButton(
                     onClick = { images.retryFailedThumbnails(request.source) },
                     enabled = LocalDestinationInteractive.current,
