@@ -2564,7 +2564,6 @@ internal class ChatComposerOwner(
                 if (namedProject == null)
                     retainChat(ProvisionalChat(pending.threadId, pending.projectId))
                 else invalidateProjectMetadata()
-                if (pending.firstInput != null) refreshAfterSend(pending.threadId)
             } else if (disposition == TextDisposition.Rejected) {
                 refreshAfterSendFailure(pending.send.chatThreadSortEventId, true)
             } else {

@@ -28,7 +28,6 @@ internal class ComposerSendActions(
     val showOutgoingActivity: (threadId: String, sortEventId: String) -> Unit,
     val acknowledgeOutgoingActivity: (sortEventId: String?) -> Unit,
     val refreshAfterSendFailure: (sortEventId: String?, rejected: Boolean) -> Unit,
-    val refreshAfterSend: (threadId: String) -> Unit,
     val invalidateProjectMetadata: () -> Unit,
     val retainChat: (ProvisionalChat) -> Unit,
     val restoreChats: (List<ProvisionalChat>) -> Unit,

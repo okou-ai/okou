@@ -19,7 +19,6 @@ internal fun ChatListModel.composerSendActions() =
         showOutgoingActivity = ::showOutgoingActivity,
         acknowledgeOutgoingActivity = ::acknowledgeOutgoingActivity,
         refreshAfterSendFailure = ::refreshAfterSendFailure,
-        refreshAfterSend = ::refreshAfterSend,
         invalidateProjectMetadata = ::invalidateProjectMetadata,
         retainChat = { retainAcceptedNewChats(listOf(it)) },
         restoreChats = { retainAcceptedNewChats(it, restored = true) },
