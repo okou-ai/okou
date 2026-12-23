@@ -1673,6 +1673,7 @@ internal class ChatComposerOwner(
         val threadId = target.threadId ?: newProjectOperationId(store.wallMillis())
         val eventId = UUID.randomUUID().toString()
         val draftModel = state.draftModel(target).takeIf { target.threadId == null }
+        val cleared = draft.cleared()
         val pending =
             PendingText(
                     eventId,
@@ -1711,6 +1712,7 @@ internal class ChatComposerOwner(
                     ),
                     TextStage.Prepared,
                     started = if (target.threadId == null) null else store.sendClock.markNow(),
+                    clearedDraftRevision = cleared.revision,
                     attachmentReferences = attachments,
                     attachmentFiles =
                         uploaded
@@ -1798,7 +1800,7 @@ internal class ChatComposerOwner(
                                 receipt = null,
                                 forkRejected = false,
                             )),
-                drafts = journal.drafts + (draftKey to draft.cleared()),
+                drafts = journal.drafts + (draftKey to cleared),
             ),
         )
         skip?.attachments?.forEach { attachmentUploads.discard(it.key) }
@@ -2607,17 +2609,21 @@ internal class ChatComposerOwner(
         }
         val source = if (newChat) "new:" else destination
         val previous = journal.drafts[source]
-        if (
-            !fork &&
-                previous?.sync != null &&
-                disposition != TextDisposition.Rejected &&
-                disposition != TextDisposition.Revoked
-        ) {
-            val local = drafts[source] ?: EditableComposerDraft()
+        if (!fork && previous?.sync != null) {
+            val local = drafts.getValue(source)
+            val sent =
+                disposition != TextDisposition.Rejected && disposition != TextDisposition.Revoked
+            val reset = previous.resetAfterSend || sent
+            // Rejection cancels only the clear made by Send. An explicit clear needs a save.
+            val edited = local.dirty && local.revision != pending.clearedDraftRevision
             drafts =
                 drafts +
                     (source to
-                        local.copy(sync = previous.sync, dirty = true, resetAfterSend = true))
+                        local.copy(
+                            sync = previous.sync,
+                            dirty = reset || edited,
+                            resetAfterSend = reset,
+                        ))
         }
         val history = op.connection.history?.uiState?.value
         val canonical =
@@ -2653,10 +2659,8 @@ internal class ChatComposerOwner(
         )
         deleteSentAttachmentFiles(pending)
         if (newChat) draftSynchronizer.synchronize(op.connection, ServerDraftTarget())
-        // Signed edits wait for the send to settle, even when rejection skips the reset.
         val next = drafts[destination]
-        val resumeEdit = next?.sync != null && next.dirty && next.hasContent
-        if (newChat || next?.resetAfterSend == true || resumeEdit)
+        if (newChat || next?.sync != null && next.dirty)
             draftSynchronizer.synchronize(op.connection, ServerDraftTarget(pending.threadId))
         val list = op.connection.chatList
         if (pending.createsChat) {

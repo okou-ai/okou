@@ -33,6 +33,8 @@ data class PendingText(
     @Transient val attachmentFiles: Map<String, File> = emptyMap(),
     val firstInput: PendingFirstInput? = null,
     val directionDispatchAtMillis: Long? = null,
+    // Retries keep the original clear so a later deletion counts as an edit.
+    @Transient val clearedDraftRevision: Long? = null,
 ) {
     internal val resolvedAttachments: List<ChatAttachmentReference> by
         lazy(LazyThreadSafetyMode.PUBLICATION) {

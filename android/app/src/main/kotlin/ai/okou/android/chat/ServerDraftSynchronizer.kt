@@ -219,7 +219,7 @@ internal class ServerDraftSynchronizer(
                                             resetAfterSend =
                                                 next.resetAfterSend && !draft.resetAfterSend,
                                             dirty =
-                                                next.revision != draft.revision ||
+                                                (next.dirty && next.revision != draft.revision) ||
                                                     (draft.resetAfterSend && next.hasContent) ||
                                                     (next.resetAfterSend && !draft.resetAfterSend),
                                         )

@@ -48,6 +48,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -458,6 +459,91 @@ class ComposerJournalRecoveryTest {
         assertEquals(sync, body["sync"])
         assertEquals(JsonPrimitive(false), body["sent"])
         assertEquals("Keep this follow-up", body.plainText())
+    }
+
+    @Test
+    fun rejectedRetrySavesDeletionOfTheLastReferenceFromAnotherDevice() = check { f ->
+        val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+        f.api.drafts[path] =
+            JsonObject(plainDraftDocument("Original") + ("sync" to syncSnapshot(4)))
+        f.acceptSyncedDrafts(path)
+        f.api.rejectSend = true
+        val model = f.open()
+        model.awaitSync()
+        model.send(target)
+        val rejected =
+            model.uiState.first {
+                it.entry(target).receipt?.disposition == TextDisposition.Rejected &&
+                    target.key !in it.busy
+            }
+        val eventId = checkNotNull(rejected.entry(target).receipt).eventId
+        assertFalse(checkNotNull(rejected.draft(target)).dirty)
+
+        val sync = syncSnapshot(7)
+        val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
+        val mention = ComposerInlineMention(0, artifact.title.length, artifact)
+        val remote = plainDraftDocument(artifact.title, mentions = listOf(mention))
+        f.api.drafts[path] = JsonObject(remote + ("sync" to sync))
+        model.open(target)
+        val refreshed = model.uiState.first { it.draft(target)?.sync == sync }
+        assertEquals(listOf(mention), refreshed.mentions(target))
+        assertTrue(refreshed.canRetryRejectedSend(CHAT_PERSONAL, eventId))
+
+        val retrying = CompletableDeferred<Unit>()
+        f.api.beforeSendReturn = {
+            retrying.complete(Unit)
+            check(f.releaseSend.await(15, TimeUnit.SECONDS))
+        }
+        model.retryRejectedSend(CHAT_PERSONAL, eventId)
+        retrying.await()
+        model.editDurable("")
+        assertTrue(f.api.requests.none { it.method == "PUT" })
+        f.releaseSend.countDown()
+        val settled =
+            model.uiState.first {
+                it.entry(target).pending == null && it.draft(target)?.dirty == false
+            }
+        assertEquals(TextDisposition.Rejected, settled.entry(target).receipt?.disposition)
+        val clear = f.api.requests.single { it.method == "PUT" }.jsonBody()
+        assertEquals(sync, clear["sync"])
+        assertEquals(JsonPrimitive(false), clear["sent"])
+        assertEquals(JsonNull, clear["draftUserMessage"])
+    }
+
+    @Test
+    fun lateSaveAfterRejectedSendDoesNotUploadTheAutomaticClear() = check { f ->
+        val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+        val saved = syncSnapshot(7)
+        f.api.drafts[path] = JsonObject(plainDraftDocument("") + ("sync" to syncSnapshot(4)))
+        val saving = CompletableDeferred<Unit>()
+        val releaseSave = CountDownLatch(1)
+        f.acceptSyncedDrafts(path) {
+            saving.complete(Unit)
+            check(releaseSave.await(15, TimeUnit.SECONDS))
+            saved
+        }
+        f.api.rejectSend = true
+        val model = f.open()
+        model.awaitSync()
+        model.edit(target, "Original")
+        try {
+            saving.await()
+            model.send(target)
+            model.uiState.first {
+                it.entry(target).receipt?.disposition == TextDisposition.Rejected
+            }
+        } finally {
+            releaseSave.countDown()
+        }
+
+        val state = model.awaitSync(durable = true)
+        val draft = checkNotNull(state.draft(target))
+        assertEquals(saved, draft.sync)
+        assertFalse(draft.dirty)
+        assertEquals(
+            "Original",
+            f.api.requests.single { it.method == "PUT" }.jsonBody().plainText(),
+        )
     }
 
     @Test

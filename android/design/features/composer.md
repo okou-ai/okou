@@ -355,8 +355,10 @@ rejected, access-lost, or process exit.
 
 - **Existing chat rejection:** Replace the spinner with a `14dp` `Error`
   `error` icon (`Not sent`), exposing a `48 × 48dp` `Retry this same message`
-  target while safely replayable in memory. Resume syncing any follow-up
-  draft entered during the send, keeping it separate from the rejected message.
+  target while safely replayable in memory. Resume syncing follow-up edits,
+  including deletion of the last reference during a retry. For signed drafts,
+  the editor clearing automatically on Send must not erase the server draft
+  if the send fails.
 - **Acceptance:** Remove spinner immediately and merge seamlessly when history
   syncs.
 
