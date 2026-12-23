@@ -544,6 +544,68 @@ jobs:
         run: bash .github/scripts/artifacts/build-okou-android-aab.sh
       - *report-r2-gradle-cache
 
+  r8-comparison:
+    if: github.event_name == 'pull_request' && github.head_ref == 'perf/59054-android-r8-gc' && needs.detect.outputs.needed == 'true'
+    needs: [detect, node]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [Release, Play]
+    steps:
+      - *android-checkout
+      - *android-complete-history
+      - *android-java
+      - *android-gradle
+      - *android-sdk
+      - *node-jni
+      - name: Compare cold optimizers on one runner without the remote cache
+        working-directory: android
+        env:
+          ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
+          VARIANT: ${{ matrix.variant }}
+          SENTRY_DSN_ANDROID: ${{ matrix.variant == 'Release' && vars.SENTRY_DSN_ANDROID || '' }}
+          GRADLE_OPTS: *r8-gradle-opts
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$VARIANT" == Release ]]; then
+            task=assembleRelease
+            package=app/build/outputs/apk/release/app-release.apk
+            collectors=(G1 Parallel)
+          else
+            task=bundlePlay
+            package=app/build/outputs/bundle/play/app-play.aab
+            collectors=(Parallel G1)
+          fi
+          ./gradlew --no-daemon ":app:compile${VARIANT}Kotlin"
+          for gc in "${collectors[@]}"; do
+            echo "Comparing $VARIANT with $gc"
+            log="$RUNNER_TEMP/$gc"
+            /usr/bin/time -v ./gradlew --no-daemon --profile --console=plain \
+              "-Dorg.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8 -XX:+Use${gc}GC -Xlog:gc:file=$log.gc" \
+              -Dcom.android.tools.r8.printtimes=true \
+              :app:clean ":app:minify${VARIANT}WithR8" --rerun ":app:$task" | tee "$log.out"
+            grep -Fx "> Task :app:minify${VARIANT}WithR8" "$log.out"
+            grep -A2 ":app:minify${VARIANT}WithR8</td>" build/reports/profile/*.html
+            awk '/Using / {print} /Pause .*ms$/ {sum+=$NF; n++} END {print "JVM pauses", n, sum, "ms"}' "$log.gc"
+            python3 - "$package" "app/build/outputs/mapping/${VARIANT,,}/mapping.txt" <<'PY' | tee "$log.hash"
+          import hashlib, pathlib, sys, zipfile
+          print('mapping', hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).hexdigest())
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              dex = sorted(n for n in z.namelist() if n.endswith('.dex'))
+              res = sorted(n for n in z.namelist() if n in ('resources.arsc', 'base/resources.pb') or n.startswith(('res/', 'base/res/')))
+              for label, names in (('dex', dex), ('resources', res)):
+                  assert names
+                  digest = hashlib.sha256()
+                  for name in names:
+                      digest.update(name.encode() + b'\0' + hashlib.sha256(z.read(name)).digest())
+                  print(label, len(names), digest.hexdigest())
+          PY
+          done
+          diff -u "$RUNNER_TEMP/G1.hash" "$RUNNER_TEMP/Parallel.hash"
+
   # Refresh only from a clean main runner that never installs the app. Cache
   # maintenance is outside the Android validation gate.
   release-avd:
