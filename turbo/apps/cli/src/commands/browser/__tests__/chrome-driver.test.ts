@@ -123,6 +123,24 @@ it("reassembles one CDP reply even when UTF-8 characters span blocks", async () 
   ]);
 });
 
+it("rejects mismatched screenshot chunks without returning page data", async () => {
+  const bytes = Buffer.from(JSON.stringify({ nodes: [{ name: "private" }] }));
+  const received = await exchange("Page.captureScreenshot", [
+    {
+      snapshotId: randomUUID(),
+      offset: 0,
+      total: bytes.length,
+      chunk: bytes.toString("base64"),
+      done: true,
+    },
+  ]);
+  expect(received.error).toMatchObject({
+    message: expect.stringContaining("SNAPSHOT_INVALID"),
+  });
+  expect(received.result).toBeUndefined();
+  expect(JSON.stringify(received.error)).not.toContain("private");
+});
+
 function firstBlock() {
   return {
     snapshotId: randomUUID(),

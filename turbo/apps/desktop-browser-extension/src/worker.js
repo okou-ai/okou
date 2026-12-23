@@ -477,6 +477,17 @@ async function bind({ binding: id, tab: reference, group, run, title }) {
         const result = await openBackground(b, url, guard);
         check(result.ready, result.reason);
       },
+      async (full, guard) => {
+        const page = await chrome.webNavigation.getFrame({
+          tabId: b.tabId,
+          frameId: 0,
+        });
+        const target = await chrome.tabs.get(b.tabId);
+        guard();
+        check(page?.documentId && allowed(target) && owned.get(b.tabId) === id);
+        const ctx = context(run, guard, (owner) => check(owner === b));
+        return ctx.capture(handle(target), page.documentId, false, full);
+      },
     );
     await chrome.debugger.sendCommand({ tabId: tab.id }, "Page.enable");
     if (!current()) throw new Error("Tab released");
@@ -543,7 +554,8 @@ async function receive(source, m) {
     // Debugger errors can include private URLs or page content.
     if (
       m.kind === "cdp" &&
-      m.method === "Input.insertText" &&
+      (m.method === "Input.insertText" ||
+        m.method === "Input.dispatchMouseEvent") &&
       error instanceof ActionError
     )
       body = { error: error.message };
@@ -561,7 +573,9 @@ async function receive(source, m) {
     const driver = bindings.get(m.binding)?.driver;
     reply.body =
       m.kind === "cdp" &&
-      m.method === "Accessibility.getFullAXTree" &&
+      ["Accessibility.getFullAXTree", "Page.captureScreenshot"].includes(
+        m.method,
+      ) &&
       m.params?.okouSnapshotChunks === true &&
       driver
         ? driver.startSnapshot(body.result)

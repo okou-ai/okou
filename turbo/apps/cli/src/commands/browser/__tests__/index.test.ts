@@ -495,13 +495,39 @@ describe("okou browser command", () => {
     expect(external.children).toHaveLength(0);
   });
 
-  it("requires explicit output for a Chrome screenshot", async () => {
+  it.each([
+    "page.screenshot",
+    "tabs.readMany",
+    "element.click",
+    "element.fill",
+    "input.key",
+  ])(
+    "routes %s to the bound agent-browser session before opening a tunnel",
+    async (operation) => {
+      await expect(
+        browserCommand.parseAsync([
+          "node",
+          "cli",
+          "action",
+          operation,
+          ...CHROME_TARGET,
+        ]),
+      ).rejects.toThrow("process.exit called");
+      expect(consoleError.mock.calls.flat().join("\n")).toContain(
+        "agent-browser --session",
+      );
+      expect(external.children).toHaveLength(0);
+      expect(spawnSyncMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("requires explicit output for a Chrome export", async () => {
     await expect(
       browserCommand.parseAsync([
         "node",
         "cli",
         "action",
-        "page.screenshot",
+        "content.export",
         "--connection-id",
         CONNECTION_ID,
         "--profile-id",

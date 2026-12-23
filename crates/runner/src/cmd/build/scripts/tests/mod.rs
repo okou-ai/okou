@@ -525,51 +525,33 @@ fn template_installs_pinned_uv_for_each_guest_architecture() {
 }
 
 #[test]
-fn template_installs_vm0_agent_browser_for_each_guest_architecture() {
-    let agent_browser_version = shell_quoted_var(TEMPLATE_BUILD_SCRIPT, "AGENT_BROWSER_VERSION")
-        .expect("build-template.sh should declare AGENT_BROWSER_VERSION");
-    assert_eq!(
-        agent_browser_version, "0.39.4-vm0.1",
-        "build-template.sh should pin the immutable vm0 agent-browser release"
-    );
-
-    assert!(
-            TEMPLATE_BUILD_SCRIPT.contains(
-                r#"DOWNLOAD_BASE_URL=\"https://github.com/okou-ai/agent-browser/releases/download/v${AGENT_BROWSER_VERSION}\""#
-            ),
-            "build-template.sh should download agent-browser from the vm0 fork"
+fn template_installs_verified_agent_browser_for_each_guest_architecture() {
+    let version = shell_quoted_var(TEMPLATE_BUILD_SCRIPT, "AGENT_BROWSER_VERSION")
+        .expect("missing agent-browser version");
+    assert!(is_numeric_semver(version));
+    for (arch, platform, digest) in [
+        ("amd64", "linux-x64", "AGENT_BROWSER_X64_SHA256"),
+        ("arm64", "linux-arm64", "AGENT_BROWSER_ARM64_SHA256"),
+    ] {
+        let checksum = shell_quoted_var(TEMPLATE_BUILD_SCRIPT, digest).expect("missing checksum");
+        assert_eq!(checksum.len(), 64);
+        assert!(checksum.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert!(
+            TEMPLATE_BUILD_SCRIPT
+                .contains(&format!("{arch}) platform={platform}; digest=${digest} ;;"))
         );
-    assert!(
-        TEMPLATE_BUILD_SCRIPT.contains(
-            r#"amd64)
-        PLATFORM=\"linux-x64\""#
-        ) && TEMPLATE_BUILD_SCRIPT.contains(
-            r#"arm64)
-        PLATFORM=\"linux-arm64\""#
-        ),
-        "build-template.sh should map Debian guest architectures to fork release assets"
-    );
-    assert!(
-            TEMPLATE_BUILD_SCRIPT.contains(
-                r#"curl -fsSL \"\${DOWNLOAD_BASE_URL}/agent-browser-\${PLATFORM}\" -o /tmp/agent-browser"#
-            ),
-            "build-template.sh should download the mapped release asset"
-        );
+    }
+    assert!(TEMPLATE_BUILD_SCRIPT.contains(
+        "https://github.com/vercel-labs/agent-browser/releases/download/v${AGENT_BROWSER_VERSION}/agent-browser-${platform}"
+    ));
+    assert!(TEMPLATE_BUILD_SCRIPT.contains(r#"echo "$digest  agent-browser" | sha256sum -c -"#));
     assert!(
         TEMPLATE_BUILD_SCRIPT
-            .contains("install -m 0755 /tmp/agent-browser /usr/local/bin/agent-browser"),
-        "build-template.sh should install the downloaded native binary"
+            .contains("install -m 0755 agent-browser /usr/local/bin/agent-browser")
     );
-    assert!(
-            TEMPLATE_BUILD_SCRIPT.contains(
-                r#"test \"\$(/usr/local/bin/agent-browser --version)\" = \"agent-browser ${AGENT_BROWSER_VERSION}\""#
-            ),
-            "build-template.sh should execute the installed binary and verify its version"
-        );
-    assert!(
-        !TEMPLATE_BUILD_SCRIPT.contains("agent-browser@"),
-        "build-template.sh must not install the upstream npm package"
-    );
+    assert!(TEMPLATE_BUILD_SCRIPT.contains(
+        r#"test "$(/usr/local/bin/agent-browser --version)" = "agent-browser $AGENT_BROWSER_VERSION""#
+    ));
     assert!(
         VERIFY_SCRIPT.contains(
             r#"check_required_executable "/usr/local/bin/agent-browser" "agent-browser CLI""#

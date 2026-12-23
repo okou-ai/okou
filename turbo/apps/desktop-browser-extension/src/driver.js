@@ -1,4 +1,5 @@
-import { ActionError, bytesToBase64, webOrigin } from "./common.js";
+import { ActionError, bytesToBase64, list, text, webOrigin } from "./common.js";
+import { choose, findLabel, operation, point, probe } from "./agent-browser.js";
 import { documentAction } from "./pages.js";
 
 // Chrome's debugger is privileged. Reconstruct every request locally. In
@@ -146,15 +147,19 @@ function pageNode(node) {
   };
 }
 
-export function controller(tabId, current, show, openBackground) {
+export function controller(tabId, current, show, openBackground, capture) {
   let documentVersion = 0;
-  const nodes = new Set();
+  const nodes = new Map();
   const objects = new Map();
   const worlds = new Map();
   let frameId;
   let candidate;
   let pressed;
   let editable;
+  let body;
+  let located;
+  let keyboardTarget;
+  let down;
 
   // Share the isolated activity tracker with element.fill. Use only the
   // extension context reported by Chrome for the snapshot's frame.
@@ -175,7 +180,7 @@ export function controller(tabId, current, show, openBackground) {
     }
   }
 
-  // Only an oversized, already filtered AX tree ever occupies this slot.
+  // One filtered AX tree or screenshot can occupy this binding at a time.
   let snapshot;
   function clearSnapshot() {
     if (snapshot) clearTimeout(snapshot.timer);
@@ -211,12 +216,22 @@ export function controller(tabId, current, show, openBackground) {
     return readSnapshotChunk({ snapshotId: id, offset: 0 });
   }
 
+  function resetTargets() {
+    nodes.clear();
+    objects.clear();
+    candidate =
+      pressed =
+      editable =
+      body =
+      located =
+      keyboardTarget =
+      down =
+        undefined;
+  }
   function invalidate() {
     ++documentVersion;
     clearSnapshot();
-    nodes.clear();
-    objects.clear();
-    candidate = pressed = editable = undefined;
+    resetTargets();
   }
   async function execute(method, p = {}) {
     const version = documentVersion;
@@ -240,10 +255,28 @@ export function controller(tabId, current, show, openBackground) {
       if (response.exceptionDetails) throw new Error("Page rejected input");
       return response;
     };
-    const edit = (id, ...args) => call(id, field, [objects.get(id), ...args]);
+    const isolated = (id) => objects.get(id)?.isolated === true;
+    const edit = (id, ...args) => call(id, field, [isolated(id), ...args]);
+    const resolve = async (backendNodeId) => {
+      if (!nodes.has(backendNodeId)) throw new Error("Unknown element");
+      const executionContextId = worlds.get(frameId);
+      const { object } = await send("DOM.resolveNode", {
+        backendNodeId,
+        ...(executionContextId !== undefined && { executionContextId }),
+      });
+      check();
+      const { objectId, type, subtype } = object;
+      if (!objectId) throw new Error("No element");
+      objects.set(objectId, {
+        backendNodeId,
+        isolated: executionContextId !== undefined,
+      });
+      return { objectId, type, subtype };
+    };
     check();
     const previous = editable;
     editable = undefined;
+    if (method !== "Input.dispatchKeyEvent") down = undefined;
     switch (method) {
       case "Page.enable":
       case "Runtime.enable":
@@ -256,15 +289,27 @@ export function controller(tabId, current, show, openBackground) {
         clearSnapshot();
         const result = await send(method);
         check();
-        nodes.clear();
-        objects.clear();
-        candidate = pressed = editable = undefined;
+        resetTargets();
         frameId = result.nodes[0]?.frameId;
-        for (const node of result.nodes) {
-          if (node.backendDOMNodeId) nodes.add(node.backendDOMNodeId);
+        const filtered = result.nodes.map(pageNode);
+        for (const node of filtered) {
+          if (!node.backendDOMNodeId) continue;
+          const control = [
+            "textbox",
+            "searchbox",
+            "spinbutton",
+            "combobox",
+            "listbox",
+            "checkbox",
+            "radio",
+          ].includes(node.role?.value);
+          nodes.set(
+            node.backendDOMNodeId,
+            control && !node.ignored ? node.name?.value : undefined,
+          );
         }
         show?.({ kind: "read" });
-        return { nodes: result.nodes.map(pageNode) };
+        return { nodes: filtered };
       }
       case "Page.navigate": {
         if (!webOrigin(p.url)) break;
@@ -300,25 +345,90 @@ export function controller(tabId, current, show, openBackground) {
         }
         throw new Error("Unconfirmed navigation");
       }
-      case "DOM.getBoxModel":
-      case "DOM.scrollIntoViewIfNeeded":
-      case "DOM.resolveNode": {
-        if (!nodes.has(p.backendNodeId)) break;
-        const params = { backendNodeId: p.backendNodeId };
-        if (method === "DOM.resolveNode" && worlds.has(frameId))
-          params.executionContextId = worlds.get(frameId);
-        const result = await send(method, params);
+      case "Page.getLayoutMetrics":
+        return send(method);
+      case "Page.captureScreenshot": {
+        if (
+          !capture ||
+          (p.format && p.format !== "png") ||
+          (p.clip && !p.captureBeyondViewport)
+        )
+          break;
+        clearSnapshot();
+        const data = await capture(p.captureBeyondViewport === true, check);
         check();
-        if (method === "DOM.resolveNode") {
-          const { objectId, type, subtype } = result.object;
-          if (!objectId) break;
-          objects.set(objectId, params.executionContextId !== undefined);
-          return { object: { objectId, type, subtype } };
-        }
-        return result;
+        return { data };
       }
+      case "DOM.getBoxModel":
+      case "DOM.getContentQuads":
+      case "DOM.scrollIntoViewIfNeeded":
+        if (!nodes.has(p.backendNodeId)) break;
+        return send(method, { backendNodeId: p.backendNodeId });
+      case "DOM.resolveNode":
+        return { object: await resolve(p.backendNodeId) };
+      case "DOM.describeNode": {
+        const node = objects.get(p.objectId);
+        if (!node) break;
+        // Never forward attributes, field values or nested documents.
+        return {
+          node: { nodeId: 0, backendNodeId: node.backendNodeId, nodeType: 1 },
+        };
+      }
+      case "DOM.getNodeForLocation": {
+        if (
+          !candidate?.measure ||
+          !Number.isInteger(p.x) ||
+          !Number.isInteger(p.y)
+        )
+          break;
+        const { objectId } = candidate;
+        const coords = [p.x, p.y];
+        const hit = (await call(objectId, hitTest, coords)).result.value;
+        candidate = undefined;
+        if (hit.blocker || hit.reason) break;
+        candidate = { objectId, coords };
+        return { backendNodeId: objects.get(objectId).backendNodeId, frameId };
+      }
+      case "Runtime.releaseObject":
+        if (body && body === p.objectId) {
+          body = undefined;
+          return {};
+        }
+        if (!objects.delete(p.objectId)) break;
+        return send(method, { objectId: p.objectId });
       case "Runtime.evaluate": {
+        const label = findLabel(p.expression, nodes);
+        if (label !== undefined) {
+          // Older clients mark a matching DOM node. Keep that mark virtual
+          // and consume it once instead of changing the user's page.
+          if (p.returnByValue === true) {
+            located = label;
+            return scalar(true);
+          }
+          return { result: await resolve(label) };
+        }
+        if (
+          p.expression ===
+            `document.querySelector("[data-agent-browser-located='true']")` &&
+          located
+        ) {
+          const target = located;
+          located = undefined;
+          return { result: await resolve(target) };
+        }
         const text = normalize(p.expression);
+        if (
+          (text.startsWith("(() => { const domToString =") &&
+            text.endsWith(
+              `return call(document, 'querySelector', "body"); })()`,
+            )) ||
+          text === 'document.querySelector("body")'
+        ) {
+          body = crypto.randomUUID();
+          return {
+            result: { objectId: body, type: "object", subtype: "node" },
+          };
+        }
         if (text === "1") return scalar(1);
         if (text === "location.href")
           return scalar(
@@ -337,53 +447,90 @@ export function controller(tabId, current, show, openBackground) {
         break;
       }
       case "Runtime.callFunctionOn": {
-        const code = normalize(p.functionDeclaration);
-        if (code === "function() { return this.isConnected; }")
-          return call(p.objectId, function () {
+        const op = operation(p.functionDeclaration);
+        const id = p.objectId;
+        if (body && id === body && op === "text") {
+          show?.({ kind: "read" });
+          const contextId = worlds.get(frameId);
+          if (contextId === undefined) break;
+          const response = await send("Runtime.evaluate", {
+            contextId,
+            expression: "document.body.innerText.slice(0, 16000)",
+            returnByValue: true,
+          });
+          check();
+          if (typeof response.result?.value !== "string") break;
+          return scalar(response.result.value);
+        }
+        if (!objects.has(id)) break;
+        if (op === "connected")
+          return call(id, function () {
             return this.isConnected;
           });
-        // agent-browser 0.39.4 reads the state before and after a normal
-        // click for check/uncheck. Never execute its script or retry a click.
-        if (
-          code.startsWith("function() { var el = this;") &&
-          code.includes("el.type === 'checkbox'") &&
-          code.includes("return el.checked;") &&
-          code.endsWith("if (input) return input.checked; return false; }")
-        )
-          return call(p.objectId, function () {
-            if (!this.isConnected || !this.matches("input[type=checkbox]"))
-              throw new Error("Expected a native checkbox");
-            return this.checked;
-          });
-        if (
-          code ===
-          "function() { return this.innerText || this.textContent || ''; }"
-        )
-          return call(p.objectId, function () {
+        if (op === "text")
+          return call(id, function () {
             if (this.matches("input,textarea,select,script,style")) return "";
             return this.innerText || "";
           });
-        if (code === "function() { this.focus(); }") {
-          const result = await edit(p.objectId);
+        if (op === "toggle" || op === "checked" || op === "box") {
+          const state = (
+            await call(id, function () {
+              if (!this.isConnected) throw new Error("Detached");
+              return this.matches("input[type=checkbox],input[type=radio]")
+                ? this.checked
+                : null;
+            })
+          ).result.value;
+          if (op === "toggle") return scalar(state !== null);
+          if (state === null) break;
+          if (op === "checked") return scalar(state);
+        }
+        if (op === "control" || op === "box")
+          return { result: { objectId: id, type: "object", subtype: "node" } };
+        if (op === "probe") {
+          // A type command probes the selection between focus and insertion.
+          if (previous?.id === id && !previous.until) editable = previous;
+          return call(id, probe);
+        }
+        if (
+          ["precheck", "land", "focus", "select", "point", "hit"].includes(op)
+        )
+          keyboardTarget = undefined;
+        if (op === "precheck") {
+          if (!(await edit(id)).result.value) break;
+          return scalar({ ok: true });
+        }
+        if (op === "land" || op === "focus") {
+          const result = await edit(id);
           if (!result.result.value) {
             show?.({ kind: "skip" });
             break;
           }
-          editable = { id: p.objectId, replace: false };
-          return result;
+          keyboardTarget = objects.get(id).backendNodeId;
+          editable = { id, replace: false };
+          return op === "land" ? scalar({ landed: true }) : result;
         }
-        if (
-          code.startsWith("function() { this.select && this.select();") &&
-          previous &&
-          previous.id === p.objectId &&
-          !previous.until
-        ) {
-          editable = { id: previous.id, replace: true };
+        if (op === "clear" && previous?.id === id && !previous.until) {
+          editable = { id, replace: true };
           return { result: { type: "undefined" } };
         }
-        if (
-          code.startsWith("function(x, y) { let topDoc = this.ownerDocument")
-        ) {
+        if (op === "select") {
+          const values = list(p.arguments?.[0]?.value, 64);
+          values.forEach((value) => text(value, 16000));
+          const by = p.arguments?.[1]?.value ?? null;
+          if (![null, "value", "label"].includes(by)) break;
+          const result = await call(id, choose, [isolated(id), values, by]);
+          keyboardTarget = objects.get(id).backendNodeId;
+          return result;
+        }
+        if (op === "point") {
+          candidate = pressed = undefined;
+          const result = await call(id, point);
+          const { connected, reason } = result.result.value;
+          if (connected && !reason) candidate = { objectId: id, measure: true };
+          return result;
+        }
+        if (op === "hit") {
           candidate = pressed = undefined;
           const coords = p.arguments?.map((a) => a.value);
           if (coords?.length !== 2 || !coords.every(Number.isFinite)) break;
@@ -399,6 +546,7 @@ export function controller(tabId, current, show, openBackground) {
       }
       case "Input.insertText": {
         if (!previous || typeof p.text !== "string") break;
+        keyboardTarget = undefined;
         const { id, replace, until } = previous;
         const single = /^.$/su.test(p.text);
         if (until && (!single || Date.now() > until)) break;
@@ -415,6 +563,7 @@ export function controller(tabId, current, show, openBackground) {
         }
         // agent-browser type sends one Unicode character per insert, without
         // an end marker. Only consecutive appends can reuse the same node.
+        keyboardTarget = objects.get(id).backendNodeId;
         if (!replace && single)
           editable = { id, replace, until: Date.now() + 5000 };
         show?.({
@@ -425,9 +574,47 @@ export function controller(tabId, current, show, openBackground) {
         });
         return {};
       }
+      case "Input.dispatchKeyEvent": {
+        // Do not send a key to the system caret. The down/up pair is bound
+        // to one virtual focus and dispatched only after both halves match.
+        const key = p.key;
+        const pending = down;
+        down = undefined;
+        if (
+          !keyboardTarget ||
+          p.modifiers ||
+          ![
+            "Enter",
+            "Escape",
+            "ArrowDown",
+            "ArrowUp",
+            "ArrowLeft",
+            "ArrowRight",
+            " ",
+          ].includes(key)
+        )
+          break;
+        if (p.type === "keyDown" || p.type === "rawKeyDown") {
+          down = { key, id: keyboardTarget };
+          return {};
+        }
+        if (
+          p.type !== "keyUp" ||
+          pending?.key !== key ||
+          pending.id !== keyboardTarget
+        )
+          break;
+        const { objectId } = await resolve(keyboardTarget);
+        const outcome = await call(objectId, documentAction, [
+          "driver.key",
+          { key, isolated: isolated(objectId) },
+        ]);
+        if (outcome.result.value?.dispatched) return {};
+        break;
+      }
       case "Input.dispatchMouseEvent": {
         if (
-          !candidate ||
+          !candidate?.coords ||
           candidate.coords[0] !== p.x ||
           candidate.coords[1] !== p.y
         )
@@ -441,7 +628,6 @@ export function controller(tabId, current, show, openBackground) {
         if (p.type !== "mouseReleased" || pressed !== candidate) break;
         const target = candidate;
         candidate = pressed = undefined;
-        const tab = await chrome.tabs.get(tabId);
         const hit = (await call(target.objectId, hitTest, target.coords)).result
           .value;
         if (hit.blocker || hit.reason) break;
@@ -452,8 +638,8 @@ export function controller(tabId, current, show, openBackground) {
             {
               x: p.x,
               y: p.y,
-              background: !tab.active || hit.preserveFocus,
-              isolated: objects.get(target.objectId),
+              preserveFocus: hit.preserveFocus,
+              isolated: isolated(target.objectId),
             },
           ])
         ).result.value;
@@ -461,11 +647,19 @@ export function controller(tabId, current, show, openBackground) {
           await openBackground(outcome.backgroundUrl, check);
           return {};
         }
-        if (outcome?.dispatched) return {};
-        if (!outcome?.native || !tab.active) break;
+        if (!outcome?.dispatched && !outcome?.native) break;
+        keyboardTarget = objects.get(target.objectId).backendNodeId;
+        if (outcome.dispatched) return {};
         const coords = { x: p.x, y: p.y, button: "left", clickCount: 1 };
         await send(method, { ...coords, type: "mousePressed", buttons: 1 });
-        return send(method, { ...coords, type: "mouseReleased", buttons: 0 });
+        await send(method, { ...coords, type: "mouseReleased", buttons: 0 });
+        if (outcome.observe && current() && version === documentVersion) {
+          const seen = await call(target.objectId, function () {
+            return globalThis.okouActivity?.clicked.delete(this) ?? false;
+          });
+          if (!seen.result.value) throw new ActionError("CLICK_UNCONFIRMED");
+        }
+        return {};
       }
     }
     throw new Error("Unsupported action or expired element");

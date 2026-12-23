@@ -222,6 +222,7 @@ jobs:
     outputs:
       turbo-ts-checks-needed: ${{ steps.detect.outputs.turbo-ts-checks-needed }}
       ios-only: ${{ steps.detect.outputs.ios-only }}
+      browser-contract: ${{ steps.detect.outputs.browser-contract }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -237,6 +238,13 @@ jobs:
         run: |
           selection=$(bash .github/scripts/checks/detect-native-only.sh)
           printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
+          # A runner-only CLI upgrade must also exercise the real Chrome bridge.
+          if [[ "$EVENT_NAME" != push ]]; then
+            base=$(bash .github/scripts/checks/changed-base-ref.sh)
+            if ! git diff --quiet "$base" HEAD -- crates/runner/scripts/build-template.sh; then
+              echo 'browser-contract=true' >> "$GITHUB_OUTPUT"
+            fi
+          fi
 
   # Prepare: detect changes and set job-ref identifier
   prepare:
@@ -1224,7 +1232,10 @@ jobs:
 
   test-browser-extension:
     needs: [detect-turbo-ts-checks]
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    if: >-
+      github.event_name != 'push' &&
+      (needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true' ||
+       needs.detect-turbo-ts-checks.outputs.browser-contract == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
@@ -1240,6 +1251,20 @@ jobs:
       - uses: ./.github/actions/toolchain-init
       - name: Test native extension behavior
         run: pnpm --dir turbo --filter @okouai/browser-extension test
+
+      - name: Verify the runner's pinned agent-browser against the desktop Chrome bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          template=crates/runner/scripts/build-template.sh
+          version=$(sed -n 's/^AGENT_BROWSER_VERSION="\([0-9.]*\)"$/\1/p' "$template")
+          digest=$(sed -n 's/^AGENT_BROWSER_X64_SHA256="\([0-9a-f]*\)"$/\1/p' "$template")
+          bin=$(mktemp -d)
+          curl -fsSL "https://github.com/vercel-labs/agent-browser/releases/download/v$version/agent-browser-linux-x64" -o "$bin/agent-browser"
+          echo "$digest  $bin/agent-browser" | sha256sum -c -
+          chmod +x "$bin/agent-browser"
+          test "$("$bin/agent-browser" --version)" = "agent-browser $version"
+          AGENT_BROWSER_BIN="$bin/agent-browser" pnpm --dir turbo --filter @okouai/desktop-browser-extension test:agent-browser
 
   test-other:
     needs: [detect-turbo-ts-checks]
@@ -3239,7 +3264,11 @@ jobs:
           check_result "test-subscription-usage-cli-parity" "${{ needs.test-subscription-usage-cli-parity.result }}" "$SUBSCRIPTION_USAGE_CLI_PARITY_SKIP_ALLOWED"
           check_result "test-other" "${{ needs.test-other.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-browser-extension-package" "${{ needs.test-browser-extension-package.result }}" "$TS_CHECK_SKIP_ALLOWED"
-          check_result "test-browser-extension" "${{ needs.test-browser-extension.result }}" "$TS_CHECK_SKIP_ALLOWED"
+          BROWSER_SKIP_ALLOWED="$TS_CHECK_SKIP_ALLOWED"
+          if [ "${{ needs.detect-turbo-ts-checks.outputs.browser-contract }}" = "true" ]; then
+            BROWSER_SKIP_ALLOWED=""
+          fi
+          check_result "test-browser-extension" "${{ needs.test-browser-extension.result }}" "$BROWSER_SKIP_ALLOWED"
           check_result "test-discord-gateway" "${{ needs.test-discord-gateway.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-link-approval" "${{ needs.test-link-approval.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-dev-stack" "${{ needs.test-dev-stack.result }}" "$TS_CHECK_SKIP_ALLOWED"

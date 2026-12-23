@@ -11,8 +11,15 @@ import { endpointId, target, tickets } from "../../__tests__/forwarding";
 
 const cli = testContext();
 
-it.each(["complete", "denied", "wrong reference", "truncated", "stopped"])(
-  "delivers a saved Chrome download through the selected computer (%s)",
+it.each([
+  "complete",
+  "denied",
+  "wrong reference",
+  "truncated",
+  "stopped",
+  "profile discovery",
+])(
+  "uses the selected Chrome profile for downloads and discovery (%s)",
   async (scenario) => {
     const run = randomUUID();
     const connectionId = randomUUID();
@@ -62,6 +69,21 @@ it.each(["complete", "denied", "wrong reference", "truncated", "stopped"])(
               await stream.accept();
               if (route.operation === "chrome") {
                 requests.push(await stream.readHeader());
+                if (scenario === "profile discovery") {
+                  await stream.sendHeader({
+                    result: {
+                      operations: {
+                        "history.search": "query",
+                        "downloads.deliver": "download",
+                        "tabs.readMany": "tabs",
+                        "element.click": "tab",
+                        "page.screenshot": "tab",
+                        "input.key": "tab key",
+                      },
+                    },
+                  });
+                  return;
+                }
                 await stream.sendHeader({
                   next: "download",
                   download: {
@@ -106,6 +128,30 @@ it.each(["complete", "denied", "wrong reference", "truncated", "stopped"])(
         });
       }),
     );
+    if (scenario === "profile discovery") {
+      const catalog = await cli.runCli([
+        "browser",
+        "action",
+        "capabilities.get",
+        "--connection-id",
+        connectionId,
+        "--profile-id",
+        profileId,
+      ]);
+      expect(catalog.code, catalog.stderr).toBe(0);
+      expect(JSON.parse(catalog.stdout)).toEqual({
+        op: "capabilities.get",
+        connectionId,
+        profileId,
+        result: {
+          operations: {
+            "history.search": "query",
+            "downloads.deliver": "download",
+          },
+        },
+      });
+      return;
+    }
     const result = await cli.runCli([
       "browser",
       "action",

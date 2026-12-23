@@ -189,7 +189,35 @@ async function transfer(
   }
 }
 
+// Older extensions still advertise the full protocol 2 catalog. Filter
+// discovery and dispatch together, including operations invoked by name.
+function profileOperation(op: string) {
+  return (
+    /^(?:capabilities|task|history|bookmarks|windows|tabGroups|topSites|sessions|changes|content|assets|media|downloads|uploads|clipboard)\./u.test(
+      op,
+    ) ||
+    /^tabs\.(?:get|create|mark|search|query|group|move|remove|release|ungroup|update)$/u.test(
+      op,
+    ) ||
+    op === "notify"
+  );
+}
+
+function profileCapabilities(result: Record<string, unknown>) {
+  const operations = record(string(), string()).parse(result.operations);
+  return {
+    ...result,
+    operations: Object.fromEntries(
+      Object.entries(operations).filter(([name]) => profileOperation(name)),
+    ),
+  };
+}
+
 async function performAction(op: string, options: Options) {
+  if (!profileOperation(op))
+    throw new Error(
+      "Use okou browser use to bind the tab and agent-browser --session <session> for page operations. Use action capabilities.get for profile operations.",
+    );
   const connectionId = uuid().parse(options.connectionId);
   const profileId = uuid().parse(options.profileId);
   const args = record(string(), unknown()).parse(
@@ -198,15 +226,13 @@ async function performAction(op: string, options: Options) {
   if ((op === "uploads.attach") !== !!options.file)
     throw new Error("Use --file only and always with uploads.attach.");
   const exportFile = [
-    "page.screenshot",
-    "element.screenshot",
     "content.export",
     "downloads.deliver",
     "assets.bundle",
   ].includes(op);
   if (exportFile !== !!options.out)
     throw new Error(
-      "Use --out only for screenshots, exports, bundles and downloads.deliver.",
+      "Use --out only for exports, bundles and downloads.deliver.",
     );
   const file = options.file ? await open(options.file, "r") : undefined;
   try {
@@ -257,7 +283,15 @@ async function performAction(op: string, options: Options) {
               }
             : undefined,
         );
-        console.log(JSON.stringify({ connectionId, profileId, op, result }));
+        console.log(
+          JSON.stringify({
+            connectionId,
+            profileId,
+            op,
+            result:
+              op === "capabilities.get" ? profileCapabilities(result) : result,
+          }),
+        );
       } finally {
         clearTimeout(deadline);
         channel.close();
@@ -272,7 +306,7 @@ async function performAction(op: string, options: Options) {
 
 export const chromeActionCommand = new Command("action")
   .description(
-    "Perform one scoped operation in a Chrome profile. Returns JSON.",
+    "Manage a Chrome profile, tabs, history, bookmarks or file transfers. Returns JSON.",
   )
   .argument(
     "<operation>",
@@ -290,8 +324,10 @@ Examples (include --connection-id and --profile-id on every call):
   okou browser action capabilities.get
   okou browser action tabs.search --args '{"query":"Design"}'
   okou browser action history.search --args '{"query":"Design","limit":5}'
-  okou browser action tabs.readMany --args '{"tabs":["<handle>","<handle>"]}'
-  okou browser action page.screenshot --args '{"tab":"<handle>"}' --out page.png
+  okou browser action content.export --args '{"tab":"<handle>","format":"pdf"}' --out page.pdf
+
+For page reads, input, clicks and screenshots bind a tab with okou browser use.
+Use agent-browser --session <returned session> for all page operations.
 
 Chrome actions use the selected Mac's Desktop Computer Control grant.
 Use current handles only. Check the account, preview changes and verify the

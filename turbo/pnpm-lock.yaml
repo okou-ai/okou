@@ -541,7 +541,14 @@ importers:
         specifier: ^4.6.6
         version: 4.6.7
 
-  apps/desktop-browser-extension: {}
+  apps/desktop-browser-extension:
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.1
+        version: 1.64.1
+      ws:
+        specifier: ^8.23.0
+        version: 8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6)
 
   apps/discord-gateway-worker:
     dependencies:

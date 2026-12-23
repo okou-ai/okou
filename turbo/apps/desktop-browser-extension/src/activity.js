@@ -349,15 +349,21 @@ export function installActivity(key) {
   }
   const edited = new WeakSet();
   const written = new WeakSet();
-  function editing(field, textEdit) {
+  const clicked = new WeakSet();
+  function editing(field, allowWritten) {
     if (field.matches(":focus") || edited.has(field)) return true;
     // Submitting a form sets :user-valid / :user-invalid even for untouched
     // fields. Keep that pre-bind signal unless we wrote this exact control.
-    if (textEdit && written.has(field)) return false;
+    if (allowWritten && written.has(field)) return false;
     return field.matches(":user-valid,:user-invalid");
   }
-  function remember({ isTrusted, target, type }) {
+  function remember(event) {
+    const { isTrusted, target, type } = event;
     if (!isTrusted || !(target instanceof Element)) return;
+    if (type === "click") {
+      for (const el of event.composedPath())
+        if (el instanceof Element) clicked.add(el);
+    }
     // A scripted checkbox click also generates trusted input/change events.
     // Only the originating click distinguishes a person's toggle from ours.
     const toggle = target.matches("input[type=checkbox],input[type=radio]");
@@ -374,6 +380,7 @@ export function installActivity(key) {
     show,
     editing,
     written,
+    clicked,
     capture,
     host,
   };
