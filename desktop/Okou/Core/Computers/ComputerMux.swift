@@ -1,8 +1,7 @@
 import Darwin
 import Foundation
 
-/// Reuse the signed node's native QUIC implementation. One mux per viewer, with
-/// two private streams: the handshake stays open for the lifetime of the screen.
+/// The signed node owns QUIC. Keep the first stream open for the lifetime of the operation.
 struct ComputerMux: Sendable {
   struct Ready: Decodable, Sendable {
     let type: String
@@ -15,6 +14,7 @@ struct ComputerMux: Sendable {
   let target: ComputerOffer.Target
 
   func run(
+    network: (@MainActor @Sendable (ComputerNetwork) -> Void)? = nil,
     _ view: @escaping @Sendable (String, @escaping @Sendable () -> Void) async throws -> Void
   )
     async throws
@@ -25,6 +25,7 @@ struct ComputerMux: Sendable {
     process.executableURL = helper
     process.arguments =
       ["iroh", "mux", "--endpoint-id", target.endpointId]
+      + (network == nil ? [] : ["--watch-network"])
       + target.relayUrls.flatMap { ["--relay", $0] }
       + target.directAddrs.flatMap { ["--direct-addr", $0] }
     var environment = ProcessInfo.processInfo.environment
@@ -34,6 +35,22 @@ struct ComputerMux: Sendable {
     process.standardOutput = output
     process.standardError = FileHandle.nullDevice
     try Task.checkCancellation()
+    let (messages, writer) = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingOldest(4))
+    let lines = LineBuffer { writer.yield($0) }
+    let handle = output.fileHandleForReading
+    handle.readabilityHandler = { handle in
+      let chunk = handle.availableData
+      if chunk.isEmpty {
+        writer.finish()
+        handle.readabilityHandler = nil
+      } else {
+        lines.append(chunk)
+      }
+    }
+    defer {
+      handle.readabilityHandler = nil
+      writer.finish()
+    }
     try process.run()
     // The mux watches stdin for EOF. Termination is also needed during dialing,
     // before it starts watching the lifetime pipe.
@@ -48,12 +65,9 @@ struct ComputerMux: Sendable {
     defer { stopLock.withLock { try? lifetime.close() } }
     try await withTaskCancellationHandler {
       let ready = try await Self.setup(abort: stop) {
-        let handle = output.fileHandleForReading
-        var data = Data()
-        for try await byte in handle.bytes {
-          guard data.count < 65_536 else { throw ComputerFailure.unsupported }
-          if byte == 10 { return try JSONDecoder().decode(Ready.self, from: data) }
-          data.append(byte)
+        for await line in messages {
+          guard line.count <= 65_536 else { throw ComputerFailure.unsupported }
+          return try JSONDecoder().decode(Ready.self, from: line)
         }
         throw ComputerFailure.disconnected
       }
@@ -61,7 +75,20 @@ struct ComputerMux: Sendable {
         ready.remoteEndpointId == target.endpointId
       else { throw ComputerFailure.denied }
       try Task.checkCancellation()
-      try await view(ready.path, stop)
+      guard let network else { return try await view(ready.path, stop) }
+      try await withThrowingTaskGroup(of: Void.self) { tasks in
+        tasks.addTask { try await view(ready.path, stop) }
+        tasks.addTask {
+          for await line in messages {
+            try Task.checkCancellation()
+            let sample = try JSONDecoder().decode(ComputerNetwork.self, from: line)
+            await network(sample.localized(regions: target.relayRegions))
+          }
+          throw ComputerFailure.disconnected
+        }
+        defer { tasks.cancelAll() }
+        try await tasks.next()
+      }
     } onCancel: {
       stop()
     }
@@ -129,10 +156,11 @@ extension ComputerChannel {
       read: { try await reader.read($0) },
       write: { payload in
         try Task.checkCancellation()
-        guard (1...65_536).contains(payload.count) else { throw ComputerFailure.unsupported }
+        guard payload.count <= 65_536 else { throw ComputerFailure.unsupported }
         let header = withUnsafeBytes(of: UInt32(payload.count).bigEndian) { Data($0) }
         try await blockingIO(handle) { try handle.write(contentsOf: header + payload) }
-      })
+      },
+      readChunk: { try await reader.chunk() })
   }
 }
 
@@ -177,16 +205,20 @@ private actor MuxReader {
     try await exact(4).reduce(0) { $0 << 8 | Int($1) }
   }
 
+  func chunk(upTo limit: Int = 65_536) async throws -> Data {
+    if available == 0 {
+      available = try await integer()
+      guard (1...65_536).contains(available) else { throw ComputerFailure.disconnected }
+    }
+    let size = min(available, limit)
+    available -= size
+    return try await exact(size)
+  }
+
   func read(_ count: Int) async throws -> Data {
     var result = Data()
     while result.count < count {
-      if available == 0 {
-        available = try await integer()
-        guard (1...65_536).contains(available) else { throw ComputerFailure.disconnected }
-      }
-      let size = min(available, count - result.count)
-      result.append(try await exact(size))
-      available -= size
+      result.append(try await chunk(upTo: count - result.count))
     }
     return result
   }

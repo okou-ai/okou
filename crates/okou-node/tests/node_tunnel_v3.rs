@@ -253,6 +253,54 @@ async fn embedded_host_registers_before_binding_and_remains_relay_only_on_refres
     relay.shutdown().await;
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn mux_reports_live_network_only_after_ready_and_stops_at_stdin_eof() {
+    use std::process::Stdio;
+
+    ensure_crypto_provider();
+    let identity = IrohIdentity::ephemeral();
+    let receiver = build_endpoint(
+        &identity,
+        &IrohEndpointConfig {
+            accept_inbound: true,
+            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let mut mux = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+        .args(["iroh", "mux", "--watch-network", "--endpoint-id"])
+        .arg(identity.endpoint_id_hex())
+        .arg("--direct-addr")
+        .arg(endpoint_direct_addrs(&receiver).await.first().unwrap())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        let _connection = receiver.accept().await.unwrap().await.unwrap();
+        let mut lines = tokio::io::BufReader::new(mux.stdout.take().unwrap()).lines();
+        let ready: Value =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(ready["type"], "ready");
+        for _ in 0..2 {
+            let stats: Value =
+                serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+            assert_eq!(stats["direct"], true);
+            assert!(stats["rttMs"].is_number());
+            assert!(stats.get("remoteAddr").is_none());
+        }
+        drop(mux.stdin.take());
+        assert!(mux.wait().await.unwrap().success());
+    })
+    .await
+    .unwrap();
+    receiver.close().await;
+}
+
 #[tokio::test]
 async fn unread_streams_share_a_bounded_tunnel_receive_window() {
     use bytes::Bytes;

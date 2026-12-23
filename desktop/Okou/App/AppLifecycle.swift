@@ -416,6 +416,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       modeSwitchControl = nil
     }
   }
+  func windowDidChangeOcclusionState(_ notification: Notification) {
+    guard let window, model != nil else { return }
+    model.computers.visible = window.occlusionState.contains(.visible)
+  }
   func windowDidUpdate(_ notification: Notification) {
     guard let contentView = window?.contentView else { return }
     let top = contentView.convert(contentView.bounds, to: nil).maxY
