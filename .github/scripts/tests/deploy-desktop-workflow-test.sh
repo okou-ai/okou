@@ -319,21 +319,24 @@ Dir.mktmpdir("desktop-artifact-reuse") do |dir|
     raise "invalid artifact was selected for rebuild/reuse" unless File.read(output_file) == expected
   end
 end
-# Exercise the upload step with a local release asset and no GitHub credentials.
+# Exercise both extension assets with a local release and no GitHub credentials.
 extension = release.fetch("publish-desktop-browser-extension")
-attach = extension.fetch("steps").find { |step| step["name"] == "Attach the verified ZIP to the extension release" }.fetch("run")
+attach = extension.fetch("steps").find { |step| step["name"] == "Attach the Desktop and Web Store ZIPs to the extension release" }.fetch("run")
 Dir.mktmpdir("extension-release") do |dir|
   dist = "#{dir}/turbo/apps/desktop-browser-extension/dist"
   FileUtils.mkdir_p(dist)
-  asset = "desktop-browser-extension-0.2.1.zip"
-  File.write("#{dist}/#{asset}", "archive bytes")
+  Dir.mkdir("#{dir}/remote")
+  desktop = "desktop-browser-extension-0.2.1.zip"
+  store = "okou-chrome-webstore-0.2.1.zip"
+  File.write("#{dist}/#{desktop}", "Desktop bytes")
+  File.write("#{dist}/#{store}", "Web Store bytes")
   mock = <<~'SH'
     gh() {
       case "$1 $2" in
         "api repos/owner/repo/commits/desktop-browser-extension-v0.2.1") echo "$MOCK_SHA" ;;
-        "release view") if test -f remote; then echo "desktop-browser-extension-0.2.1.zip"; fi ;;
-        "release upload") echo upload >> calls; cp "$4" remote ;;
-        "release download") cat remote ;;
+        "release view") ls -1 remote ;;
+        "release upload") basename "$4" >> calls; cp "$4" remote/ ;;
+        "release download") cat "remote/$5" ;;
         *) return 99 ;;
       esac
     }
@@ -349,9 +352,13 @@ Dir.mktmpdir("extension-release") do |dir|
   raise "Uploaded before checking the tag" if File.exist?("#{dir}/calls")
   run.call({}, true)
   run.call({}, true)
-  File.write("#{dir}/remote", "different bytes")
-  run.call({}, false)
-  raise "Extension release assets must be immutable" unless File.readlines("#{dir}/calls") == ["upload\n"]
+  [desktop, store].each do |asset|
+    raise "Incorrect extension asset" unless FileUtils.compare_file("#{dist}/#{asset}", "#{dir}/remote/#{asset}")
+    File.write("#{dir}/remote/#{asset}", "different bytes")
+    run.call({}, false)
+    FileUtils.cp("#{dist}/#{asset}", "#{dir}/remote/#{asset}")
+  end
+  raise "Extension release assets must be immutable" unless File.readlines("#{dir}/calls", chomp: true).sort == [desktop, store]
 end
 # Run the actual promotion step against the external GitHub CLI boundary.
 # A retry preserves signed assets already published and fills partial uploads.

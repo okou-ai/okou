@@ -73,6 +73,12 @@ Okou and Okou Dev bundle separate extension IDs and connect to separate Native
 Messaging hosts (`ai.okou.chrome` and `ai.okou.chrome.dev`). Keep their public
 keys stable across builds so Chrome retains profile settings.
 
+The production host also accepts the Chrome Web Store item
+(`bmognlenmkabmphpncckgpgihdapkief`) on the same local connection as the
+bundled extension (`poamihhgpdaecnbkadnjdbnnbbcjbjbc`). Chrome keeps storage
+separate for each ID. Enable one copy per Chrome profile. When switching
+copies, check the new profile code in Desktop before selecting it for a task.
+
 Chrome shows the debugger banner during use. Use the short profile codes to
 distinguish identical names. Desktop can rename a profile or stop its work.
 Use the extension popup to mark an existing tab. A blue and violet glow marks
