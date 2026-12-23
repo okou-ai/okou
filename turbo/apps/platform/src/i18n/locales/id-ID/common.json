@@ -1977,8 +1977,24 @@
       "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
     "holidayTemplates": {
-      "empty": "Templat hari raya akan segera tersedia. Jelaskan situs web yang Anda inginkan di bawah ini untuk memulai.",
-      "title": "Templat hari raya"
+      "booth": {
+        "description": "Ubah empat foto menjadi setrip foto retro.",
+        "sample": "Buat bilik foto pernikahan agar tamu bisa menulis pesan untuk pengantin dan mengunduh setrip foto bertanggal.",
+        "title": "Bilik foto Natal"
+      },
+      "cards": "Buat kartu",
+      "fill": "Isi contoh",
+      "hint": "Apa yang ingin Anda ubah?",
+      "open": "Buka situs",
+      "reference": "Buat situs berdasarkan {{title}} ({{url}}).",
+      "request": "Permintaan Anda",
+      "title": "Studio Natal",
+      "train": {
+        "description": "Cetak harapan Anda di tiket menuju 2027.",
+        "sample": "Buat kereta ulang tahun dengan foto satu tahun di setiap stasiun dan surat di akhir perjalanan.",
+        "title": "Kereta terakhir 2026"
+      },
+      "tryIt": "Coba"
     },
     "homePage": {
       "getStarted": {

@@ -2001,8 +2001,24 @@
       "unavailable": "No se pudieron obtener los archivos. Comprueba la cuenta de Gmail, el remitente, los nombres y el tamaño (25 MB en total)."
     },
     "holidayTemplates": {
-      "empty": "Pronto habrá plantillas festivas. Para empezar, describe tu sitio web a continuación.",
-      "title": "Plantillas festivas"
+      "booth": {
+        "description": "Convierte cuatro fotos en una tira vintage.",
+        "sample": "Crea un fotomatón de boda para dejar mensajes a los novios y descargar tiras con la fecha.",
+        "title": "Fotomatón navideño"
+      },
+      "cards": "Crear una tarjeta",
+      "fill": "Usar ejemplo",
+      "hint": "¿Qué quieres cambiar?",
+      "open": "Abrir sitio web",
+      "reference": "Crea un sitio web basado en {{title}} ({{url}}).",
+      "request": "Tu petición",
+      "title": "Taller de Navidad",
+      "train": {
+        "description": "Imprime tu deseo en un billete hacia 2027.",
+        "sample": "Crea un tren de cumpleaños con fotos de un año en cada parada y una carta al llegar.",
+        "title": "El último tren de 2026"
+      },
+      "tryIt": "Probar"
     },
     "homePage": {
       "getStarted": {

@@ -2001,8 +2001,24 @@
       "unavailable": "Téléchargement impossible. Vérifiez le compte Gmail, l’expéditeur, les noms et la taille des fichiers (25 Mo au total)."
     },
     "holidayTemplates": {
-      "empty": "Les modèles de fêtes arrivent bientôt. Décrivez votre site ci-dessous pour commencer.",
-      "title": "Modèles de fêtes"
+      "booth": {
+        "description": "Transformez quatre photos en une bande rétro.",
+        "sample": "Crée un photomaton de mariage pour laisser un mot aux mariés et télécharger une bande de photos datée.",
+        "title": "Photomaton de Noël"
+      },
+      "cards": "Créer une carte",
+      "fill": "Insérer un exemple",
+      "hint": "Que souhaitez-vous modifier ?",
+      "open": "Ouvrir le site",
+      "reference": "Crée un site inspiré de {{title}} ({{url}}).",
+      "request": "Votre demande",
+      "title": "Atelier de Noël",
+      "train": {
+        "description": "Imprimez votre vœu sur un billet pour 2027.",
+        "sample": "Crée un train d’anniversaire avec une année de photos par arrêt et une lettre à l’arrivée.",
+        "title": "Le dernier train de 2026"
+      },
+      "tryIt": "Essayer"
     },
     "homePage": {
       "getStarted": {

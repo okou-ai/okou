@@ -2001,8 +2001,24 @@
       "unavailable": "Download non riuscito. Verifica l’account Gmail, il mittente, i nomi dei file e le dimensioni (25 MB in totale)."
     },
     "holidayTemplates": {
-      "empty": "I modelli per le feste saranno disponibili a breve. Per iniziare, descrivi il tuo sito qui sotto.",
-      "title": "Modelli per le feste"
+      "booth": {
+        "description": "Trasforma quattro scatti in una striscia di foto vintage.",
+        "sample": "Crea una cabina per le nozze dove lasciare messaggi agli sposi e scaricare foto con la data del matrimonio.",
+        "title": "Cabina fotografica di Natale"
+      },
+      "cards": "Crea un biglietto",
+      "fill": "Usa esempio",
+      "hint": "Cosa vuoi cambiare?",
+      "open": "Apri il sito",
+      "reference": "Crea un sito ispirato a {{title}} ({{url}}).",
+      "request": "La tua richiesta",
+      "title": "Laboratorio di Natale",
+      "train": {
+        "description": "Stampa un desiderio sul biglietto per il 2027.",
+        "sample": "Crea un treno di compleanno con un anno di foto a ogni fermata e una lettera all’arrivo.",
+        "title": "L’ultimo treno del 2026"
+      },
+      "tryIt": "Prova"
     },
     "homePage": {
       "getStarted": {

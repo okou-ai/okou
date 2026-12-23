@@ -1983,8 +1983,24 @@
       "unavailable": "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total)."
     },
     "holidayTemplates": {
-      "empty": "Holiday templates are coming soon. You can describe your website below to get started.",
-      "title": "Holiday templates"
+      "booth": {
+        "description": "Turn four shots into a vintage photo strip.",
+        "sample": "Make a wedding photo booth. Let guests leave a note for the newlyweds and save a photo strip with the wedding date.",
+        "title": "Christmas photo booth"
+      },
+      "cards": "Make a card",
+      "fill": "Use example",
+      "hint": "What would you like to change?",
+      "open": "Open website",
+      "reference": "Create a website based on {{title}} ({{url}}).",
+      "request": "Your request",
+      "title": "Christmas Studio",
+      "train": {
+        "description": "Print your wish on a ticket to 2027.",
+        "sample": "Make this a birthday train for my best friend. Show a year of photos at each stop and a birthday letter at the end.",
+        "title": "The last train of 2026"
+      },
+      "tryIt": "Try it"
     },
     "homePage": {
       "getStarted": {

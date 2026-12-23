@@ -2001,8 +2001,24 @@
       "unavailable": "Não foi possível baixar os arquivos. Confira a conta do Gmail, o remetente, os nomes e o tamanho (25 MB no total)."
     },
     "holidayTemplates": {
-      "empty": "Os modelos de fim de ano estarão disponíveis em breve. Para começar, descreva seu site abaixo.",
-      "title": "Modelos de fim de ano"
+      "booth": {
+        "description": "Transforme quatro fotos em uma tira retrô.",
+        "sample": "Crie uma cabine de casamento para deixar mensagens aos noivos e baixar fotos com a data da cerimônia.",
+        "title": "Cabine de fotos de Natal"
+      },
+      "cards": "Criar cartão",
+      "fill": "Usar exemplo",
+      "hint": "O que você quer mudar?",
+      "open": "Abrir site",
+      "reference": "Crie um site inspirado em {{title}} ({{url}}).",
+      "request": "Seu pedido",
+      "title": "Oficina de Natal",
+      "train": {
+        "description": "Imprima seu desejo em uma passagem para 2027.",
+        "sample": "Crie um trem de aniversário com fotos de um ano em cada parada e uma carta no destino.",
+        "title": "O último trem de 2026"
+      },
+      "tryIt": "Experimentar"
     },
     "homePage": {
       "getStarted": {

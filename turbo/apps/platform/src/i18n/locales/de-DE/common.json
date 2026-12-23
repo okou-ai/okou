@@ -1983,8 +1983,24 @@
       "unavailable": "Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB)."
     },
     "holidayTemplates": {
-      "empty": "Festtagsvorlagen sind bald verfügbar. Beschreibe unten deine Website, um loszulegen.",
-      "title": "Festtagsvorlagen"
+      "booth": {
+        "description": "Erstelle einen Fotostreifen aus vier Bildern.",
+        "sample": "Erstelle eine Hochzeitsfotobox mit Grüßen an das Brautpaar und Fotostreifen mit Hochzeitsdatum.",
+        "title": "Weihnachtsfotobox"
+      },
+      "cards": "Karte gestalten",
+      "fill": "Beispiel einfügen",
+      "hint": "Was möchtest du ändern?",
+      "open": "Website öffnen",
+      "reference": "Erstelle eine Website nach dem Vorbild von {{title}} ({{url}}).",
+      "request": "Deine Wünsche",
+      "title": "Weihnachtswerkstatt",
+      "train": {
+        "description": "Drucke deinen Wunsch auf eine Fahrkarte ins Jahr 2027.",
+        "sample": "Mach daraus einen Geburtstagszug mit einem Fotojahr pro Halt und einem Brief am Ziel.",
+        "title": "Der letzte Zug 2026"
+      },
+      "tryIt": "Ausprobieren"
     },
     "homePage": {
       "getStarted": {
