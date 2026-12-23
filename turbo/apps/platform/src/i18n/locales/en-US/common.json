@@ -6609,8 +6609,11 @@
         "addMessageTitle": "Add Gmail automation",
         "allInboundMessages": "all inbound messages",
         "anyMessageRule": "When any Gmail message arrives",
+        "authorize": "Allow and continue",
         "conditionField": "Condition {{number}} field",
         "conditionOperator": "Condition {{number}} operator",
+        "confirmMailbox": "Enable for this inbox",
+        "connect": "I need access to Gmail to watch for matching messages. This account will stay connected to Okou.",
         "editLabel": "Edit label",
         "editMatch": "Edit match",
         "enterValue": "Enter a value",
@@ -6628,6 +6631,7 @@
         "labelNotFound": "Label not found in the connected Gmail account. Check the label name and connected account.",
         "labelPlaceholder": "Support",
         "labelSummary": "Label {{label}}",
+        "mailbox": "Which inbox should I watch?",
         "messageMatchesRule": "When Gmail message matches {{summary}}",
         "newMessageDescription": "Run this workflow from matching email.",
         "newMessageTitle": "Gmail new message",
@@ -6637,6 +6641,7 @@
           "doesNotContain": "Does not contain",
           "is": "Is"
         },
+        "reconnect": "Please reconnect this Gmail account so I can watch for matching messages.",
         "removeCondition": "Remove condition {{number}}",
         "saveLabel": "Save label",
         "saveMatch": "Save match",
@@ -6647,6 +6652,7 @@
           "doesNotContainAny": "{{field}} does not contain any of {{value}}",
           "threadId": "Thread ID is {{value}}"
         },
+        "unavailable": "I can’t access this inbox right now. Check your Gmail connection and try again.",
         "updateLabelAria": "Update Gmail label automation",
         "updateMessageAria": "Update Gmail new message automation"
       },

@@ -6673,8 +6673,11 @@
         "addMessageTitle": "Añadir automatización de Gmail",
         "allInboundMessages": "todos los mensajes entrantes",
         "anyMessageRule": "Cuando llega cualquier mensaje de Gmail",
+        "authorize": "Permitir y continuar",
         "conditionField": "Campo de la condición {{number}}",
         "conditionOperator": "Operador de la condición {{number}}",
+        "confirmMailbox": "Activar para esta bandeja",
+        "connect": "Necesito acceso a Gmail para detectar mensajes que coincidan. Esta cuenta seguirá conectada a Okou.",
         "editLabel": "Editar etiqueta",
         "editMatch": "Editar coincidencia",
         "enterValue": "Introduce un valor",
@@ -6692,6 +6695,7 @@
         "labelNotFound": "No se encontró la etiqueta en la cuenta de Gmail conectada. Revisa el nombre de la etiqueta y la cuenta conectada.",
         "labelPlaceholder": "Soporte",
         "labelSummary": "Etiqueta {{label}}",
+        "mailbox": "¿Qué bandeja de entrada quieres que revise?",
         "messageMatchesRule": "Cuando un mensaje de Gmail coincide con {{summary}}",
         "newMessageDescription": "Ejecuta este flujo de trabajo cuando llegue un correo que coincida.",
         "newMessageTitle": "Nuevo mensaje de Gmail",
@@ -6701,6 +6705,7 @@
           "doesNotContain": "No contiene",
           "is": "Es"
         },
+        "reconnect": "Vuelve a conectar esta cuenta de Gmail para que pueda detectar los mensajes que coincidan.",
         "removeCondition": "Eliminar la condición {{number}}",
         "saveLabel": "Guardar etiqueta",
         "saveMatch": "Guardar coincidencia",
@@ -6711,6 +6716,7 @@
           "doesNotContainAny": "{{field}} no contiene ninguna de {{value}}",
           "threadId": "El ID del hilo es {{value}}"
         },
+        "unavailable": "No puedo acceder a esta bandeja ahora. Comprueba la conexión a Gmail y vuelve a intentarlo.",
         "updateLabelAria": "Actualizar automatización de etiquetas de Gmail",
         "updateMessageAria": "Actualizar automatización de mensajes nuevos de Gmail"
       },

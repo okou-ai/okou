@@ -1,3 +1,5 @@
+import { gmailTriggerAccounts$ } from "../services/gmail-trigger-mailbox.service";
+import { setResHeader$ } from "../context/hono";
 import { command } from "ccstate";
 import {
   GMAIL_LABEL_NOT_FOUND_ERROR_CODE,
@@ -9,7 +11,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { bodyResultOf, pathParamsOf } from "../context/request";
+import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import {
   autonomyBudgetExhausted,
@@ -174,6 +176,19 @@ const listAutomationsInner$ = command(
   },
 );
 
+const gmailMailboxes$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const auth = get(organizationAuthContext$);
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const accounts = await set(gmailTriggerAccounts$, auth, signal);
+  if (!accounts) {
+    return notFound("Gmail trigger mailboxes unavailable");
+  }
+  if (!accounts.mailboxes.length && accounts.rows.length) {
+    return forbidden("No available Gmail trigger account");
+  }
+  return { status: 200 as const, body: { mailboxes: accounts.mailboxes } };
+});
+
 const createAutomationInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -215,6 +230,10 @@ const createAutomationInner$ = command(
     const automationInputBase = {
       orgId: auth.orgId,
       member: memberFromAuth(auth),
+      gmailChoice:
+        auth.tokenType === "session"
+          ? get(queryOf(workflowAutomationsContract.create))
+          : undefined,
       workflowId: params.workflowId,
       enabled: bodyResult.data.enabled ?? true,
       autonomyBudget,
@@ -372,6 +391,10 @@ const enableAutomationInner$ = command(
       {
         orgId: auth.orgId,
         member: memberFromAuth(auth),
+        gmailChoice:
+          auth.tokenType === "session"
+            ? get(queryOf(workflowAutomationsContract.enable))
+            : undefined,
         automationId: params.id,
         ...(inheritedAutonomyBudget === undefined
           ? {}
@@ -437,6 +460,14 @@ const runAutomationInner$ = command(
 const workflowAutomationRouteHandlers: Readonly<
   Record<keyof typeof workflowAutomationsContract, SignalRouteHandler<unknown>>
 > = {
+  gmailMailboxes: authRoute(
+    {
+      requireOrganization: true,
+      missingOrganizationStatus: 401,
+      accept: ["session"],
+    },
+    gmailMailboxes$,
+  ),
   listWorkspace: authRoute(workflowAuth, listWorkspaceAutomationsInner$),
   listForChatThread: authRoute(workflowAuth, listChatThreadAutomationsInner$),
   list: authRoute(workflowAuth, listAutomationsInner$),
@@ -451,6 +482,10 @@ const workflowAutomationRouteHandlers: Readonly<
 };
 
 export const workflowAutomationsRoutes: readonly RouteEntry[] = [
+  {
+    route: workflowAutomationsContract.gmailMailboxes,
+    handler: workflowAutomationRouteHandlers.gmailMailboxes,
+  },
   {
     route: workflowAutomationsContract.listWorkspace,
     handler: workflowAutomationRouteHandlers.listWorkspace,

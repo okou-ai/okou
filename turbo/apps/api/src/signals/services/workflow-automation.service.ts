@@ -1,3 +1,5 @@
+import { workflowEventConnectorAllowedSql } from "./member-connector-account-access";
+import { confirmedGmailAccount$ } from "./gmail-trigger-mailbox.service";
 import { lastScheduleOccurrence } from "./workflow-schedule-occurrence";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { isLegacyProactiveWorkflow } from "./proactive-workflow-definitions";
@@ -22,6 +24,7 @@ import {
 } from "./notion-automation-preparation.service";
 import { builtInWorkflow, builtinCronBindings } from "./builtin-workflows";
 import {
+  observedWorkflowAutomationCondition,
   workflowAutomationSnapshot,
   workflowAutomationSnapshotColumns,
 } from "./workflow-automation-snapshot";
@@ -38,6 +41,7 @@ import {
   githubPullRequestReviewSubmittedEventConfigSchema,
   githubWorkflowJobCompletedEventConfigSchema,
   githubWorkflowRunCompletedEventConfigSchema,
+  gmailAutomationEventConfigSchema,
   gmailLabelAppliedEventConfigSchema,
   gmailNewMessageEventConfigSchema,
   googleCalendarEventCancelledEventConfigSchema,
@@ -51,6 +55,7 @@ import {
   webhookReceivedEventConfigSchema,
   type ChatThreadWorkflowAutomation,
   type GithubAutomationEventConfig,
+  type GmailTriggerQuery,
   type GmailAutomationEventConfig,
   type GoogleCalendarAutomationEventConfig,
   type GoogleCalendarWatchActionRequiredReason,
@@ -1276,6 +1281,7 @@ export const revealWorkflowWebhookSecret$ = command(
 
 // The route has validated the request and resolved enabled and ownership.
 type CreateAutomationInput = WorkflowAutomationCreateRequest & {
+  readonly gmailChoice?: GmailTriggerQuery;
   readonly orgId: string;
   readonly member: WorkflowMember;
   readonly workflowId: string;
@@ -1515,6 +1521,7 @@ const insertEventAutomation$ = command(
   async (
     { set },
     args: InsertEventAutomationArgs & {
+      readonly confirmedGmailId?: string;
       readonly expectedEventConnectorId?: string;
     },
   ): Promise<InsertEventAutomationResult> => {
@@ -1537,6 +1544,7 @@ const insertEventAutomation$ = command(
             : await set(readWorkflowAutomationConnectorAccount$, {
                 ...owner,
                 connectorSlug,
+                confirmedGmailId: args.confirmedGmailId,
               });
         if (
           args.expectedEventConnectorId !== undefined &&
@@ -2397,6 +2405,23 @@ const prepareConnectorEventCreation$ = command(
   },
 );
 
+const gmailSelectionRequired = {
+  kind: "bad-request",
+  message:
+    "Choose and authorize the Gmail mailbox in the workflow before enabling this trigger.",
+} as const;
+
+function createdSummaryWithWarning(
+  summary: WorkflowAutomationSummary,
+  warning: string | undefined,
+): WorkflowAutomationSummary {
+  return warning !== undefined &&
+    summary.kind === "event" &&
+    summary.eventType === "google-forms-response-submitted"
+    ? { ...summary, warning }
+    : summary;
+}
+
 const createConnectorEventAutomationForWorkflow$ = command(
   async (
     { set },
@@ -2418,11 +2443,24 @@ const createConnectorEventAutomationForWorkflow$ = command(
       orgId: args.input.orgId,
       userId: args.input.member.userId,
     };
-    const connectorId = await set(
-      readWorkflowAutomationConnectorAccount$,
-      { ...owner, workflowId: args.context.workflowId, connectorSlug },
-      signal,
-    );
+    const confirmedGmailId =
+      connectorSlug === "gmail"
+        ? await set(
+            confirmedGmailAccount$,
+            { ...owner, choice: args.input.gmailChoice },
+            signal,
+          )
+        : undefined;
+    if (confirmedGmailId === null) {
+      return gmailSelectionRequired;
+    }
+    const connectorId =
+      confirmedGmailId ??
+      (await set(
+        readWorkflowAutomationConnectorAccount$,
+        { ...owner, workflowId: args.context.workflowId, connectorSlug },
+        signal,
+      ));
     signal.throwIfAborted();
     if (
       connectorId === null &&
@@ -2446,6 +2484,7 @@ const createConnectorEventAutomationForWorkflow$ = command(
     const created = await set(insertEventAutomation$, {
       ...args.context,
       input: prepared.insertInput,
+      confirmedGmailId,
       currentTime: nowDate(),
       ...(prepared.expectedEventConnectorId === undefined
         ? {}
@@ -2460,12 +2499,10 @@ const createConnectorEventAutomationForWorkflow$ = command(
             : CREATE_ACCOUNT_CHANGED_MESSAGES[connectorSlug],
       };
     }
-    const summary =
-      prepared.warning !== undefined &&
-      created.summary.kind === "event" &&
-      created.summary.eventType === "google-forms-response-submitted"
-        ? { ...created.summary, warning: prepared.warning }
-        : created.summary;
+    const summary = createdSummaryWithWarning(
+      created.summary,
+      prepared.warning,
+    );
     const checkAbortBeforeWatch =
       connectorSlug !== "google-forms" && connectorSlug !== "google-meet";
     if (!args.input.enabled || !prepared.watch) {
@@ -2993,15 +3030,25 @@ const updateGmailEventAutomationForWorkflow$ = command(
       };
     }
     const owner = { orgId: args.orgId, userId: args.member.userId };
-    const eventConnectorId = await set(
-      readWorkflowAutomationConnectorAccount$,
-      {
-        ...owner,
-        workflowId: args.automation.workflowId,
-        connectorSlug: "gmail",
-      },
+    const pinned = await set(
+      confirmedGmailAccount$,
+      { ...owner, boundId: args.automation.eventConnectorId, editing: true },
       signal,
     );
+    if (pinned === null) {
+      return gmailSelectionRequired;
+    }
+    const eventConnectorId =
+      pinned ??
+      (await set(
+        readWorkflowAutomationConnectorAccount$,
+        {
+          ...owner,
+          workflowId: args.automation.workflowId,
+          connectorSlug: "gmail",
+        },
+        signal,
+      ));
     signal.throwIfAborted();
     if (eventConnectorId === null) {
       return {
@@ -3023,8 +3070,7 @@ const updateGmailEventAutomationForWorkflow$ = command(
     if (preparedConfig.kind !== "ok") {
       return preparedConfig;
     }
-    // Publish the account only while it is still the workflow's
-    // selection/default; zero rows means it changed.
+    // Preserve the mailbox observed before resolving a label.
     const persisted = await set(
       persistConnectorEventConfigUpdate$,
       {
@@ -3035,11 +3081,16 @@ const updateGmailEventAutomationForWorkflow$ = command(
           eq(workflowAutomations.id, args.automation.id),
           eq(workflowAutomations.orgId, args.orgId),
           eq(workflowAutomations.ownerUserId, args.member.userId),
-          gmailSelectedAccountCondition({
-            ...owner,
-            workflowId: args.automation.workflowId,
-            connectorId: eventConnectorId,
-          }),
+          pinned
+            ? and(
+                observedWorkflowAutomationCondition(args.automation),
+                workflowEventConnectorAllowedSql(owner, pinned),
+              )
+            : gmailSelectedAccountCondition({
+                ...owner,
+                workflowId: args.automation.workflowId,
+                connectorId: eventConnectorId,
+              }),
         ),
       },
       signal,
@@ -3423,6 +3474,7 @@ export const updateWorkflowAutomation$ = command(
 );
 
 export interface AutomationActionInput {
+  readonly gmailChoice?: GmailTriggerQuery;
   readonly orgId: string;
   readonly member: WorkflowMember;
   readonly automationId: string;
@@ -3481,6 +3533,7 @@ const ensureEnabledAutomationWatch$ = command(
       readonly previousAutomation: AutomationRow;
       readonly enabledAutomation: AutomationRow;
       readonly hadConsumer: boolean;
+      readonly pinnedGmail: boolean;
     },
     signal: AbortSignal,
   ): Promise<AutomationActionFailure | null> => {
@@ -3499,11 +3552,21 @@ const ensureEnabledAutomationWatch$ = command(
       await set(writeDb$)
         .update(workflowAutomations)
         .set({
+          ...(args.pinnedGmail
+            ? {
+                eventConfig: args.previousAutomation.eventConfig,
+                eventConnectorId: args.previousAutomation.eventConnectorId,
+              }
+            : {}),
           enabled: args.previousAutomation.enabled,
           nextRunAt: args.previousAutomation.nextRunAt,
           updatedAt: nowDate(),
         })
-        .where(eq(workflowAutomations.id, args.previousAutomation.id));
+        .where(
+          args.pinnedGmail
+            ? observedWorkflowAutomationCondition(enabledAutomation)
+            : eq(workflowAutomations.id, args.previousAutomation.id),
+        );
       await set(
         reconcileAutomationEventWatches$,
         { automations: [enabledAutomation] },
@@ -3580,6 +3643,7 @@ type PreparedEnabledAccount =
   | {
       readonly kind: "ok";
       readonly required: true;
+      readonly pinnedGmail?: boolean;
       readonly eventConnectorId: string;
       readonly eventConfig: WorkflowAutomationEventConfig;
     };
@@ -3597,10 +3661,62 @@ const ENABLED_AUTOMATION_UNAVAILABLE_MESSAGES: Readonly<
   notion: "Connect Notion before using Notion event automations",
 };
 
+const prepareConfirmedGmailEnable$ = command(
+  async (
+    { set },
+    automation: AutomationRow,
+    choice: GmailTriggerQuery | undefined,
+    signal: AbortSignal,
+  ): Promise<PreparedEnabledAccount | AutomationActionFailure | undefined> => {
+    const owner = { orgId: automation.orgId, userId: automation.ownerUserId };
+    const pinned = await set(
+      confirmedGmailAccount$,
+      { ...owner, choice, boundId: automation.eventConnectorId },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (pinned === undefined) {
+      return undefined;
+    }
+    if (!pinned || !supportedGmailEventType(automation.eventType)) {
+      return gmailSelectionRequired;
+    }
+    if (automation.enabled && automation.eventConnectorId !== pinned) {
+      return {
+        kind: "conflict",
+        message: "Disable this trigger before changing the Gmail mailbox.",
+      };
+    }
+    const prepared = await set(
+      prepareGmailEventConfigForPersist$,
+      {
+        ...owner,
+        connectorId: pinned,
+        eventType: automation.eventType,
+        eventConfig: gmailAutomationEventConfigSchema.parse(
+          automation.eventConfig,
+        ),
+      },
+      signal,
+    );
+    if (prepared.kind !== "ok") {
+      return prepared;
+    }
+    return {
+      kind: "ok",
+      required: true,
+      pinnedGmail: true,
+      eventConnectorId: pinned,
+      eventConfig: prepared.eventConfig,
+    };
+  },
+);
+
 const prepareEnabledAutomationAccount$ = command(
   async (
     { set },
     automation: AutomationRow,
+    choice: GmailTriggerQuery | undefined,
     signal: AbortSignal,
   ): Promise<PreparedEnabledAccount | AutomationActionFailure> => {
     const provider = workflowAutomationAccountConnectorSlug(
@@ -3615,6 +3731,18 @@ const prepareEnabledAutomationAccount$ = command(
       workflowId: automation.workflowId,
       connectorSlug: provider,
     };
+    if (provider === "gmail") {
+      const gmail = await set(
+        prepareConfirmedGmailEnable$,
+        automation,
+        choice,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (gmail) {
+        return gmail;
+      }
+    }
     const eventConnectorId = await set(
       readWorkflowAutomationConnectorAccount$,
       accountScope,
@@ -3770,6 +3898,22 @@ function enabledWebhookEntitlementPlan(orgId: string) {
   return { entitlement, missingEntitlementOrg, eligible, outcome };
 }
 
+function changedEnableTarget(
+  automation: AutomationRow,
+  account: PreparedEnabledAccount,
+): PersistEnabledResult {
+  if (automation.officialBlueprintKey !== null) {
+    return { kind: "conflict", message: OFFICIAL_AUTOMATION_CHANGED_MESSAGE };
+  }
+  if (account.required && account.pinnedGmail) {
+    return {
+      kind: "conflict",
+      message: "The Gmail trigger changed. Review it before enabling it again.",
+    };
+  }
+  throw new Error("Failed to enable workflow automation");
+}
+
 const persistEnabledWorkflowAutomation$ = command(
   async (
     { set },
@@ -3864,7 +4008,17 @@ const persistEnabledWorkflowAutomation$ = command(
         db
           .update(workflowAutomations)
           .set(values)
-          .where(workflowAutomationToggleCondition(args.automation))
+          .where(
+            args.account.required && args.account.pinnedGmail
+              ? and(
+                  observedWorkflowAutomationCondition(args.automation),
+                  workflowEventConnectorAllowedSql(
+                    owner,
+                    args.account.eventConnectorId,
+                  ),
+                )
+              : workflowAutomationToggleCondition(args.automation),
+          )
           .returning(automationWithChatThreadColumns(owner)),
       );
       signal.throwIfAborted();
@@ -3881,13 +4035,7 @@ const persistEnabledWorkflowAutomation$ = command(
       [row] = settled.value;
     }
     if (!row) {
-      if (args.automation.officialBlueprintKey !== null) {
-        return {
-          kind: "conflict",
-          message: OFFICIAL_AUTOMATION_CHANGED_MESSAGE,
-        };
-      }
-      throw new Error("Failed to enable workflow automation");
+      return changedEnableTarget(args.automation, args.account);
     }
     return { kind: "ok", row };
   },
@@ -4131,6 +4279,7 @@ export const enableWorkflowAutomation$ = command(
     const account = await set(
       prepareEnabledAutomationAccount$,
       automation,
+      args.gmailChoice,
       signal,
     );
     if (account.kind !== "ok") {
@@ -4186,6 +4335,7 @@ export const enableWorkflowAutomation$ = command(
           previousAutomation: automation,
           enabledAutomation: enabled.row,
           hadConsumer: watchHadConsumer,
+          pinnedGmail: account.required && !!account.pinnedGmail,
         },
         signal,
       );

@@ -1792,7 +1792,32 @@ export type WorkflowWebhookSecretResponse = zInfer<
   typeof workflowWebhookSecretResponseSchema
 >;
 
+const gmailTriggerQuery = object({
+  gmailSourceId: uuid().optional(),
+  gmailConnectionId: uuid().optional(),
+});
+export type GmailTriggerQuery = zInfer<typeof gmailTriggerQuery>;
+
+const gmailTriggerMailbox = object({
+  id: uuid(),
+  email: string(),
+  action: zEnum(["use", "add", "reconnect"]),
+});
+export type GmailTriggerMailbox = zInfer<typeof gmailTriggerMailbox>;
+
 export const workflowAutomationsContract = c.router({
+  gmailMailboxes: {
+    method: "GET",
+    path: "/api/workflow-automations/gmail/mailboxes",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ mailboxes: array(gmailTriggerMailbox) }),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "List the current member's Gmail trigger mailboxes",
+  },
   listWorkspace: {
     method: "GET",
     path: "/api/workflow-automations",
@@ -1835,6 +1860,7 @@ export const workflowAutomationsContract = c.router({
     path: "/api/workflows/:workflowId/automations",
     headers: authHeadersSchema,
     pathParams: workflowIdParams,
+    query: gmailTriggerQuery,
     body: workflowAutomationCreateRequestSchema,
     responses: {
       201: workflowAutomationSummarySchema,
@@ -1894,6 +1920,7 @@ export const workflowAutomationsContract = c.router({
   enable: {
     method: "POST",
     path: "/api/workflow-automations/:id/enable",
+    query: gmailTriggerQuery,
     headers: authHeadersSchema,
     pathParams: automationIdParams,
     body: c.noBody(),

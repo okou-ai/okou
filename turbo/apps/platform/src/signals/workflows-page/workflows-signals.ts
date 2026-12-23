@@ -1,3 +1,10 @@
+import {
+  newGmailTrigger,
+  enableGmailTrigger,
+  gmailEnableTarget$,
+  selectGmailEnable$,
+  type GmailSelection,
+} from "./gmail-trigger.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
 import { GMAIL_LABEL_NOT_FOUND_ERROR_CODE } from "@okouai/api-contracts/validators/workflows";
@@ -437,6 +444,7 @@ export const resetWorkflowMetadataForm$ = command(({ set }) => {
 });
 
 export const resetWorkflowDetailUiState$ = command(({ set }) => {
+  set(selectGmailEnable$, null);
   set(internalWorkflowDetailActiveTab$, "automations");
   set(internalSelectedFilePath$, null);
   set(internalWorkflowActionDialog$, null);
@@ -808,16 +816,28 @@ export const createWorkflowAutomation$ = command(
     { get, set },
     workflowId: string,
     body: WorkflowAutomationFormRequest,
+    selection: GmailSelection | undefined,
     signal: AbortSignal,
   ) => {
     const dialog = get(internalWorkflowAutomationCreateDialog$);
     const client = get(apiClient$)(workflowAutomationsContract);
     const eventType = body.kind === "event" ? body.eventType : undefined;
+    const query = selection
+      ? await set(newGmailTrigger.authorize$, selection, signal)
+      : undefined;
+    signal.throwIfAborted();
+    if (
+      query === null ||
+      (selection && get(internalWorkflowAutomationCreateDialog$) !== dialog)
+    ) {
+      return;
+    }
     const gmailLabel = eventType === "gmail-label-applied";
     const googleForms = eventType === "google-forms-response-submitted";
     const result = await accept(
       client.create({
         params: { workflowId },
+        query,
         body,
         fetchOptions: { signal },
       }),
@@ -996,13 +1016,28 @@ export const saveWorkflowAutomation$ = command(
 export const setWorkflowAutomationEnabled$ = command(
   async (
     { get, set },
-    input: { automationId: string; enabled: boolean },
+    input: {
+      automationId: string;
+      enabled: boolean;
+      selection?: GmailSelection;
+    },
     signal: AbortSignal,
   ) => {
     const client = get(apiClient$)(workflowAutomationsContract);
+    const query = input.selection
+      ? await set(enableGmailTrigger.authorize$, input.selection, signal)
+      : undefined;
+    signal.throwIfAborted();
+    if (
+      query === null ||
+      (input.selection && get(gmailEnableTarget$) !== input.automationId)
+    ) {
+      return;
+    }
     const request = input.enabled
       ? client.enable({
           params: { id: input.automationId },
+          query,
           fetchOptions: { signal },
         })
       : client.disable({
@@ -1020,6 +1055,9 @@ export const setWorkflowAutomationEnabled$ = command(
         return;
       }
       throw new Error(result.body.error.message);
+    }
+    if (input.selection && get(gmailEnableTarget$) === input.automationId) {
+      set(selectGmailEnable$, null);
     }
     set(reloadWorkflows$);
   },

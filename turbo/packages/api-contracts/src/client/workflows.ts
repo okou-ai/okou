@@ -12,6 +12,16 @@ import type { ClientDescriptor } from "./types";
 export const workflowAutomationsContract: ClientDescriptor<
   typeof OriginalWorkflowAutomationsContract
 > = {
+  gmailMailboxes: {
+    method: "GET",
+    path: "/api/workflow-automations/gmail/mailboxes",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   listWorkspace: {
     method: "GET",
     path: "/api/workflow-automations",

@@ -6673,8 +6673,11 @@
         "addMessageTitle": "Adicionar automação do Gmail",
         "allInboundMessages": "todas as mensagens recebidas",
         "anyMessageRule": "Quando qualquer mensagem do Gmail chegar",
+        "authorize": "Permitir e continuar",
         "conditionField": "Campo da condição {{number}}",
         "conditionOperator": "Operador da condição {{number}}",
+        "confirmMailbox": "Ativar para esta caixa de entrada",
+        "connect": "Preciso de acesso ao Gmail para identificar as mensagens correspondentes. Esta conta continuará conectada ao Okou.",
         "editLabel": "Editar rótulo",
         "editMatch": "Editar correspondência",
         "enterValue": "Digite um valor",
@@ -6692,6 +6695,7 @@
         "labelNotFound": "A etiqueta não foi encontrada na conta do Gmail conectada. Verifique o nome da etiqueta e a conta conectada.",
         "labelPlaceholder": "Suporte",
         "labelSummary": "Rótulo {{label}}",
+        "mailbox": "Qual caixa de entrada devo acompanhar?",
         "messageMatchesRule": "Quando uma mensagem do Gmail corresponder a {{summary}}",
         "newMessageDescription": "Execute este fluxo de trabalho a partir de um e-mail correspondente.",
         "newMessageTitle": "Nova mensagem do Gmail",
@@ -6701,6 +6705,7 @@
           "doesNotContain": "Não contém",
           "is": "É"
         },
+        "reconnect": "Reconecte esta conta do Gmail para que eu possa identificar as mensagens correspondentes.",
         "removeCondition": "Remover condição {{number}}",
         "saveLabel": "Salvar rótulo",
         "saveMatch": "Salvar correspondência",
@@ -6711,6 +6716,7 @@
           "doesNotContainAny": "{{field}} não contém nenhum de {{value}}",
           "threadId": "O ID da conversa é {{value}}"
         },
+        "unavailable": "Não consigo acessar esta caixa de entrada agora. Verifique a conexão com o Gmail e tente novamente.",
         "updateLabelAria": "Atualizar automação de rótulo do Gmail",
         "updateMessageAria": "Atualizar automação de nova mensagem do Gmail"
       },
