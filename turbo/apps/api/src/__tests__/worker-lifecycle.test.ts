@@ -1,8 +1,9 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { jwtVerify } from "jose";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
+import { mockEnv } from "../lib/env";
 import { now } from "../lib/time";
 import { server } from "../mocks/server";
 import { captureAblyPublications } from "../signals/routes/__tests__/helpers/ably-publications";
@@ -73,6 +74,55 @@ test("worker-lifecycle-001 serves DB-backed foreground writes through response E
       return result.status === "rejected";
     }),
   ).toStrictEqual([]);
+});
+
+test("worker-lifecycle-011 keeps database checkout failures private on reads and receiver bootstrap", async () => {
+  createRouteMocks(context).clerk.session(
+    `user_${randomUUID()}`,
+    `org_${randomUUID()}`,
+  );
+  const secret = randomBytes(32).toString("hex");
+  mockEnv("WECHAT_GATEWAY_SECRET", secret);
+  // Use the local PostgreSQL server with a missing database. The Worker still
+  // runs the real pg pool and HTTP handler with an untraced local binding.
+  const missing = new URL(localHyperdrive().connectionString);
+  missing.pathname = `/missing_${randomUUID()}`;
+  mockEnv("DATABASE_URL", missing.toString());
+  const host = workerHost();
+  const headers = {
+    authorization: "Bearer clerk-session",
+    "content-type": "application/json",
+  };
+  const body = JSON.stringify({ connectionId: randomUUID() });
+  const timestamp = String(Math.floor(now() / 1000));
+  const signature = createHmac("sha256", secret)
+    .update(`${timestamp}.${body}`)
+    .digest("hex");
+  const responses = await Promise.all([
+    host.request("/api/auth/me", { headers }),
+    host.request(`/api/chat-threads/${randomUUID()}/activity-summary`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ runId: randomUUID() }),
+    }),
+    host.request("/api/internal/wechat/receiver", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-wechat-timestamp": timestamp,
+        "x-wechat-signature": signature,
+      },
+      body,
+    }),
+  ]);
+
+  for (const response of responses) {
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toStrictEqual({
+      error: "Internal server error",
+    });
+  }
+  expect(host.workflowKeys).toStrictEqual([]);
 });
 
 test("the API Worker signs badge pushes through its private APNs binding and retains the device after unverified failures", async () => {
