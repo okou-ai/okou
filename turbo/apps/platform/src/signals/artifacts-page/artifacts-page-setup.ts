@@ -19,7 +19,7 @@ import {
   reloadArtifactCatalog$,
 } from "./artifact-catalog-signals.ts";
 
-import { artifactIdFromCatalogSearchParams } from "./artifact-location.ts";
+import { libraryArtifactId$ } from "./artifact-location.ts";
 
 const onArtifactsChanged$ = command(({ set }) => {
   set(reloadArtifactCatalog$);
@@ -38,9 +38,7 @@ export const setupArtifactsPage$ = command(
     const favoritesEnabled = await get(artifactFavoritesEnabled$);
     signal.throwIfAborted();
     const routeSearchParams = new URLSearchParams(get(searchParams$));
-    const artifactId = routeSearchParams.has("pnl_threadId")
-      ? null
-      : artifactIdFromCatalogSearchParams(routeSearchParams);
+    const artifactId = get(libraryArtifactId$);
     // Each visit installs its route-owned query and starts fresh paging.
     set(
       initializeArtifactCatalogQueryFromRoute$,

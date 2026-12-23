@@ -369,7 +369,54 @@ test("chat-navigation-browser-026 Opening a stopped Browser from chat exposes St
     findFastControl("button", "Start browser"),
   ).resolves.toBeEnabled();
 });
-test("chat-navigation-browser-001 A reclaimed Browser resumes from its live summary and sends typed input to the resumed page", async () => {
+test("a direct Browser stays connected when the main page changes and history only restores the selected window", async () => {
+  const { requests, cdp } = await openBrowserChat(context, "live", false, {
+    direct: true,
+  });
+  const input = await remoteBrowserInput();
+  const query = location.search;
+  const link = await findFastControl("link", "Workflows");
+  expect(link).toHaveAttribute("href", "/workflows" + query);
+  click(link);
+  await screen.findByRole("heading", { name: "Workflows" });
+  expect(location.pathname + location.search).toBe("/workflows" + query);
+  expect(input).toBeEnabled();
+  await userEvent.setup({ delay: null }).type(input, "z");
+  await waitFor(() => {
+    expect(cdp.inputForTarget("review-page")).toContainEqual(
+      expect.objectContaining({
+        method: "Input.dispatchKeyEvent",
+        params: expect.objectContaining({ text: "z" }),
+      }),
+    );
+  });
+  window.history.back();
+  await findComposerEditor();
+  expect(input).toBeInTheDocument();
+  window.history.forward();
+  await screen.findByRole("heading", { name: "Workflows" });
+  expect(input).toBeInTheDocument();
+  expect(requests).toStrictEqual({ viewer: 1, open: 0 });
+});
+
+test("changing only Browser history keeps the left draft and never starts a stopped session", async () => {
+  const { open, requests } = await openBrowserChat(context, "stopped");
+  const editor = await findComposerEditor();
+  await userEvent.setup({ delay: null }).type(editor, "Draft");
+  click(open);
+  await screen.findByText("Browser not live");
+  window.history.back();
+  await waitFor(() => {
+    expect(screen.queryByText("Browser not live")).toBeNull();
+  });
+  window.history.forward();
+  await screen.findByText("Browser not live");
+  expect(editor).toBeInTheDocument();
+  expect(editor).toHaveTextContent("Draft");
+  expect(requests).toStrictEqual({ viewer: 2, open: 0 });
+});
+
+test("chat-navigation-browser-001 A reclaimed Browser waits for Start and sends typed input to the resumed page", async () => {
   const { open, setStatus, cdp, resumed, release } = await openBrowserChat(
     context,
     "live",
@@ -379,6 +426,9 @@ test("chat-navigation-browser-001 A reclaimed Browser resumes from its live summ
   setStatus("stopped");
   click(open);
   try {
+    await screen.findByText("Browser not live");
+    expect(resumed.settled()).toBeFalsy();
+    click(await findFastControl("button", "Start browser"));
     await resumed.promise;
     expect(
       screen

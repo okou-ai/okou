@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { ChatThreadPage } from "../../views/okou-page/chat-thread-page.tsx";
 import { updatePage$ } from "../react-router.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
-import { hash$, syncRoutePanel$ } from "../route.ts";
+import { hash$ } from "../route.ts";
 import {
   setupLeftThread$,
   setupLeftThreadNotFound$,
@@ -66,8 +66,6 @@ const internalSetupChatPage$ = command(
     set(setupAmbientClips$, signal);
     set(updatePage$, createElement(ChatThreadPage), "chat");
 
-    // A cached side chat can render while the primary transcript is offline.
-    set(syncRoutePanel$);
     const initialEventId = chatEventIdFromHash(get(hash$));
     await set(setupResolvedLeftThread$, threadId, initialEventId, signal);
     signal.throwIfAborted();

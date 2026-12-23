@@ -48,7 +48,7 @@ import {
   type AnnotationTool,
   type ImageAnnotationSignals,
 } from "../../signals/okou-page/image-annotation.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { MarkNoteLabel, MarkShape } from "./image-annotation-marks.tsx";
 
@@ -679,7 +679,7 @@ function EditorFooter({
   const { t } = useTranslation();
   const close = useSet(signals.closeAnnotationEditor$);
   const [operation, commit] = useLoadableSet(signals.commitAnnotation$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   // Nothing drawn, nothing to attach — an enabled button here promises an edit
   // the session does not have.
   const dirty = useGet(signals.annotationDirty$);
@@ -703,7 +703,7 @@ function EditorFooter({
         data-annotation-commit
         disabled={!dirty || operation.state === "loading"}
         onClick={() => {
-          detach(commit(pageSignal), Reason.DomCallback);
+          detach(commit(viewSignal), Reason.DomCallback);
         }}
       >
         {t(($) => {

@@ -17,14 +17,11 @@ import type {
 
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
+import { rootSignal$ } from "../root-signal.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { onRef, resetSignal } from "../utils.ts";
-import {
-  replaceSearchParams$,
-  searchParams$,
-  panelSearchParams$,
-} from "../route.ts";
+import { replacePanelParams$, panelSearchParams$ } from "../route.ts";
 import {
   gmailReviewId,
   type MailDraftCardSignalsRegistry,
@@ -501,10 +498,8 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
   readonly activeDraft$: State<MailDraftSignals | null>;
   readonly result$: State<MailResult | null>;
   readonly remember$?: Command<Promise<void>, [ReadyMails, AbortSignal]>;
-  readonly resetOperation$: ReturnType<typeof resetSignal>;
 }) {
-  const { registry, refresh$, pending$, activeDraft$, resetOperation$ } =
-    options;
+  const { registry, refresh$, pending$, activeDraft$ } = options;
   const runServerBatchSend$ = createServerBatchSendCommand(options);
   const runSequential$ = createSequentialBulkCommand(options);
   const running$ = state(false);
@@ -514,7 +509,10 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
     if (!target || get(running$)) {
       return;
     }
-    const signal = set(resetOperation$, ownerSignal);
+    ownerSignal.throwIfAborted();
+    // Only the confirmed write and its outcome tracking outlive the view.
+    // Registry subscriptions and any follow-up reads still belong to it.
+    const signal = get(rootSignal$);
     signal.throwIfAborted();
     set(running$, true);
     const counters: MutableMailCounters = {
@@ -652,7 +650,6 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
     pending$,
     activeDraft$,
     result$,
-    resetOperation$,
   });
   return {
     prepare$,
@@ -706,7 +703,7 @@ function createMailLocationSignals(threadId: string) {
     return filter === "draft" || filter === "sent" ? filter : "all";
   });
   const setQuery$ = command(({ get, set }, query: string) => {
-    const params = threadMailParams(get(searchParams$), threadId, {
+    const params = threadMailParams(get(panelSearchParams$), threadId, {
       view: "list",
     });
     if (query) {
@@ -714,10 +711,10 @@ function createMailLocationSignals(threadId: string) {
     } else {
       params.delete("pnl_mailQuery");
     }
-    set(replaceSearchParams$, params);
+    set(replacePanelParams$, params);
   });
   const setFilter$ = command(({ get, set }, filter: ThreadMailFilter) => {
-    const params = threadMailParams(get(searchParams$), threadId, {
+    const params = threadMailParams(get(panelSearchParams$), threadId, {
       view: "list",
     });
     if (filter === "all") {
@@ -725,7 +722,7 @@ function createMailLocationSignals(threadId: string) {
     } else {
       params.set("pnl_mailFilter", filter);
     }
-    set(replaceSearchParams$, params);
+    set(replacePanelParams$, params);
   });
   const close$ = command(({ get, set }) => {
     // A delayed popup dismissal must not close the detail that replaced it.
@@ -739,22 +736,16 @@ function createMailLocationSignals(threadId: string) {
 function createThreadMailSourceSignals(
   threadId: string,
   open$: Computed<boolean>,
+  registry: MailDraftCardSignalsRegistry,
 ) {
   const reloadVersion$ = state(0);
   const mails$ = computed(
     async (get): Promise<readonly ThreadMailSummary[]> => {
       get(reloadVersion$);
-      get(open$);
-
-      const client = get(apiClient$)(mailContract);
-
-      const response = await accept(
-        client.listThreadMail({
-          params: { threadId },
-        }),
-        [200],
-      );
-      return response.body.mails;
+      if (!get(open$)) {
+        return [];
+      }
+      return await get(registry.reads$).list(get(apiClient$), threadId);
     },
   );
   const refresh$ = command(({ set }, _signal?: AbortSignal) => {
@@ -775,6 +766,7 @@ export function createThreadMailSignals(
   const { mails$, refresh$ } = createThreadMailSourceSignals(
     threadId,
     location.open$,
+    registry,
   );
   const filtered$ = computed(async (get) => {
     const mails = get(mails$);
@@ -808,6 +800,7 @@ export function createThreadMailSignals(
   );
   return {
     ...location,
+    bindReads$: registry.bindReads$,
     refresh$,
     filtered$,
     filteredDrafts$,

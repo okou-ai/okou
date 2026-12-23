@@ -34,7 +34,6 @@ import {
   detachedNavigateTo$,
   pathParams$,
   replacePathSilently$,
-  panelSearchParams$,
   replaceSearchParams$,
   searchParams$,
 } from "../route.ts";
@@ -473,12 +472,7 @@ export const setWorkflowDetailActiveTab$ = command(
     if (!workflowId) {
       return;
     }
-    set(
-      replacePathSilently$,
-      WORKFLOW_DETAIL_TAB_ROUTES[tab],
-      { workflowId },
-      get(panelSearchParams$),
-    );
+    set(replacePathSilently$, WORKFLOW_DETAIL_TAB_ROUTES[tab], { workflowId });
   },
 );
 
@@ -644,7 +638,7 @@ export const setSelectedWorkflowFilePath$ = command(
     if (!workflowId) {
       return;
     }
-    const params = new URLSearchParams(get(panelSearchParams$));
+    const params = new URLSearchParams();
     if (path) {
       params.set(WORKFLOW_DETAIL_FILE_PARAM, path);
     }

@@ -1,5 +1,5 @@
 import { panelParams } from "./panel-location.ts";
-import { updateSearchParams$, searchParams$ } from "../route.ts";
+import { updatePanelParams$ } from "../route.ts";
 import { chatEventFromRow } from "@okouai/api-contracts/contracts/chat-event-row-projection";
 import { command } from "ccstate";
 import { EXIT, visit } from "unist-util-visit";
@@ -14,11 +14,11 @@ export function diagramPreview(
   eventId: string,
   index: number,
 ) {
-  return command(({ get, set }) => {
+  return command(({ set }) => {
     set(prepareNarrowPanelScroll$);
     set(
-      updateSearchParams$,
-      panelParams(get(searchParams$), {
+      updatePanelParams$,
+      panelParams({
         type: "attachment",
         threadId,
         attachmentId: `diagram:${index}:${eventId}`,

@@ -20,7 +20,7 @@ export const setupBrowserSessionPage$ = command(
     const link = parseTrustedPlatformLink(`/browsers/${threadId}`);
     const descriptor = link && parseBrowserSessionUrl(link);
     const signals = descriptor
-      ? createBrowserSessionPageSignals(descriptor.threadId)
+      ? createBrowserSessionPageSignals(descriptor.threadId, signal)
       : null;
     set(setBrowserSessionPageSignals$, signals);
     if (signals) {

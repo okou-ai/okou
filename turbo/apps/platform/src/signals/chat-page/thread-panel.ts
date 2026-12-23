@@ -1,9 +1,4 @@
-import {
-  panelSearchParams$,
-  updateSearchParams$,
-  withoutPanel,
-  searchParams$,
-} from "../route.ts";
+import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import {
   createAttachmentPreviewRegistry,
@@ -517,9 +512,9 @@ export function createThreadPanelSignals(
     openCatalogArtifact$,
     ...attachment,
     refreshPreviewSessions$,
-    close$: command(({ get, set }) => {
+    close$: command(({ set }) => {
       set(dismiss$);
-      set(updateSearchParams$, withoutPanel(get(searchParams$)));
+      set(updatePanelParams$, new URLSearchParams());
     }),
     ...automationEditor,
     fullscreen$: computed((get) => {

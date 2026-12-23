@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../page-signal.ts";
 import { command, computed, state } from "ccstate";
 import { localStorageSignals } from "../external/local-storage.ts";
 import {
@@ -33,12 +32,17 @@ export const keyGitSplit$ = command(({ get, set }, key: string) => {
   return true;
 });
 export const resizeGitSplit$ = command(
-  ({ get, set }, handle: HTMLDivElement, pointerId: number) => {
+  (
+    { get, set },
+    handle: HTMLDivElement,
+    pointerId: number,
+    owner: AbortSignal,
+  ) => {
     const bounds = handle.parentElement?.getBoundingClientRect();
     if (!bounds?.height) {
       return;
     }
-    const signal = set(drag$, get(pageSignal$));
+    const signal = set(drag$, owner);
     const mask = createResizeMask("data-git-split-mask");
     mask.style.cursor = "row-resize";
     handle.setPointerCapture(pointerId);

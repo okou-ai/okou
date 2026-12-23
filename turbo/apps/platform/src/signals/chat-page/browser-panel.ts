@@ -2,31 +2,23 @@ import { command, computed, state } from "ccstate";
 import { createBrowserSessionSignals } from "./browser-session-block.ts";
 import { createBrowserPresenceSignals } from "./browser-presence.ts";
 import { detach, Reason } from "../utils.ts";
-import { rootSignal$ } from "../root-signal.ts";
 
 const viewerRequested$ = computed(() => {
   return true;
 });
-const owner$ = state<string | null>(null);
-const runtime$ = computed((get) => {
-  const id = get(owner$);
-  if (!id) {
-    return null;
-  }
-  return createBrowserPanel(id);
-});
-function createBrowserPanel(id: string) {
+const runtime$ = state<ReturnType<typeof createBrowserPanel> | null>(null);
+function createBrowserPanel(id: string, signal: AbortSignal) {
   const presence = createBrowserPresenceSignals(id);
-  const onInput$ = command(({ get, set }) => {
+  const onInput$ = command(({ set }) => {
     detach(
-      set(presence.pageInput$, get(rootSignal$)),
+      set(presence.pageInput$, signal),
       Reason.DomCallback,
       "take over the cloud browser from page input",
     );
   });
   return {
     presence,
-    viewer: createBrowserSessionSignals(id, viewerRequested$, onInput$),
+    viewer: createBrowserSessionSignals(id, viewerRequested$, onInput$, signal),
   };
 }
 export const browserPanel$ = computed((get) => {
@@ -37,7 +29,7 @@ export const browserPresence$ = computed((get) => {
 });
 export const setupBrowserPanel$ = command(
   ({ get, set }, threadId: string, signal: AbortSignal) => {
-    set(owner$, threadId);
+    set(runtime$, createBrowserPanel(threadId, signal));
     const viewer = get(browserPanel$);
     if (viewer) {
       set(viewer.subscribe$, signal);
@@ -45,7 +37,7 @@ export const setupBrowserPanel$ = command(
     signal.addEventListener(
       "abort",
       () => {
-        set(owner$, null);
+        set(runtime$, null);
       },
       { once: true },
     );

@@ -1,8 +1,4 @@
-import {
-  panelSearchParams$,
-  searchParams$,
-  replaceSearchParams$,
-} from "./route.ts";
+import { panelSearchParams$, replacePanelParams$ } from "./route.ts";
 import { command, computed, state } from "ccstate";
 import { projects$ } from "./projects/projects.ts";
 import { uuid } from "zod";
@@ -36,9 +32,9 @@ function createNodePanel(connectionId: string) {
     if (!get(tab$) || tab === get(tab$)) {
       return;
     }
-    const params = new URLSearchParams(get(searchParams$));
+    const params = new URLSearchParams(get(panelSearchParams$));
     params.set("pnl_type", tab);
-    set(replaceSearchParams$, params);
+    set(replacePanelParams$, params);
   });
   const terminalOpen$ = state(false);
   const desktopOpen$ = state(false);

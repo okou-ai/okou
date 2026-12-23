@@ -1,5 +1,3 @@
-import { searchParams$, updateSearchParams$ } from "../route.ts";
-import { panelParams } from "./panel-location.ts";
 import { currentLeftThread$ } from "./chat-thread-pane-state.ts";
 import {
   command,
@@ -16,7 +14,6 @@ import { i18n } from "../../i18n/index.ts";
 import { readQuoteText } from "../../lib/markdown/quote-selection.ts";
 import type {
   ComposerFeedbackSignals,
-  FeedbackInput,
   FeedbackRange,
   FeedbackSource,
 } from "../okou-page/chat-feedback.ts";
@@ -52,6 +49,7 @@ const SELECTION_INTERACTION_SELECTOR = "[data-chat-selection-interaction]";
 const SELECTION_SCROLL_DISMISS_DISTANCE_PX = 8;
 
 export interface ChatThreadFeedbackSelection {
+  readonly canQuote: boolean;
   readonly rect: {
     readonly top: number;
     readonly left: number;
@@ -396,6 +394,7 @@ function createSelectionState(threadId: string, artifactOnly = false) {
     const selection = get(internalSelection$);
     return selection
       ? {
+          canQuote: !artifactOnly || !!get(currentLeftThread$),
           rect: selection.rect,
           text: selection.text,
           threadId: selection.threadId,
@@ -996,16 +995,6 @@ function selectionControls(
   };
 }
 
-// Only the user's quote crosses from the preview into the destination draft.
-const pendingQuote$ = state<{ threadId: string; input: FeedbackInput } | null>(
-  null,
-);
-export const takePanelQuote$ = command(({ get, set }, threadId: string) => {
-  const quote = get(pendingQuote$);
-  set(pendingQuote$, null);
-  return quote?.threadId === threadId ? quote.input : undefined;
-});
-
 const manualScroll$ = command(() => {
   return false;
 });
@@ -1016,21 +1005,15 @@ export function createArtifactFeedback(threadId: string) {
   const selection = createSelectionState(threadId, true);
   const start$ = command(({ get, set }) => {
     const passage = get(selection.internalSelection$);
-    if (!passage || !threadId) {
-      return;
-    }
-    const input = { quote: passage.quote, source: passage.source };
-    set(selection.close$);
     const left = get(currentLeftThread$);
-    if (left?.threadId === threadId) {
-      set(left.composer.feedback.add$, input);
+    if (!passage || !left) {
       return;
     }
-    set(pendingQuote$, { threadId, input });
-    set(
-      updateSearchParams$,
-      panelParams(get(searchParams$), { type: "chat", threadId }),
-    );
+    set(selection.close$);
+    set(left.composer.feedback.add$, {
+      quote: passage.quote,
+      source: passage.source,
+    });
   });
   return {
     ...selectionControls(selection, start$, manualScroll$),

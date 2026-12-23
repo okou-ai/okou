@@ -25,7 +25,7 @@ import { Button, FullscreenPanel, buttonVariants, cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { openThreadArtifacts$ } from "../../signals/chat-page/panel-coordinator.ts";
 import type { ThreadPanelTarget } from "../../signals/chat-page/thread-panel.ts";
@@ -167,7 +167,7 @@ function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
   const close = useSet(sidebar.close$);
   const openCatalogArtifact = useSet(openToolArtifact$);
   const [paging, loadMore] = useLoadableSet(sidebar.artifactCatalog.loadMore$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const numberFormat = useGet(numberFormat$);
 
   // useLastLoadable keeps the previously resolved pages rendered while the
@@ -190,7 +190,7 @@ function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
       return;
     }
     detach(
-      loadMore(pageSignal),
+      loadMore(viewSignal),
       Reason.DomCallback,
       "thread artifacts sidebar paging",
     );

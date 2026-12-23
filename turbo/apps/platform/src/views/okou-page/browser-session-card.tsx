@@ -14,10 +14,7 @@ import type { ImageLoadSignals } from "../../signals/image-load.ts";
 import {
   activePanelBrowserThreadId$,
   openThreadBrowserSession$,
-  openThreadBrowserSessionCard$,
 } from "../../signals/chat-page/panel-coordinator.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
-import { detach, Reason } from "../../signals/utils.ts";
 import { ArtifactThumbnailImage } from "./artifact-thumbnail.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
 
@@ -205,8 +202,7 @@ function BrowserSessionCardState({ signals }: BrowserSessionCardProps) {
   const { t } = useTranslation();
   const sessionLoadable = useLastLoadable(signals.session$);
   const selectedBrowserThreadId = useGet(activePanelBrowserThreadId$);
-  const pageSignal = useGet(pageSignal$);
-  const openCard = useSet(openThreadBrowserSessionCard$);
+  const openCard = useSet(openThreadBrowserSession$);
 
   if (sessionLoadable.state === "loading") {
     return <BrowserSessionCardSkeleton />;
@@ -240,10 +236,7 @@ function BrowserSessionCardState({ signals }: BrowserSessionCardProps) {
             { name: session.name },
           )}
           onClick={() => {
-            detach(
-              openCard(signals.threadId, live, pageSignal),
-              Reason.DomCallback,
-            );
+            openCard(signals.threadId);
           }}
         />
       }

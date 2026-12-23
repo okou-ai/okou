@@ -1,6 +1,7 @@
+import { routeSessionChanged$ } from "./route.ts";
 import { setupProjectGit$ } from "./projects/project-git-workspace.ts";
 import { command } from "ccstate";
-import { clerk$, clerkUser$, setupClerk$ } from "./auth.ts";
+import { clerk$, clerkUser$, setupClerk$, type SessionChange } from "./auth.ts";
 import {
   setupChatDatabaseRealtime$,
   startChatEventWarming$,
@@ -49,10 +50,17 @@ const runAppRealtimeDaemons$ = command(
   },
 );
 
+const onSessionChanged$ = command(({ set }, change: SessionChange) => {
+  set(invalidateUserModels$);
+  if (change !== "initial") {
+    set(routeSessionChanged$, change === "renewed");
+  }
+});
+
 const initializeAuthenticatedRealtime$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
     const [, user] = await Promise.all([
-      set(setupClerk$, invalidateUserModels$, signal),
+      set(setupClerk$, onSessionChanged$, signal),
       get(clerkUser$),
     ]);
     signal.throwIfAborted();

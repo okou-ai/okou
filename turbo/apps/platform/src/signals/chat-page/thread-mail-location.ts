@@ -1,10 +1,5 @@
 import { panelParams } from "./panel-location.ts";
-import {
-  panelSearchParams$,
-  updateSearchParams$,
-  withoutPanel,
-  searchParams$,
-} from "../route.ts";
+import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
 import { restoreNarrowPanelScroll$ } from "./chat-layout.ts";
 import { pageSignal$ } from "../page-signal.ts";
 import { detach, Reason } from "../utils.ts";
@@ -45,7 +40,7 @@ export function threadMailParams(
   const batchId =
     destination.view === "batch" ? destination.batchId : detail?.fromBatchId;
   const keepFilters = !batchId && params.get("pnl_threadId") === threadId;
-  return panelParams(params, {
+  return panelParams({
     type:
       destination.view === "list" ? "mails" : detail ? "mail" : "mail-batch",
     threadId: threadId || undefined,
@@ -122,7 +117,7 @@ export const closeThreadMailLocation$ = command(
     if (!location || (threadId && location.threadId !== threadId)) {
       return;
     }
-    set(updateSearchParams$, withoutPanel(get(searchParams$)));
+    set(updatePanelParams$, new URLSearchParams());
     detach(
       set(restoreNarrowPanelScroll$, get(pageSignal$)),
       Reason.DomCallback,

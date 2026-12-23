@@ -20,7 +20,7 @@ import { useTranslation } from "react-i18next";
 import { formatLocalDateTime } from "../../i18n/format.ts";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   deviceAccessAllowed,
   mountRemoteHostStatus$,
@@ -259,7 +259,7 @@ function AccessChoices({
 }) {
   const { t } = useTranslation();
   const show = useSet(signals.show$);
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
   const [result, save] = useLoadableSet(signals.updateAccess$);
   if (device.services) {

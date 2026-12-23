@@ -132,7 +132,7 @@ import {
 
 import type { ComposerTemplateAttachment } from "../../signals/okou-page/tiptap-workflow-composer.ts";
 import { shouldUseUserMessage } from "../../signals/okou-page/user-message-document-codec.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { pastedTextFile$ } from "../../signals/pasted-text.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { sendMode$ } from "../../signals/send-mode.ts";
@@ -352,7 +352,7 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
     useLastResolved(signals.queue.pendingEvents$) ??
     ([] satisfies readonly ComposerPendingEvent[]);
   const removeAutomationEvent = useSet(signals.queue.removeAutomationEvent$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   if (pendingEvents.length === 0) {
     return null;
   }
@@ -384,7 +384,7 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
             }
             onRemove={() => {
               detach(
-                removeAutomationEvent(item.id, pageSignal),
+                removeAutomationEvent(item.id, viewSignal),
                 Reason.DomCallback,
               );
             }}
@@ -2007,7 +2007,7 @@ function BuiltInTemplatePreviewDialog({
   const confirmImagePreview = useSet(
     signals.template.confirmImageTemplatePreview$,
   );
-  const lifetime = useGet(pageSignal$);
+  const lifetime = useViewSignal();
   const showcase = previewItem && ambientShowcase(previewItem);
   return (
     <Dialog
@@ -2185,7 +2185,7 @@ function MountedComposerTemplatePreviewSlot({
   const confirmTemplatePreview = useSet(
     signals.template.confirmTemplatePreviewSelection$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
   const select = (value: GenerationTemplateRequest) => {
     // The dialog restores focus after its exit animation, later than insertion.
@@ -2193,7 +2193,7 @@ function MountedComposerTemplatePreviewSlot({
       confirmTemplatePreview(
         value,
         selectedComposerTemplateAttachment(value, builtinCatalog),
-        pageSignal,
+        viewSignal,
       ),
       Reason.DomCallback,
     );
@@ -2259,7 +2259,7 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
   const starting = operation.state === "loading";
 
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const draftLoading = voiceDraftStatus === undefined;
 
   if (!available) {
@@ -2685,7 +2685,7 @@ function VoiceDraftFooter({
   const status = operation.state === "loading" ? "transcribing" : draftStatus;
 
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
 
   if (status === undefined || status === "idle") {
     return children;
@@ -2786,7 +2786,7 @@ function useComposerAddMenuGroups(
 function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
   const groups = useComposerAddMenuGroups(signals);
   const openPicker = useSet(signals.googleDrivePicker.open$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <>
       <ComposerAddMenu
@@ -2795,7 +2795,7 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
         onOpen={() => {
           // Load Drive accounts and Google SDKs once the menu can show them,
           // so the item click can still open authorization.
-          detach(openPicker(pageSignal), Reason.DomCallback);
+          detach(openPicker(viewSignal), Reason.DomCallback);
         }}
       />
       {/* Menu.Item owns keyboard activation through showPicker(). Keep its
@@ -2905,9 +2905,9 @@ function restoreChatClipboardPayload({
 
 function useComposerDraftChange(signals: ComposerSignals): () => void {
   const saveDraft = useSet(signals.draft.save$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return () => {
-    detach(saveDraft(pageSignal), Reason.DomCallback);
+    detach(saveDraft(viewSignal), Reason.DomCallback);
   };
 }
 
@@ -2915,7 +2915,7 @@ function useComposerTemplateSelection(
   signals: ComposerSignals,
 ): ComposerTemplateSelection {
   const selectTemplateAndSave = useSet(signals.template.selectTemplateAndSave$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
   return {
     onChange(value) {
@@ -2925,7 +2925,7 @@ function useComposerTemplateSelection(
         selectTemplateAndSave(
           value,
           selectedComposerTemplateAttachment(value, builtinCatalog),
-          pageSignal,
+          viewSignal,
         ),
         Reason.DomCallback,
       );
@@ -3024,7 +3024,7 @@ function ComposerInputSlot({
 }) {
   const notifyDraftChanged = useComposerDraftChange(signals);
   const restoreAttachments = useSet(signals.draft.restorePastedAttachments$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const focusEditor = useSet(signals.editor.focus$);
   const insertPromptMarkdown = useSet(signals.editor.insertPromptMarkdown$);
   const insertUserMessage = useSet(signals.editor.insertUserMessage$);
@@ -3038,7 +3038,7 @@ function ComposerInputSlot({
         insertUserMessage,
         restoreAttachments: (attachments) => {
           detach(
-            restoreAttachments(attachments, pageSignal),
+            restoreAttachments(attachments, viewSignal),
             Reason.DomCallback,
           );
         },
@@ -3233,7 +3233,7 @@ function ComposerModelConfigurationWarning({
 }) {
   const { t } = useTranslation();
   const configureSelectedModel = useSet(signals.model.configureSelectedModel$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   if (selection === null || oauthAvailable) {
     return null;
   }
@@ -3247,7 +3247,7 @@ function ComposerModelConfigurationWarning({
           return $.chat.composer.configureModel;
         }),
         onAction: () => {
-          detach(configureSelectedModel(pageSignal), Reason.DomCallback);
+          detach(configureSelectedModel(viewSignal), Reason.DomCallback);
         },
       }}
     />
@@ -3337,7 +3337,7 @@ function ComposerModelPickerSlot({
   const selectedModelOauthAvailable =
     useLastResolved(signals.model.selectedModelOauthAvailable$) ?? true;
   const setModelSelection = useSet(signals.model.setModelSelection$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const models = useLastResolved(userModels$);
   const value =
     modelSelection.state === "hasData"
@@ -3345,7 +3345,7 @@ function ComposerModelPickerSlot({
       : (lastModelSelection ?? null);
   const modelPickerLoading = modelSelection.state === "loading";
   const onModelPickerChange = (selection: ModelProviderSelection | null) => {
-    detach(setModelSelection(selection, pageSignal), Reason.DomCallback);
+    detach(setModelSelection(selection, viewSignal), Reason.DomCallback);
   };
   // Auto offers a choice only once a personal subscription adds models.
   const autoOnly =
@@ -3503,7 +3503,7 @@ function ComposerTemporaryModelNotice({
   const [updateLoadable, updatePreference] = useLoadableSet(
     updateUserModelPreference$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const defaultSelection = resolveDefaultModelSelection(models);
   const selectionServiceTier = runServiceTier(selection);
   const defaultServiceTier = runServiceTier(defaultSelection);
@@ -3559,7 +3559,7 @@ function ComposerTemporaryModelNotice({
                 },
               }),
         },
-        pageSignal,
+        viewSignal,
       ),
       Reason.DomCallback,
     );

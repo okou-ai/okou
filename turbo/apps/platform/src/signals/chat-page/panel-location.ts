@@ -1,5 +1,5 @@
 import { computed } from "ccstate";
-import { panelSearchParams$, withoutPanel } from "../route.ts";
+import { panelSearchParams$ } from "../route.ts";
 
 // Register only parameters that replace an owner. A new file, mail selection
 // or device tab must leave its enclosing panel alive.
@@ -26,13 +26,12 @@ export function isPanel(id: string | null): id is keyof typeof panelOwnerKeys {
 }
 
 export function panelParams(
-  params: URLSearchParams,
   fields: { type: keyof typeof panelOwnerKeys } & Record<
     string,
     string | undefined
   >,
 ) {
-  const next = withoutPanel(params);
+  const next = new URLSearchParams();
   for (const [key, value] of Object.entries(fields)) {
     if (value !== undefined) {
       next.set("pnl_" + key, value);

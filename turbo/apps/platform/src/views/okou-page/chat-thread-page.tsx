@@ -66,7 +66,7 @@ import {
   weekdayLongFormat$,
   zonedDateTimeFormat$,
 } from "../../signals/locale-formatters.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import {
@@ -517,12 +517,12 @@ export function ChatThreadHeaderTitle({
   const openRenameChatThreadDialog = useSet(
     openRenameChatThreadDialogForThreadId$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   function openRenameDialog(event: ReactMouseEvent<HTMLSpanElement>) {
     event.preventDefault();
     detach(
-      openRenameChatThreadDialog(thread.threadId, pageSignal),
+      openRenameChatThreadDialog(thread.threadId, viewSignal),
       Reason.DomCallback,
     );
   }
@@ -571,7 +571,7 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   const side = useGet(currentRightThread$) === thread;
   const close = useSet(unloadRightThread$);
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const sharingPhase = useGet(thread.sharing.phase$);
   const startSharing = useSet(thread.sharing.start$);
   if (sharingPhase !== "idle") {
@@ -602,7 +602,7 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
               kind: "action",
               onClick: () => {
                 detach(
-                  startSharing(pageSignal),
+                  startSharing(viewSignal),
                   Reason.DomCallback,
                   "start shared thread selection",
                 );
@@ -639,11 +639,11 @@ function useChatThreadEmojiMenuActions(threadId: string) {
   const openChatThreadEmojiMenu = useSet(openChatThreadEmojiMenu$);
   const closeMenu = useSet(closeChatThreadEmojiMenu$);
   const [change, changeEmoji] = useLoadableSet(changeThreadEmoji$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const open = menu?.threadId === threadId;
   function selectEmoji(emoji: string | null) {
     if (open && change.state !== "loading") {
-      detach(changeEmoji(threadId, emoji, pageSignal), Reason.DomCallback);
+      detach(changeEmoji(threadId, emoji, viewSignal), Reason.DomCallback);
     }
   }
   return {
@@ -945,7 +945,7 @@ function ChatThreadEmojiPicker({
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const query = useGet(chatThreadEmojiQuery$);
   const setQuery = useSet(setChatThreadEmojiQuery$);
   const groups = useLastResolved(chatThreadEmojiGroups$) ?? null;
@@ -969,7 +969,7 @@ function ChatThreadEmojiPicker({
       <ChatThreadEmojiCategoryRail
         categories={categories}
         onSelect={(key) => {
-          jumpToCategory(key, pageSignal);
+          jumpToCategory(key, viewSignal);
         }}
       />
       <div
@@ -1592,7 +1592,7 @@ function HeaderWorkflowAutomationCard({
   threadPanel: ThreadPanelSignals;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const editor = useGet(threadPanel.editingAutomation$);
   const closeEditor = useSet(threadPanel.closeEditingAutomation$);
   const setEditingAutomation = useSet(threadPanel.setEditingAutomation$);
@@ -1663,7 +1663,7 @@ function HeaderWorkflowAutomationCard({
                 disabled={running}
                 onClick={() => {
                   detach(
-                    runNow(automation.id, pageSignal),
+                    runNow(automation.id, viewSignal),
                     Reason.DomCallback,
                     "run header workflow automation now",
                   );
@@ -1777,7 +1777,7 @@ function HeaderAutomationEditForm({
   onCancel,
 }: HeaderAutomationEditorProps & { readonly onCancel: () => void }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [loadable, updateAutomation] = useLoadableSet(headerAutomations.save$);
   const saving = loadable.state === "loading";
   return (
@@ -1804,7 +1804,7 @@ function HeaderAutomationEditForm({
             const schedule = scheduleFromHeaderAutomationForm(automation, form);
             if (schedule) {
               detach(
-                updateAutomation({ automationId, schedule }, pageSignal),
+                updateAutomation({ automationId, schedule }, viewSignal),
                 Reason.DomCallback,
                 "update header workflow schedule automation",
               );
@@ -1817,7 +1817,7 @@ function HeaderAutomationEditForm({
             : buildGmailNewMessageEventConfig(form, automation.eventConfig);
           if (eventConfig) {
             detach(
-              updateAutomation({ automationId, eventConfig }, pageSignal),
+              updateAutomation({ automationId, eventConfig }, viewSignal),
               Reason.DomCallback,
               label
                 ? "update header workflow Gmail label automation"
@@ -2907,11 +2907,11 @@ function ChatThreadEventsPane({ thread }: { thread: ChatPanelSignals }) {
   const loadEarlierGroupsAfterScroll = useSet(
     thread.loadEarlierGroupsAfterScroll$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const standalonePwa = isStandalonePwa();
 
   const handleScroll = () => {
-    detach(loadEarlierGroupsAfterScroll(pageSignal), Reason.DomCallback);
+    detach(loadEarlierGroupsAfterScroll(viewSignal), Reason.DomCallback);
   };
 
   // This scroll area isolates its local overlays. The masked viewport contains
@@ -3079,11 +3079,11 @@ function SharedThreadCopyLinkButton({
   const { t } = useTranslation();
   const copied = useGet(session.copied$);
   const copy = useSet(session.copy$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <Button
       onClick={() => {
-        detach(copy(pageSignal), Reason.DomCallback, "copy shared thread link");
+        detach(copy(viewSignal), Reason.DomCallback, "copy shared thread link");
       }}
     >
       {copied ? <Check size={16} /> : <Copy size={16} />}
@@ -3120,7 +3120,7 @@ function ChatShareFooter({ thread }: { readonly thread: ChatPanelSignals }) {
   const sharedThreadId = useGet(thread.sharing.createdSharedThreadId$);
   const audience = useGet(thread.sharing.audience$);
   const changeAudience = useSet(thread.sharing.changeAudience$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [createLoadable, createSharedThread] = useLoadableSet(
     thread.sharing.create$,
   );
@@ -3166,7 +3166,7 @@ function ChatShareFooter({ thread }: { readonly thread: ChatPanelSignals }) {
               disabled={selectedCount === 0 || creating}
               onClick={() => {
                 detach(
-                  createSharedThread(pageSignal),
+                  createSharedThread(viewSignal),
                   Reason.DomCallback,
                   "create shared thread",
                 );
@@ -3204,7 +3204,7 @@ function ScrollToBottomButton({ thread }: { thread: ChatPanelSignals }) {
   const { t } = useTranslation();
   const awayFromBottom = useGet(thread.awayFromBottom$);
   const scrollToBottom = useSet(thread.scrollToBottom$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   // The thinking row sits at the end of the transcript, so a reader scrolled
   // away from it cannot see that the thread is still working. The button
   // carries that state instead, for exactly as long as the row would show.
@@ -3223,7 +3223,7 @@ function ScrollToBottomButton({ thread }: { thread: ChatPanelSignals }) {
         return $.chat.thread.scrollToBottom;
       })}
       onClick={() => {
-        detach(scrollToBottom(pageSignal), Reason.DomCallback);
+        detach(scrollToBottom(viewSignal), Reason.DomCallback);
       }}
       className="absolute bottom-4 left-1/2 z-20 flex h-9 w-9 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-md transition-colors hover:bg-background-hover hover:text-foreground"
     >
@@ -4132,7 +4132,7 @@ function CreditRecoveryActions({
   const [creditCheckoutLoadable, creditCheckout] =
     useLoadableSet(startCreditCheckout$);
   const openBillingPlans = useSet(openSettingsBillingPlansDialog$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const creditPurchaseOrigin = useGet(creditPurchaseOrigin$);
   const creditCheckoutPreparing =
     creditCheckoutLoadable.state === "loading" ||
@@ -4140,7 +4140,7 @@ function CreditRecoveryActions({
 
   const handleUpgradeClick = () => {
     detach(
-      openBillingPlans("chat_insufficient_credits", pageSignal),
+      openBillingPlans("chat_insufficient_credits", viewSignal),
       Reason.DomCallback,
     );
   };
@@ -4150,7 +4150,7 @@ function CreditRecoveryActions({
     newTab: boolean,
   ) => {
     detach(
-      creditCheckout(selection, newTab, "chat", pageSignal),
+      creditCheckout(selection, newTab, "chat", viewSignal),
       Reason.DomCallback,
     );
   };
@@ -4397,7 +4397,7 @@ function AssistantRecoveryDestinationAction({
   readonly recovery: AssistantErrorRecovery;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openSettings = useSet(openSettingsDialogAt$);
   if (recovery.kind === "provider-settings") {
     return (
@@ -4407,7 +4407,7 @@ function AssistantRecoveryDestinationAction({
         variant="neutral"
         className={ERROR_CARD_ACTION_CLASS}
         onClick={() => {
-          detach(openSettings("model", pageSignal), Reason.DomCallback);
+          detach(openSettings("model", viewSignal), Reason.DomCallback);
         }}
       >
         {t(($) => {
@@ -4459,7 +4459,7 @@ function AssistantRecoveryActions({
   thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
   const numberFormat = useGet(numberFormat$);
   const [retryLoadable, retry] = useLoadableSet(thread.retryAssistantError$);
@@ -4485,7 +4485,7 @@ function AssistantRecoveryActions({
         recovery={recovery}
         thread={thread}
         onSelect={(selection) => {
-          detach(selectModel(selection, pageSignal), Reason.DomCallback);
+          detach(selectModel(selection, viewSignal), Reason.DomCallback);
         }}
       />
       {recovery.actions.tryAgain && (
@@ -4995,7 +4995,7 @@ function assistantErrorRecoveryContent(
 function ModelSettingsButton() {
   const { t } = useTranslation();
   const openSettings = useSet(openSettingsDialogAt$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   return (
     <Button
@@ -5004,7 +5004,7 @@ function ModelSettingsButton() {
       variant="neutral"
       className={ERROR_CARD_ACTION_CLASS}
       onClick={() => {
-        detach(openSettings("model", pageSignal), Reason.DomCallback);
+        detach(openSettings("model", viewSignal), Reason.DomCallback);
       }}
     >
       {t(($) => {
@@ -6396,7 +6396,7 @@ function UserMessageTextActions({
   runId: string | null | undefined;
 }) {
   const copyEvent = useSet(thread.copyEvent$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const sharingPhase = useGet(thread.sharing.phase$);
   if (sharingPhase !== "idle") {
     return null;
@@ -6407,7 +6407,7 @@ function UserMessageTextActions({
       showCopy={Boolean(text)}
       runId={runId}
       onCopy={() => {
-        return copyEvent({ text: text ?? "", attachments: [] }, pageSignal);
+        return copyEvent({ text: text ?? "", attachments: [] }, viewSignal);
       }}
     />
   );
@@ -6551,7 +6551,7 @@ function PagedUserMessage({
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const inputEvent = asInputChatEvent(event);
   const renderDocument = event.userMessageRenderDocument;
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openPreview = useSet(openAttachmentLightbox$);
   const copyEvent = useSet(thread.copyEvent$);
   const sharingPhase = useGet(thread.sharing.phase$);
@@ -6623,7 +6623,7 @@ function PagedUserMessage({
                     kind === "image"
                       ? { ...input, kind, sourceEventId: event.id }
                       : { ...input, kind },
-                    pageSignal,
+                    viewSignal,
                   );
                 }}
                 leading={<UserMessageDelivery eventId={event.id} />}
@@ -6643,7 +6643,7 @@ function PagedUserMessage({
                     ) {
                       return copyEvent(
                         { text: answerText(answer), attachments: [] },
-                        pageSignal,
+                        viewSignal,
                       );
                     }
                     const userMessage = renderDocument.document;
@@ -6654,7 +6654,7 @@ function PagedUserMessage({
                           clipboardAttachmentsFromUserMessage(userMessage),
                         userMessage,
                       },
-                      pageSignal,
+                      viewSignal,
                     );
                   }}
                   runId={
@@ -7154,7 +7154,7 @@ function RelatedArtifactIcon({ kind }: { readonly kind: ArtifactKind }) {
 }
 
 function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { t } = useTranslation();
   const openArtifact = useSet(openMarkdownArtifact$);
   const previewSupported =
@@ -7205,7 +7205,7 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
         download
           ? undefined
           : () => {
-              detach(openArtifact(card, pageSignal), Reason.DomCallback);
+              detach(openArtifact(card, viewSignal), Reason.DomCallback);
             }
       }
     >
@@ -7440,7 +7440,7 @@ function PagedGroupActions({
   relatedArtifacts?: RunWorkSectionControl["remainingArtifactCards"];
   embedded?: boolean;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const copyEvent = useSet(thread.copyEvent$);
   const startForward = useSet(thread.feedback.startForward$);
   const shareMessage = useSet(thread.sharing.shareMessage$);
@@ -7455,7 +7455,7 @@ function PagedGroupActions({
   const hasContent = content.length > 0;
 
   const handleCopy = () => {
-    return copyEvent({ text: content, attachments: [] }, pageSignal);
+    return copyEvent({ text: content, attachments: [] }, viewSignal);
   };
   // Only persisted output messages can be shared; streaming text has no seqId.
   const persistedMessages = shareEvents.filter(
@@ -7481,7 +7481,7 @@ function PagedGroupActions({
                 runId,
                 forkEventId: reply.id,
               },
-              pageSignal,
+              viewSignal,
             ),
             Reason.DomCallback,
           );
@@ -7498,7 +7498,7 @@ function PagedGroupActions({
     shareEventIds.length > 0
       ? (audience: SharedThreadAudience) => {
           detach(
-            shareMessage(shareEventIds, audience, pageSignal),
+            shareMessage(shareEventIds, audience, viewSignal),
             Reason.DomCallback,
             "share chat message",
           );

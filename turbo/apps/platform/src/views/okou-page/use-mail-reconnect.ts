@@ -2,11 +2,11 @@ import type {
   MailDraft,
   MailProvider,
 } from "@okouai/api-contracts/contracts/mail";
-import { useGet, useLastResolved } from "ccstate-react";
+import { useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 
 import { connectorCatalogItemBySlug } from "../../signals/external/connectors.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail } from "../../signals/okou-page/settings/connectors.ts";
 import { connectBuiltinConnectorOAuthAuthCodeAndContinue$ } from "../../signals/okou-page/settings/connector-connect-continuation.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -35,7 +35,7 @@ export function useMailReconnect(draft: MailDraft | null) {
   const [connection, connect] = useLoadableSet(
     connectBuiltinConnectorOAuthAuthCodeAndContinue$,
   );
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const authMethod = connector
     ? getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail(connector)
     : null;

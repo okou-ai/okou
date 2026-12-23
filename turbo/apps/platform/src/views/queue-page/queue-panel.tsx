@@ -38,7 +38,7 @@ import {
 } from "../../signals/okou-page/billing.ts";
 import { startQueuePlanUpgrade$ } from "../../signals/queue-page/queue-plan-upgrade.ts";
 import { ThreadPanelHeader } from "../okou-page/thread-panel.tsx";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   numberFormat$,
   usdFormat$,
@@ -641,7 +641,7 @@ function ConcurrencyPurchaseCardMount({
 }: {
   readonly showStatus: boolean;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [checkoutLoadable, checkout] = useLoadableSet(
     startConcurrencyCheckout$,
   );
@@ -712,7 +712,7 @@ function ConcurrencyPurchaseCardMount({
                 targetQuantity: activeSubscription.quantity + quantity,
                 canReduce: activeSubscription.canReduce === true,
               },
-              pageSignal,
+              viewSignal,
             ),
             Reason.DomCallback,
           );
@@ -720,13 +720,13 @@ function ConcurrencyPurchaseCardMount({
         }
         if (purchaseReviewAvailable) {
           detach(
-            openPurchaseReview(quantity, newTab, "queue", pageSignal),
+            openPurchaseReview(quantity, newTab, "queue", viewSignal),
             Reason.DomCallback,
           );
           return;
         }
         detach(
-          checkout(quantity, newTab, "queue", pageSignal),
+          checkout(quantity, newTab, "queue", viewSignal),
           Reason.DomCallback,
         );
       }}
@@ -744,7 +744,7 @@ const tierColor = "text-[#D27939]";
 function QueueOffers({ tier }: { readonly tier: ConcurrencyInfo["tier"] }) {
   const inDialog = useGet(computerCapacityDialogOpen$);
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [planCheckoutLoadable, checkout] = useLoadableSet(
     startQueuePlanUpgrade$,
   );
@@ -757,7 +757,7 @@ function QueueOffers({ tier }: { readonly tier: ConcurrencyInfo["tier"] }) {
         <UpgradeCard
           loading={planCheckoutLoading}
           onCheckout={(newTab) => {
-            detach(checkout(newTab, pageSignal), Reason.DomCallback);
+            detach(checkout(newTab, viewSignal), Reason.DomCallback);
           }}
           tierColor={tierColor}
           upgrade={upgrade}

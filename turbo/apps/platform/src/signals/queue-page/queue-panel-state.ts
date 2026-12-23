@@ -1,9 +1,4 @@
-import {
-  panelSearchParams$,
-  updateSearchParams$,
-  withoutPanel,
-  searchParams$,
-} from "../route.ts";
+import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
 import { command, computed, state } from "ccstate";
 import { pageVersion$ } from "../page-signal.ts";
 
@@ -59,6 +54,6 @@ export const openComputerCapacityDialog$ = command(({ get, set }) => {
 export const closeQueuePanel$ = command(({ get, set }) => {
   set(capacityDialogPage$, null);
   if (get(queuePanelOpen$)) {
-    set(updateSearchParams$, withoutPanel(get(searchParams$)));
+    set(updatePanelParams$, new URLSearchParams());
   }
 });

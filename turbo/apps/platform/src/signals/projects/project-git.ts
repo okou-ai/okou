@@ -136,6 +136,7 @@ const openFolder$ = command(({ set }, folder: Folder, signal: AbortSignal) => {
 export type Reader = ReturnType<typeof openFolder$.write>;
 
 interface GitWorkspace {
+  readonly projectsById$: Computed<Map<string, Project>>;
   readonly hasLocalProjects$: Computed<boolean>;
   readonly visibleGitFolders$: Computed<Promise<Map<string, Folder>>>;
   readonly threadProjects$: Computed<Map<string, Project>>;
@@ -205,10 +206,17 @@ export const bindGitWorkspace$ = command(
 );
 
 export const syncVisibleGitFolders$ = command(({ get, set }) => {
-  if (get(gitProjectId$)) {
-    set(syncRoutePanel$);
-  }
   const workspace = get(boundWorkspace$);
+  const projectId = get(gitProjectId$);
+  if (workspace && projectId) {
+    const project = get(workspace.projectsById$).get(projectId);
+    const reader = get(panelReader$);
+    const binding =
+      project?.connectionId && project.path ? folderKey(project) : null;
+    if (binding !== (reader ? folderKey(reader.folder) : null)) {
+      set(syncRoutePanel$);
+    }
+  }
   if (
     !workspace ||
     get(scheduled$) ||

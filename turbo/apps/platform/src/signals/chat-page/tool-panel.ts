@@ -1,8 +1,4 @@
-import {
-  panelSearchParams$,
-  updateSearchParams$,
-  searchParams$,
-} from "../route.ts";
+import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
 import { panelParams } from "./panel-location.ts";
 import { setupAttachmentPanel$ } from "./attachment-panel.ts";
 import { createArtifactFeedback } from "./chat-thread-feedback.ts";
@@ -82,8 +78,8 @@ export interface ToolPanel {
 export const openToolArtifact$ = command(({ get, set }, artifactId: string) => {
   const owner = get(toolPanel$);
   set(
-    updateSearchParams$,
-    panelParams(get(searchParams$), {
+    updatePanelParams$,
+    panelParams({
       type: "artifact",
       artifactId,
       threadId: owner?.threadId || undefined,

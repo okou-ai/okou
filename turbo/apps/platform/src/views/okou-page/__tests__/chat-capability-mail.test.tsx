@@ -1248,6 +1248,61 @@ test("A Gmail draft opened from Manage emails refreshes before the next chat eve
   ).resolves.toBeInTheDocument();
 });
 
+test("a confirmed draft stays locked when history reopens the panel before the provider replies", async () => {
+  const id = "a0000000-0000-4000-a000-000000000733";
+  const draft = gmailDraft({ subject: "Reopen before sending completes" });
+  const drafts = new Map([[id, draft]]);
+  mockMailDrafts(drafts);
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  let sends = 0;
+  context.mocks.api(mailContract.sendDraft, async ({ request, respond }) => {
+    sends++;
+    if (!started.settled()) {
+      started.resolve(request.signal);
+    }
+    await release.promise;
+    const sent = {
+      ...draft,
+      status: "sent",
+      sentGmailMessageId: "sent-reopened",
+      sentAt: TIMESTAMP,
+    } as MailDraft;
+    drafts.set(id, sent);
+    return respond(200, {
+      mailDraftId: id,
+      mailDraftUrl: mailUrl(id),
+      mailDraft: sent,
+    });
+  });
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await readyChat();
+  const details = await openMail("Open draft email: " + draft.subject);
+  await waitFor(() => {
+    expect(action("Send", details)).toBeEnabled();
+  });
+  click(action("Send", details));
+  const request = await started.promise;
+  try {
+    window.history.back();
+    await waitFor(() => {
+      expect(details).not.toBeInTheDocument();
+    });
+    expect(request.aborted).toBeFalsy();
+    window.history.forward();
+    const reopened = await screen.findByTestId("mail-draft-sidebar");
+    await waitFor(() => {
+      expect(action("Delete", reopened)).toBeDisabled();
+      expect(action("Send", reopened)).toBeDisabled();
+    });
+  } finally {
+    release.resolve();
+  }
+  await screen.findByText("Email sent");
+  expect(sends).toBe(1);
+});
+
 test("Send, revisit, and delete mail drafts from chat", async () => {
   const launchId = "a0000000-0000-4000-a000-000000000731";
   const vendorId = "a0000000-0000-4000-a000-000000000732";

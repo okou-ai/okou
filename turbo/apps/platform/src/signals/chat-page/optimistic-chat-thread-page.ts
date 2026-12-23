@@ -1,5 +1,4 @@
-import { withoutPanel, detachedNavigateTo$, searchParams$ } from "../route.ts";
-import { sideChatId } from "./panel-location.ts";
+import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-context";
 import type {
   ChatThreadWorkspace,
@@ -237,12 +236,7 @@ const routeMainChatThread$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const params = args.searchParams ?? get(searchParams$);
-    const side = sideChatId(params);
-    const next =
-      side && side !== args.threadId
-        ? new URLSearchParams(params)
-        : withoutPanel(params);
+    const next = new URLSearchParams(args.searchParams ?? get(searchParams$));
     // The mobile compose parameter applies only on the start page.
     next.delete(PWA_COMPOSE_PARAM);
     set(detachedNavigateTo$, "/chats/:threadId", {

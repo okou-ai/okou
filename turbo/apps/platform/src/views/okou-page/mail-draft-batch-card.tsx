@@ -10,7 +10,7 @@ import type {
   MailDraftBatchSignals,
 } from "../../signals/chat-page/mail-draft-batch.ts";
 import { openThreadMailBatch$ } from "../../signals/chat-page/panel-coordinator.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { threadMailLocation$ } from "../../signals/chat-page/thread-mail-location.ts";
 
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
@@ -215,7 +215,7 @@ function MailDraftBatchCardContent({
   readonly preview: MailDraftBatchCardPreview | undefined;
 }) {
   const open = useSet(openThreadMailBatch$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const location = useGet(threadMailLocation$);
   const selected =
     location?.view === "batch" &&

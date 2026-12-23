@@ -25,7 +25,7 @@ import {
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openThreadCatalogArtifact$ } from "../../signals/chat-page/panel-coordinator.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { copyChatResourceArtifact$ } from "../../signals/chat-page/chat-resources.ts";
 import { FilePreviewIcon } from "./file-preview-icon.tsx";
@@ -202,7 +202,7 @@ function ResourceOutputRow({
   readonly copyGlyph: ReactNode;
 }) {
   const link = useCatalogAttachmentLink(artifact);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const titleReveal = useTitleReveal();
   const className = cn(
     RESOURCE_ROW_CLASS,
@@ -336,7 +336,7 @@ function ChatResourceArtifacts({
 }) {
   const { t } = useTranslation();
   const [paging, loadMore] = useLoadableSet(thread.resources.catalog.loadMore$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const toggleSection = useSet(thread.resources.toggleSection$);
   if (artifactCount === 0) {
     return null;
@@ -362,7 +362,7 @@ function ChatResourceArtifacts({
           controls={controls}
           onToggle={(trigger) => {
             if (expanded && hasMore) {
-              detach(loadMore(pageSignal), Reason.DomCallback);
+              detach(loadMore(viewSignal), Reason.DomCallback);
               return;
             }
             toggleSection("artifacts", trigger);
@@ -405,13 +405,13 @@ function ChatResourcesBody({
   const expanded = useGet(thread.resources.expandedSections$);
   const openArtifact = useSet(openThreadCatalogArtifact$);
   const copyArtifact = useSet(copyChatResourceArtifact$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const onOpen = (artifactId: string) => {
     openArtifact(thread.threadId, artifactId);
   };
   const onCopy = (artifactId: string) => {
     detach(
-      copyArtifact(thread.resources.catalog, artifactId, pageSignal),
+      copyArtifact(thread.resources.catalog, artifactId, viewSignal),
       Reason.DomCallback,
     );
   };

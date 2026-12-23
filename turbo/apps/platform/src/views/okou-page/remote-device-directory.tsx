@@ -97,7 +97,7 @@ import {
   relativeTimeFormat$,
 } from "../../signals/locale-formatters.ts";
 import { now } from "../../lib/time.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { isComputerDevice } from "../../signals/remote-device-directory.ts";
 import {
   composerRemoteDeviceClock$,
@@ -204,7 +204,7 @@ function remoteDeviceAccessUntilText(expiresAt: string): string {
 
 function useDevicePolicy(device: RemoteDirectoryDevice) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const [saving, save] = useLoadableSet(updateRemoteDeviceAccess$);
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
   return {
@@ -398,7 +398,7 @@ function RenameRemoteDevice({
   readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const draft = useGet(remoteDeviceRenameDraft$);
   const saving = useLoadable(remoteDeviceRenameRequest$);
   const closeRename = useSet(closeRemoteDeviceRename$);
@@ -596,7 +596,7 @@ function ShareDeviceMenuItem({
 
 function useDeviceHistoryItem(device: RemoteDirectoryDevice) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openHistory = useSet(openAuditHistory$);
   return (
     <DropdownMenuItem
@@ -607,7 +607,7 @@ function useDeviceHistoryItem(device: RemoteDirectoryDevice) {
               type: "remote_device",
               resourceKey: encodeResourceKey("remote_device", device.id),
             },
-            pageSignal,
+            viewSignal,
           ),
           Reason.DomCallback,
           "open device audit logs",
@@ -624,7 +624,7 @@ function useDeviceHistoryItem(device: RemoteDirectoryDevice) {
 
 function DeviceOptions({ device, row }: DeviceOptionsProps) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const policy = useDevicePolicy(device);
   const history = useDeviceHistoryItem(device);
   const hasActions =
@@ -740,7 +740,7 @@ function InlineDeviceNameForm({
   readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const draft = useGet(inlineDeviceRenameDraft$);
   const setDraft = useSet(updateInlineDeviceRename$);
   const [saving, save] = useLoadableSet(renameRemoteDeviceInline$);
@@ -816,7 +816,7 @@ function DeleteDeviceButton({
   readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const [deleting, remove] = useLoadableSet(deleteRemoteDevice$);
   const pending = deleting.state === "loading";
   const label = t(($) => {
@@ -1217,7 +1217,7 @@ function DeviceChatButton({
 }) {
   const { t } = useTranslation();
   const open = useSet(openDeviceChat$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   return device.connections.some((c) => {
     return c.kind !== "android";
   }) ? (

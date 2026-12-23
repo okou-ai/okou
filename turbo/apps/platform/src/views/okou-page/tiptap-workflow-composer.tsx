@@ -69,7 +69,7 @@ import {
 } from "./composer-actions.ts";
 
 import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../../signals/chat-page/workflow-prompt-action.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detachedNavigateTo$ } from "../../signals/route.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -515,7 +515,7 @@ function useCreateSlashActions(
 ): readonly SlashAction[] {
   const { t } = useTranslation();
   const openCapability = useSet(composer.taskChips.home.openCapability$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   // The slash query ends at the caret, which can be inside a longer token.
   const { empty, $head } = composer.editor.editor.state.selection;
   const nextText = $head.nodeAfter?.text;
@@ -542,7 +542,7 @@ function useCreateSlashActions(
           : undefined,
       run: () => {
         leaveSlash(true);
-        detach(openCapability(task, pageSignal), Reason.DomCallback);
+        detach(openCapability(task, viewSignal), Reason.DomCallback);
       },
     };
   }).filter((action) => {

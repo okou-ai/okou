@@ -1,4 +1,4 @@
-import { searchParams$, updateSearchParams$, withoutPanel } from "../route.ts";
+import { updatePanelParams$ } from "../route.ts";
 import { registerActiveChatEventSignals$ } from "./chat-event-signal-registry.ts";
 import { createThreadMailSignals } from "./thread-mail.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
@@ -133,6 +133,16 @@ export const setupMailPanel$ = command(({ get, set }, signal: AbortSignal) => {
     );
     const list = get(mailListPanel$);
     if (list) {
+      set(list.mail.bindReads$, signal);
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (!get(list.mail.running$)) {
+            set(list.mail.cancel$);
+          }
+        },
+        { once: true },
+      );
       set(list.mail.refresh$);
     }
     return;
@@ -161,6 +171,7 @@ export const selectMailPanel$ = command(
       return;
     }
     const selection = set(resetMailSelection$, signal);
+    set(resources.drafts.bindReads$, selection);
     const batchId =
       location.view === "batch" ? location.batchId : location.fromBatchId;
     if (batchId) {
@@ -171,12 +182,15 @@ export const selectMailPanel$ = command(
       selection.addEventListener(
         "abort",
         () => {
-          set(batch.cancel$);
+          if (!get(batch.running$)) {
+            set(batch.cancel$);
+          }
         },
         { once: true },
       );
       await set(batch.preparePanel$, selection);
       signal.throwIfAborted();
+      selection.throwIfAborted();
       return;
     }
     if (location.view === "detail") {
@@ -197,8 +211,8 @@ export const backLinkRef$ = onRef(
     element.focus({ preventScroll: true });
   }),
 );
-export const closeMailPanel$ = command(({ get, set }) => {
-  set(updateSearchParams$, withoutPanel(get(searchParams$)));
+export const closeMailPanel$ = command(({ set }) => {
+  set(updatePanelParams$, new URLSearchParams());
 });
 export const deleteMailDraft$ = command(
   async (

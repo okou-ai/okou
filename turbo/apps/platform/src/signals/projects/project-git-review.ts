@@ -1,8 +1,4 @@
-import {
-  panelSearchParams$,
-  searchParams$,
-  replaceSearchParams$,
-} from "../route.ts";
+import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
 
 import { gitPanelReader$, type GitStatus, type Reader } from "./project-git.ts";
 
@@ -69,11 +65,11 @@ export const syncGitDetail$ = command(({ get, set }, parent: AbortSignal) => {
 });
 
 export const selectGitFile$ = command(({ get, set }, choice: FileChoice) => {
-  const params = new URLSearchParams(get(searchParams$));
+  const params = new URLSearchParams(get(panelSearchParams$));
   params.set("pnl_gitFile", choice.file);
   params.set("pnl_gitKind", choice.kind);
   params.set("pnl_gitView", choice.raw ? "file" : "diff");
-  set(replaceSearchParams$, params);
+  set(replacePanelParams$, params);
 });
 export const gitDetail$ = computed(async (get) => {
   const reader = get(gitPanelReader$);

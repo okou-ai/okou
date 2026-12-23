@@ -333,12 +333,14 @@ export function mockSplitAttachmentChats(
   context: TestContext,
   left: SplitAttachmentChat,
   right: SplitAttachmentChat,
+  onSendRequest?: MockChatLifecycleOptions["onSendRequest"],
 ): void {
   mockAttachmentChat(context, {
     threadId: left.threadId,
     chatEvents: left.events,
     artifacts: left.artifacts,
     threadTitle: left.title,
+    onSendRequest,
   });
   const chats = new Map(
     [left, right].map((chat) => {

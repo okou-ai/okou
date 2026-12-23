@@ -1,5 +1,8 @@
 import type { CSSProperties, ReactNode } from "react";
+import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import { useGet, useSet } from "ccstate-react";
+import { panelSession$ } from "../../signals/chat-page/setup-panel.ts";
+import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
 import { cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
@@ -177,9 +180,10 @@ export function SplitPane({
   header,
   footer,
   pwaNavigation,
-  sidebar,
   panel,
 }: FrameProps & { readonly panel: WorkspacePanel }) {
+  const session = useGet(panelSession$);
+  const ready = useSet(hideAppSkeletonOnContentReadyRef$);
   const { open, widthKey = "default", animateEntry = true, fullscreen } = panel;
   const width =
     useGet(workspacePanelWidths$)[widthKey] ??
@@ -210,9 +214,7 @@ export function SplitPane({
         >
           {children}
         </WorkspaceInset>
-        {/* Retire pending width transitions when the chat-list layout changes. */}
         <div
-          key={sidebar ? "with-chat-list" : "without-chat-list"}
           data-testid="chat-thread-sidebar-pane"
           data-sidebar-layout-owner="panel"
           data-sidebar-layout-resizing={workspaceResizing ? "true" : undefined}
@@ -226,7 +228,12 @@ export function SplitPane({
           )}
           aria-hidden={!open}
         >
-          {panel.content}
+          {session && (
+            <ViewLifetime value={session.signal}>
+              {open && <span ref={ready} hidden />}
+              {panel.content}
+            </ViewLifetime>
+          )}
         </div>
         {open && (
           <RightResizeSeam

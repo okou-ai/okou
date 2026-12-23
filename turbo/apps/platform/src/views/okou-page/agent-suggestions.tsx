@@ -30,7 +30,7 @@ import {
   suggestionDirectionPanelOnRef$,
   unfoldSuggestionDirection$,
 } from "../../signals/okou-page/agent-suggestions.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { captureSuggestionCard } from "../../lib/posthog.ts";
@@ -203,7 +203,7 @@ function SuggestionSaveError({
   const { t } = useTranslation();
   const result = useLoadable(entry.result$);
   const retry = useSet(retryAgentSuggestion$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   if (result.state !== "hasError") {
     return null;
   }
@@ -317,7 +317,7 @@ function SuggestionDirection({
   const open = useSet(openSuggestionDirection$);
   const unfold = useSet(unfoldSuggestionDirection$);
   const panelRef = useSet(suggestionDirectionPanelOnRef$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const mine = itemId === entry.item.id;
   const composer = mine && prepared.state === "hasData" ? prepared.data : null;
   const failed = mine && prepared.state === "hasError";
@@ -481,7 +481,7 @@ export function AgentSuggestionCard({
   const { t } = useTranslation();
   const { item } = entry;
   const start = useSet(startAgentSuggestion$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   return (
     <article
       aria-labelledby={`suggestion-title-${item.id}`}
@@ -560,7 +560,7 @@ function SuggestionFeedback({
   readonly entry: AgentSuggestionEntry;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const submitFeedback = useSet(submitSuggestionFeedbackWithUndo$);
   const feedbackActions = [
     {

@@ -1,3 +1,4 @@
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { Button, cn } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
@@ -76,7 +77,7 @@ export function ProjectGitSummary({
       pathname="/projects/:projectId"
       options={{
         pathParams: { projectId: project.id },
-        searchParams: new URLSearchParams({
+        panel: new URLSearchParams({
           pnl_type: "git",
           pnl_projectId: project.id,
         }),
@@ -172,6 +173,7 @@ function FileList({ status }: { status: GitStatus }) {
     selection && hasChange(status, selection) ? selection : undefined;
   const select = useSet(selectGitFile$);
   const split = useGet(gitSplit$);
+  const signal = useViewSignal();
   const resize = useSet(resizeGitSplit$);
   const keyResize = useSet(keyGitSplit$);
   const groups: [ChangeKind, string][] = [
@@ -255,7 +257,7 @@ function FileList({ status }: { status: GitStatus }) {
             onPointerDown={(event) => {
               if (event.button === 0) {
                 event.preventDefault();
-                resize(event.currentTarget, event.pointerId);
+                resize(event.currentTarget, event.pointerId, signal);
               }
             }}
             onKeyDown={(event) => {

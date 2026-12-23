@@ -105,7 +105,11 @@ export function mockBrowserViewer(
   context.mocks.api(browserContract.takeOver, ({ respond }) => {
     return respond(200, {});
   });
+  const requests = { viewer: 0, open: 0 };
   context.mocks.api(browserContract.get, ({ query, respond }) => {
+    if (query?.viewer === "native") {
+      requests.viewer++;
+    }
     if (status === "denied") {
       return respond(403, denied);
     }
@@ -123,6 +127,7 @@ export function mockBrowserViewer(
       : respond(200, { browser: status === "live" ? viewer.browser : stopped });
   });
   context.mocks.api(browserContract.open, async ({ respond }) => {
+    requests.open++;
     if (status === "denied") {
       return respond(403, denied);
     }
@@ -135,6 +140,7 @@ export function mockBrowserViewer(
   });
   return {
     closedThreads,
+    requests,
     cdp,
     resumed,
     release,
@@ -150,6 +156,7 @@ export async function openBrowserChat(
   holdResume = false,
   options: {
     many?: boolean;
+    direct?: boolean;
     beforeStart?: () => void;
     initialGrant?: boolean;
     onConnecting?: (url: string, socket: { open(): void }) => void;
@@ -201,7 +208,9 @@ export async function openBrowserChat(
   options.beforeStart?.();
   await setupPage({
     context,
-    path: RUN_PATH,
+    path: options.direct
+      ? RUN_PATH + "?pnl_type=browser&pnl_threadId=" + RUN_THREAD_ID
+      : RUN_PATH,
     host: "app.okou.ai",
     featureSwitches: { [FeatureSwitchKey.CloudBrowserPanel]: true },
   });

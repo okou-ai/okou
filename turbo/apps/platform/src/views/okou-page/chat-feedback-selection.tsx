@@ -10,7 +10,7 @@ import {
   PopoverContent,
 } from "@okouai/ui";
 import { rootSignal$ } from "../../signals/root-signal.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import type {
   ChatThreadFeedbackSelection,
@@ -45,7 +45,7 @@ function FeedbackToolbar({
   onForward,
 }: {
   onCopy: () => void;
-  onProvideFeedback: () => void;
+  onProvideFeedback: (() => void) | undefined;
   onForward?: () => void;
 }) {
   const { t } = useTranslation();
@@ -71,6 +71,7 @@ function FeedbackToolbar({
         type="button"
         variant="quiet"
         size="xs"
+        disabled={!onProvideFeedback}
         onClick={onProvideFeedback}
         aria-keyshortcuts="q"
         className="text-foreground"
@@ -127,7 +128,7 @@ export function ChatFeedbackSelection({
 }) {
   const selection = useGet(feedback.selection$);
   const rootSignal = useGet(rootSignal$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const setFeedbackSelectionListenersRef = useSet(feedback.setListenersRef$);
   const setFeedbackSelectionToolbarRef = useSet(feedback.setToolbarRef$);
   const startFeedback = useSet(feedback.start$);
@@ -175,12 +176,12 @@ export function ChatFeedbackSelection({
               onCopy={() => {
                 return detach(copy(rootSignal), Reason.DomCallback);
               }}
-              onProvideFeedback={startFeedback}
+              onProvideFeedback={selection.canQuote ? startFeedback : undefined}
               onForward={
                 selection.threadId && selection.runId
                   ? () => {
                       detach(
-                        startForward(null, pageSignal),
+                        startForward(null, viewSignal),
                         Reason.DomCallback,
                       );
                     }

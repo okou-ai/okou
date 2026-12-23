@@ -1,3 +1,5 @@
+import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
+import { pageSignal$, pageVersion$ } from "../signals/page-signal.ts";
 import type { ReactNode } from "react";
 import { useGet } from "ccstate-react";
 import { page$, pageLayout$ } from "../signals/react-router.ts";
@@ -24,12 +26,16 @@ function LayoutHost({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function PageLifetime({ children }: { children: ReactNode }) {
+  const signal = useGet(pageSignal$);
+  return <ViewLifetime value={signal}>{children}</ViewLifetime>;
+}
 export function Router() {
-  return (
-    <>
-      <LayoutHost>
-        <PageSlot />
-      </LayoutHost>
-    </>
+  const initialized = useGet(pageVersion$) > 0;
+  const layout = (
+    <LayoutHost>
+      <PageSlot />
+    </LayoutHost>
   );
+  return initialized ? <PageLifetime>{layout}</PageLifetime> : layout;
 }

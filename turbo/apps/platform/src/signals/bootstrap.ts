@@ -80,7 +80,12 @@ import { setupBrowserAuthorizationPage$ } from "./browser-authorization/browser-
 import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page-setup.ts";
 import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
 import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
-import { syncPanel$, stopPanel$ } from "./chat-page/setup-panel.ts";
+import { recordLastVisitedChatPage$ } from "./okou-page/nav.ts";
+import {
+  panelSession$,
+  syncPanel$,
+  stopPanel$,
+} from "./chat-page/setup-panel.ts";
 import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
 import { setupDirectedConnectPage$ } from "./connectors-page/directed-connect-page-setup.ts";
@@ -104,7 +109,7 @@ import { setupExportPage$ } from "./export-page/export-page-setup.ts";
 import { initSlackOrg$ as handleSlackRedirect$ } from "./okou-page/slack.ts";
 import { setupSkeletonPage$, setupErrorPage$ } from "./skeleton-page-setup.ts";
 import { hideAppSkeleton$ } from "./app-skeleton.ts";
-import { updatePage$ } from "./react-router.ts";
+import { updatePage$, pageLayout$ } from "./react-router.ts";
 import {
   setupBillingSettingsRedirect$,
   setupLegacySettingsRedirect$,
@@ -155,6 +160,11 @@ function setupSettingsParamAfterStableRoute(
 ) {
   return command(async ({ get, set }, signal: AbortSignal) => {
     set(resetProjectUi$);
+    // A direct link may resolve the panel before the page has any content.
+    const layout = get(pageLayout$);
+    if (get(panelSession$) && layout !== "sidebar" && layout !== "chat") {
+      set(updatePage$, null, "sidebar");
+    }
     const initialPathname = get(pathname$);
     const restoreExpansion = get(activeRoute$) !== "project";
     // Sidebar expansion state must restore before revealing the active chat's
@@ -182,6 +192,9 @@ const setupAuthenticatedPwaMePage$ =
   setupAuthSidebarPageWrapper(setupPwaMePage$);
 
 const setupPwaMeRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
+  if (!get(mobileChatViewport$)) {
+    set(stopPanel$);
+  }
   await set(
     get(mobileChatViewport$)
       ? setupAuthenticatedPwaMePage$
@@ -192,6 +205,8 @@ const setupPwaMeRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const workspacePanelRoute = {
   syncPanel$,
+  stopPanel$,
+  recordLocation$: recordLastVisitedChatPage$,
 } as const;
 const ROUTE_CONFIG = [
   {

@@ -20,12 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useSet,
-} from "ccstate-react";
+import { useLastLoadable, useLastResolved, useSet } from "ccstate-react";
 import { Check, Cpu } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -39,7 +34,7 @@ import {
   v2ModelProviderIconType,
 } from "../../../signals/external/user-models.ts";
 import { selectExplicitModel$ } from "../../../signals/okou-page/model-default-selection";
-import { pageSignal$ } from "../../../signals/page-signal";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../../signals/utils";
 import { ProviderIcon } from "./settings/provider-icons";
 
@@ -315,13 +310,13 @@ export function useExplicitModelSelectionChange(
   props: Pick<ModelProviderPickerProps, "value" | "onChange">,
 ) {
   const selectModel = useSet(selectExplicitModel$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (selection: ModelProviderSelection | null) => {
     detach(
       (async () => {
         const result = await selectModel(
           { selection, previousSelection: props.value },
-          pageSignal,
+          viewSignal,
         );
         if (result.kind === "select") {
           props.onChange(result.selection);

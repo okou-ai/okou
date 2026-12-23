@@ -1,5 +1,5 @@
 import { BRAND_GUIDES } from "@okouai/core/brand-guide-templates";
-import { useGet, useSet } from "ccstate-react";
+import { useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Image } from "lucide-react";
 import { TabsContent } from "@okouai/ui";
@@ -24,7 +24,7 @@ import type {
   ComposerTask,
   ComposerTemplateTask,
 } from "../../signals/okou-page/composer-task-chips.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { TemplateImportCard } from "./chat-composer.tsx";
 import { ComposerRail } from "./composer-rail.tsx";
@@ -280,7 +280,7 @@ export function ComposerTemplateRail({
   const setMode = useSet(signals.create.setMode$);
   const insertTemplate = useSet(signals.taskChips.insertTemplateAndSave$);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <ComposerRail
       page={page}
@@ -317,7 +317,7 @@ export function ComposerTemplateRail({
                   : undefined
               }
               onSelect={() => {
-                detach(insertTemplate(item, pageSignal), Reason.DomCallback);
+                detach(insertTemplate(item, viewSignal), Reason.DomCallback);
               }}
             />
           );
@@ -356,7 +356,7 @@ export function ComposerTemplateRail({
                   : undefined
               }
               onSelect={() => {
-                detach(insertTemplate(preview, pageSignal), Reason.DomCallback);
+                detach(insertTemplate(preview, viewSignal), Reason.DomCallback);
               }}
             />
           );
@@ -607,7 +607,7 @@ function ComposerDocumentTemplateRail({
   const setMode = useSet(signals.create.setMode$);
   const selectTemplate = useSet(signals.taskChips.selectTemplateAndSave$);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <ComposerRail
       page={page}
@@ -660,7 +660,7 @@ function ComposerDocumentTemplateRail({
                       },
                       type: "document",
                     },
-                    pageSignal,
+                    viewSignal,
                   ),
                   Reason.DomCallback,
                 );
@@ -702,7 +702,7 @@ function ComposerDocumentTemplateRail({
                             category: "document",
                           },
                         },
-                        pageSignal,
+                        viewSignal,
                       ),
                       Reason.DomCallback,
                     );

@@ -1,8 +1,4 @@
-import {
-  panelSearchParams$,
-  replaceSearchParams$,
-  searchParams$,
-} from "../route.ts";
+import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
 import { command, computed, state } from "ccstate";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import { createAttachmentPreviewSignals } from "../attachment-resource-url.ts";
@@ -197,9 +193,9 @@ export const navigateGallery$ = command(
   ({ get, set }, direction: "previous" | "next") => {
     const id = get(imagePanel$)?.[direction];
     if (id) {
-      const next = new URLSearchParams(get(searchParams$));
+      const next = new URLSearchParams(get(panelSearchParams$));
       next.set("pnl_imageId", id);
-      set(replaceSearchParams$, next);
+      set(replacePanelParams$, next);
     }
   },
 );

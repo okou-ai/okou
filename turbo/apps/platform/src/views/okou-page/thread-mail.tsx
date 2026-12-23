@@ -30,8 +30,8 @@ import {
   threadMailParams,
   type ThreadMailDestination,
 } from "../../signals/chat-page/thread-mail-location.ts";
-import { hash$, pathname$, searchParams$ } from "../../signals/route.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { panelSearchParams$, panelHref$ } from "../../signals/route.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
@@ -51,16 +51,18 @@ export function ThreadMailLink({
   readonly destination: ThreadMailDestination;
   readonly disabled?: boolean;
 }) {
-  const pathname = useGet(pathname$);
-  const searchParams = useGet(searchParams$);
-  const currentHash = useGet(hash$);
-  const signal = useGet(pageSignal$);
+  const href = useGet(panelHref$);
+  const signal = useViewSignal();
   const navigate = useSet(navigateThreadMail$);
-  const params = threadMailParams(searchParams, thread.threadId, destination);
+  const params = threadMailParams(
+    useGet(panelSearchParams$),
+    thread.threadId,
+    destination,
+  );
   return (
     <a
       {...props}
-      href={`${pathname}?${params.toString()}${currentHash}`}
+      href={href(params)}
       aria-disabled={disabled || undefined}
       tabIndex={disabled ? -1 : props.tabIndex}
       className={cn(className, disabled && "pointer-events-none opacity-50")}
@@ -223,7 +225,7 @@ function ThreadMailSelection({ thread }: { readonly thread: MailOwner }) {
   const selected = useGet(thread.mail.selected$);
   const pending = useGet(thread.mail.pending$);
   const selectAll = useSet(thread.mail.selectAll$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const rows = filtered.state === "hasData" ? filtered.data : [];
   const allSelected = rows.every((mail) => {
     return selected.has(mail.mailDraftId);
@@ -365,7 +367,7 @@ function ThreadMailFooter({ thread }: { readonly thread: MailOwner }) {
   const pending = useGet(thread.mail.pending$);
   const result = useGet(thread.mail.result$);
   const prepare = useSet(thread.mail.prepare$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const draftCount = drafts.state === "hasData" ? drafts.data.length : 0;
   const resultText = result ? (
     <MailResultText result={result} />
@@ -547,7 +549,7 @@ function ThreadMailConfirmation({ thread }: { readonly thread: MailOwner }) {
   const [confirmation, confirm] = useLoadableSet(thread.mail.confirm$);
   const sendingRequest = useGet(thread.mail.running$);
   const busy = sendingRequest || confirmation.state === "loading";
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const sending = pending?.action === "send";
   const count = pending?.mails.length ?? 0;
   const trash = pending?.mails.some((mail) => {

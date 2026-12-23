@@ -1,9 +1,4 @@
-import {
-  searchParams$,
-  updateSearchParams$,
-  withoutPanel,
-  detachedNavigateTo$,
-} from "./route.ts";
+import { updatePanelParams$, detachedNavigateTo$ } from "./route.ts";
 import { command } from "ccstate";
 import {
   artifactPreviewDeletionScope,
@@ -104,7 +99,7 @@ export const confirmArtifactDeletion$ = command(
             return;
           }
           case "image-panel": {
-            set(updateSearchParams$, withoutPanel(get(searchParams$)));
+            set(updatePanelParams$, new URLSearchParams());
             return;
           }
           case "artifact-page": {
@@ -130,7 +125,7 @@ export const confirmArtifactDeletion$ = command(
             if (thread) {
               set(closeDeletedThreadArtifact$, thread, signal);
             } else {
-              set(updateSearchParams$, withoutPanel(get(searchParams$)));
+              set(updatePanelParams$, new URLSearchParams());
             }
             return;
           }

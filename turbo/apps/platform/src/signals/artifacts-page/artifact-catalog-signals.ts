@@ -1,5 +1,5 @@
 import {
-  withoutPanel,
+  updatePanelParams$,
   hash$,
   historyState$,
   pathname$,
@@ -273,7 +273,7 @@ export const rememberArtifactCatalogScrollTarget$ = command(
 export const closeArtifactCatalogPreview$ = command(({ get, set }) => {
   const previewTrigger = get(internalPreviewTrigger$);
   set(internalPreviewTrigger$, null);
-  set(updateSearchParams$, withoutPanel(get(searchParams$)));
+  set(updatePanelParams$, new URLSearchParams());
   if (get(pathname$) === ROUTES.artifacts) {
     const viewport = get(artifactCatalogViewport$);
     animationFrame(
@@ -297,8 +297,8 @@ export const openArtifactFromTrigger$ = command(
   ({ get, set }, artifactId: string, trigger: HTMLElement) => {
     set(internalPreviewTrigger$, trigger);
     set(
-      updateSearchParams$,
-      panelParams(get(searchParams$), {
+      updatePanelParams$,
+      panelParams({
         type: "artifact",
         artifactId,
         artifactSource:

@@ -37,7 +37,7 @@ import { emptyPreviewItem$ } from "../../signals/chat-page/chat-artifact-preview
 import { downloadAttachment$ } from "../../signals/attachment-download.ts";
 import { captureArtifactAction } from "../../lib/posthog.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import {
   currentLeftThread$,
@@ -139,7 +139,7 @@ function ArtifactDialogGenericFileBody({
   preview: AttachmentLightboxState;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [downloadLoadable, downloadAttachment] =
     useLoadableSet(downloadAttachment$);
   const downloading = downloadLoadable.state === "loading";
@@ -174,7 +174,7 @@ function ArtifactDialogGenericFileBody({
             }),
           });
           detach(
-            downloadAttachment({ filename, url: preview.url }, pageSignal),
+            downloadAttachment({ filename, url: preview.url }, viewSignal),
             Reason.DomCallback,
             "artifact download",
           );
@@ -615,7 +615,7 @@ export function FileAttachmentChip({
   const { t } = useTranslation();
   const download = useSet(downloadAttachment$);
   const open = useSet(openAttachmentLightbox$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const isDocument = kind !== "audio" && kind !== "file";
   const canPreview =
     kind !== "file" || (previewSupported ?? isOfficeFilePreview(filename));
@@ -643,7 +643,7 @@ export function FileAttachmentChip({
         artifact_type: artifactDownloadType({ filename, contentType }),
       });
       detach(
-        download({ filename, url }, pageSignal),
+        download({ filename, url }, viewSignal),
         Reason.DomCallback,
         "attachment download",
       );
@@ -659,7 +659,7 @@ export function FileAttachmentChip({
     };
     open(
       isDocument ? { ...input, kind, text$ } : { ...input, kind, contentType },
-      pageSignal,
+      viewSignal,
     );
   }
   const link = useAttachmentLink(
@@ -918,7 +918,7 @@ function AnnotatedCopyStatus({
   const { t } = useTranslation();
   const copy = useLoadable(attachment.annotatedCopy$);
   const retry = useSet(previewHost.retryAnnotatedCopy$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   if (copy.state === "loading") {
     return (
       <span
@@ -944,7 +944,7 @@ function AnnotatedCopyStatus({
       <IconTooltipButton
         type="button"
         onClick={() => {
-          detach(retry(attachment, pageSignal), Reason.DomCallback);
+          detach(retry(attachment, viewSignal), Reason.DomCallback);
         }}
         className="absolute -top-1 -left-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-destructive text-destructive-foreground"
         aria-label={t(
@@ -980,7 +980,7 @@ function AttachmentChip({
   previewHost: AttachmentPreviewHost;
   onRemove: () => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { t } = useTranslation();
   const infoLoadable = useLoadable(attachment.fileInfo$);
   const uploadPercent = useGet(attachment.uploadPercent$);
@@ -1015,7 +1015,7 @@ function AttachmentChip({
                 url: previewUrl,
                 preview: mediaPreview,
               },
-              pageSignal,
+              viewSignal,
             );
           }}
           url={url}

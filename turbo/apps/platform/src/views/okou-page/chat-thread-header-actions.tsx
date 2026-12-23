@@ -44,7 +44,7 @@ import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { setChatThreadArchivedWithFeedback$ } from "../../signals/chat-page/chat-thread-archive.ts";
 import { setChatThreadMutedWithFeedback$ } from "../../signals/chat-page/chat-thread-mute.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 
 import { rootSignal$ } from "../../signals/root-signal.ts";
 
@@ -55,7 +55,7 @@ export function ChatThreadMutedButton({
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const muted = useGet(thread.threadMeta$)?.muted === true;
   const setMuted = useSet(setChatThreadMutedWithFeedback$);
   if (!muted) {
@@ -75,7 +75,7 @@ export function ChatThreadMutedButton({
       })}
       onClick={() => {
         detach(
-          setMuted({ threadId: thread.threadId, muted: false }, pageSignal),
+          setMuted({ threadId: thread.threadId, muted: false }, viewSignal),
           Reason.DomCallback,
         );
       }}
@@ -87,7 +87,7 @@ export function ChatThreadMutedButton({
 
 function MobileMuteMenuItem({ thread }: { readonly thread: ChatPanelSignals }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const muted = useGet(thread.threadMeta$)?.muted === true;
   const setMuted = useSet(setChatThreadMutedWithFeedback$);
   return (
@@ -95,7 +95,7 @@ function MobileMuteMenuItem({ thread }: { readonly thread: ChatPanelSignals }) {
       className="min-h-11"
       onClick={() => {
         detach(
-          setMuted({ threadId: thread.threadId, muted: !muted }, pageSignal),
+          setMuted({ threadId: thread.threadId, muted: !muted }, viewSignal),
           Reason.DomCallback,
         );
       }}
@@ -230,7 +230,7 @@ export function MobileChatThreadMoreMenu({
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
   const pinned = useGet(thread.pin.pinned$);
   const setPinned = useSet(thread.pin.setPinned$);
@@ -258,7 +258,7 @@ export function MobileChatThreadMoreMenu({
         <DropdownMenuItem
           className="min-h-11"
           onClick={() => {
-            detach(setPinned(!pinned, pageSignal), Reason.DomCallback);
+            detach(setPinned(!pinned, viewSignal), Reason.DomCallback);
           }}
         >
           {pinned ? <PinOff size={16} /> : <Pin size={16} />}
@@ -273,7 +273,7 @@ export function MobileChatThreadMoreMenu({
         <DropdownMenuItem
           className="min-h-11"
           onClick={() => {
-            detach(openRename(thread.threadId, pageSignal), Reason.DomCallback);
+            detach(openRename(thread.threadId, viewSignal), Reason.DomCallback);
           }}
         >
           <Pencil size={16} />

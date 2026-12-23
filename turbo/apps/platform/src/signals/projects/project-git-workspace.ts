@@ -61,7 +61,7 @@ const visibleGitFolders$ = computed(async (get) => {
 export const setupProjectGit$ = command(({ set }, signal: AbortSignal) => {
   set(
     bindGitWorkspace$,
-    { hasLocalProjects$, threadProjects$, visibleGitFolders$ },
+    { hasLocalProjects$, threadProjects$, visibleGitFolders$, projectsById$ },
     signal,
   );
 });

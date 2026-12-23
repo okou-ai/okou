@@ -1,5 +1,4 @@
 import { panelOwnerKeys, isPanel } from "./panel-location.ts";
-import { takePanelQuote$ } from "./chat-thread-feedback.ts";
 import {
   imageLocation$,
   setupImagePanel$,
@@ -13,7 +12,6 @@ import { authenticatedSessionKey$ } from "../auth.ts";
 import { setupToolPanel$, toolPanel$ } from "./tool-panel.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
-import { recordLastVisitedChatPage$ } from "../okou-page/nav.ts";
 import { panelSearchParams$ } from "../route.ts";
 import { projects$ } from "../projects/projects.ts";
 import {
@@ -39,17 +37,11 @@ import { threadMailLocation$ } from "./thread-mail-location.ts";
 
 const resolveRightThreadMeta$ = createThreadMetaLookup();
 const setupThreadPanel$ = command(
-  async ({ get, set }, id: string, signal: AbortSignal) => {
-    const quote = set(takePanelQuote$, id);
+  async ({ set }, id: string, signal: AbortSignal) => {
     const { meta } = await set(resolveRightThreadMeta$, id, signal);
     signal.throwIfAborted();
     if (meta) {
       await set(setupRightThread$, meta, signal);
-      signal.throwIfAborted();
-      const side = get(currentRightThread$);
-      if (side && quote && side.threadId === id) {
-        set(side.composer.feedback.add$, quote);
-      }
     } else {
       await set(setupRightThreadNotFound$, id, signal);
     }
@@ -104,6 +96,9 @@ const session$ = state<{
   signal: AbortSignal;
   selection: string;
 } | null>(null);
+export const panelSession$ = computed((get) => {
+  return get(session$);
+});
 const refreshLibraryPanel$ = command(async ({ set }, signal: AbortSignal) => {
   set(artifactCatalogSidebar.reload$);
   await set(artifactCatalogSidebar.refreshPreviewSessions$, signal);
@@ -175,7 +170,6 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   if (parent.aborted) {
     return;
   }
-  set(recordLastVisitedChatPage$);
   const panel = get(currentPanel$);
   const previous = get(session$);
   if (!panel) {

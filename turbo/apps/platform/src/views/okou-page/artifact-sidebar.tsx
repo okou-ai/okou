@@ -7,13 +7,7 @@ import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox
 import type { ReactNode } from "react";
 import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
 import { ArrowLeft, ExternalLink, X } from "lucide-react";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useLoadable,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import {
   currentHostedSiteUrl,
   hostedSiteUrlChanges$,
@@ -171,14 +165,16 @@ export function ArtifactSidebarContent({
   const fullscreen = fullscreenState.active;
   const selection = useMarkdownArtifactSelection(markdownSelection, fullscreen);
   const toggleFullscreen = fullscreenState.toggle;
-  const resource = useLastLoadable(
+  // A new selection can resolve its name before its media and download URL.
+  // Never pair that name with a previous document's resolved URLs.
+  const resource = useLoadable(
     artifactRef.kind === "image"
       ? artifactRef.imageUrl$
       : artifactRef.resourceUrl$,
   );
 
   const share = useLoadable(artifactRef.shareUrl$);
-  const shareUrl = useLastResolved(artifactRef.shareUrl$);
+  const shareUrl = share.state === "hasData" ? share.data : undefined;
   const { url, kind } = artifactRef;
   const file = item?.file;
   const filename = file ? file.filename : artifactRef.filename;
