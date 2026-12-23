@@ -1,7 +1,7 @@
 import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
-import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
+import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { modelProviders } from "@okouai/db/schema/model-provider";
 import { morningBriefScheduleClaims } from "@okouai/db/schema/morning-brief-schedule-claim";

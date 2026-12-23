@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   jsonb,
   pgTable,
@@ -11,16 +12,14 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 
-import type { ModelProviderSubscriptionUsageCache } from "../jsonb-contracts/model-provider-account";
+import type {
+  SharedSubscriptionUsage,
+  SubscriptionCredentialState,
+} from "../jsonb-contracts/model-provider-account";
 import { modelProviders } from "./model-provider";
 
-/**
- * Concrete personal subscription credentials attached to one member-owned
- * `model_providers` row.
- */
-export const modelProviderAccounts = pgTable(
-  "model_provider_accounts",
-  {
+export function modelProviderAccountColumns() {
+  return {
     id: uuid("id").defaultRandom().primaryKey(),
     modelProviderId: uuid("model_provider_id")
       .notNull()
@@ -48,16 +47,29 @@ export const modelProviderAccounts = pgTable(
     tokenExpiresAt: timestamp("token_expires_at"),
     needsReconnect: boolean("needs_reconnect").notNull().default(false),
     lastRefreshErrorCode: varchar("last_refresh_error_code", { length: 64 }),
+    // This existing JSONB column now holds only the binding's own observations.
+    subscriptionUsageCache: jsonb(
+      "subscription_usage_cache",
+    ).$type<SubscriptionCredentialState>(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  };
+}
+
+/**
+ * Concrete personal subscription credentials attached to one member-owned
+ * `model_providers` row.
+ */
+export const modelProviderAccounts = pgTable(
+  "model_provider_accounts",
+  {
+    ...modelProviderAccountColumns(),
+    // Physical columns for outgoing builds only. Drop separately in #58941.
     subscriptionResetPeriod: varchar("subscription_reset_period", {
       length: 64,
     }),
     subscriptionNextResetAt: timestamp("subscription_next_reset_at"),
-    subscriptionUsageCache: jsonb(
-      "subscription_usage_cache",
-    ).$type<ModelProviderSubscriptionUsageCache>(),
     subscriptionUsageCachedAt: timestamp("subscription_usage_cached_at"),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => {
     return [
@@ -74,6 +86,43 @@ export const modelProviderAccounts = pgTable(
       uniqueIndex("idx_model_provider_accounts_provider_identity").on(
         table.modelProviderId,
         table.externalAccountId,
+      ),
+    ];
+  },
+);
+
+export const modelProviderSubscriptionUsage = pgTable(
+  "model_provider_subscription_usage",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    type: varchar("type", { length: 50 }).notNull(),
+    externalAccountId: varchar("external_account_id", { length: 255 }),
+    bindingId: uuid("binding_id").references(
+      () => {
+        return modelProviderAccounts.id;
+      },
+      { onDelete: "cascade" },
+    ),
+    subscriptionUsageCache: jsonb("subscription_usage_cache")
+      .$type<SharedSubscriptionUsage>()
+      .notNull(),
+    subscriptionUsageCachedAt: timestamp("subscription_usage_cached_at"),
+    subscriptionResetPeriod: varchar("subscription_reset_period", {
+      length: 64,
+    }),
+    subscriptionNextResetAt: timestamp("subscription_next_reset_at"),
+    invalidatedAt: timestamp("invalidated_at"),
+  },
+  (table) => {
+    return [
+      uniqueIndex("idx_subscription_usage_external").on(
+        table.type,
+        table.externalAccountId,
+      ),
+      uniqueIndex("idx_subscription_usage_binding").on(table.bindingId),
+      check(
+        "subscription_usage_one_identity",
+        sql`num_nonnulls(${table.externalAccountId}, ${table.bindingId}) = 1 AND btrim(${table.externalAccountId}) <> ''`,
       ),
     ];
   },

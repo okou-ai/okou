@@ -313,6 +313,7 @@
     "src/signals/services/model-provider-subscription-usage.types.ts",
     "src/signals/services/subscription-usage-backoff.ts",
     "src/signals/services/subscription-usage-cli-requests.ts",
+    "src/signals/services/subscription-usage-storage.ts",
     "src/signals/services/subscription-usage-windows.ts",
     "src/signals/services/vnc-client-identity.service.ts",
     "src/signals/services/vnc-configuration.utils.ts",
