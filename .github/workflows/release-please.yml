@@ -1425,7 +1425,7 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: "14.0"
         run: |
           set -euo pipefail
-          cargo build --release --locked --manifest-path crates/Cargo.toml --target "$TARGET_TRIPLE" -p okou-node --features legacy-update-probe
+          cargo build --release --locked --manifest-path crates/Cargo.toml --target "$TARGET_TRIPLE" -p okou-node
 
       - name: Sign the standalone Node application and its update CLI
         if: runner.os == 'macOS'

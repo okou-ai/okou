@@ -294,6 +294,12 @@ install -m 755 crates/target/release/okou-node ~/.local/bin/okou-node
 
 ## Updates
 
+Standalone Node 1.33.0 and earlier require a manual upgrade. Run the
+[shell installer](#install) in the [original install directory](#installation-options)
+to keep the existing enrollment. For a managed service, run `okou-node install`
+with the original options when idle. Restart a foreground process manually.
+The built-in updater requires Node 1.33.1 or later.
+
 Ordinary releases require an explicit local or remote update. The official
 unpinned service updates itself only when the server refuses registration
 because its version is unsupported. Pinned and custom-source installations
@@ -309,10 +315,7 @@ Owners can also request an update from the Computers list or with
 `okou remote update <connection-id>` for an online managed service.
 The node verifies the GitHub Actions release workflow's Sigstore provenance
 and platform checksum, then runs the candidate with `probe-update` and checks
-its version before replacing the executable. Standalone release binaries
-also enable `legacy-update-probe` because the 1.33.0 updater downloads the
-latest release directly and checks its version over a local worker socket.
-Desktop helpers, Android hosts and Guest nodes do not serve as update candidates.
+its version before replacing the executable.
 If the CLI is already current but the running service is older, it still
 restarts the service. A stopped service stays stopped. Restart foreground
 processes yourself.
