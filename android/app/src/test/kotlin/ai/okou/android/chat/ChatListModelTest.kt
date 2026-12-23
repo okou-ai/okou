@@ -5777,24 +5777,27 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
 }
 
 internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
+    private fun ChatListModel.markersAfter(clear: SavedDraftMarker): Set<String> {
+        val key = "thread:$CHAT_PERSONAL"
+        val composer =
+            ComposerState(
+                journal = ComposerJournal(drafts = mapOf(key to EditableComposerDraft())),
+                savedDraftMarkers = mapOf(key to clear),
+            )
+        return draftThreadIdsFromFlags(
+            state.threads.confirmedDraftIds(),
+            composer.listDraftFlags(),
+            state.draftListReadOrder,
+        )
+    }
+
     @Test
     fun aListReadStartedBeforeTheResetCannotRestoreTheSentDraft() =
         refreshedModelTest { service, model ->
             val read = deferred<ChatEvents>()
             service.listRead = { read.await() }
             refreshList(model)
-            val key = "thread:$CHAT_PERSONAL"
-            val composer =
-                ComposerState(
-                    journal = ComposerJournal(drafts = mapOf(key to EditableComposerDraft())),
-                    savedDraftMarkers = mapOf(key to SavedDraftMarker(hasContent = false)),
-                )
-            fun markers() =
-                draftThreadIdsFromFlags(
-                    model.state.threads.confirmedDraftIds(),
-                    composer.listDraftFlags(),
-                    model.state.draftListReadOrder,
-                )
+            val clear = SavedDraftMarker(hasContent = false)
             val event =
                 chatEventWire(
                     id = AltEventId,
@@ -5804,11 +5807,33 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
                 )
             complete(read, page(listOf(event)))
             assertEquals(true, model.singleThread.hasDraft)
-            assertTrue(markers().isEmpty())
+            assertTrue(model.markersAfter(clear).isEmpty())
 
             service.listRead = { EmptyChatEvents }
             refreshList(model)
-            assertEquals(setOf(CHAT_PERSONAL), markers())
+            assertEquals(setOf(CHAT_PERSONAL), model.markersAfter(clear))
+        }
+
+    @Test
+    fun backgroundRebaseCanRevealANewerDraftButCannotUndoALaterClear() =
+        refreshedModelTest { service, model ->
+            val read = deferred<ChatEvents>()
+            val snapshot = deferred<ChatSnapshot>()
+            service.listRead = { read.await() }
+            service.chatSnapshotRead = { snapshot.await() }
+            refreshList(model)
+            val beforeRebase = SavedDraftMarker(hasContent = false)
+            // A long incremental tail starts a separate snapshot and catch-up read.
+            complete(read, page((18L..118L).map { renamedEvent(it, "Before rebase") }))
+            val row = model.singleThread
+            assertEquals("Before rebase", row.title)
+            val duringRebase = SavedDraftMarker(hasContent = false)
+            service.chatArchiveRead = { ChatArchive(listOf(row.copy(hasDraft = true))) }
+            service.listRead = { EmptyChatEvents }
+            complete(snapshot, chatSnapshot(eventId = seqId(119), seqId = 119))
+            assertEquals(true, model.singleThread.hasDraft)
+            assertEquals(setOf(CHAT_PERSONAL), model.markersAfter(beforeRebase))
+            assertTrue(model.markersAfter(duringRebase).isEmpty())
         }
 
     @Test

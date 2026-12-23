@@ -503,6 +503,7 @@ internal constructor(
         val result: ChatListSync.Result,
         val projection: ReplayedChats,
         val acknowledgedBeforeRead: Set<String>,
+        val draftListReadOrder: Long,
     )
 
     private var pendingListRead: ListReadBatch? = null
@@ -1466,6 +1467,7 @@ internal constructor(
                     rebased.result,
                     rebased.projection,
                     acknowledgedBeforeRead = rebased.acknowledgedBeforeRead,
+                    draftListReadOrder = rebased.draftListReadOrder,
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1618,11 +1620,18 @@ internal constructor(
         val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRenames = false)
         listRebaseJob = viewModelScope.launch {
             try {
+                val draftListReadOrder = SavedDraftMarker.currentOrder()
                 val rebased = sync.rebase(checkpoint) ?: return@launch
                 val projection = withContext(dispatcher) { replayChatList(rebased.checkpoint) }
                 requireCurrent()
                 readyListRebase =
-                    PreparedListRebase(checkpoint, rebased, projection, acknowledgedBeforeRead)
+                    PreparedListRebase(
+                        checkpoint,
+                        rebased,
+                        projection,
+                        acknowledgedBeforeRead,
+                        draftListReadOrder,
+                    )
                 listReadRequests.trySend(Unit)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1638,7 +1647,7 @@ internal constructor(
         preparedProjection: ReplayedChats? = null,
         finishedActivity: Map<String, ChatListProjection.OutgoingAttempt> = emptyMap(),
         acknowledgedBeforeRead: Set<String>,
-        draftListReadOrder: Long = mutable.value.draftListReadOrder,
+        draftListReadOrder: Long,
     ) {
         requireCurrent()
         result.deletedThreadIds.forEach(::confirmDeletion)
