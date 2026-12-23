@@ -343,7 +343,22 @@ test.each([
     });
     expect(label).toBeInTheDocument();
     window.history.forward();
-    await findFastControl("link", "View computers and devices");
+    const computers = await findFastControl(
+      "link",
+      "View computers and devices",
+    );
     expect(label).toBeInTheDocument();
+    await click(computers);
+    await screen.findByRole("heading", { name: "Computer" });
+    expect(location.pathname + location.search).toBe(
+      "/computers?pnl_type=queue",
+    );
+    expect(computers).toBeInTheDocument();
+    window.history.back();
+    await screen.findByText(status);
+    expect(location.pathname + location.search).toBe(
+      RUN_PATH + "?pnl_type=queue",
+    );
+    expect(computers).toBeInTheDocument();
   },
 );

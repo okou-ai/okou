@@ -833,7 +833,6 @@ export function ComputerCapacityDialog({
 }
 
 function QueuePanelContent() {
-  const close = useSet(closeQueuePanel$);
   const { t } = useTranslation();
   const dataLoadable = useLastLoadable(queueData$);
   const data = dataLoadable.state === "hasData" ? dataLoadable.data : null;
@@ -868,19 +867,14 @@ function QueuePanelContent() {
         tierLabel={tierLabel}
       />
 
-      {
-        <Link
-          pathname="/computers"
-          onClick={() => {
-            close();
-          }}
-          className="self-start rounded-lg px-2 py-1 text-sm font-medium hover:bg-state-hover"
-        >
-          {t(($) => {
-            return $.computers.view;
-          })}
-        </Link>
-      }
+      <Link
+        pathname="/computers"
+        className="self-start rounded-lg px-2 py-1 text-sm font-medium hover:bg-state-hover"
+      >
+        {t(($) => {
+          return $.computers.view;
+        })}
+      </Link>
       {admin.state === "hasData" && admin.data && (
         <QueueOffers tier={concurrency.tier} />
       )}
