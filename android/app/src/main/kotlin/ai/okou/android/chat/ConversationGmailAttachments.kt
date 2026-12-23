@@ -23,6 +23,7 @@ internal const val GmailAttachmentSwitch = "_googleOAuthRemediation"
 
 internal class ConversationGmailAttachments(
     service: GmailAttachmentService,
+    history: StateFlow<ConversationUiState>,
     val switches: StateFlow<FeatureSwitchSnapshot>,
     authorization: ConversationConnectorAuthorization?,
     scope: CoroutineScope,
@@ -44,7 +45,7 @@ internal class ConversationGmailAttachments(
         scope.launch {
             switches.collect { if (it[GmailAttachmentSwitch] != true) model.clear() }
         }
-        scope.launch { history.collect { attachments?.onHistoryChanged() } }
+        scope.launch { history.collect { model.onHistoryChanged() } }
     }
 }
 
