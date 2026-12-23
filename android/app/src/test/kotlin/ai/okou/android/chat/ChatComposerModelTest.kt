@@ -2043,6 +2043,34 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
         }
 
     @Test
+    fun recoveringAProjectDraftKeepsItsNewDestinationAfterAnEarlierHomeRejection() =
+        checkOpened(homeTarget) { service, store, model ->
+            val unavailable = "44444444-4444-4444-8444-555555555555"
+            val accept = service.firstWrite
+            service.firstWrite = { throw httpError(404, "PROJECT_DESTINATION_UNAVAILABLE") }
+            editAndSend(model, homeTarget, "Keep this draft", DraftSendDestination(unavailable))
+            assertFalse(model.recoverDeletedProjectDraft(homeTarget) { it == unavailable })
+            assertFalse(model.canSend(homeTarget))
+
+            model.beginNew(CHAT_PROJECT)
+            model.open(projectTarget)
+            runCurrent()
+            val selected = DraftSendDestination(projectName = "Interviews")
+            model.selectDestination(projectTarget, selected)
+            assertTrue(model.recoverDeletedProjectDraft(projectTarget) { it == CHAT_PROJECT })
+            advanceUntilIdle()
+            assertTrue(model.canSend(homeTarget))
+            assertEquals(selected, store.journal().entries.getValue(homeTarget.key).sendDestination)
+
+            service.firstWrite = accept
+            model.send(homeTarget)
+            runCurrent()
+            val sent = service.firstInputs.last()
+            assertEquals("Keep this draft", sent.prompt)
+            assertEquals("Interviews", (sent.destination as NewProjectDest).name)
+        }
+
+    @Test
     fun deletingTheDestinationDuringSendKeepsTheFirstInputAndItsFollowUpTogether() =
         checkOpened(projectTarget) { service, _, model ->
             val receipt = service.holdFirstInput()

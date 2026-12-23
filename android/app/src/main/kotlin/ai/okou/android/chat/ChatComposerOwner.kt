@@ -1440,17 +1440,14 @@ internal class ChatComposerOwner(
             updated = updated.withEntry(target.key, current.copy(sendDestination = null))
         }
         val workspaceEntry = updated.entries[workspaceKey] ?: ComposerEntry()
-        if (
-            workspaceEntry.pending == null &&
-                !workspaceEntry.destinationUnavailable &&
-                workspaceEntry.sendDestination != migratedDestination
-        ) {
-            updated =
-                updated.withEntry(
-                    workspaceKey,
-                    workspaceEntry.copy(sendDestination = migratedDestination),
-                )
-        }
+        // A previous Home rejection belongs to the old destination.
+        val recovered =
+            workspaceEntry.copy(
+                sendDestination = migratedDestination,
+                destinationUnavailable = false,
+            )
+        if (workspaceEntry.pending == null && workspaceEntry != recovered)
+            updated = updated.withEntry(workspaceKey, recovered)
         if (updated !== journal) replace(updated)
         return true
     }
