@@ -7,6 +7,7 @@ import ai.okou.android.RecoveryApiFixture.Companion.FAILURE
 import ai.okou.android.RecoveryApiFixture.Companion.failure as recoveryFailure
 import ai.okou.android.RecoveryApiFixture.Companion.input as recoveryInput
 import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.auth.workspaceChats
 import ai.okou.android.settings.SubscriptionResetOutcome as ResetOutcome
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -120,26 +121,26 @@ internal abstract class AssistantRecoveryTestFixture {
                 retired.complete(Unit)
             }
             val lease = owners.openChatCache(cache, api.identity, auth::get)
-            val list =
+            val models =
                 if (withList)
-                    ChatListModel(
+                    owners
+                        .workspaceChats(
                             api.service,
-                            historyService = api.service,
-                            cache = lease,
-                            projectCache = lease,
-                            historyCache = lease,
+                            api.service,
+                            lease,
                             api.identity,
                             auth::get,
                             failure,
                             dispatcher,
                         )
                         .also {
-                            owners.put("list", it)
-                            it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
+                            it.list.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
+                            it.history.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
                         }
                 else null
+            val list = models?.list
             val activeHistory =
-                list?.history
+                models?.history
                     ?: ConversationHistoryModel(
                         api.service,
                         lease,

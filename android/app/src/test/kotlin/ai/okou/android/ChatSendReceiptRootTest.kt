@@ -283,10 +283,9 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 val session =
                     ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value
                 checkNotNull(
-                        session.ready?.chats
-                            ?: (session.opening as? OpeningWorkspace.Authorized)?.chats,
-                    )
-                    .history
+                    session.ready?.history
+                        ?: (session.opening as? OpeningWorkspace.Authorized)?.history,
+                )
             }
             awaitConversation {
                 editor?.uiState?.value?.journal != null &&
@@ -425,8 +424,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         bubble.assertIsDisplayed()
         assertMissing(node(stop), queue)
         rows.add(promptEvent(5, steer, claimedId, UUID.randomUUID().toString(), steerId))
-        val chats = readySession().chats
-        compose.runOnIdle { chats.history.invalidate(CHAT_PERSONAL) }
+        val history = readySession().history
+        compose.runOnIdle { history.invalidate(CHAT_PERSONAL) }
         waitTag("message_$claimedId")
         assertDisplayed(messageText(claimedId, steer), node(working))
         compose.onAllNodes(hasText(steer), useUnmergedTree = true).assertCountEquals(1)

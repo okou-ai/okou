@@ -594,7 +594,7 @@ internal fun WorkspaceConversationSubpageHost(
             // the expanded overlay mounts fullCodeReader.
             if (!state.expandedCode) {
                 fullCodeReader(
-                    checkNotNull(models.listOwner).history,
+                    checkNotNull(models.history),
                     session.runPresentation(models.composer)?.presentation,
                     page.visit,
                     listWidth != null,
@@ -707,9 +707,8 @@ internal fun WorkspaceConversationSubpageHost(
                 return
             }
             val chatArtifacts = models.chatArtifacts ?: return
-            val chats = models.chats ?: return
+            val history = models.authorizedHistory ?: return
             val resourcesId = page.threadId
-            val history = chats.history
             val resourcesHistory by
                 remember(history, resourcesId) { history.observe(resourcesId) }
                     .collectAsStateWithLifecycle()
@@ -1107,7 +1106,7 @@ private fun WorkspaceConversationTranscriptHost(
                             frame.hub.artifactSource == null &&
                             it.destination?.isRun == true
                     }
-                val activeListOwner = checkNotNull(models.listOwner)
+                val history = checkNotNull(models.history)
                 val sharing = models.sharing
                 val hasArtifactActions = chatTarget == null || pageThread != null
                 val chatArtifacts = models.chatArtifacts
@@ -1186,7 +1185,7 @@ private fun WorkspaceConversationTranscriptHost(
                         )
                     }
                 ConversationRoute(
-                    activeListOwner.history,
+                    history,
                     threadId,
                     models.listState,
                     Modifier.fillMaxSize(),

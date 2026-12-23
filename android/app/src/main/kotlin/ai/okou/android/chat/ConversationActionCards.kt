@@ -488,6 +488,8 @@ private constructor(
         fun workspace(
             owner: WorkspaceSession,
             chats: ChatListModel,
+            history: StateFlow<ConversationUiState>,
+            refreshAfterSend: (String) -> Unit,
             changes: Flow<ChatChanges>,
             featureSwitches: WorkspaceFeatureSwitches,
             connectorAuthorization: ConnectorModel?,
@@ -506,7 +508,6 @@ private constructor(
                 ConversationConnectorAuthorization(it, overlays)
             }
             return ConversationActionCards(changes, overlays) { scope ->
-                val history = chats.history.uiState
                 val mailConnectors = owner.connectors
                 ConversationActionCardStores(
                     remoteDeviceActions =
@@ -515,7 +516,7 @@ private constructor(
                                 service,
                                 ChatActionContinuation(owner, history),
                                 scope,
-                                onContinuationAccepted = chats::refreshAfterSend,
+                                onContinuationAccepted = refreshAfterSend,
                                 onSessionFailure = onSessionFailure,
                                 clock = clock,
                                 onDirectoryChanged = onRemoteDeviceChanged,
@@ -527,7 +528,7 @@ private constructor(
                                 service,
                                 ChatActionContinuation(owner, history),
                                 checkNotNull(overlayAuthorization),
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
                                 permissionInvalidations = permissionInvalidations,
@@ -540,7 +541,7 @@ private constructor(
                             BrowserAuthorizationModel(
                                 service,
                                 ChatActionContinuation(owner, history),
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
                             )
@@ -554,7 +555,7 @@ private constructor(
                             ConversationHandoffModel(
                                 service::handoff,
                                 owner,
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 onPlanChanged = onPlanChanged,
                                 scope = scope,
@@ -569,7 +570,7 @@ private constructor(
                                 featureSwitches.snapshot,
                                 overlayAuthorization,
                                 scope,
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 { error ->
                                     if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
                                 },
@@ -609,7 +610,7 @@ private constructor(
                             BankingActionModel(
                                 service,
                                 ChatActionContinuation(owner, history),
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
                                 clock = clock,
@@ -621,7 +622,7 @@ private constructor(
                             BrowserUserActionModel(
                                 service,
                                 ChatActionContinuation(owner, history),
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
                             )
@@ -630,7 +631,7 @@ private constructor(
                         ElicitationActionModel(
                             owner,
                             history,
-                            chats::refreshAfterSend,
+                            refreshAfterSend,
                             onSessionFailure,
                             scope = scope,
                             memberConfirmations = owner.memberConfirmations,
@@ -640,7 +641,7 @@ private constructor(
                         OptionsActionModel(
                             owner,
                             history,
-                            chats::refreshAfterSend,
+                            refreshAfterSend,
                             onSessionFailure,
                             scope = scope,
                         ),

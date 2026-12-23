@@ -34,6 +34,7 @@ import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
+import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.ApprovedRemoteDevice
 import ai.okou.android.chat.CachedUnread
@@ -52,6 +53,8 @@ import ai.okou.android.chat.FollowupState
 import ai.okou.android.chat.HistoryBatch
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
+import ai.okou.android.chat.HistoryPage
+import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.ProjectExpansionStore
 import ai.okou.android.chat.RemoteDeviceAccessTarget
@@ -80,6 +83,7 @@ import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.preferences.MemberPreferencesUpdate
 import ai.okou.android.preferences.MemberTheme
+import ai.okou.android.promptEventWire
 import ai.okou.android.push.AndroidPushRegistrar
 import ai.okou.android.push.AndroidPushStore
 import ai.okou.android.push.NotificationDestination
@@ -1068,6 +1072,69 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun sendingToTheSelectedChatRefreshesItsHistoryAndSwitchingCancelsItsDetail() {
+        val refreshing = gate()
+        val cancelled = gate()
+        var accepted: HistoryEvent? = null
+        val composer =
+            object : TestChatComposerService() {
+                override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
+                    Unit
+
+                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                    val eventId = checkNotNull(request.clientEventId)
+                    accepted = HistoryEvent.decode(promptEventWire(eventId, 1, "Hello"))
+                    return AcceptedInput(checkNotNull(request.threadId))
+                }
+            }
+        val factory = WorkspaceSessionFactory { identity, tokens ->
+            object : WorkspaceSession by Resource(identity, tokens, composer) {
+                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                    throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
+
+                override suspend fun historyRows(
+                    threadId: String,
+                    cursor: HistoryCursor,
+                ): HistoryPage {
+                    val event =
+                        accepted?.takeIf { it.seqId > cursor.seqId }
+                            ?: return HistoryPage(emptyList(), cursor, false)
+                    return HistoryPage(listOf(event), HistoryCursor(event.id, event.seqId), false)
+                }
+
+                override suspend fun threadDetail(threadId: String): ThreadDetail {
+                    if (accepted == null) return ThreadDetail(null)
+                    refreshing.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled.complete(Unit)
+                    }
+                }
+            }
+        }
+        check(workspaceFactory = factory) { session, _ ->
+            runCurrent()
+            val history = session.readyWorkspace().history
+            history.open(testConfirmedChat(id = CHAT_PERSONAL))
+            history.uiState.first {
+                it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
+            }
+            openAndSend(session, ComposerTarget(threadId = CHAT_PERSONAL), "Hello")
+            refreshing.await()
+            val event = checkNotNull(accepted)
+            history.uiState.first { event.id in it.transcript?.persistedIds.orEmpty() }
+
+            step { session.chooseWorkspace("org-b") }
+            assertTrue(cancelled.isCompleted)
+            assertNull(history.uiState.value.thread)
+            assertNull(history.uiState.value.transcript)
+            assertEquals("org-b", session.readyWorkspaceId)
+            assertNull(session.readyWorkspace().history.uiState.value.thread)
+        }
+    }
+
+    @Test
     fun realtimeRefreshesOnlyEligibleDraftsOnceInTheCurrentWorkspace() {
         val reads = mutableListOf<ServerDraftTarget>()
         var remoteText = "Original"
@@ -1730,6 +1797,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
 
             open(verification)
             assertSame(cached.chats, model.readyWorkspace().chats)
+            assertSame(cached.history, model.readyWorkspace().history)
             assertSame(lease, model.workspaceCache)
             assertNotNull(lease.load())
 
@@ -2502,6 +2570,7 @@ class SessionModelTest : SessionModelTestFixture() {
             assertEquals(1, preferences)
             step { model.foregroundChanged(true) }
             assertSame(opened.chats, model.readyWorkspace().chats)
+            assertSame(opened.history, model.readyWorkspace().history)
             assertSame(lease, model.workspaceCache)
             assertEquals(2, organizations)
             assertEquals(2, preferences)

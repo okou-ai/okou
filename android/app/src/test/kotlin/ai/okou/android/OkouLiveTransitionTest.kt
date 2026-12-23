@@ -6,6 +6,7 @@ import ai.okou.android.artifacts.*
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
+import ai.okou.android.chat.listOnlyModel
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.browser.R as BrowserR
@@ -467,16 +468,12 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             val chats =
                 viewModels.own(
                     "chats",
-                    ChatListModel(
+                    listOnlyModel(
                         chatService,
-                        historyService = chatService,
-                        cache = lease,
-                        projectCache = lease,
-                        historyCache = lease,
+                        lease,
                         testIdentity,
-                        { true },
-                        {},
                         Dispatchers.IO,
+                        chatService::threadDetail,
                     ),
                 )
             val composer = viewModels.createComposer(TestChatComposerService(), journal)

@@ -345,7 +345,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         // First streamed reply arrives: action ownership moves from activity row to reply with zero
         // duplicate action bars and keeps actions above the live activity row.
         app.transport.setChatHistory(prompt, replyEvent(2, "First streamed reply", liveRunId))
-        compose.runOnIdle { ready().chats.history.invalidate(CHAT_PERSONAL) }
+        compose.runOnIdle { ready().history.invalidate(CHAT_PERSONAL) }
         waitExists(hasText("First streamed reply"))
 
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)

@@ -564,7 +564,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             node(image).assertIsDisplayed()
             back()
             waitIdle {
-                ready.chats.history.uiState.value.transcript?.messages?.any { message ->
+                ready.history.uiState.value.transcript?.messages?.any { message ->
                     message.blocks.any { it.attachment?.filename == gallery.second }
                 } == true
             }
@@ -612,7 +612,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             compose.waitUntil(10_000) { realtime.target.value?.runId == HISTORY_RUN }
         } catch (error: ComposeTimeoutException) {
             val diagnosis = compose.runOnIdle {
-                val history = ready.chats.history
+                val history = ready.history
                 val snapshot = history.uiState.value
                 "history=${snapshot.phase}, liveRuns=${snapshot.transcript?.liveRunIds}, " +
                     "visiting=${history.readSessionFor(CHAT_PERSONAL) != null}, " +

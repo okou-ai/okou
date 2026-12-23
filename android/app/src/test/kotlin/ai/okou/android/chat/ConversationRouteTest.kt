@@ -17,6 +17,7 @@ import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
+import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.bounds
 import ai.okou.android.clipboardManager
 import ai.okou.android.completedEventWire
@@ -261,7 +262,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 readBoundaries += url.queryParameter("throughEventId")
         }
         val visible = mutableStateOf(true)
-        val model = createListModel()
+        val model = createChatModels()
         val h = model.history
         fun setVisible(shown: Boolean) {
             onIdle { visible.value = shown }
@@ -291,7 +292,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         compose.waitForIdle()
         assertEquals(1, fixture.readRequests.get())
         onIdle {
-            val threads = model.uiState.value.threads
+            val threads = model.list.uiState.value.threads
             h.open(threads.single { it.id == CHAT_PERSONAL })
             h.open(threads.single { it.id == CHAT_IN_PROJECT })
         }
@@ -347,7 +348,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             val last = available.get()
             rowsJson(replies.subList(sinceSeq(req).toInt(), last).joinToString(","), last)
         }
-        val model = createListModel()
+        val model = createChatModels()
         var opened: Pair<String, String>? = null
         val restoreKey = mutableStateOf<String?>(null)
         setRouteContent(model) {
@@ -385,7 +386,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun staleHistoryUsesRecoveryFeedbackUntilTheBarIsVisible() {
         var now = System.currentTimeMillis()
-        val model = createListModel(wallMillis = { now })
+        val model = createChatModels(wallMillis = { now })
         val recovering = mutableStateOf(true)
         val controls = createRunControlsModel(model.history)
         setRouteContent(model) { list ->
@@ -517,7 +518,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             val drop = (sinceSeq(req).toInt() - 38).coerceIn(0, events.size)
             rowsJson(events.drop(drop).joinToString(","), 45)
         }
-        val model = createListModel()
+        val model = createChatModels()
         val queueOpen = mutableStateOf(false)
         setRouteContent(model) {
             ConversationRoute(
@@ -556,12 +557,12 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
     fun conversationKeepsOneSkeletonAcrossTheFirstReadAndVisitRetry() {
         val visible = mutableStateOf(false)
         val mounted = mutableStateOf(false)
-        val model = createListModel()
+        val model = createChatModels()
         val historyRows = fixture.historyRows
         fixture.historyRows = { httpStatusResponse(503) }
         fixture.historyCatchUp = { httpStatusResponse(503) }
         compose.setContent {
-            val list = model.uiState.collectAsStateWithLifecycle()
+            val list = model.list.uiState.collectAsStateWithLifecycle()
             if (mounted.value)
                 OkouTheme {
                     ConversationRoute(model.history, CHAT_IN_PROJECT, list, visible = visible.value)
@@ -624,7 +625,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val anchor = tag(messageTag(6)).assertIsDisplayed()
         val bounds = anchor.bounds()
         onIdle {
-            model.viewModelScope.launch {
+            model.list.viewModelScope.launch {
                 feedback.showSnackbar(
                     "Could not stop the task",
                     duration = SnackbarDuration.Indefinite,
@@ -736,13 +737,13 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         hideConversation()
         // The first reopen can restore the anchor while its history refresh is still running.
         waitIdle {
-            model.uiState.value.indicatorsPhase != ChatReadPhase.Loading &&
+            model.list.uiState.value.indicatorsPhase != ChatReadPhase.Loading &&
                 model.history.uiState.value.confirmation?.cursor?.seqId == 13L
         }
         received.incrementAndGet()
         unread.set(true)
-        onIdle { model.refreshIndicators() }
-        waitIdle { model.uiState.value.isUnread(CHAT_IN_PROJECT) }
+        onIdle { model.list.refreshIndicators() }
+        waitIdle { model.list.uiState.value.isUnread(CHAT_IN_PROJECT) }
         onIdle { showConversation.value = true }
         waitExists(newReply)
         waitIdle { model.history.uiState.value.confirmation?.cursor?.seqId == 14L }
@@ -856,28 +857,28 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         )
 
     private fun setRouteContent(
-        model: ChatListModel,
+        model: WorkspaceChatModels,
         content: @Composable (State<ChatListUiState>) -> Unit,
-    ) = compose.setOkouContent { content(model.uiState.collectAsStateWithLifecycle()) }
+    ) = compose.setOkouContent { content(model.list.uiState.collectAsStateWithLifecycle()) }
 
     private fun openRoute(
         threadId: String,
         wallMillis: () -> Long = System::currentTimeMillis,
         timeoutMs: Long = 10_000,
-    ): ChatListModel =
-        createListModel(wallMillis).also { model ->
+    ): WorkspaceChatModels =
+        createChatModels(wallMillis).also { model ->
             setRouteContent(model) { ConversationRoute(model.history, threadId, it) }
             openThread(model, threadId, waitReady = true, timeoutMs = timeoutMs)
         }
 
     private fun openThread(
-        model: ChatListModel,
+        model: WorkspaceChatModels,
         threadId: String,
         waitReady: Boolean = false,
         timeoutMs: Long = 10_000,
     ) {
-        waitIdle(timeoutMs) { model.uiState.value.listPhase == ChatReadPhase.Ready }
-        onIdle { model.history.open(model.uiState.value.threads.single { it.id == threadId }) }
+        waitIdle(timeoutMs) { model.list.uiState.value.listPhase == ChatReadPhase.Ready }
+        onIdle { model.history.open(model.list.uiState.value.threads.single { it.id == threadId }) }
         if (waitReady) {
             waitIdle(timeoutMs) { model.history.uiState.value.phase != HistoryPhase.Loading }
             assertEquals(HistoryPhase.Ready, model.history.uiState.value.phase)
@@ -885,7 +886,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
     }
 
     private fun waitHistoryPhase(
-        model: ChatListModel,
+        model: WorkspaceChatModels,
         phase: HistoryPhase,
         timeoutMs: Long = 10_000,
     ) = waitIdle(timeoutMs) { model.history.uiState.value.phase == phase }
@@ -903,7 +904,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
     }
 
     private fun withStaleRefresh(
-        model: ChatListModel,
+        model: WorkspaceChatModels,
         advanceClock: () -> Unit,
         interceptBeforeResponse: Boolean = false,
         block: () -> Unit,
@@ -918,7 +919,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         )
 
     private fun verifyStaleSyncHiddenByStatus(
-        model: ChatListModel,
+        model: WorkspaceChatModels,
         statusRes: Int,
         advanceClock: () -> Unit,
         interceptBeforeResponse: Boolean = false,
@@ -969,7 +970,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         wallMillis: () -> Long = System::currentTimeMillis,
         indicators: () -> MockResponse = { jsonResponse("""{"threads":{},"unreadAt":{}}""") },
         feedback: SnackbarHostState? = null,
-    ): ChatListModel {
+    ): WorkspaceChatModels {
         fixture.indicators = indicators
         fixture.historyRows = { request ->
             val last = received.get()
@@ -990,7 +991,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 }
             rowsJson(rows, last)
         }
-        val model = createListModel(wallMillis)
+        val model = createChatModels(wallMillis)
         setRouteContent(model) { list ->
             if (showConversation?.value != false)
                 ConversationRoute(model.history, CHAT_IN_PROJECT, list, feedback = feedback)
@@ -1001,7 +1002,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         return model
     }
 
-    private fun awaitReadAcknowledgment(model: ChatListModel, expectedRequests: Int) {
+    private fun awaitReadAcknowledgment(model: WorkspaceChatModels, expectedRequests: Int) {
         var requests = 0
         var readState: HistoryReadState? = null
         try {
@@ -1021,7 +1022,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         assertEquals(expectedRequests, requests)
     }
 
-    private fun receiveFirstReply(model: ChatListModel, received: AtomicInteger) {
+    private fun receiveFirstReply(model: WorkspaceChatModels, received: AtomicInteger) {
         received.incrementAndGet()
         onIdle { model.history.invalidateLive(CHAT_IN_PROJECT) }
         waitExists(hasTestTag("conversation_jump") and hasDesc(R.string.conversation_new_reply))

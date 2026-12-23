@@ -793,7 +793,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         refreshIfSame: Boolean = false,
         leftWorkflowChat: Boolean = false,
     ) {
-        val activeChats = models.listOwner ?: return
+        val history = models.history ?: return
         val pending =
             models.composer?.uiState?.value?.pendingNewChat(chat.id).takeIf { models.chats != null }
         val destination =
@@ -808,7 +808,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             leftWorkflowChat = leftWorkflowChat,
         )
         if (models.chats != null && pending == null) models.composer?.acknowledge(chat.id)
-        activeChats.history.open(chat, refreshIfSame = refreshIfSame)
+        history.open(chat, refreshIfSame = refreshIfSame)
     }
 
     fun returnFromLink(chatUnavailable: Boolean = false): Boolean {
@@ -839,7 +839,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             }
         state.navigation = pop.nextNavigation
         models.listState.value.threads.visibleChat(pop.source.threadId)?.let {
-            models.chats?.history?.open(it)
+            models.authorizedHistory?.open(it)
         }
         return returnedToDocument
     }
@@ -1019,7 +1019,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             leftWorkflowChat = leftWorkflowChat,
         )
         models.composer?.acknowledge(result.id)
-        activeChats.history.open(result)
+        checkNotNull(models.history).open(result)
     }
 
     fun openProvisionalChat(chat: ProvisionalChat) {
@@ -1218,7 +1218,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 threadId?.let(chrome.conversations::open)
                 threadId
                     ?.let { models.listState.value.threads.visibleChat(it) }
-                    ?.let { models.chats?.history?.open(it) }
+                    ?.let { models.authorizedHistory?.open(it) }
             }
             WorkspaceBackStep.ReturnToForYou ->
                 state.navigation =
@@ -1454,7 +1454,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             platform.focus.clearFocus()
             find.returnToResults(platform.returnInputMode.inputMode)
         } else {
-            val history = models.chats?.history
+            val history = models.authorizedHistory
             val transcript =
                 history?.uiState?.value?.takeIf { it.thread?.id == selected.id }?.transcript
             val rows = history?.checkpoint(selected.id)?.rows.orEmpty()

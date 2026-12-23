@@ -251,13 +251,13 @@ internal fun WorkspaceTwoPaneHost(
             predictiveBack = backNavigation.panePredictiveBack,
             expandedCodeContent = { modifier ->
                 val retainedCodeVisit = frame.retainedCodeVisit
-                val listOwner = models.listOwner
+                val history = models.history
                 // Check live paneCodeVisit so collapsing expanded code hands off ownership on the
                 // same frame the detail pane mounts FullCode.
-                if (retainedCodeVisit != null && state.paneCodeVisit == null && listOwner != null) {
+                if (retainedCodeVisit != null && state.paneCodeVisit == null && history != null) {
                     Box(modifier) {
                         fullCodeReader(
-                            listOwner.history,
+                            history,
                             session.runPresentation(models.composer)?.presentation,
                             retainedCodeVisit,
                             true,
@@ -483,6 +483,7 @@ internal fun WorkspaceOverlayHost(
             }
         WorkspaceChatFeedback(
             chats,
+            checkNotNull(models.history),
             models.listState,
             models.snackbar,
             session.conversationSnackbar,

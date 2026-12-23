@@ -18,6 +18,7 @@ import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatUpdatesModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ConversationActionCards
+import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectExpansionStore
@@ -110,6 +111,7 @@ data class ReadyWorkspace(
     val preferences: MemberPreferencesModel,
     val updates: ChatUpdatesModel,
     val chats: ChatListModel,
+    val history: ConversationHistoryModel,
     val projectExpansion: ProjectExpansionModel,
     val composer: ChatComposerModel,
     val controls: RunControlsModel,
@@ -175,6 +177,7 @@ sealed interface OpeningWorkspace {
     data class Cached(
         override val identity: WorkspaceIdentity,
         val chats: ChatListModel,
+        val history: ConversationHistoryModel,
         val projectExpansion: ProjectExpansionModel,
         val draftComposer: ChatComposerModel,
         val forYou: ai.okou.android.foryou.ForYouModel?,
@@ -187,6 +190,7 @@ sealed interface OpeningWorkspace {
         val role: String,
         val organization: Organization?,
         val chats: ChatListModel,
+        val history: ConversationHistoryModel,
         val projectExpansion: ProjectExpansionModel,
         val composer: ChatComposerModel,
         val controls: RunControlsModel,
@@ -944,13 +948,14 @@ class SessionModel(
                         val owner = createWorkspaceSession(preparedIdentity, ticket, snapshot, gate)
                         val store = checkNotNull(presentation)
                         val cache = openCache(preparedIdentity)
-                        val chats =
-                            store.chatList(owner, preparedIdentity, cache, ticket, snapshot, gate)
+                        val (chats, history) =
+                            store.chatModels(owner, preparedIdentity, cache, ticket, snapshot, gate)
                         val forYou = store.forYou(owner, chats, forYouComposer, ticket, snapshot)
                         val cached =
                             OpeningWorkspace.Cached(
                                 preparedIdentity,
                                 chats,
+                                history,
                                 store.workspaceModel {
                                     ProjectExpansionModel(projectExpansionStore, preparedIdentity)
                                 },
@@ -961,6 +966,7 @@ class SessionModel(
                                     preparedIdentity,
                                     checkNotNull(knownAccess).role,
                                     chats,
+                                    history,
                                     cache,
                                     forYou,
                                     ticket,
@@ -1091,14 +1097,16 @@ class SessionModel(
                         }
                 val cache =
                     if (cached != null) checkNotNull(workspaceCache) else openCache(identity)
-                val chats =
-                    cached?.chats ?: store.chatList(owner, identity, cache, ticket, snapshot)
+                val chatModels =
+                    if (cached != null) WorkspaceChatModels(cached.chats, cached.history)
+                    else store.chatModels(owner, identity, cache, ticket, snapshot)
+                val (chats, history) = chatModels
                 val controls = store.workspaceModel {
                     RunControlsModel(
                         owner,
                         runControlOwners,
                         identity,
-                        chats.history,
+                        history,
                         { current(ticket, snapshot) },
                         { workspaceFailure(ticket, snapshot, it) },
                         dispatcher,
@@ -1107,7 +1115,7 @@ class SessionModel(
                 val recovery = store.workspaceModel {
                     AssistantRecoveryModel(
                         owner,
-                        chats.history,
+                        history,
                         controls,
                         { current(ticket, snapshot) },
                         { workspaceFailure(ticket, snapshot, it) },
@@ -1129,6 +1137,7 @@ class SessionModel(
                             identity,
                             role,
                             chats,
+                            history,
                             cache,
                             forYou,
                             ticket,
@@ -1141,9 +1150,9 @@ class SessionModel(
                             identity,
                             { current(ticket, snapshot) },
                             { workspaceFailure(ticket, snapshot, it) },
-                            chats::refreshAfterSend,
+                            chatModels::refreshAfterSend,
                             recovery,
-                            chats.history,
+                            history,
                             sendActions = chats.composerSendActions(),
                             onMessageAccepted = { mutableMessageAccepted.tryEmit(Unit) },
                             mentionSource = chats.composerMentions(),
@@ -1180,6 +1189,8 @@ class SessionModel(
                     ConversationActionCards.workspace(
                         owner = owner,
                         chats = chats,
+                        history = history.uiState,
+                        refreshAfterSend = chatModels::refreshAfterSend,
                         changes = entries.realtime.changes,
                         featureSwitches = featureSwitches,
                         connectorAuthorization = connectorAuthorization,
@@ -1207,6 +1218,7 @@ class SessionModel(
                         role,
                         organization,
                         chats,
+                        history,
                         projectExpansion,
                         composer,
                         controls,
@@ -1328,20 +1340,18 @@ class SessionModel(
 
     private fun ViewModelStore.realtime() = workspaceModel { WorkspaceRealtime() }
 
-    private fun ViewModelStore.chatList(
+    private fun ViewModelStore.chatModels(
         owner: WorkspaceSession,
         identity: WorkspaceIdentity,
         cache: ChatCacheStore.Lease,
         ticket: Long,
         snapshot: AuthenticationState,
         verification: CompletableDeferred<Unit>? = null,
-    ) = workspaceModel {
-        ChatListModel(
+    ) =
+        workspaceChats(
             service = owner,
             historyService = owner,
             cache = cache,
-            projectCache = cache,
-            historyCache = cache,
             identity = identity,
             authorized = { current(ticket, snapshot) },
             onFailure = { error -> workspaceFailure(ticket, snapshot, error) },
@@ -1358,7 +1368,6 @@ class SessionModel(
                     { debounceMillis -> reconciler.requestReconcile(debounceMillis) }
                 },
         )
-    }
 
     private fun ViewModelStore.forYou(
         owner: WorkspaceSession,
@@ -1699,13 +1708,13 @@ class SessionModel(
         identity: WorkspaceIdentity,
         role: String,
         chats: ChatListModel,
+        history: ConversationHistoryModel,
         cache: ChatCacheStore.Lease,
         forYou: ai.okou.android.foryou.ForYouModel?,
         ticket: Long,
         snapshot: AuthenticationState,
     ): WorkspaceEntryModels {
         val realtime = realtime()
-        val history = chats.history
         val warming = workspaceModel {
             ChatHistoryWarming(
                 service = owner,
@@ -1736,7 +1745,7 @@ class SessionModel(
                     owner.artifacts,
                     cache = cache,
                     catalogChanges = artifactChanges().forChatCatalog(realtime.changes),
-                    unavailableThreads = chats.history.unavailableThreads,
+                    unavailableThreads = history.unavailableThreads,
                     onCatalogDenied = onCatalogDenied,
                     onArtifactsUnavailable = search::artifactsUnavailable,
                     authorized = { current(ticket, snapshot) },
@@ -1827,7 +1836,7 @@ class SessionModel(
                             service,
                             authorized = { current(ticket, snapshot) },
                             onFailure = { workspaceFailure(ticket, snapshot, it) },
-                            onRunAccepted = chats.history::invalidate,
+                            onRunAccepted = history::invalidate,
                             commandCache = composerJournal.workflowCacheFile(identity),
                         )
                         .also { workflows ->
@@ -2015,6 +2024,7 @@ class SessionModel(
             realtime.attach(
                 owner,
                 opened.chats,
+                opened.history,
                 opened.entries.warming,
                 authorized = { current(ticket, snapshot) },
                 onFailure = { workspaceFailure(ticket, snapshot, it) },
@@ -2035,7 +2045,7 @@ class SessionModel(
         val sharing = store.workspaceModel {
             ConversationSharingModel(
                 service = owner.conversationSharing,
-                history = opened.chats.history.uiState,
+                history = opened.history.uiState,
                 authorized = { current(ticket, snapshot) },
                 onSessionFailure = { workspaceFailure(ticket, snapshot, it) },
                 onCreated = store.artifactChanges()::shareCreated,
@@ -2052,6 +2062,7 @@ class SessionModel(
                         preferences,
                         updates,
                         opened.chats,
+                        opened.history,
                         opened.projectExpansion,
                         opened.composer,
                         opened.controls,
@@ -2618,7 +2629,7 @@ class SessionModel(
     }
 }
 
-private inline fun <reified T : ViewModel> ViewModelStore.workspaceModel(
+internal inline fun <reified T : ViewModel> ViewModelStore.workspaceModel(
     key: String = T::class.java.name,
     crossinline create: () -> T,
 ): T = ViewModelProvider(this, viewModelFactory { initializer { create() } })[key, T::class.java]

@@ -138,6 +138,9 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
     protected var listJob: Job? = null
         private set
 
+    protected var historyJob: Job? = null
+        private set
+
     protected var editor: ChatComposerModel? = null
         private set
 
@@ -180,6 +183,8 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
             editorJob = composer.viewModelScope.coroutineContext[Job]
             editor = composer
             listJob = chats.viewModelScope.coroutineContext[Job]
+            val history = checkNotNull(state.ready?.history ?: opened?.history)
+            historyJob = history.viewModelScope.coroutineContext[Job]
         }
 
     @After
@@ -194,7 +199,9 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
                 compose.waitUntil(10_000) {
                     // Finish cancellation callbacks on Robolectric's paused Main looper.
                     shadowOf(Looper.getMainLooper()).idle()
-                    editorJob?.isCompleted != false && listJob?.isCompleted != false
+                    editorJob?.isCompleted != false &&
+                        listJob?.isCompleted != false &&
+                        historyJob?.isCompleted != false
                 }
             },
             { runBlocking { checkNotNull(app.journalStore).close() } },
@@ -380,7 +387,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     ) {
         compose.activityRule.scenario.close()
         waitMainIdle {
-            editorJob?.isCompleted == true && listJob?.isCompleted == true
+            editorJob?.isCompleted == true &&
+                listJob?.isCompleted == true &&
+                historyJob?.isCompleted == true
         }
         beforeStoreClose()
         runBlocking { checkNotNull(app.journalStore).close() }
@@ -1035,7 +1044,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             input.assertTextContains(reopenedDraft)
             send.assertIsEnabled()
             assertEquals(newChatDraft, editor?.uiState?.value?.entry(ComposerTarget())?.text)
-            val historyModel = readySession().chats.history
+            val historyModel = readySession().history
             history.countDown()
             awaitConversation {
                 pending.eventId in historyModel.uiState.value.transcript?.pendingInputIds.orEmpty()
@@ -1144,16 +1153,16 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         releaseLatches(releaseList, app.sendGate) {
             val prompt = "Input with a delayed receipt"
             val pending = sendNewChat(prompt)
-            val chats = readySession().chats
+            val ready = readySession()
             compose.waitUntil("first input is visible before list confirmation", 10_000) {
                 messageText(pending.eventId, prompt).isDisplayed()
             }
             assertSending(pending.eventId)
             input().performTextInput("Keep this newer draft")
             releaseList.countDown()
-            compose.runOnIdle { chats.refreshList() }
+            compose.runOnIdle { ready.chats.refreshList() }
             awaitConversation {
-                pending.eventId in chats.history.uiState.value.transcript?.persistedIds.orEmpty()
+                pending.eventId in ready.history.uiState.value.transcript?.persistedIds.orEmpty()
             }
             messageText(pending.eventId, prompt).shown()
             assertSending(pending.eventId, shown = false)
@@ -1319,7 +1328,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 recreate()
                 openPersonalChat()
                 val ready = readySession()
-                val history = ready.chats.history
+                val history = ready.history
                 awaitConversation { history.uiState.value.phase == HistoryPhase.Ready }
                 messageText(manualId, manualText).shown()
                 desc(str(R.string.conversation_queue_count, 2)).shown()
@@ -1430,7 +1439,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
         openPersonalChat(capture = false)
         val ready = readySession()
-        val history = ready.chats.history
+        val history = ready.history
         awaitConversation { history.uiState.value.phase == HistoryPhase.Ready }
         val transcript = tag("conversation").shown()
         val readingBounds = transcript.bounds()
@@ -1508,7 +1517,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             messageText(eventId, prompt).shown()
             assertSending(eventId, shown = false)
             releaseList.countDown()
-            val history = readySession().chats.history
+            val history = readySession().history
             awaitConversation {
                 eventId in history.uiState.value.transcript?.pendingInputIds.orEmpty()
             }

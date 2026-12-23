@@ -13,9 +13,11 @@ import ai.okou.android.api.httpError
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.auth.workspaceChats
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
@@ -165,6 +167,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
 
     private data class RenderModels(
         val chats: ChatListModel,
+        val history: ConversationHistoryModel,
         val composer: ChatComposerModel,
         val preferences: MemberPreferencesModel,
         val controls: RunControlsModel,
@@ -206,24 +209,19 @@ internal class OkouAppTest : ActivityComposeFixture() {
                     "shell-session",
                     "shell-org",
                 )
-            lateinit var chats: ChatListModel
+            val (chats, history) =
+                owners.workspaceChats(
+                    chatService,
+                    chatService,
+                    owners.openChatCache(app.chatCache, shellIdentity),
+                    shellIdentity,
+                    { true },
+                    {},
+                )
             val provider =
                 ViewModelProvider(
                     owners,
                     viewModelFactory {
-                        initializer {
-                            val lease = owners.openChatCache(app.chatCache, shellIdentity)
-                            ChatListModel(
-                                chatService,
-                                historyService = chatService,
-                                cache = lease,
-                                projectCache = lease,
-                                historyCache = lease,
-                                shellIdentity,
-                                { true },
-                                {},
-                            )
-                        }
                         initializer {
                             ChatComposerModel(
                                 TestChatComposerService(),
@@ -268,16 +266,17 @@ internal class OkouAppTest : ActivityComposeFixture() {
                                 ),
                                 app.runControlOwners,
                                 shellIdentity,
-                                chats.history,
+                                history,
                                 { true },
                                 {},
                             )
                         }
                     },
                 )
-            chats = provider[ChatListModel::class.java].apply { refresh() }
+            chats.refresh()
             RenderModels(
                 chats = chats,
+                history = history,
                 composer = provider[ChatComposerModel::class.java],
                 preferences = provider[MemberPreferencesModel::class.java],
                 controls = provider[RunControlsModel::class.java],
@@ -357,6 +356,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
                                 models =
                                     OkouAppModels(
                                         chats = models.chats,
+                                        history = models.history,
                                         composer = models.composer,
                                         controls = models.controls,
                                         defaultModel = defaultModel,
@@ -407,7 +407,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         waitExists(hasText("Personal chat"), 5_000)
         text("Personal chat").performClick()
         val history = compose.runOnIdle {
-            ViewModelProvider(owners, viewModelFactory {})[ChatListModel::class.java].history
+            ViewModelProvider(owners, viewModelFactory {})[ConversationHistoryModel::class.java]
         }
         waitIdle("the conversation to share the opening detail read", 5_000) {
             history.readSessionFor(CHAT_PERSONAL) != null
@@ -479,10 +479,12 @@ internal class OkouAppTest : ActivityComposeFixture() {
         render(chatService = service, onWorkspaceApplied = { workspaceCompositions++ })
         waitExists(hasText("Personal chat"), 5_000)
         text("Personal chat").performClick()
-        val chats = compose.runOnIdle {
-            ViewModelProvider(owners, viewModelFactory {})[ChatListModel::class.java]
-        }
-        val output = chats.history.output
+        val (chats, output) =
+            compose.runOnIdle {
+                val provider = ViewModelProvider(owners, viewModelFactory {})
+                provider[ChatListModel::class.java] to
+                    provider[ConversationHistoryModel::class.java].output
+            }
         waitExists(hasText("Stream the reply"), 5_000)
         waitIdle("the visible conversation to subscribe to the run", 5_000) {
             output.target.value?.runId == HISTORY_RUN
