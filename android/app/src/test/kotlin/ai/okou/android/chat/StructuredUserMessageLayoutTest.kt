@@ -15,6 +15,8 @@ import ai.okou.android.setOkouContent
 import ai.okou.android.testHistoryEvent
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
+import android.content.res.Configuration
+import android.os.LocaleList
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,8 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -287,6 +291,35 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
             displayed
                 .subSequence(displayed.text.indexOf("Project") + 1, displayed.length)
                 .withoutReferenceDecorations(),
+        )
+    }
+
+    @Test
+    fun shortChineseReferenceFitsWithItsPeriodAtDoubleFontScale() {
+        val activity = compose.activity
+        val config =
+            Configuration(activity.resources.configuration).apply {
+                setLocales(LocaleList.forLanguageTags("zh-Hans"))
+            }
+        val resources = activity.createConfigurationContext(config).resources
+        val message = entry(textPart("提取数据，更新"), artifactPart("周报"), textPart("。"))
+        compose.setOkouContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
+                LocalConfiguration provides config,
+                LocalResources provides resources,
+            ) {
+                Box(Modifier.width(320.dp).padding(horizontal = 24.dp)) {
+                    ConversationMessageRow(message)
+                }
+            }
+        }
+        val layout = rawText("提取数据，更新成果 周报。").textLayoutResult()
+        val rendered = layout.layoutInput.text
+        assertEquals("提取数据，更新周报。", rendered.withoutReferenceDecorations())
+        assertEquals(
+            layout.getLineForOffset(rendered.text.indexOf('成')),
+            layout.getLineForOffset(rendered.text.indexOf('。')),
         )
     }
 

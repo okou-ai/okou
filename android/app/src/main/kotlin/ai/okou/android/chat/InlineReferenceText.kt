@@ -40,8 +40,10 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.text.BreakIterator
 
 internal enum class ReferenceKind(@StringRes val label: Int, @DrawableRes val icon: Int) {
@@ -116,7 +118,10 @@ internal fun referenceMarks(kinds: List<ReferenceKind>): Map<ReferenceKind, Refe
     }
 
 internal val ColorScheme.referenceStyle: SpanStyle
-    get() = SpanStyle(color = onPrimaryContainer, fontWeight = FontWeight.Medium)
+    // The icon and divider already reserve their own spacing. Extra tracking on every
+    // spacer can push a closing punctuation mark onto a line of its own at 200% scale.
+    get() =
+        SpanStyle(color = onPrimaryContainer, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
 
 internal val ColorScheme.referenceFill: Color
     get() = surfaceContainerLowest.copy(alpha = .72f)
@@ -149,7 +154,7 @@ private fun TextLayoutResult.referenceBounds(range: TextRange, height: Float): L
 private class ReferenceDecoration(
     val painter: Painter,
     val lines: List<Rect>,
-    val icon: Rect,
+    val iconCenter: Offset,
     val divider: Rect,
 )
 
@@ -176,10 +181,12 @@ internal fun Modifier.referenceDecoration(
                     marks.firstOrNull { input.text.text.startsWith(it.prefix, span.start) }
                         ?: return@mapNotNull null
                 val start = span.start + ReferenceStart.length
+                val edge = result.getBoundingBox(start)
+                val gapEnd = result.getBoundingBox(span.start + IconGap.length - 1)
                 ReferenceDecoration(
                     mark.painter,
                     result.referenceBounds(TextRange(start, span.end - 1), fillHeight),
-                    result.getBoundingBox(start + 1),
+                    Offset((edge.left + gapEnd.right) / 2, edge.center.y),
                     result.getBoundingBox(span.start + mark.prefix.length - 1),
                 )
             }
@@ -200,7 +207,10 @@ internal fun Modifier.referenceDecoration(
                         for (line in item.lines) {
                             drawRoundRect(fill, line.topLeft, line.size, corner)
                         }
-                        translate(item.icon.left, item.icon.center.y - iconSize / 2) {
+                        translate(
+                            item.iconCenter.x - iconSize / 2,
+                            item.iconCenter.y - iconSize / 2,
+                        ) {
                             with(item.painter) {
                                 draw(Size(iconSize, iconSize), colorFilter = tint)
                             }
@@ -273,7 +283,7 @@ internal fun InlineUserText(
         modifier =
             Modifier.semantics { text = AnnotatedString(readable) }
                 .referenceDecoration(marks.values, colors) { layout },
-        style = style,
+        style = if (marks.isEmpty()) style else style.copy(lineBreak = LineBreak.Heading),
         color = foreground,
         onTextLayout = { layout = it },
     )

@@ -59,7 +59,8 @@ Use the surrounding role throughout the sentence, normally `bodyLarge`
 previews. Center a decorative outlined symbol at 1.125 times the actual scaled
 local font size (`18dp` at default `16sp`) within the existing line. Leave a
 narrow space inside each end and a nonbreaking space on either side of a
-short `1dp` vertical rule between type and name. Keep these spaces visual only.
+short `1dp` vertical rule between type and name. Center the symbol in its
+reserved space. Keep these spaces visual only.
 
 Draw a quiet fill behind the occupied text on each line. At default size use
 a `21dp` band within the `24sp` line and `4dp` corners. Scale the band with
@@ -79,6 +80,7 @@ type and name once. Keep copy, selection and Find free of decorative marks.
 | [Chat-list `Back to Inbox` action](../features/inbox.md#filters-and-bulk-read)                                   | Uses `bodyLarge` instead of `TextButton`'s default `labelLarge` so the filter header matches the height and text baseline of adjacent chat and Project rows. |
 | [Home toolbar update download %](../features/app-updates.md#entry-and-presentation)                              | `12sp` Bold (`700`), tabular digits, `0sp` tracking, visual size capped at `16dp` inside the `48dp` slot.                                                |
 | [Status and Chats widget header](../features/home-screen.md#status-and-chats-widget)                             | `14sp` Bold busy summary and `12sp` muted clock time inside the compact single-line home-screen widget header.                                           |
+| [Inline references](#inline-references) | Keep the surrounding font size and line height. Use `0sp` tracking inside the reference so the spacing around the symbol and divider does not compound at large font sizes and leave punctuation stranded. |
 | [Workspace avatar monogram](../features/workspace.md#workspace-identity-and-switching)                           | `SemiBold` (`600`), `0sp` tracking, sized at `44%` of diameter for wide glyphs and `50%` otherwise (`16sp` cap on failed-upload neutral fallback).       |
 | [Custom connector](../features/custom-connectors.md#catalog-and-detail-presentation) & [credit member](../features/credits.md#member-balances) monograms | `Medium` (`500`), `0sp` tracking, sized at `45%` of circle diameter with a `10dp` floor and matching line height; decorative initial stays centered at all font scales while the row announces the name. |
 | [Markdown `<sup>`, `<sub>` and footnote references](../features/conversation-content.md#markdown-formatting)      | `75%` of surrounding text size with raised or lowered baseline.                                                                                          |
