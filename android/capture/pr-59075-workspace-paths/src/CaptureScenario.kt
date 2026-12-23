@@ -147,6 +147,21 @@ class CaptureScenario {
                     }
                     check("query=brief." in reads) { "Wrong query, reads=$reads" }
                     snap("picker")
+                    if (scale == 2f) {
+                        val row = checkNotNull(device.waitObject(result)).visibleBounds
+                        val x = row.centerX()
+                        check(device.swipe(x, row.bottom - 12, x, row.top + 12, 24))
+                        val directory =
+                            app.pkgDesc(
+                                app.getString(R.string.inline_reference_folder) +
+                                    ", archive/brief.md",
+                            )
+                        checkNotNull(device.waitObject(directory))
+                        awaitIme(scenario, true)
+                        snap("scrolled")
+                        check(device.swipe(x, row.top + 12, x, row.bottom - 12, 24))
+                        device.waitForIdle()
+                    }
                     checkNotNull(device.waitObject(result)).click()
                     checkNotNull(device.waitObject(editText(true).textContains("brief.md")))
                     awaitIme(scenario, true)

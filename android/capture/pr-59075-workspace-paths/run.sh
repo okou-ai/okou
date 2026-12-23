@@ -4,4 +4,4 @@ scenario_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 bash android/scripts/run-capture-scenario.sh "$scenario_dir" \
   normal-picker.png normal-edit.png normal-sent.png normal-note.png \
   large-picker.png large-edit.png large-sent.png large-note.png \
-  largest-picker.png largest-edit.png largest-sent.png largest-note.png
+  largest-picker.png largest-scrolled.png largest-edit.png largest-sent.png largest-note.png
