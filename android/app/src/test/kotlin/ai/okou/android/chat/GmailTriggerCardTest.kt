@@ -13,6 +13,7 @@ import ai.okou.android.chat.GmailTriggerFixture.review
 import ai.okou.android.chat.GmailTriggerFixture.thread
 import ai.okou.android.chat.GmailTriggerFixture.url
 import ai.okou.android.jsonResponse
+import ai.okou.android.requireRequest
 import ai.okou.android.setOkouContent
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.withMockApiTransport
@@ -25,10 +26,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -94,6 +99,25 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
         assertEquals(1, server.requestCount)
         assertTrue(composer.writes.isEmpty())
     }
+
+    @Test
+    fun sameChatNavigationDuringReviewRestartsOnlyTheRead() =
+        withMockApiTransport { server, transport ->
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            server.enqueue(review())
+            render(transport)
+            compose.onNodeWithTag("gmail-trigger-card").assertExists()
+            assertEquals("GET", server.requireRequest().method)
+            compose.runOnIdle {
+                ViewModelProvider(compose.activity)[ConversationActionCards::class.java]
+                    .dismissOverlays()
+            }
+            compose.waitForCardText("work@example.org")
+            text("Create trigger").assertIsEnabled()
+            assertEquals("GET", server.requireRequest().method)
+            assertEquals(2, server.requestCount)
+            assertTrue(composer.writes.isEmpty())
+        }
 
     @Test
     fun confirmedCardSurvivesResumeAndReflectsLaterHistoryWithoutResubmitting() =

@@ -8,7 +8,6 @@ import ai.okou.android.workflows.GmailTriggerRule
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -30,10 +29,6 @@ internal fun GmailTriggerCard(card: GmailTriggerRequest, modifier: Modifier) {
             model.observe(card)
         }
             .collectAsStateWithLifecycle(initialValue = model.current(card))
-        val checking = state == GmailTriggerState.Checking
-        LaunchedEffect(checking) {
-            if (checking) model.check(card)
-        }
         ConversationActionCard(
             title = R.string.gmail_trigger_title,
             modifier = modifier,

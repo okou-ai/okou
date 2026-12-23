@@ -517,7 +517,9 @@ table links inline):
 - Only **Create trigger** or **Connect and create trigger** can authorize
   creation. Use the existing Gmail sign-in flow for a new or expired
   connection. Opening the card, selecting an address, **Cancel** and leaving
-  sign-in unfinished create nothing.
+  sign-in unfinished create nothing. If a receipt arrives from another
+  device during sign-in, release the authorization slot and ignore a late
+  return from that attempt.
 - After creation, continue the original chat once. Show **Gmail trigger
   created** in place of approval when the chat records the result, including
   after reopening. If only creation succeeded, **Continue** sends just the
@@ -620,7 +622,9 @@ and a primary filled `Choose file` button:
   reconciliation, Gmail attachment picker, Codex idempotent reset, Workspace
   plan / presentation paywall cards, and Link Wallet consent continuation.
 - Verify Gmail trigger choices, cancellation, callback recovery and the
-  read-only receipt on return.
+  read-only receipt on return. Open a notification for the same chat while
+  the initial review is loading. The card should finish loading without
+  starting sign-in or creating a trigger.
 - Approve a one-run Gmail attachment on Web while its review stays visible
   on Android. Verify that `Allow once and continue` disappears without a tap,
   other requests remain usable and returning to the chat shows one input.

@@ -14,6 +14,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -63,10 +66,12 @@ internal class GmailTriggerModel(
 
     private fun project(
         card: GmailTriggerRequest,
-        state: GmailTriggerState,
-        history: ConversationUiState?,
+        state: GmailTriggerState?,
+        history: ConversationUiState,
     ): GmailTriggerState {
-        val receipt = continuation.recorded(card.threadId, card.id, history) ?: return state
+        val receipt =
+            history.recordedInput(card.threadId, card.id)
+                ?: return state ?: GmailTriggerState.Checking
         val created = state as? GmailTriggerState.Created
         return GmailTriggerState.Created(
             created?.proposal ?: (state as? GmailTriggerState.Review)?.proposal,
@@ -74,13 +79,17 @@ internal class GmailTriggerModel(
         )
     }
 
-    fun current(card: GmailTriggerRequest) =
-        project(card, entries.value[card] ?: GmailTriggerState.Checking, history.value)
+    fun current(card: GmailTriggerRequest) = project(card, entries.value[card], history.value)
 
     fun observe(card: GmailTriggerRequest): Flow<GmailTriggerState> =
-        entries.observeEntry(card, GmailTriggerState.Checking, history) { entry, transcript ->
-            project(card, entry, transcript)
-        }
+        entries
+            .combine(history) { states, transcript ->
+                // A same-chat deep link can clear a pending read without unmounting the card.
+                val state = project(card, states[card], transcript)
+                if (state == GmailTriggerState.Checking && card !in states) check(card)
+                state
+            }
+            .distinctUntilChanged()
 
     private fun active(card: GmailTriggerRequest): Boolean {
         val state = history.value
@@ -135,7 +144,21 @@ internal class GmailTriggerModel(
         jobs.launchExclusive(card, onStarted = { set(card, review.copy(busy = true)) }) {
             val source = review.selected
             val connectionId =
-                if (review.needsConnection) authorize(source?.reconnectId) else source?.id
+                if (review.needsConnection) {
+                    // Release the shared sign-in slot if another device finishes this request.
+                    val receipt = launch {
+                        val settled = history.first {
+                            it.recordedInput(card.threadId, card.id) != null
+                        }
+                        set(card, project(card, review, settled))
+                        jobs.cancel(card)
+                    }
+                    try {
+                        authorize(source?.reconnectId)
+                    } finally {
+                        receipt.cancel()
+                    }
+                } else source?.id
             currentCoroutineContext().ensureActive()
             if (!active(card)) return@launchExclusive
             if (connectionId == null) {

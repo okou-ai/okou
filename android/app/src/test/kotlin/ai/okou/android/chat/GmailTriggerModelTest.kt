@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
@@ -12,6 +13,7 @@ import ai.okou.android.chat.GmailTriggerFixture.inbox
 import ai.okou.android.chat.GmailTriggerFixture.review
 import ai.okou.android.chat.GmailTriggerFixture.thread
 import ai.okou.android.chat.GmailTriggerFixture.url
+import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import ai.okou.android.testConfirmedChat
@@ -21,11 +23,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -242,37 +244,47 @@ internal class GmailTriggerModelTest {
     fun receiptDuringOAuthRetiresTheCardAndReopeningNeedsNoReview() =
         withMockApiTransport { server, transport ->
             runTest {
-                val grant = CompletableDeferred<String>()
-                val started = CompletableDeferred<Unit>()
-                val model =
-                    GmailTriggerModel(
-                        GmailTriggerService(transport),
-                        composer,
-                        history,
-                        backgroundScope,
-                        switches,
-                        {
-                            started.complete(Unit)
-                            grant.await()
-                        },
-                        { error("Unexpected send") },
-                        { throw it },
-                    )
-                server.enqueue(review(accounts = ""))
-                model.approve(card, model.load(), prompt)
-                started.await()
-                history.value = historyWithInput(thread, id)
-                grant.complete(connection)
-                yield()
-                model.awaitCreated(FollowupState.Sent)
-                model.clear()
-                model.check(card)
-                model.awaitCreated(FollowupState.Sent)
-                history.value = historyWithInput(thread, id, FollowupDelivery.Revoked)
-                model.awaitCreated(FollowupState.Revoked)
-                model.continueChat(card, prompt)
-                assertTrue(composer.writes.isEmpty())
-                assertEquals(1, server.requestCount)
+                ConnectorApiFixture().use { fixture ->
+                    withConnectorModelEnv(fixture.service) { env ->
+                        val model =
+                            GmailTriggerModel(
+                                GmailTriggerService(transport),
+                                composer,
+                                history,
+                                backgroundScope,
+                                switches,
+                                { env.overlay.authorizeGmail(it) },
+                                { error("Unexpected send") },
+                                { throw it },
+                            )
+                        server.enqueue(review(accounts = ""))
+                        model.approve(card, model.load(), prompt)
+                        val connector = env.overlay.connector
+                        val pending =
+                            connector.uiState.first {
+                                val action = it.action
+                                action != null &&
+                                    !action.busy &&
+                                    action.authorization is ConnectorAuthorization.Browser
+                            }
+                        val step = pending.action?.authorization as ConnectorAuthorization.Browser
+                        connector.openBrowser { true }
+                        history.value = historyWithInput(thread, id)
+                        model.awaitCreated(FollowupState.Sent)
+                        env.overlay.owner.first { it == null }
+                        assertFalse(connector.onNativeAuthorizationReturn(step.attemptId))
+                        val other = ConversationAuthorizationOwner.MailDraft
+                        assertTrue(env.overlay.overlays.showAuthorization(other))
+                        env.overlay.overlays.closeAuthorization(other)
+                        model.clear()
+                        model.awaitCreated(FollowupState.Sent)
+                        history.value = historyWithInput(thread, id, FollowupDelivery.Revoked)
+                        model.awaitCreated(FollowupState.Revoked)
+                        model.continueChat(card, prompt)
+                        assertTrue(composer.writes.isEmpty())
+                        assertEquals(1, server.requestCount)
+                    }
+                }
             }
         }
 
