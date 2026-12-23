@@ -1820,37 +1820,64 @@ test("devices only request resource tickets when selected, including when the en
   expect(tickets).toStrictEqual([deviceId]);
 });
 
+async function openConnectionDetails(
+  hostKind: "standalone" | "android",
+  linkKind: string,
+) {
+  const displayName = hostKind === "android" ? "Pixel" : "Build node";
+  const connectionName = hostKind === "android" ? "Pixel 8" : "Linux server";
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: deviceId,
+              displayName: connectionName,
+              kind: "desktop",
+              hostKind,
+              sshDependencyIds: [],
+              lastSeenAt: "2026-12-08T14:45:00Z",
+            },
+          ],
+        },
+      ],
+    });
+  });
+  await setupPage({
+    context,
+    path: `/computers?scope=remote-control&remoteDevice=${deviceId}&remoteResource=${linkKind}:${deviceId}`,
+  });
+  return screen.findByRole("dialog", { name: connectionName });
+}
+
 test.each(["desktop", "standalone"])(
-  "opens a standalone connection from a %s detail link",
+  "closing a standalone Node's %s link returns to its settings",
   async (kind) => {
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, {
-        devices: [
-          {
-            id: deviceId,
-            displayName: "Build node",
-            accessAllowed: false,
-            accessExpiresAt: null,
-            connections: [
-              {
-                id: deviceId,
-                displayName: "Linux server",
-                kind: "desktop",
-                hostKind: "standalone",
-                sshDependencyIds: [],
-                lastSeenAt: "2026-12-08T14:45:00Z",
-              },
-            ],
-          },
-        ],
-      });
-    });
-    await setupPage({
-      context,
-      path: `/computers?scope=remote-control&remoteDevice=${deviceId}&remoteResource=${kind}:${deviceId}`,
-    });
-    const detail = await screen.findByRole("dialog", { name: "Linux server" });
+    const detail = await openConnectionDetails("standalone", kind);
+    expect(detail).toHaveTextContent("Build node · Computer use");
     expect(within(detail).getByText(/Last seen/)).toBeVisible();
+    click(await findFastControl("button", "Close", detail));
+    await expect(
+      screen.findByRole("textbox", { name: "Device name" }),
+    ).resolves.toHaveValue("Build node");
+  },
+);
+
+test.each(["desktop", "android"])(
+  "closing a phone's %s link returns directly to the directory",
+  async (kind) => {
+    const detail = await openConnectionDetails("android", kind);
+    expect(detail).toHaveTextContent("Pixel · Android phone");
+    click(await findFastControl("button", "Close", detail));
+    await waitFor(() => {
+      expect(location.search).toBe("?scope=remote-control");
+      expect(detail).not.toBeInTheDocument();
+    });
   },
 );
 

@@ -25,7 +25,7 @@ import {
   useComposerDevices,
 } from "./composer-remote-devices.tsx";
 import {
-  computerUseLabel,
+  connectionLabel,
   ComputerGroups,
   deviceLink,
   matchesRemoteDevice,
@@ -79,7 +79,7 @@ function DeviceDetails({
                 {connection.displayName}
               </span>
               <span className="text-xs text-muted-foreground">
-                {computerUseLabel()}
+                {connectionLabel(connection.kind)}
               </span>
               <ChevronRight size={14} aria-hidden />
             </Link>

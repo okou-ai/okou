@@ -153,18 +153,22 @@ export function deviceLink(deviceId?: string) {
   return { searchParams };
 }
 
-export function computerUseLabel() {
+export function connectionLabel(kind: RemoteDeviceConnectionKind) {
   return i18n.t(($) => {
-    return $.remoteControlSetup.computerUse;
+    return kind === "android"
+      ? $.remoteDevices.androidPhone
+      : $.remoteControlSetup.computerUse;
   });
 }
 
 function matchesConnection(connection: RemoteDeviceConnection, term: string) {
-  return [connection.displayName, connection.kind, computerUseLabel()].some(
-    (text) => {
-      return text.toLocaleLowerCase().includes(term);
-    },
-  );
+  return [
+    connection.displayName,
+    connection.kind,
+    connectionLabel(connection.kind),
+  ].some((text) => {
+    return text.toLocaleLowerCase().includes(term);
+  });
 }
 export function matchesRemoteDevice(
   device: Pick<RemoteDirectoryDevice, "displayName" | "connections">,
@@ -327,7 +331,7 @@ function RemoteDeviceConnectionRow({
     connection.kind,
     connection.id,
   );
-  const kind = computerUseLabel();
+  const kind = connectionLabel(connection.kind);
   const content = (
     <>
       <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
@@ -1184,11 +1188,7 @@ function DirectoryIdentity({
             </span>
           )}
           {paired?.kind === "android" ? (
-            <span>
-              {t(($) => {
-                return $.remoteDevices.androidPhone;
-              })}
-            </span>
+            <span>{connectionLabel(paired.kind)}</span>
           ) : (
             <span className="inline-flex min-w-0 items-center gap-1">
               {row.allowed ? (
@@ -1741,12 +1741,13 @@ type PairedConnection = {
 function PairedConnectionDetails({
   device,
   selected,
+  onClose,
 }: {
   readonly device: RemoteDirectoryDevice;
   readonly selected: PairedConnection;
+  readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const close = useSet(closeRemoteResource$);
   const relativeTimeFormat = useGet(relativeTimeFormat$);
   const monthDayTimeFormat = useGet(monthDayTimeFormat$);
   const connection = device.connections.find((item) => {
@@ -1758,9 +1759,12 @@ function PairedConnectionDetails({
   });
   return (
     <RemoteEditorFrame
-      title={connection?.displayName ?? computerUseLabel()}
-      description={`${device.displayName} · ${computerUseLabel()}`}
-      onClose={close}
+      title={connection?.displayName ?? device.displayName}
+      description={
+        connection &&
+        `${device.displayName} · ${connectionLabel(connection.kind)}`
+      }
+      onClose={onClose}
     >
       <DialogBody>
         {!connection ? (
@@ -1804,20 +1808,31 @@ export function SelectedRemoteDevice({
   const load = useLoadable(remoteDeviceInventory$);
   const devices = useLastResolved(remoteDeviceInventory$);
   const device = devices?.find((item) => {
-    return item.id === id && (connection || isComputerDevice(item));
+    return item.id === id;
   });
-  if (device && devices && load.state !== "hasError") {
+  if (device && load.state !== "hasError") {
+    const computer = isComputerDevice(device);
     if (connection) {
-      return <PairedConnectionDetails device={device} selected={connection} />;
+      return (
+        <PairedConnectionDetails
+          device={device}
+          selected={connection}
+          onClose={computer ? back : closeDevice}
+        />
+      );
     }
-    return <RemoteDeviceDetails key={device.id} device={device} time={now()} />;
+    if (computer) {
+      return (
+        <RemoteDeviceDetails key={device.id} device={device} time={now()} />
+      );
+    }
   }
   return (
     <RemoteEditorFrame
       title={t(($) => {
         return $.remoteDevices.title;
       })}
-      onClose={connection ? back : closeDevice}
+      onClose={closeDevice}
     >
       <DialogBody>
         {load.state === "loading" ? (
