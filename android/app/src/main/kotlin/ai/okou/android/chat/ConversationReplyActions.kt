@@ -200,6 +200,7 @@ internal fun ConversationReplyActions(
     usageOpened: Boolean = false,
     active: Boolean = true,
     topGap: Dp = ReplyActionTopGap,
+    htmlPreviewEnabled: Boolean = false,
 ) {
     val debugRun = actions.activeDebugRunId
     val copy = actions.activeCopyReply
@@ -293,7 +294,14 @@ internal fun ConversationReplyActions(
                     canInvoke,
                 ) {
                     copyJob.launch(scope) {
-                        val text = copy.copyText(imageLabel, artifacts, timeFormat, optionsText())
+                        val text =
+                            copy.copyText(
+                                imageLabel,
+                                artifacts,
+                                timeFormat,
+                                optionsText(),
+                                htmlPreviewEnabled,
+                            )
                         if (text.isEmpty()) {
                             currentOnCopyFeedback(
                                 CopyFeedbackNotice(
@@ -440,6 +448,7 @@ internal suspend fun List<HistoryMessage>.copyText(
     artifacts: ChatArtifactActions?,
     timeFormat: MarkdownTimeFormat?,
     optionsText: OptionsText? = null,
+    htmlPreviewEnabled: Boolean = false,
 ): String =
     withCurrentCopyImages(artifacts) { authorized ->
         flatMap { message ->
@@ -458,6 +467,8 @@ internal suspend fun List<HistoryMessage>.copyText(
                                             message.role == HistoryRole.Assistant
                                         },
                                     streaming = message.streaming,
+                                    htmlPreviewEnabled =
+                                        htmlPreviewEnabled && message.role == HistoryRole.Assistant,
                                 )
                                 .takeIf { it.isNotEmpty() }
                         else -> null

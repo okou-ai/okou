@@ -152,6 +152,88 @@ class ConversationFindTest {
     }
 
     @Test
+    fun copyAndFindReadThePreviewAndKeepOrdinaryHtmlAsCode() = runTest {
+        val preview = HistoryEvent.decode(historyEventWire(seq = 1))
+        val code =
+            HistoryEvent.decode(
+                historyEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 2),
+            )
+        val html =
+            """
+            <style>.report-accent { color: blue } .old { display: none }</style>
+            <p class="report-accent">Sales &amp; <b>Tax</b></p>
+            <span class="old">Archived</span>
+            <div style="color: red; display: none !important">Draft</div>
+            <span hidden>Internal</span><script>notify()</script><button>Submit</button>
+            """
+                .trimIndent()
+        val reply = textMessage(preview, "Before\n```html-preview\n$html\n```\nAfter")
+        val example = textMessage(code, "```html\n$html\n```")
+        val messages = listOf(reply, example)
+        assertEquals(
+            "Before\n\nSales & Tax\n\nAfter\n\n$html",
+            messages.copyText("Image", null, null, htmlPreviewEnabled = true),
+        )
+        suspend fun find(keyword: String) =
+            conversationFindResults(
+                messages,
+                listOf(preview, code),
+                false,
+                emptyMap(),
+                keyword,
+                actionContext =
+                    ConversationActionContext(preview.threadId, htmlPreviewEnabled = true),
+            )
+        val hit = find("Sales & Tax").single()
+        assertEquals(preview.id, hit.id)
+        assertEquals("Sales & Tax", hit.text)
+        assertEquals(1, hit.passage?.index)
+        assertEquals(listOf(code.id), find("report-accent").map { it.id })
+        assertEquals(listOf(code.id), find("Archived").map { it.id })
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun restoredFindRechecksTheSameQueryWhenHtmlPreviewIsDisabled() = runTest {
+        val row = HistoryEvent.decode(historyEventWire())
+        val html = "<p class=\"report-accent\">Sales</p>"
+        val message = textMessage(row, "```html-preview\n$html\n```")
+        val rows = listOf(row)
+        val transcript =
+            projectHistory(HistoryCheckpoint(row.threadId, rows, HistoryCursor(row.id, row.seqId)))
+                .copy(messages = listOf(message))
+        val visit =
+            ConversationFindVisit(
+                null,
+                emptyList(),
+                false,
+                false,
+                threadId = row.threadId,
+                awaitingSnapshot = true,
+                initialQuery = "report-accent",
+            )
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val first =
+            backgroundScope.launch(dispatcher) {
+                visit.search(dispatcher = dispatcher, htmlPreviewEnabled = true)
+            }
+        runCurrent()
+        Snapshot.withMutableSnapshot { visit.hydrateSnapshot(transcript, rows, false, null) }
+        runCurrent()
+        assertEquals(emptyList<FindResult>(), visit.results)
+        first.cancel()
+        backgroundScope.launch(dispatcher) {
+            visit.search(dispatcher = dispatcher, htmlPreviewEnabled = false)
+        }
+        runCurrent()
+        assertEquals(html, visit.results?.single()?.text)
+        assertEquals(
+            html,
+            transcript.messages.copyText("Image", null, null, htmlPreviewEnabled = false),
+        )
+    }
+
+    @Test
     fun cachedReplyShowsOnlyProseInCopyAndFindUntilTheCardModelIsAvailable() = runTest {
         val row = HistoryEvent.decode(historyEventWire(seq = 1))
         val messages = listOf(textMessage(row, "Choose\n\n$PlanOptionsFence\n\nAfter"))

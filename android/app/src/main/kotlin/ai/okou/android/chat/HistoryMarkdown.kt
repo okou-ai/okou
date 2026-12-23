@@ -1055,6 +1055,7 @@ internal fun conversationMarkdownForCopy(
     messageKey: String? = null,
     optionsText: OptionsText? = null,
     streaming: Boolean = false,
+    htmlPreviewEnabled: Boolean = false,
 ): String {
     val document =
         if (mayContainUrlCandidate(source)) parseConversationMarkdownWithLinks(source)
@@ -1064,6 +1065,7 @@ internal fun conversationMarkdownForCopy(
         timeFormat,
         conversationParseHooks(null, messageKey, optionsText),
         streaming = streaming,
+        htmlPreview = htmlPreviewEnabled,
     )
 }
 
