@@ -231,6 +231,9 @@ the directory loads to keep card layout stable.
   `Connected` when no follow-up exists). If this card still has a pending
   authorization, tapping it reopens that panel even when a refresh shows a
   healthy default. Wait for verification before sending the follow-up.
+  If the panel closes without verification, check any default seen during
+  authorization again before offering `Continue` or showing `Connected`.
+  A late verification cannot reactivate an unavailable card.
   Unhealthy accounts open the connector authorization panel (supporting OAuth,
   automatic, manual with protected secret entry and in-memory cleanup on
   dismissal, and no-sign-in modes). Integration-managed connectors whose

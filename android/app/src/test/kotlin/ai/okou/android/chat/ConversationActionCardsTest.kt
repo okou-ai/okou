@@ -640,6 +640,36 @@ class ConversationActionCardsTest {
         }
 
     @Test
+    fun lateAuthorizationCannotRestoreACardAfterAccessLoss() =
+        runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
+            val connector = harness.connectorModel("shared", fixture)
+            val overlay = harness.connectorAuthorization(connector)
+            val composer = RecordingChatComposerService()
+            val model = harness.connectorAuthStore(fixture, overlay, composer = composer)
+            val id = "30000000-0000-4000-8000-000000000032"
+            val request =
+                ConnectorConversationRequest(
+                    threadId,
+                    "Continue",
+                    ConnectorConversationAction.Authorize("gmail", null),
+                )
+            model.activate(id, request)
+            val ready = model.entries.awaitConnectorPhase(id, ConnectorCardPhase.Ready)
+            assertTrue(model.openAuthorization(id, ready))
+            connector.startAndHoldGmailVerification(fixture) {
+                fixture.denyCatalogDetail = true
+                model.onChatChanges(ChatChanges(resync = true))
+                model.entries.awaitConnectorPhase(id, ConnectorCardPhase.Unavailable)
+            }
+
+            model.authorizing.first { it == null }
+            runCurrent()
+            assertEquals(ConnectorCardPhase.Unavailable, model.currentEntry(id)?.phase)
+            assertTrue(composer.writes.isEmpty())
+            assertNull(overlay.owner.value)
+        }
+
+    @Test
     fun hiddenAuthorizationKeepsTheOriginalChatsRevocationAfterNavigation() =
         runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
             val connector = harness.connectorModel("shared", fixture)
@@ -951,13 +981,13 @@ class ConversationActionCardsTest {
         duringVerification: suspend () -> Unit,
     ) {
         startGmailAuthorization()
+        fixture.authorizeGmail()
         val verifyGate = CountDownLatch(1)
         fixture.accountsReplyGate = verifyGate
         try {
             checkAuthorization()
             uiState.first { it.action?.busy == true }
             duringVerification()
-            fixture.authorizeGmail()
         } finally {
             verifyGate.countDown()
         }

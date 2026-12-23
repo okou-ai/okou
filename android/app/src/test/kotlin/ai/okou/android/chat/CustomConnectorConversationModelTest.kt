@@ -613,6 +613,35 @@ class CustomConnectorConversationModelTest {
         }
 
     @Test
+    fun deniedVerificationCannotReuseADefaultSeenDuringAuthorization() =
+        runCustomTest(CustomConnectorTestApi()) {
+            val id = "custom-verification-denied"
+            openCustomAuth(id, connectRequest("Continue"))
+            customAuth.pause()
+            api.failConnectionsReadStatus = 503
+            customAuth.submitValues(mapOf("api_token" to "tok"))
+            awaitReceiptIdle()
+            model.hideAuthorizationForNavigation()
+
+            api.failConnectionsReadStatus = null
+            model.onChatChanges(ChatChanges(connectorSlugs = setOf("_crm")))
+            val refreshed = awaitPhase(id, Phase.Ready)
+            assertTrue(refreshed.customAccount?.connected == true)
+
+            api.failConnectionsReadStatus = 403
+            customAuth.checkAuthorization()
+            model.authorizing.first { it == null }
+            val settled = model.entries.awaitConnectorEntry(id) { it.phase != Phase.Reading }
+            assertEquals(Phase.Unavailable, settled.phase)
+            assertFalse(model.currentCard(id).reuseAccount)
+            assertFalse(model.openAuthorization(id, refreshed))
+            scope.runCurrent()
+            assertEquals(1, api.valuesWriteBodies.size)
+            assertTrue(sent.isEmpty())
+            assertNull(overlay.owner.value)
+        }
+
+    @Test
     fun missingTargetsReturnUnavailableAndServerFailureReturnsReadFailed() =
         runCustomTest(CustomConnectorTestApi()) {
             model.activate("missing-slug", connectRequest(slug = "_unknown"))

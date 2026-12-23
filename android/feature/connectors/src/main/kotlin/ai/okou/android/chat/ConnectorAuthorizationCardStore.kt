@@ -152,6 +152,7 @@ internal constructor(
         panel: AuthorizationPanel?,
         owner: ConversationAuthorizationOwner?,
     ): CardState {
+        if (entry?.phase == Phase.Unavailable) return CardState(entry, canOpenAuthorization = false)
         val available =
             (owner == null || owner == ConversationAuthorizationOwner.ConnectorCard) &&
                 panel?.canReopen(id) != false
@@ -181,9 +182,7 @@ internal constructor(
                         verified.target.slug == requested.slug &&
                         (panel.connectionId == null || connectionId == panel.connectionId)
                 ) {
-                    clearAuthorizationPanel()
-                    completeFollowup(id, entry.copy(verifiedConnectionId = connectionId))
-                    pruneInactive(id)
+                    finishAuthorization(connectionId)
                 } else if (!panel.presented) {
                     closeAuthorization(returnFocus = false)
                 }
@@ -205,8 +204,7 @@ internal constructor(
                         (panel.connectionId == null ||
                             connectionId.equals(panel.connectionId, ignoreCase = true))
                 ) {
-                    clearAuthorizationPanel()
-                    completeFollowup(id, entry.copy(verifiedConnectionId = connectionId))
+                    finishAuthorization(connectionId)
                     refreshSiblingCustomCards(
                         completedId = id,
                         connectorId =
@@ -214,7 +212,6 @@ internal constructor(
                                 ?: (action as? CustomReconnect)?.customConnectorId,
                         slug = entry.customConnector?.slug ?: (action as? CustomConnect)?.slug,
                     )
-                    pruneInactive(id)
                 } else if (!panel.presented && customAuthorization.canDismiss) {
                     closeAuthorization(returnFocus = false)
                 }
@@ -425,18 +422,32 @@ internal constructor(
         ) {
             return
         }
-        val id = panel.value?.entryId
-        clearAuthorizationPanel(returnFocus = returnFocus)
-        id?.let(::pruneInactive)
+        finishAuthorization(returnFocus = returnFocus)
     }
 
-    private fun clearAuthorizationPanel(returnFocus: Boolean = false) {
-        customAuthorization.clear()
+    private fun finishAuthorization(
+        verifiedConnectionId: String? = null,
+        returnFocus: Boolean = false,
+    ) {
+        val id = panel.value?.entryId ?: return
         panel.update { null }
+        customAuthorization.clear()
         overlayAuthorization.release(
             ConversationAuthorizationOwner.ConnectorCard,
             returnFocus = returnFocus,
         )
+        val entry = entries.value[id] ?: return
+        when {
+            // A late verification cannot restore access that a card refresh already ruled out.
+            entry.phase == Phase.Unavailable -> Unit
+            verifiedConnectionId != null ->
+                completeFollowup(id, entry.copy(verifiedConnectionId = verifiedConnectionId))
+            // A concurrent refresh may have seen a connected default before verification failed.
+            book.cards.isVisible(id) &&
+                (entry.hasConnectedDefault || entry.phase == Phase.Reading) ->
+                prepare(id, entry.request)
+        }
+        pruneInactive(id)
     }
 
     fun hideAuthorizationForNavigation() {
