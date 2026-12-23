@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_delete_workflow">Workflow löschen</string>
+    <string name="workflow_delete_impact">„%1$s“ wird mit allen Dateien und zugehörigen Automatisierungen aller Mitglieder dauerhaft gelöscht. Chats und gestartete Läufe bleiben erhalten.</string>
+    <string name="workflow_sharing">Freigabe</string>
+    <string name="workflow_workspace_viewers">Mitglieder können ansehen</string>
+    <string name="workflow_workspace_editors">Mitglieder können bearbeiten</string>
+    <string name="workflow_sharing_note">Leser können den Workflow nutzen. Bearbeiter können auch Anweisungen und Dateien ändern.</string>
+    <string name="workflow_unshare_note">Andere Mitglieder verlieren den Zugriff auf diesen Workflow.</string>
+    <string name="workflow_files">Dateien</string>
+    <string name="workflow_upload">Datei hinzufügen</string>
+    <string name="workflow_edit_file">Datei bearbeiten</string>
+    <string name="workflow_file_path">Relativer Pfad</string>
+    <string name="workflow_content">Dateiinhalt</string>
+    <string name="workflow_file_limit">UTF-8-Text, bis zu 500 Dateien und insgesamt 5 MiB.</string>
+    <string name="workflow_invalid_path">Relativen Pfad ohne .. oder leere Teile verwenden. SKILL.md ist reserviert.</string>
+    <string name="workflow_file_segment_limit">Maximal 255 Byte pro Name.</string>
+    <string name="workflow_file_path_conflict">Dateien und Ordner dürfen nicht denselben Pfad haben.</string>
+    <string name="workflow_files_missing">Einige Dateien fehlen. Öffne den Workflow vor Änderungen erneut.</string>
+    <string name="workflow_delete_file">Datei löschen</string>
+    <string name="workflow_delete_file_note">„%1$s“ dauerhaft aus diesem Workflow entfernen?</string>
+    <string name="workflow_replace_file">Datei ersetzen?</string>
+    <string name="workflow_replace">Ersetzen</string>
+    <string name="workflow_shared_editable">Im Arbeitsbereich geteilt · Bearbeiten erlaubt</string>
+    <string name="workflow_edit_unavailable">Bearbeiten ist nicht möglich. Deine Änderungen bleiben erhalten.</string>
+</resources>

@@ -56,6 +56,25 @@ interface WorkflowsApi {
         @Body body: UpdateWorkflowRequest,
     ): Response<WorkflowDetail>
 
+    @DELETE("/api/workflows/{workflowId}")
+    suspend fun `deleteWorkflow`(
+        @Header("Authorization") token: String,
+        @Path("workflowId") `pathWorkflowId`: String,
+    ): Response<Unit>
+
+    @GET("/api/workflows/{workflowId}/access")
+    suspend fun `workflowAccess`(
+        @Header("Authorization") token: String,
+        @Path("workflowId") `pathWorkflowId`: String,
+    ): Response<WorkflowAccess>
+
+    @PATCH("/api/workflows/{workflowId}/access")
+    suspend fun `updateWorkflowAccess`(
+        @Header("Authorization") token: String,
+        @Path("workflowId") `pathWorkflowId`: String,
+        @Body body: UpdateWorkflowAccessRequest,
+    ): Response<WorkflowAccess>
+
     @GET("/api/chat-threads/{threadId}/workflow-automations")
     suspend fun `chatWorkflowAutomations`(
         @Header("Authorization") token: String,

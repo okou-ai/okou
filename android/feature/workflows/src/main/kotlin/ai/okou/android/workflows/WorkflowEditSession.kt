@@ -39,7 +39,10 @@ internal sealed interface WorkflowRuleControl {
 internal sealed class WorkflowEditSession {
     abstract val draft: WorkflowEdit
 
-    abstract fun receiveConfirmed(detail: WorkflowDetail): Boolean
+    abstract fun receiveConfirmed(
+        detail: WorkflowDetail,
+        contentEditable: Boolean = detail.canManage,
+    ): Boolean
 
     sealed interface FocusTarget {
         data class Field(val field: TextFieldState, val range: TextRange) : FocusTarget
@@ -56,6 +59,30 @@ internal sealed class WorkflowEditSession {
 
     fun rememberControl(control: WorkflowRuleControl) {
         focusTarget = FocusTarget.Control(control)
+    }
+
+    class File(initial: WorkflowEdit.File) : WorkflowEditSession() {
+        val path = TextFieldState(initial.path)
+        val content = TextFieldState(initial.text)
+        private var baseline by mutableStateOf(initial)
+        override val draft by
+            derivedStateOf(structuralEqualityPolicy()) {
+                baseline.copy(path = path.text.toString(), text = content.text.toString())
+            }
+
+        override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =
+            Snapshot.withMutableSnapshot {
+                val current = draft
+                if (contentEditable && current.changed && detail.completeFiles() == null)
+                    return@withMutableSnapshot true
+                val keep = !canAdoptConfirmedForm(current.changed, path, content)
+                val latest =
+                    current.updateConfirmed(detail, keep, contentEditable)
+                        ?: return@withMutableSnapshot false
+                baseline = latest
+                if (!keep) content.replaceTextPreservingSelection(latest.text)
+                true
+            }
     }
 
     class Instructions(initial: WorkflowEdit.Instructions) : WorkflowEditSession() {
@@ -77,9 +104,9 @@ internal sealed class WorkflowEditSession {
                 )
             }
 
-        override fun receiveConfirmed(detail: WorkflowDetail): Boolean =
+        override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =
             Snapshot.withMutableSnapshot {
-                if (!detail.canManage) return@withMutableSnapshot false
+                if (!contentEditable) return@withMutableSnapshot false
                 val latest = detail.editableInstructions().original
                 // A command label can change while another field has unsaved input.
                 fun TextFieldState.refresh(before: String, after: String) {
@@ -180,7 +207,7 @@ internal sealed class WorkflowEditSession {
             schedules[frequency] = current.edit(change(current.input))
         }
 
-        override fun receiveConfirmed(detail: WorkflowDetail): Boolean =
+        override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =
             Snapshot.withMutableSnapshot {
                 val current = draft
                 val id = current.id ?: return@withMutableSnapshot detail.canAddAutomation

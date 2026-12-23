@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_delete_workflow">Supprimer le workflow</string>
+    <string name="workflow_delete_impact">« %1$s », ses fichiers et les automatisations associées de tous les membres seront définitivement supprimés. Les discussions et exécutions démarrées seront conservées.</string>
+    <string name="workflow_sharing">Partage</string>
+    <string name="workflow_workspace_viewers">Les membres peuvent consulter</string>
+    <string name="workflow_workspace_editors">Les membres peuvent modifier</string>
+    <string name="workflow_sharing_note">Les lecteurs peuvent utiliser le workflow. Les éditeurs peuvent aussi modifier les instructions et les fichiers.</string>
+    <string name="workflow_unshare_note">Les autres membres perdront l’accès à ce workflow.</string>
+    <string name="workflow_files">Fichiers</string>
+    <string name="workflow_upload">Ajouter un fichier</string>
+    <string name="workflow_edit_file">Modifier le fichier</string>
+    <string name="workflow_file_path">Chemin relatif</string>
+    <string name="workflow_content">Contenu du fichier</string>
+    <string name="workflow_file_limit">Texte UTF-8 uniquement. Jusqu’à 500 fichiers et 5 Mio au total.</string>
+    <string name="workflow_invalid_path">Utilisez un chemin relatif sans .. ni segment vide. SKILL.md est réservé.</string>
+    <string name="workflow_file_segment_limit">Maximum 255 octets par nom.</string>
+    <string name="workflow_file_path_conflict">Un fichier et un dossier ne peuvent pas partager un chemin.</string>
+    <string name="workflow_files_missing">Des fichiers manquent. Rouvrez le workflow avant toute modification.</string>
+    <string name="workflow_delete_file">Supprimer le fichier</string>
+    <string name="workflow_delete_file_note">Supprimer définitivement « %1$s » de ce workflow ?</string>
+    <string name="workflow_replace_file">Remplacer le fichier ?</string>
+    <string name="workflow_replace">Remplacer</string>
+    <string name="workflow_shared_editable">Partagé avec l’espace de travail · Modification autorisée</string>
+    <string name="workflow_edit_unavailable">Modification indisponible. Vos changements sont conservés.</string>
+</resources>

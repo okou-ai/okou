@@ -1495,6 +1495,85 @@ internal class WorkflowAutomationEditorRootTest : WorkflowRootTestFixture() {
     qualifiers = "en-rUS-w412dp-h840dp",
     application = WorkflowRootApplication::class,
 )
+internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
+    @Test
+    fun addingTextAtAnExistingPathWaitsForExplicitReplacement() {
+        val path = "notes.txt"
+        app.fixture.releaseFiles = mapOf(path to "old")
+        openWorkflowDetail()
+        text("Add file").performScrollTo().performClick()
+        inMenu("New").performClick()
+        desc("Relative path").performTextInput(path)
+        desc("File content").performTextInput("new")
+        tag("workflow_save").assertIsEnabled().performClick()
+        text("Replace existing file?").assertIsDisplayed()
+        assertEquals("old", app.fixture.releaseFiles[path])
+        text("Replace").performClick()
+        awaitTag("workflow_detail_title")
+        awaitNode(hasText(path) and isEnabled()).performScrollTo().performClick()
+        desc("File content").assertTextContains("new")
+    }
+
+    @Test
+    fun renamingAWorkflowShowsASameSizeAttachmentChangeFromAnotherEditor() {
+        val path = "notes.txt"
+        app.fixture.releaseFiles = mapOf(path to "old")
+        openEditInstructions()
+        desc("Display name").performTextReplacement("Renamed checklist")
+        app.fixture.releaseFiles = mapOf(path to "new")
+        tag("workflow_save").assertIsEnabled().performClick()
+        awaitTag("workflow_detail_title").assertTextContains("Renamed checklist")
+        awaitNode(hasText(path) and isEnabled()).performScrollTo().performClick()
+        desc("File content").assertTextContains("new")
+    }
+
+    @Test
+    fun editingOneAttachmentKeepsSiblingsAndShowsALaterServerEdit() {
+        val fixture = app.fixture
+        val path = "docs/checks.md"
+        fixture.releaseFiles = mapOf(path to "Review the notes", "template.txt" to "Summary")
+        openWorkflowDetail()
+        text(path).performScrollTo().performClick()
+        val field = desc("File content")
+        field.assertTextContains("Review the notes").performTextReplacement("Review the changes")
+        // Another client edits the same path between the PATCH and the detail refresh.
+        fixture.beforeReleaseDetailRead = {
+            val files = fixture.releaseFiles
+            if (files[path] == "Review the changes")
+                fixture.releaseFiles = files + (path to "Later server edit")
+        }
+        tag("workflow_save").assertIsEnabled().performClick()
+        waitForTag("workflow_detail_title")
+        awaitNode(hasText(path) and isEnabled()).performScrollTo().performClick()
+        assertEquals(
+            mapOf(path to "Later server edit", "template.txt" to "Summary"),
+            fixture.releaseFiles,
+        )
+        field.assertTextContains("Later server edit")
+    }
+
+    @Test
+    fun ownersCanReviewSharingAndCancelWorkflowDeletion() {
+        openWorkflowDetail()
+        desc("Actions for Release checklist").performClick()
+        inMenu("Sharing").performClick()
+        text("Workspace members can edit").performClick()
+        text("Save").assertIsEnabled()
+        text("Cancel").performClick()
+        desc("Actions for Release checklist").performClick()
+        inMenu("Delete workflow").performClick()
+        text("Delete").assertIsEnabled()
+        text("Cancel").performClick()
+        tag("workflow_detail_title").assertTextContains("Release checklist")
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w412dp-h840dp",
+    application = WorkflowRootApplication::class,
+)
 internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     @Test
     fun closingInstructionsEditorReturnsKeyboardFocusToItsAction() = withHardwareKeyboard {
@@ -2658,6 +2737,40 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         back()
         tag("chat_search_query").assertTextContains("Personal")
         waitExists(hasTestTag(WorkflowTriggerTag) and isFocused())
+    }
+
+    @Test
+    @Config(application = WorkflowTriggerRootApplication::class)
+    fun deletingAWorkflowFromItsTriggerReturnsToChatWithoutALinkError() {
+        val fixture = app.fixture
+        interceptPath("/api/workflows/$WORKFLOW_RELEASE") { request, respond ->
+            if (request.method == "DELETE") {
+                fixture.releaseInCatalog = false
+                MockResponse().setResponseCode(204)
+            } else respond(request)
+        }
+        app.gate.countDown()
+        awaitText("Personal chat").performClick()
+        waitForWorkflowTrigger(clickable = true).performClick()
+        assertAutomationsOpen("Release checklist")
+        desc("Actions for Release checklist").performClick()
+        inMenu("Delete workflow").performClick()
+        text("Delete").performClick()
+        waitExists(hasTestTag(WorkflowTriggerTag) and !hasClickAction())
+        awaitText("Scheduled run started.").assertIsDisplayed()
+        text(app.getString(R.string.conversation_link_unavailable)).assertDoesNotExist()
+        tag("workflow_detail_title").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(application = WorkflowTriggerRootApplication::class)
+    fun missingWorkflowTriggerStillReportsALinkError() {
+        interceptPath("/api/workflows/$WORKFLOW_RELEASE") { _, _ -> httpStatusResponse(404) }
+        app.gate.countDown()
+        awaitText("Personal chat").performClick()
+        waitForWorkflowTrigger(clickable = true).performClick()
+        awaitText(app.getString(R.string.conversation_link_unavailable)).assertIsDisplayed()
+        node(hasTestTag(WorkflowTriggerTag) and !hasClickAction()).assertIsDisplayed()
     }
 
     @Test

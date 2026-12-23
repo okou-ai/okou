@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_delete_workflow">Eliminar flujo de trabajo</string>
+    <string name="workflow_delete_impact">Se eliminarán «%1$s», sus archivos y las automatizaciones de todos los miembros para este flujo. Se conservan los chats y las ejecuciones iniciadas.</string>
+    <string name="workflow_sharing">Acceso compartido</string>
+    <string name="workflow_workspace_viewers">Los miembros pueden ver</string>
+    <string name="workflow_workspace_editors">Los miembros pueden editar</string>
+    <string name="workflow_sharing_note">Quienes pueden ver pueden usar el flujo. Quienes pueden editar también pueden cambiar instrucciones y archivos.</string>
+    <string name="workflow_unshare_note">Los demás miembros perderán el acceso a este flujo.</string>
+    <string name="workflow_files">Archivos</string>
+    <string name="workflow_upload">Añadir archivo</string>
+    <string name="workflow_edit_file">Editar archivo</string>
+    <string name="workflow_file_path">Ruta relativa</string>
+    <string name="workflow_content">Contenido del archivo</string>
+    <string name="workflow_file_limit">Usa texto UTF-8. Hasta 500 archivos y 5 MiB en total.</string>
+    <string name="workflow_invalid_path">Usa una ruta relativa sin .. ni partes vacías. SKILL.md está reservado.</string>
+    <string name="workflow_file_segment_limit">Máximo 255 bytes por nombre.</string>
+    <string name="workflow_file_path_conflict">Los archivos y las carpetas no pueden compartir ruta.</string>
+    <string name="workflow_files_missing">Faltan archivos. Vuelve a abrir el flujo antes de hacer cambios.</string>
+    <string name="workflow_delete_file">Eliminar archivo</string>
+    <string name="workflow_delete_file_note">¿Eliminar «%1$s» de este flujo de forma permanente?</string>
+    <string name="workflow_replace_file">¿Reemplazar el archivo?</string>
+    <string name="workflow_replace">Reemplazar</string>
+    <string name="workflow_shared_editable">Compartido con el espacio de trabajo · Puedes editar</string>
+    <string name="workflow_edit_unavailable">La edición no está disponible. Se conservan tus cambios.</string>
+</resources>

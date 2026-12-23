@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_delete_workflow">刪除工作流程</string>
+    <string name="workflow_delete_impact">刪除「%1$s」會永久移除其檔案和所有成員為它建立的自動化。聊天和已開始的執行會保留。</string>
+    <string name="workflow_sharing">共用權限</string>
+    <string name="workflow_workspace_viewers">工作區成員可檢視</string>
+    <string name="workflow_workspace_editors">工作區成員可編輯</string>
+    <string name="workflow_sharing_note">檢視者可以使用工作流程。編輯者還可修改說明和檔案。</string>
+    <string name="workflow_unshare_note">其他成員將無法再存取此工作流程。</string>
+    <string name="workflow_files">附屬檔案</string>
+    <string name="workflow_upload">新增檔案</string>
+    <string name="workflow_edit_file">編輯檔案</string>
+    <string name="workflow_file_path">相對路徑</string>
+    <string name="workflow_content">檔案內容</string>
+    <string name="workflow_file_limit">僅支援 UTF-8 文字，最多 500 個檔案，合計不超過 5 MiB。</string>
+    <string name="workflow_invalid_path">請使用相對路徑，不可含 .. 或空路徑段。根目錄的 SKILL.md 為保留檔案。</string>
+    <string name="workflow_file_segment_limit">每段路徑最多 255 位元組。</string>
+    <string name="workflow_file_path_conflict">檔案和資料夾不能使用同一路徑。</string>
+    <string name="workflow_files_missing">部分檔案未載入，請重新開啟工作流程後再修改。</string>
+    <string name="workflow_delete_file">刪除檔案</string>
+    <string name="workflow_delete_file_note">從此工作流程中永久刪除「%1$s」？</string>
+    <string name="workflow_replace_file">取代現有檔案？</string>
+    <string name="workflow_replace">取代</string>
+    <string name="workflow_shared_editable">工作區共享 · 可編輯</string>
+    <string name="workflow_edit_unavailable">暫時無法編輯。你的變更已保留。</string>
+</resources>

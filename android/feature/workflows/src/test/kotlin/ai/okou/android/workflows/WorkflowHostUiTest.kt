@@ -3,6 +3,9 @@ package ai.okou.android.workflows
 import ai.okou.android.OkouTheme
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.api.generated.workflows.WorkflowAccess
+import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
+import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
@@ -11,6 +14,8 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventCo
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventType
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3Kind
 import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
+import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.WorkflowTab
@@ -27,7 +32,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -246,6 +253,84 @@ class WorkflowHostUiTest {
         } finally {
             store.clear()
         }
+    }
+
+    @Test
+    fun sharingPreservesLocalChoiceUntilConfirmedThenFollowsNewReads() = withModel { model ->
+        val privateDetail = testWorkflowDetail()
+        val shared = privateDetail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
+        val viewers =
+            WorkflowAccess(
+                WorkflowAccessVisibility.ORGANIZATION,
+                WorkflowAccessOrganizationRole.VIEWER,
+                true,
+                true,
+            )
+        val state = mutableStateOf(WorkflowState().copy(detail = privateDetail))
+        compose.setContent {
+            OkouTheme {
+                WorkflowOwnerActions(model, state.value, checkNotNull(state.value.detail), true)
+            }
+        }
+        compose.onNodeWithContentDescription("Actions for Release Check").performClick()
+        compose.onNodeWithText("Sharing").performClick()
+        val save = compose.onNodeWithText("Save")
+        save.assertIsNotEnabled()
+        val editors = compose.onNodeWithText("Workspace members can edit")
+        editors.performClick()
+        // The refreshed workflow can be shared before the separate role read completes.
+        compose.runOnIdle { state.value = state.value.copy(detail = shared) }
+        editors.assertIsSelected().assertIsNotEnabled()
+        save.assertIsNotEnabled()
+        compose.runOnIdle { state.value = state.value.copy(access = viewers) }
+        editors.assertIsSelected()
+        save.assertIsEnabled()
+        compose.runOnIdle {
+            state.value =
+                state.value.copy(
+                    access = viewers.copy(organizationRole = WorkflowAccessOrganizationRole.EDITOR),
+                )
+        }
+        save.assertIsNotEnabled()
+        compose.runOnIdle { state.value = state.value.copy(detail = privateDetail) }
+        compose.onNodeWithText("Only me").assertIsSelected()
+        save.assertIsNotEnabled()
+    }
+
+    @Test
+    fun deletingAFileRequiresNewConfirmationOnlyWhenItsOwnContentsChange() = withModel { model ->
+        val path = "notes.txt"
+        fun detail(notes: String, other: String) =
+            testWorkflowDetail()
+                .copy(
+                    files =
+                        listOf(
+                            WorkflowDetailFilesItem(path, 3.0),
+                            WorkflowDetailFilesItem("other.txt", 3.0),
+                        ),
+                    fileContents =
+                        listOf(
+                            WorkflowDetailFileContentsItem(path, notes),
+                            WorkflowDetailFileContentsItem("other.txt", other),
+                        ),
+                )
+        val current = mutableStateOf(detail("one", "one"))
+        compose.setContent {
+            OkouTheme {
+                val workflow = current.value
+                val state = WorkflowState().copy(detail = workflow)
+                WorkflowFileRow(model, state, workflow, path, enabled = true)
+            }
+        }
+        compose.onNodeWithContentDescription("Actions for $path").performClick()
+        compose.onNodeWithText("Delete").performClick()
+        val dialog = compose.onNodeWithText("Delete file")
+        dialog.assertExists()
+        compose.runOnIdle { current.value = detail("one", "two") }
+        dialog.assertExists()
+        compose.runOnIdle { current.value = detail("two", "two") }
+        dialog.assertDoesNotExist()
+        compose.onNodeWithText(path).assertIsEnabled()
     }
 
     @Test

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_delete_workflow">Delete workflow</string>
+    <string name="workflow_delete_impact">Deleting “%1$s” permanently removes its files and all members’ automations for it. Chats and runs already started will be kept.</string>
+    <string name="workflow_sharing">Sharing</string>
+    <string name="workflow_workspace_viewers">Workspace members can view</string>
+    <string name="workflow_workspace_editors">Workspace members can edit</string>
+    <string name="workflow_sharing_note">Viewers can use the workflow. Editors can also change its instructions and files.</string>
+    <string name="workflow_unshare_note">Other members will lose access to this workflow.</string>
+    <string name="workflow_files">Files</string>
+    <string name="workflow_upload">Add file</string>
+    <string name="workflow_edit_file">Edit file</string>
+    <string name="workflow_file_path">Relative path</string>
+    <string name="workflow_content">File content</string>
+    <string name="workflow_file_limit">Use UTF-8 text. Up to 500 files and 5 MiB in total.</string>
+    <string name="workflow_invalid_path">Use a relative path without .. or empty segments. SKILL.md is reserved.</string>
+    <string name="workflow_file_segment_limit">Each name can be up to 255 UTF-8 bytes.</string>
+    <string name="workflow_file_path_conflict">A file and a folder can’t share a path.</string>
+    <string name="workflow_files_missing">Some files couldn’t be loaded. Reopen the workflow before making changes.</string>
+    <string name="workflow_delete_file">Delete file</string>
+    <string name="workflow_delete_file_note">Permanently remove “%1$s” from this workflow?</string>
+    <string name="workflow_replace_file">Replace existing file?</string>
+    <string name="workflow_replace">Replace</string>
+    <string name="workflow_shared_editable">Workspace shared · Can edit</string>
+    <string name="workflow_edit_unavailable">Editing is unavailable. Your changes are kept.</string>
+</resources>
