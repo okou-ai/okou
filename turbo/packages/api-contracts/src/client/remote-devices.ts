@@ -53,18 +53,6 @@ export const remoteDevicesContract: ClientDescriptor<
       404: true,
     },
   },
-  create: {
-    method: "POST",
-    path: "/api/remote-devices",
-    statuses: {
-      200: true,
-      201: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
   rename: {
     method: "PATCH",
     path: "/api/remote-devices/:deviceId",
@@ -149,17 +137,6 @@ export const remoteDevicesContract: ClientDescriptor<
   approveConnection: {
     method: "POST",
     path: "/api/chat-threads/:threadId/remote-connection-approval",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  approve: {
-    method: "POST",
-    path: "/api/chat-threads/:threadId/remote-device-approval",
     statuses: {
       200: true,
       400: true,

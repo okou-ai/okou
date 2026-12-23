@@ -340,18 +340,9 @@ describe("standalone Computer Use host directory", () => {
       const client = setupApp({ context, routes: remoteDevicesRoutes })(
         remoteDevicesContract,
       );
-      const approval = {
-        headers: sessionHeaders(context, member),
-        params: { threadId: sent.body.threadId },
-        body: { deviceId: boundHost.hostId },
-      };
-      await accept(client.approve(approval), [404]);
-      await expect(
-        findDesktopDevice(context, member, boundHost.hostId),
-      ).resolves.toMatchObject({ accessAllowed: false });
       await accept(
         client.setServiceAccess({
-          headers: approval.headers,
+          headers: sessionHeaders(context, member),
           params: { deviceId: boundHost.hostId },
           body: {
             service: "mac",

@@ -208,9 +208,6 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const retired$ = command(() => {
-  return missing;
-});
 const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(pathParamsOf(remoteDevicesContract.rename));
@@ -636,10 +633,6 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
     handler: authRoute(runAuth, listForRun$),
   },
   {
-    route: remoteDevicesContract.create,
-    handler: authRoute(ownerAuth, retired$),
-  },
-  {
     route: remoteDevicesContract.rename,
     handler: authRoute(manageAuth, renameDevice$),
   },
@@ -666,10 +659,6 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDevicesContract.delete,
     handler: authRoute(manageAuth, deleteDevice$),
-  },
-  {
-    route: remoteDevicesContract.approve,
-    handler: authRoute(ownerAuth, retired$),
   },
   {
     route: remoteDevicesContract.approveConnection,

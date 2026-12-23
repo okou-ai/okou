@@ -72,6 +72,8 @@ export function iosGatePolicy(
     iosRetiredRoutes: prelaunch
       ? [
           "GET /api/remote-devices",
+          "POST /api/remote-devices",
+          "POST /api/chat-threads/:threadId/remote-device-approval",
           "PUT /api/remote-devices/:deviceId/channels/:kind/:channelId",
           "PUT /api/remote-devices/:deviceId/connections/:kind/:connectionId",
         ].filter((route) => {

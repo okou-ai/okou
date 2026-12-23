@@ -122,7 +122,6 @@ describe("submitted iOS build compatibility", () => {
     expect(errors).toEqual([
       expect.stringContaining("GET /api/realtime/token "),
       expect.stringContaining("POST /api/projects "),
-      expect.stringContaining("POST /api/remote-devices "),
       expect.stringContaining("PUT /api/user-model-preference "),
     ]);
     const allRemoved = await checkIosSubmission(
@@ -131,20 +130,22 @@ describe("submitted iOS build compatibility", () => {
       null,
       [],
     );
-    expect(allRemoved).toHaveLength(152);
+    expect(allRemoved).toHaveLength(151);
   });
 
-  it("accepts only the three audited device removals with the deployed prelaunch floors", async () => {
+  it("accepts only the five audited device removals with the deployed prelaunch floors", async () => {
     const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
     const retired = [
       "ios.remoteDevicesContract.list",
+      "ios.remoteDevicesContract.create",
+      "ios.remoteDevicesContract.approve",
       "ios.remoteDevicesContract.moveChannel",
       "ios.remoteDevicesContract.moveConnection",
     ];
     const candidate = original.routes.filter(({ id }) => {
       return !retired.includes(id);
     });
-    expect(original.routes.length - candidate.length).toBe(3);
+    expect(original.routes.length - candidate.length).toBe(5);
     const args = await submissionLintArgs(
       dir,
       pinned,
@@ -201,17 +202,23 @@ describe("submitted iOS build compatibility", () => {
     });
   });
 
-  it("protects the same legacy path for a different upload of the same commit", async () => {
-    const legacy = { ...newRoute, path: "/api/remote-devices" };
-    await writeFile(manifest, JSON.stringify({ ...pinnedBuild, build: "326" }));
-    await writeFile(
-      join(dir, `${pinnedBuild.commit}.json.gz`),
-      gzipSync(JSON.stringify({ ...submitted, routes: [legacy] })),
-    );
-    expect(await checkIosSubmission(manifest, submitted, null, [])).toEqual([
-      expect.stringContaining("GET /api/remote-devices "),
-    ]);
-  });
+  it.each(["GET", "POST"] as const)(
+    "protects %s for a different upload of the same commit",
+    async (method) => {
+      const legacy = { ...newRoute, method, path: "/api/remote-devices" };
+      await writeFile(
+        manifest,
+        JSON.stringify({ ...pinnedBuild, build: "326" }),
+      );
+      await writeFile(
+        join(dir, `${pinnedBuild.commit}.json.gz`),
+        gzipSync(JSON.stringify({ ...submitted, routes: [legacy] })),
+      );
+      expect(await checkIosSubmission(manifest, submitted, null, [])).toEqual([
+        expect.stringContaining(`${method} /api/remote-devices `),
+      ]);
+    },
+  );
 
   it("blocks a removed route even after both production and main have dropped it", async () => {
     const args = await submissionLintArgs(dir, manifest, [newRoute]);

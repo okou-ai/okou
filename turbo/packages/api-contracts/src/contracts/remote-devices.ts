@@ -121,10 +121,6 @@ const runWireDevice = wireDevice.extend(inspection.shape);
 export type RemoteDeviceWireItem = Infer<typeof runWireDevice>;
 const directory = object({ devices: array(wireDevice) });
 const deviceName = string().trim().min(1).max(120);
-const createDevice = object({
-  id: uuid(),
-  displayName: deviceName,
-}).strict();
 const devicePath = object({ deviceId: uuid() });
 const errors = {
   400: apiErrorSchema,
@@ -179,13 +175,6 @@ export const remoteDevicesContract = c.router({
       ...errors,
       200: object({ devices: array(runWireDevice), chatThreadId: uuid() }),
     },
-  },
-  create: {
-    method: "POST",
-    path: "/api/remote-devices",
-    headers: authHeadersSchema,
-    body: createDevice,
-    responses: { ...errors, 200: device, 201: device },
   },
   rename: {
     method: "PATCH",
@@ -244,14 +233,6 @@ export const remoteDevicesContract = c.router({
   approveConnection: {
     method: "POST",
     path: "/api/chat-threads/:threadId/remote-connection-approval",
-    pathParams: object({ threadId: uuid() }),
-    headers: authHeadersSchema,
-    body: devicePath,
-    responses: { ...errors, 200: device },
-  },
-  approve: {
-    method: "POST",
-    path: "/api/chat-threads/:threadId/remote-device-approval",
     pathParams: object({ threadId: uuid() }),
     headers: authHeadersSchema,
     body: devicePath,

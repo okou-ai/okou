@@ -618,10 +618,6 @@ export const iosClientContracts: readonly {
     route: remoteDevicesContract.list,
   },
   {
-    id: "ios.remoteDevicesContract.create",
-    route: remoteDevicesContract.create,
-  },
-  {
     id: "ios.remoteDevicesContract.rename",
     route: remoteDevicesContract.rename,
   },
@@ -640,10 +636,6 @@ export const iosClientContracts: readonly {
   {
     id: "ios.remoteDevicesContract.setAccess",
     route: remoteDevicesContract.setAccess,
-  },
-  {
-    id: "ios.remoteDevicesContract.approve",
-    route: remoteDevicesContract.approve,
   },
   {
     id: "ios.remoteDevicesContract.approveConnection",
