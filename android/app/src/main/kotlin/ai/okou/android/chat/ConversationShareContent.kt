@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -60,6 +61,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -141,6 +143,7 @@ internal fun ConversationShareMessage(
     selected: Boolean = false,
     sharedNames: Map<String, String> = emptyMap(),
     optionsText: OptionsText? = null,
+    htmlPreviewEnabled: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
@@ -210,6 +213,7 @@ internal fun ConversationShareMessage(
                                 compactReply = true,
                                 readOnlyLabels = true,
                                 readOnlyOptions = optionsText,
+                                readOnlyHtmlPreview = htmlPreviewEnabled,
                                 onHighlightedContainer = selected,
                             )
                         } else {
@@ -483,6 +487,18 @@ internal fun ConversationShareSheet(
             ConversationSharePanel.Review -> {
                 val markdownTimeFormat = rememberMarkdownTimeFormat()
                 val sharedNames = remember(selected) { selected.sharedAttachmentNames() }
+                val position = rememberLazyListState()
+                val host = LocalMarkdownHtmlPreview.current
+                val htmlViewport =
+                    remember(host, position) {
+                        host?.let {
+                            ConversationHtmlViewport(
+                                isScrolling = { position.isScrollInProgress },
+                                heights = it.heights,
+                                start = it::start,
+                            )
+                        }
+                    }
                 // The opening focus belongs to Preview even when the scope rows scroll away.
                 ShareAudienceOptions(
                     state.audience,
@@ -492,7 +508,12 @@ internal fun ConversationShareSheet(
                 ) { scopeChoices ->
                     LazyColumn(
                         Modifier.weight(1f, fill = false)
-                            .testTag("conversation_share_review_content"),
+                            .testTag("conversation_share_review_content")
+                            .then(
+                                if (htmlViewport == null) Modifier
+                                else Modifier.layoutBounds(htmlViewport.bounds),
+                            ),
+                        state = position,
                     ) {
                         item { scopeChoices() }
                         item {
@@ -505,6 +526,7 @@ internal fun ConversationShareSheet(
                         items(selected, key = { it.message.id }) { row ->
                             CompositionLocalProvider(
                                 LocalMarkdownTimeFormat provides markdownTimeFormat,
+                                LocalHtmlViewport provides htmlViewport,
                             ) {
                                 ConversationShareMessage(
                                     row.message,
@@ -512,6 +534,7 @@ internal fun ConversationShareSheet(
                                         .padding(horizontal = ShareLinkTextInset, vertical = 8.dp),
                                     sharedNames = sharedNames,
                                     optionsText = optionsText,
+                                    htmlPreviewEnabled = htmlViewport != null,
                                 )
                             }
                             HorizontalDivider()
