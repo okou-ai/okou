@@ -11,8 +11,7 @@ import type { SignedApnsNotification } from "../lib/apns-transport";
 import { env } from "../lib/env";
 import type { RequestRuntime } from "../lib/request-runtime";
 import { server } from "../mocks/server";
-import worker, { ApiTaskRunner } from "../worker";
-import { createLocalTask } from "./api-task-host";
+import worker from "../worker";
 
 /** A span of the Workers tracing SDK that records nothing. */
 class UntracedSpan implements Span {
@@ -75,16 +74,10 @@ function bindApns(ctx: ExecutionContext, provider: HttpHandler) {
   };
 }
 
-/** Simulate an available, rejecting or absent Workflow binding. */
 export function workerHost(options?: {
   readonly apnsProvider?: HttpHandler;
   readonly gcpMtls?: RequestRuntime["gcpMtls"];
-  readonly onFirstTask?: () => void;
-  readonly taskBinding?: "bound" | "reject" | "unbound";
 }) {
-  const workflowKeys: string[] = [];
-  const workflows: Promise<unknown>[] = [];
-  let onFirstTask = options?.onFirstTask;
   const executionContext: ExecutionContext = {
     waitUntil() {
       throw new Error("Unexpected Worker lifetime extension");
@@ -95,34 +88,14 @@ export function workerHost(options?: {
     tracing: untraced,
     abort() {},
   };
-  const workflow = {
-    create({ params }: { params: { apiTask: string } }): Promise<void> {
-      onFirstTask?.();
-      onFirstTask = undefined;
-      workflowKeys.push(params.apiTask);
-      if (options?.taskBinding === "reject") {
-        return Promise.reject(new Error("Workflow creation unavailable"));
-      }
-      return createLocalTask(params.apiTask, () => {
-        const runtime = new ApiTaskRunner(executionContext, bindings);
-        const execution = runtime.consumeContinuation(params.apiTask);
-        workflows.push(execution);
-        return execution;
-      });
-    },
-  };
   const bindings = {
     HYPERDRIVE: localHyperdrive(),
-    API_TASKS: options?.taskBinding === "unbound" ? undefined : workflow,
     ...(options?.apnsProvider
       ? { APNS: bindApns(executionContext, options.apnsProvider) }
       : {}),
     ...(options?.gcpMtls ? { GCP_MTLS: options.gcpMtls } : {}),
   };
   return {
-    workflows,
-    workflowKeys,
-    tasks: new ApiTaskRunner(executionContext, bindings),
     async request(path: string, init: RequestInit): Promise<Response> {
       return await worker.fetch(
         new Request(`http://api.test${path}`, init),

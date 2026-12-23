@@ -8,7 +8,7 @@ import {
   persistRunBudgetInput$,
   type RunBudgetCandidate,
 } from "./run-budget-input.service";
-import { notifyRunningChatRunOfPendingInput$ } from "./chat-thread-queue-drain.service";
+import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
 
 const RUN_TIME_BUDGET_LIMIT_MS = 120 * 60 * 1000;
 const RUN_TIME_BUDGET_REMAINING_MS = 5 * 60 * 1000;

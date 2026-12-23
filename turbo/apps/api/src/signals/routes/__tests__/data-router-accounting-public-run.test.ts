@@ -13,7 +13,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { dataRouterHistoryRoutes } from "../data-router-history";
 import { webhooksAgentDataRequestRoutes } from "../webhooks-agent-data-request";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -79,7 +78,6 @@ async function complete(input: RunnerExecutionInput) {
     bearer(input.sandboxToken),
     [200],
   );
-  await flushApiTasksForTest();
   return terminal.body;
 }
 

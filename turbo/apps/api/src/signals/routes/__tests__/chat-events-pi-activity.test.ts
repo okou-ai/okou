@@ -14,7 +14,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
 import { createBddApi } from "./helpers/api-bdd";
@@ -301,7 +300,6 @@ describe("chat-events-pi-activity", () => {
           [200],
         );
       });
-      await flushApiTasksForTest();
 
       server.use(
         http.get(
@@ -366,7 +364,6 @@ describe("chat-events-pi-activity", () => {
         success: true,
         status: "completed",
       });
-      await flushApiTasksForTest();
 
       const [threadEvents, storedRun] = await Promise.all([
         fixture.chat.listThreadEvents(actor, run.threadId),
@@ -433,7 +430,6 @@ describe("chat-events-pi-activity", () => {
         success: true,
         status: "completed",
       });
-      await flushApiTasksForTest();
 
       const completionReplay = await chatActor.run(() => {
         return fixture.webhooks.requestAgentComplete(

@@ -14,7 +14,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
@@ -266,7 +265,6 @@ async function runGmailWithFailingGithubRecommendation({
     }),
     [202],
   );
-  await flushApiTasksForTest();
   return { admin, started, captured, mailboxReads };
 }
 
@@ -388,7 +386,6 @@ test.each(["connector", "model"])(
       }),
       [202],
     );
-    await flushApiTasksForTest();
     const { jobId } = started.body;
     const read = await accept(
       recommendations.get({ headers: authHeaders(), params: { jobId } }),

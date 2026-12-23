@@ -12,7 +12,6 @@ import {
 import { mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise } from "../../utils";
 import { androidPushRegistrationsRoutes } from "../android-push-registrations";
 import {
@@ -273,14 +272,13 @@ function setupActor(
     await owner.run(async () => {
       const response = await requestCompletion(run, outcome);
       await response.text();
-      await flushApiTasksForTest();
     });
   }
 
   return { actor, launchRun, completeRun, requestCompletion };
 }
 
-describe("Android FCM background push delivery", () => {
+describe("Android FCM push delivery", () => {
   let member: EntitledChatActor;
   beforeEach(async () => {
     context.mocks.ably.publish.mockResolvedValue(undefined);
@@ -323,15 +321,6 @@ describe("Android FCM background push delivery", () => {
       authenticateAndroidSession(actor.userId, actor.orgId);
       const response = await requestCompletion(first, { exitCode: 0 });
 
-      // The caller may leave the response unread while the test host processes the task.
-      while (fcm.host.workflows.length > 0) {
-        const results = await Promise.allSettled(fcm.host.workflows.splice(0));
-        expect(
-          results.filter((result) => {
-            return result.status === "rejected";
-          }),
-        ).toStrictEqual([]);
-      }
       expect(fcm.fcmRequests).toHaveLength(1);
       await expect(response.json()).resolves.toMatchObject({
         success: true,
@@ -463,10 +452,9 @@ describe("Android FCM background push delivery", () => {
       const activeRun = await launchRun("Active workspace prompt");
       pauseSigningOutLookup = true;
       configureSessionLookup(true);
-      const activeResponse = await requestCompletion(activeRun, {
+      const activeResponse = requestCompletion(activeRun, {
         exitCode: 0,
       });
-      await activeResponse.text();
       await signingOutLookupStarted.promise;
       context.mocks.clerk.authenticateRequest.mockResolvedValue({
         isAuthenticated: true,
@@ -490,7 +478,7 @@ describe("Android FCM background push delivery", () => {
         [204],
       );
       releaseSigningOutLookup.resolve();
-      await flushApiTasksForTest();
+      expect((await activeResponse).status).toBe(200);
       expect(fcm.fcmRequests).toHaveLength(1);
       expect(fcm.fcmRequests[0]?.body.message.token).toBe(device.fcmToken);
     },
@@ -585,12 +573,17 @@ describe("Android FCM background push delivery", () => {
       const first = await launchRun("Run 1 error classification");
       const tokenAArrived = fcm.waitForToken(deviceA.fcmToken);
       authenticateAndroidSession(actor.userId, actor.orgId);
-      // The Guest must receive the full acknowledgement while FCM is still pending.
-      const firstResponse = await requestCompletion(first, { exitCode: 0 });
-      await expect(firstResponse.json()).resolves.toMatchObject({
-        success: true,
-        status: "completed",
-      });
+      // Keep the first request open until the in-flight token has been replaced.
+      const firstResponse = requestCompletion(first, { exitCode: 0 });
+      const firstResult = await Promise.race([
+        tokenAArrived.then(() => {
+          return "delivery";
+        }),
+        firstResponse.then(() => {
+          return "response";
+        }),
+      ]);
+      expect(firstResult).toBe("delivery");
       const delivery = await tokenAArrived;
       expect(delivery.aborted).toBeFalsy();
       const tokenARev2 = "token-a-rev-2";
@@ -600,7 +593,10 @@ describe("Android FCM background push delivery", () => {
         fcmToken: tokenARev2,
       });
       fcm.releasePaused();
-      await flushApiTasksForTest();
+      await expect((await firstResponse).json()).resolves.toMatchObject({
+        success: true,
+        status: "completed",
+      });
 
       // Run 2:
       // - Device A rev 2 is still enabled and now gets 404 UNREGISTERED -> disabled.

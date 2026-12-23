@@ -6,7 +6,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { now } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { publicChatActor } from "./helpers/public-chat-actor";
@@ -72,7 +71,6 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushApiTasksForTest();
 
     const usageApi = setupApp({ context, routes: chatThreadUsageRoutes })(
       chatThreadUsageContract,

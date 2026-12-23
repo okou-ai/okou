@@ -1,4 +1,3 @@
-import { createLocalTask } from "./api-task-host";
 import { captureException } from "@sentry/node";
 import {
   initClient,
@@ -88,7 +87,6 @@ function cachedApp({
   let app = node[key];
   if (!app) {
     app = createAppWithRoutes({
-      wakeApiTask: createLocalTask,
       signal,
       routes,
       captureException,
@@ -139,7 +137,6 @@ export function setupRawAppRequestWithRoutes({
     readonly headers: Headers;
   }> => {
     const app = createAppWithRoutes({
-      wakeApiTask: createLocalTask,
       captureException,
       signal: signal ?? context.signal,
       routes,

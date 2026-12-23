@@ -14,7 +14,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { billingPortalRoutes } from "../billing-portal";
 import { billingStatusRoutes } from "../billing-status";
 import { getStartedRoutes } from "../get-started";
@@ -189,7 +188,6 @@ async function workspaceCreated(
     data: { id: admin.orgId, created_by: admin.userId, created_at: now() },
   });
   await webhooks.requestClerkWebhook("{}", {}, [status]);
-  await flushApiTasksForTest();
 }
 
 describe("billing customer publication", () => {

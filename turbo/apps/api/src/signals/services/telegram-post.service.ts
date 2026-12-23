@@ -1,4 +1,3 @@
-import { requestIO } from "../context/request-io";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import {
   OFFICIAL_TELEGRAM_BOT_ID,
@@ -1164,22 +1163,25 @@ const runAgentForTelegram$ = command(
       return;
     }
 
-    requestIO().enqueue({
-      kind: "telegram-queue",
-      orgId: args.source.orgId,
-      userId: args.source.userLink.userId,
-      chatThreadId: persisted.chatThreadId,
-      createdAt: new Date(args.source.apiStartTime),
-      eventId: persisted.chatEventId,
-      waitPayload: {
-        chatId: args.chatId,
-        replyToMessageId: args.source.message.message_id,
+    await set(
+      scheduleTelegramChannelChat$,
+      {
+        orgId: args.source.orgId,
+        userId: args.source.userLink.userId,
+        chatThreadId: persisted.chatThreadId,
+        createdAt: new Date(args.source.apiStartTime),
+        eventId: persisted.chatEventId,
+        waitPayload: {
+          chatId: args.chatId,
+          replyToMessageId: args.source.message.message_id,
+        },
       },
-    });
+      signal,
+    );
   },
 );
 
-export const scheduleTelegramChannelChat$ = createEnqueuedChannelChatScheduler(
+const scheduleTelegramChannelChat$ = createEnqueuedChannelChatScheduler(
   replyTelegramChatQueueWait$,
 );
 

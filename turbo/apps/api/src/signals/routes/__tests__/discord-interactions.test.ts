@@ -8,7 +8,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { discordInteractionsRoutes } from "../discord-interactions";
 import { configureDiscordApp, uniqueDiscordSnowflake } from "./helpers/discord";
 
@@ -110,7 +109,6 @@ function configureDiscordInteractions() {
       }),
       [202],
     );
-    await flushApiTasksForTest();
     return response;
   }
 

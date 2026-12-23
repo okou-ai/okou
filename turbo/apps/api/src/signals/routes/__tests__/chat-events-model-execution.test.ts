@@ -22,7 +22,6 @@ import { createAppWithRoutes } from "../../../app-factory-core";
 import { mockOptionalEnv } from "../../../lib/env";
 import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { now } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { userModelPreferenceRoutes } from "../user-model-preference";
@@ -278,7 +277,6 @@ async function completeNativeRun(args: {
     sandboxHeaders,
     [200],
   );
-  await flushApiTasksForTest();
 }
 
 async function readThreadUsage(
@@ -573,7 +571,6 @@ describe("new chat event member defaults", () => {
         webhooks.requestClerkWebhook("{}", {}, [200]),
         connectPersonalClaude(member),
       ]);
-      await flushApiTasksForTest();
 
       signIn(member);
       const preference = await accept(
