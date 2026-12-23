@@ -158,6 +158,7 @@ internal data class WorkspaceModels(
     val debugRunLinksEnabled: Boolean,
     val htmlPreviewEnabled: Boolean,
     val chatFormsEnabled: Boolean,
+    val mediaGalleryEnabled: Boolean = false,
     val actionOrgId: String?,
     val actionUserId: String?,
     val workspaceName: String?,

@@ -10,7 +10,7 @@ extension MessageArtifactBody.Card {
     MessageArtifactCard(
       resource: resource, label: label, destination: destination,
       images: stack ?? images, group: stack == nil ? group : .imageStack,
-      viewer: viewer, loadsContent: loadsContent)
+      viewer: viewer, loadsContent: loadsContent, gallery: gallery)
   }
 }
 
@@ -26,6 +26,7 @@ struct MessageArtifactCard: View {
   let group: MessageArtifactGroup?
   let viewer: MessageArtifactStore
   let loadsContent: Bool
+  var gallery: [MessageArtifactBody.Media]?
   fileprivate var displaysImageStack: Bool { group == .imageStack }
 
   fileprivate var needsThumbnail: Bool {
@@ -60,7 +61,10 @@ private struct MessageArtifactCardReads: View {
   var body: some View {
     let reads = resolvedReads ?? card.viewer.reads
     Group {
-      if card.loadsContent {
+      if let gallery = card.gallery {
+        MessageMediaGallery(items: gallery, card: card, reads: reads)
+          .id(card.resource.id)
+      } else if card.loadsContent {
         MessageArtifactCardValue(card: card, reads: reads)
       } else {
         MessageArtifactCardContent(card: card, value: .loading, retry: nil)

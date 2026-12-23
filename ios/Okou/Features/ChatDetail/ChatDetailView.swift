@@ -288,6 +288,7 @@ extension ChatDetailView {
       threadID: conversation.thread.id,
       isStreaming: transcript.streamed.contains { $0.eventID == message.id },
       htmlPreviewEnabled: models?.snapshot.switches?.isEnabled("markdownHtmlPreview") == true,
+      mediaGalleryEnabled: models?.snapshot.switches?.isEnabled("chatMediaGallery") == true,
       separatesQuestions: transcript.chatFormsEnabled && message.text.contains("/elicitation/"))
   }
 

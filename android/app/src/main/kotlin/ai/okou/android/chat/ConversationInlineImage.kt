@@ -113,15 +113,16 @@ internal fun ConversationInlineImage(
     artifacts: ChatArtifactActions,
     links: ConversationLinkActions?,
     find: ConversationFindHighlight?,
+    gallery: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(imageCorner)
     val density = LocalDensity.current
     BoxWithConstraints(
-        Modifier.widthIn(max = 240.dp)
+        Modifier.widthIn(max = if (gallery) 480.dp else 240.dp)
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .aspectRatio(10f / 9)
+            .then(if (gallery) Modifier else Modifier.aspectRatio(10f / 9))
             .conversationFrame(),
     ) {
         val frameWidth = maxWidth
@@ -262,8 +263,15 @@ internal fun ConversationInlineImage(
                     onClick = { if (latestInteractive) action() },
                 )
             else if (find != null) Modifier.focusable() else Modifier
+        val frame =
+            if (gallery) {
+                val ratio =
+                    if (bitmap == null) 16f / 9
+                    else (bitmap.width.toFloat() / bitmap.height).coerceAtLeast(2f / 3)
+                Modifier.fillMaxWidth().aspectRatio(ratio)
+            } else Modifier.fillMaxSize()
         Box(
-            Modifier.fillMaxSize()
+            frame
                 .then(visibility)
                 .then(
                     if (restore) Modifier.onGloballyPositioned { coordinates = it } else Modifier,
@@ -300,7 +308,8 @@ internal fun ConversationInlineImage(
                     remember(bitmap) { bitmap.asImageBitmap() },
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageOpacity },
-                    contentScale = ContentScale.Fit,
+                    contentScale = if (gallery) ContentScale.Crop else ContentScale.Fit,
+                    alignment = if (gallery) Alignment.TopCenter else Alignment.Center,
                 )
                 if (playableVideo) {
                     VideoPlayBadge(modifier = Modifier.testTag("inline_video_play_badge"))

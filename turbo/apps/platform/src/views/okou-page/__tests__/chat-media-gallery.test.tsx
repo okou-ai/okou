@@ -1,0 +1,84 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { fireEvent, screen } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  findAction,
+  getAction,
+} from "./connector-integrations-test-helpers.ts";
+import { completedMarkdownReply } from "./markdown-page-test-helpers.ts";
+
+const context = testContext();
+const prefix = "https://cdn.okou.io/artifacts/field-team/run/";
+
+function reply(markdown: string, enabled = true) {
+  return setupPage({
+    context,
+    path: completedMarkdownReply(context, markdown),
+    featureSwitches: { [FeatureSwitchKey.ChatMediaGallery]: enabled },
+  });
+}
+
+test("adjacent image and video links switch in place without moving across prose", async () => {
+  await reply(
+    [
+      `Before [01](${prefix}one.png) · **[02](${prefix}two.jpg)**`,
+      `[Film](${prefix}movie.mp4) after`,
+      `![Another](${prefix}three.png)`,
+    ].join("\n\n"),
+  );
+
+  const first = await screen.findByRole("img", { name: "01" });
+  expect(first).toHaveAttribute("src", expect.stringContaining("/run/one.png"));
+  expect(screen.getByText("Before")).toAppearBefore(first);
+  expect(screen.getByText("after")).toAppearAfter(first);
+  const second = getAction("button", "2 / 3 · 02");
+  click(second);
+  expect(second).toHaveAttribute("aria-pressed", "true");
+  const selected = await screen.findByRole("img", { name: "02" });
+  expect(selected).toHaveAttribute(
+    "src",
+    expect.stringContaining("/run/two.jpg"),
+  );
+  expect(first).not.toBeInTheDocument();
+  fireEvent.keyDown(second, { key: "ArrowRight" });
+  const film = await screen.findByLabelText("Film");
+  expect(film).toHaveAttribute("src", prefix + "movie.mp4");
+  expect(film).toHaveAttribute("controls");
+  expect(screen.getByRole("img", { name: "Another" })).toBeVisible();
+  click(getAction("button", "1 / 3 · 01"));
+  expect(film).not.toBeInTheDocument();
+});
+
+test("gallery leaves archives, external links, code and linked images actionable", async () => {
+  await reply(
+    [
+      `[Download](${prefix}set.zip) · [Long](${prefix}page.png)`,
+      "[Outside](https://example.org/a.png)",
+      `[![Cover](${prefix}cover.png)](https://example.org/)`,
+      `\`[Sample](${prefix}sample.png)\``,
+    ].join("\n\n"),
+  );
+  const long = await screen.findByRole("img", { name: "Long" });
+  expect(long).toBeVisible();
+  expect(getAction("link", "Download")).toHaveAttribute(
+    "href",
+    prefix + "set.zip",
+  );
+  expect(getAction("link", "Outside")).toHaveAttribute(
+    "href",
+    "https://example.org/a.png",
+  );
+  expect(
+    screen.getByRole("img", { name: "Cover" }).closest("a"),
+  ).toHaveAttribute("href", "https://example.org/");
+  expect(screen.getByText(`[Sample](${prefix}sample.png)`)).toBeVisible();
+});
+
+test("turning the gallery off keeps inline links as links", async () => {
+  await reply(`[01](${prefix}one.png) · [02](${prefix}two.mp4)`, false);
+  const first = await findAction("link", "01");
+  expect(first).toHaveAttribute("href", prefix + "one.png");
+  expect(getAction("link", "02")).toHaveAttribute("href", prefix + "two.mp4");
+});

@@ -821,6 +821,35 @@ internal class BareUrlMarkdownLayoutTest : ComposeRuleFixture {
     }
 
     @Test
+    fun mediaThumbnailsSwitchBetweenLinkedPhotosAndVideoAcrossParagraphs() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        try {
+            ChatListApiFixture().use { api ->
+                val images =
+                    InlineArtifactImages(api.service.artifacts, scope) { ArtifactProblem.Temporary }
+                api.interceptCommand { MockResponse().setResponseCode(404) }
+                setMarkdown(
+                    "gallery",
+                    {
+                        "Before [01](https://a.okou.io/aaaaaaaaaa.png) · [02](https://a.okou.io/bbbbbbbbbb.png)\n\n[Film](https://a.okou.io/cccccccccc.mp4) after"
+                    },
+                    artifacts = artifactActions(images, threadId).copy(mediaGalleryEnabled = true),
+                    scrollable = true,
+                )
+                val first = hasContentDescription("01") and isSelected()
+                val film = hasContentDescription("Film") and isNotSelected()
+                waitExists(first, 5_000)
+                node(film).performClick()
+                node(hasContentDescription("Film") and isSelected()).assertExists()
+                text("Before", substring = true).assertExists()
+                text("after", substring = true).assertExists()
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun imageWrappedInvalidActionFailsClosedWithoutLaunchingOuterLink() {
         val imageRef = "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png"
         val pngBytes = testPngBytes()

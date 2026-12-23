@@ -407,7 +407,7 @@ internal class ReplyMarkdown(
 
 private fun MarkdownInsert.Card.toReplyArtifact(): ReplyArtifact = ReplyArtifact(link, title)
 
-private fun MarkdownInsert.viewerFocusKey(messageBlock: String, path: String): String =
+internal fun MarkdownInsert.viewerFocusKey(messageBlock: String, path: String): String =
     when (this) {
         is MarkdownInsert.Card ->
             inlineKey ?: "image/$messageBlock/$path/card/${toReplyArtifact().focusId}"
@@ -676,8 +676,31 @@ private fun HistoryMarkdownBlocks(
                 }
             }
         }
+    val galleries =
+        remember(
+            blocks,
+            focusPrefix,
+            artifacts?.mediaGalleryEnabled,
+            renderImage != null,
+            compactReply,
+            links?.canOpenNonMail,
+            findImage,
+        ) {
+            if (
+                artifacts?.mediaGalleryEnabled == true &&
+                    renderImage != null &&
+                    !compactReply &&
+                    findImage == null
+            )
+                blocks.replyMediaSpans(focusPrefix, links?.canOpenNonMail == true)
+            else emptyMap()
+        }
     val embeds =
         MarkdownEmbedSlots(
+            media = galleries,
+            renderMedia = { items ->
+                if (artifacts != null) ConversationMediaGallery(items, artifacts, links)
+            },
             mermaidPreview = mermaidPreview,
             htmlImages = htmlImages,
             renderCard = renderCard,
@@ -893,7 +916,7 @@ internal fun ConversationLink.replyArtifact(): MessageArtifact? =
     else null
 
 // Table cells and repeated mentions can render an artifact as a text link instead of a card.
-private fun MarkdownContent.artifactLinks(
+internal fun MarkdownContent.artifactLinks(
     prefix: String,
     canOpenLink: (ConversationLink) -> Boolean,
 ): List<MarkdownInsert.Card> =
