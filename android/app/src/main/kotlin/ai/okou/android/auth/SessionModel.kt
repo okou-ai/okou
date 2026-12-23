@@ -1718,6 +1718,7 @@ class SessionModel(
         val artifacts = workspaceModel {
             ArtifactCatalogModel(
                 owner.artifacts,
+                catalogChanges = chats.chatChanges,
                 onCatalogDenied = onCatalogDenied,
                 onCatalogRefreshed = search::catalogRefreshed,
                 sharedInlineImages = chatArtifacts.inlineImages,
