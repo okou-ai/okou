@@ -16,7 +16,6 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.OkouDebug).toBe("_debug");
     expect(FeatureSwitchKey.RealAgentInPreview).toBe("_realAgentInPreview");
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
-    expect(FeatureSwitchKey.IosComposerComputers).toBe("iosComposerComputers");
     expect(FeatureSwitchKey.DesktopComputers).toBe("desktopComputers");
   });
 });
@@ -36,7 +35,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.TemplateUsage,
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.ComposerWebsiteCategories,
-    FeatureSwitchKey.IosComposerComputers,
     FeatureSwitchKey.DesktopComputers,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
@@ -75,15 +73,6 @@ describe("isFeatureEnabled", () => {
     expect(isFeatureEnabled(key, { orgId, overrides: { [key]: true } })).toBe(
       true,
     );
-  });
-
-  it("offers iOS computer mentions independently of the Add menu", () => {
-    const key = FeatureSwitchKey.IosComputerMentions;
-    expect(isFeatureEnabled(key, {})).toBe(true);
-    expect(isFeatureEnabled(FeatureSwitchKey.IosComposerComputers, {})).toBe(
-      false,
-    );
-    expect(isFeatureEnabled(key, { overrides: { [key]: false } })).toBe(false);
   });
 
   it("enables artifact timing for everyone and honors overrides", () => {
@@ -312,9 +301,6 @@ describe("getFeatureSwitchMetadata", () => {
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.IosComposerComputers].rolloutStage).toBe(
-      "beta",
-    );
     expect(metadata[FeatureSwitchKey.MarkdownHtmlPreview].rolloutStage).toBe(
       "released",
     );
