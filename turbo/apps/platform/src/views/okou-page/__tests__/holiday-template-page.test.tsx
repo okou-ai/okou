@@ -27,12 +27,12 @@ async function start(enabled: boolean, templatePages = false) {
 
 test("Create still opens the regular Website shelf with holiday templates off", async () => {
   const card = await start(false);
-  expect(queryAction("button", "Holiday templates", card)).toBeNull();
+  expect(queryAction("button", "Christmas Studio", card)).toBeNull();
   click(await findAction("button", "Website", card));
   await findAction("button", "Use template Blueprint Grid");
 });
 
-test("the empty holiday page keeps the draft and closes back to Create", async () => {
+test("the studio shows its featured sites and opens a single card editor without catalog websites", async () => {
   const catalog = buildBuiltinTemplatesResponse();
   context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
     return respond(200, { ...catalog, websites: [] });
@@ -40,12 +40,51 @@ test("the empty holiday page keeps the draft and closes back to Create", async (
   const card = await start(true);
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Include the office hours.");
-  click(await findAction("button", "Holiday templates", card));
-  const page = await screen.findByRole("region", { name: "Holiday templates" });
-  await within(page).findByText(/Holiday templates are coming soon/);
+  click(await findAction("button", "Christmas Studio", card));
+  const page = await screen.findByRole("region", { name: "Christmas Studio" });
+  await findAction("button", "Christmas photo booth", page);
+  await findAction("button", "Snow together", page);
+  await findAction("button", "Aurora mirrors", page);
+  await findAction("button", "Starlit tree", page);
+  await findAction("button", "Wish fireworks", page);
+  click(await findAction("button", "Make a card · Kitten Post", page));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByTitle("Kitten Post")).toHaveAttribute(
+    "src",
+    expect.stringContaining("post/index.html?card=21"),
+  );
+  expect(queryAction("button", "Use this template", dialog)).toBeNull();
+  click(await findAction("button", "Close", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
   click(await findAction("button", "All capabilities", page));
   await screen.findByRole("region", { name: "Create" });
   expect(editor).toHaveTextContent("Include the office hours.");
+});
+
+test("a gesture-enabled site keeps its own preview and request after filtering", async () => {
+  const home = await start(true);
+  click(await findAction("button", "Christmas Studio", home));
+  const page = await screen.findByRole("region", { name: "Christmas Studio" });
+  await fill(
+    await within(page).findByLabelText("Search templates"),
+    "fireworks",
+  );
+  expect(queryAction("button", "Starlit tree", page)).toBeNull();
+  click(await findAction("button", "Wish fireworks", page));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByTitle("Wish fireworks")).toHaveAttribute(
+    "allow",
+    expect.stringContaining("camera 'src'"),
+  );
+  click(await findAction("button", "Use example", dialog));
+  click(await findAction("button", "Add to chat", dialog));
+  const editor = await screen.findByLabelText("Message");
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("fireworks/index.html");
+  });
+  expect(editor).toHaveTextContent("countdown");
 });
 
 function serveHolidayWebsite() {
@@ -73,8 +112,8 @@ test("holiday websites can be searched, previewed and applied without changing t
   const site = serveHolidayWebsite();
   const card = await start(true);
   const editor = await screen.findByLabelText("Message");
-  click(await findAction("button", "Holiday templates", card));
-  const page = await screen.findByRole("region", { name: "Holiday templates" });
+  click(await findAction("button", "Christmas Studio", card));
+  const page = await screen.findByRole("region", { name: "Christmas Studio" });
   const search = await within(page).findByLabelText("Search templates");
   expect(queryAction("button", site.title, page)).toBeNull();
   await fill(search, "missing");
@@ -83,7 +122,12 @@ test("holiday websites can be searched, previewed and applied without changing t
   click(await findAction("button", "Dinner invitation", page));
   const preview = await screen.findByRole("dialog");
   expect(editor).not.toHaveTextContent("Dinner invitation");
-  click(await findAction("button", "Use this template", preview));
+  expect(queryAction("button", "Use this template", preview)).toBeNull();
+  await fill(
+    await within(preview).findByLabelText("Your request"),
+    "Include the location.",
+  );
+  click(await findAction("button", "Add to chat", preview));
   await waitFor(() => {
     expect(editor).toHaveTextContent("Dinner invitation");
   });
@@ -95,10 +139,13 @@ test("holiday websites can be searched, previewed and applied without changing t
 test("the holiday page stays separate from the full Website examples page", async () => {
   serveHolidayWebsite();
   const card = await start(true, true);
-  click(await findAction("button", "Holiday templates", card));
-  const page = await screen.findByRole("region", { name: "Holiday templates" });
+  click(await findAction("button", "Christmas Studio", card));
+  const page = await screen.findByRole("region", { name: "Christmas Studio" });
   await fill(await within(page).findByLabelText("Search templates"), "dinner");
   click(await findAction("button", "Use template Dinner invitation", page));
+  const dialog = await screen.findByRole("dialog");
+  click(await findAction("button", "Use example", dialog));
+  click(await findAction("button", "Add to chat", dialog));
   const editor = await screen.findByLabelText("Message");
   await waitFor(() => {
     expect(editor).toHaveTextContent("Dinner invitation");
@@ -109,4 +156,47 @@ test("the holiday page stays separate from the full Website examples page", asyn
     "",
   );
   expect(page).not.toBeInTheDocument();
+});
+
+test("each website keeps its own request and adds the selected reference to the existing draft", async () => {
+  const home = await start(true);
+  const editor = await screen.findByLabelText("Message");
+  await fill(editor, "For the team.");
+  click(await findAction("button", "Christmas Studio", home));
+  click(await findAction("button", "Christmas photo booth"));
+  const dialog = await screen.findByRole("dialog");
+  const preview = within(dialog).getByTitle("Christmas photo booth");
+  await expect(
+    findAction("link", "Open website", dialog),
+  ).resolves.toHaveAttribute("href", preview.getAttribute("src"));
+  click(await findAction("button", "Use example", dialog));
+  const request = await within(dialog).findByLabelText("Your request");
+  expect(request).toHaveDisplayValue(/wedding/u);
+  await fill(request, "Let guests leave a note.");
+  click(await findAction("button", "Close", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  click(await findAction("button", "The last train of 2026"));
+  const other = await screen.findByRole("dialog");
+  await expect(
+    within(other).findByLabelText("Your request"),
+  ).resolves.toHaveValue("");
+  click(await findAction("button", "Close", other));
+  await waitFor(() => {
+    expect(other).not.toBeInTheDocument();
+  });
+  expect(editor).toHaveTextContent("For the team.");
+  click(await findAction("button", "Use template Christmas photo booth"));
+  const reopened = await screen.findByRole("dialog");
+  await expect(
+    within(reopened).findByLabelText("Your request"),
+  ).resolves.toHaveValue("Let guests leave a note.");
+  click(await findAction("button", "Add to chat", reopened));
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Let guests leave a note.");
+  });
+  expect(editor).toHaveTextContent("For the team.");
+  expect(editor).toHaveTextContent("Christmas photo booth");
+  expect(editor).toHaveTextContent("booth/index.html");
 });

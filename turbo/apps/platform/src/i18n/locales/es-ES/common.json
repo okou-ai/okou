@@ -2008,8 +2008,44 @@
       "wrongMailbox": "Elige la cuenta de Gmail indicada e inténtalo de nuevo."
     },
     "holidayTemplates": {
-      "empty": "Pronto habrá plantillas festivas. Para empezar, describe tu sitio web a continuación.",
-      "title": "Plantillas festivas"
+      "aurora": {
+        "description": "Gira los espejos para encender los faroles.",
+        "sample": "Crea un juego de espejos para niños. Al encender cada farol, muestra un animal distinto.",
+        "title": "Espejos de aurora"
+      },
+      "booth": {
+        "description": "Convierte cuatro fotos en una tira vintage.",
+        "sample": "Crea un fotomatón de boda para dejar mensajes a los novios y descargar tiras con la fecha.",
+        "title": "Fotomatón navideño"
+      },
+      "cards": "Crear una tarjeta",
+      "fill": "Usar ejemplo",
+      "fireworks": {
+        "description": "Lanza fuegos artificiales con fotos y deseos.",
+        "sample": "Crea una cuenta atrás de Nochevieja en el puerto. A medianoche, muestra las fotos y los deseos del equipo en los fuegos artificiales.",
+        "title": "Fuegos de deseos"
+      },
+      "hint": "¿Qué quieres cambiar?",
+      "open": "Abrir sitio web",
+      "reference": "Crea un sitio web basado en {{title}} ({{url}}).",
+      "request": "Tu petición",
+      "title": "Taller de Navidad",
+      "together": {
+        "description": "Escribid en la nieve y encended el árbol juntos.",
+        "sample": "Crea un paisaje nevado para mi hermana y para mí. Cuando las dos mantengamos pulsado el botón, que se ilumine la casa de nuestra infancia.",
+        "title": "Nieve en pareja"
+      },
+      "train": {
+        "description": "Imprime tu deseo en un billete hacia 2027.",
+        "sample": "Crea un tren de cumpleaños con fotos de un año en cada parada y una carta al llegar.",
+        "title": "El último tren de 2026"
+      },
+      "tree": {
+        "description": "Cuelga fotos en el árbol y añade un mensaje.",
+        "sample": "Cuelga doce fotos de familia en el árbol, una por mes. Muestra un recuerdo breve al tocar cada foto.",
+        "title": "Árbol de estrellas"
+      },
+      "tryIt": "Probar"
     },
     "homePage": {
       "getStarted": {
