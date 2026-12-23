@@ -17,6 +17,7 @@ async function issuedConnectState(): Promise<string> {
       userId: `user_${randomUUID()}`,
       orgId: `org_${randomUUID()}`,
       orgRole: "org:admin",
+      email: `feishu-oauth-${randomUUID()}@example.test`,
     },
     "feishu",
     { bindOwner: false },
