@@ -52,6 +52,7 @@ Dir.mktmpdir("ci-source-revision-") do |fixture|
   git.call("init", "--quiet", "--initial-branch=main")
   git.call("add", ".")
   git.call("commit", "--quiet", "-m", "base")
+  event_base = git.call("rev-parse", "HEAD")
   git.call("checkout", "--quiet", "-b", "fixture-pr")
   File.write(File.join(checkout, "pr.txt"), "PR source\n")
   git.call("add", ".")
@@ -61,6 +62,7 @@ Dir.mktmpdir("ci-source-revision-") do |fixture|
   File.write(File.join(checkout, "main.txt"), "main integration\n")
   git.call("add", ".")
   git.call("commit", "--quiet", "-m", "main before capture")
+  tested_base = git.call("rev-parse", "HEAD")
   git.call("merge", "--quiet", "--no-ff", "fixture-pr", "-m", "captured PR merge")
   merge_sha = git.call("rev-parse", "HEAD")
   git.call("commit", "--quiet", "--allow-empty", "-m", "main advances after capture")
@@ -71,6 +73,50 @@ Dir.mktmpdir("ci-source-revision-") do |fixture|
   unless [pr_head, merge_sha, later_main, queue_sha].uniq.length == 4
     raise "fixture must distinguish PR head, captured merge, advancing main, and merge group"
   end
+
+  # Run the inventory step at its checkout depth. Record the available commit
+  # handed to each policy without installing the Turbo workspace in this job.
+  steps = jobs.fetch("lint-db-dependencies").fetch("steps")
+  depth = steps.find { |s| s.fetch("uses", "").start_with?("actions/checkout@") }.dig("with", "fetch-depth")
+  inventory = steps.find { |s| s.key?("run") }
+  probe = <<~'BASH'
+    pnpm() {
+      git cat-file -e "$2^{commit}"
+      echo "$1 $2" >> "$GITHUB_WORKSPACE/policy-bases"
+    }
+  BASH
+  check_inventory = lambda do |event, sha, head, expected|
+    repo = Dir.mktmpdir("inventory-", fixture)
+    git.call("init", "--quiet", repo)
+    git.call("-C", repo, "remote", "add", "origin", checkout)
+    git.call("-C", repo, "fetch", "--quiet", "--depth=#{depth}", "origin", sha)
+    git.call("-C", repo, "checkout", "--quiet", "--detach", "FETCH_HEAD")
+    directory = File.join(repo, inventory.fetch("working-directory"))
+    FileUtils.mkdir_p(directory)
+    inputs = {
+      "${{ github.event.pull_request.head.sha }}" => head,
+      "${{ github.event.pull_request.base.sha }}" => event == "pull_request" ? event_base : "",
+      "${{ github.event.merge_group.base_sha }}" => event == "merge_group" ? tested_base : ""
+    }
+    env = inventory.fetch("env").transform_values { |value| inputs.fetch(value) }
+    env.merge!("GITHUB_EVENT_NAME" => event, "GITHUB_SHA" => sha, "GITHUB_WORKSPACE" => repo)
+    _, stderr, status = Open3.capture3(environment.merge(env),
+      "bash", "-eo", "pipefail", "-c", probe + inventory.fetch("run"), chdir: directory)
+    bases = File.join(repo, "policy-bases")
+    if expected
+      raise "#{event} inventory step failed: #{stderr}" unless status.success?
+      checks = %w[lint:transactions lint:storage lint:wait-until].map { |cmd| "#{cmd} #{expected}" }
+      actual = File.readlines(bases, chomp: true)
+      raise "#{event} expected base #{expected}, got #{actual}" unless actual.sort == checks.sort
+    elsif status.success? || File.exist?(bases) || stderr.empty?
+      raise "unverified PR merge must fail before checking inventories"
+    end
+  end
+  check_inventory.call("pull_request", merge_sha, pr_head, tested_base)
+  check_inventory.call("pull_request", merge_sha, later_main, nil)
+  check_inventory.call("pull_request", pr_head, pr_head, nil)
+  # The merge group includes another entry between the base and its head.
+  check_inventory.call("merge_group", queue_sha, "", tested_base)
 
   {"pull_request" => merge_sha, "merge_group" => queue_sha, "push" => later_main}.each do |event, sha|
     git.call("checkout", "--quiet", "--detach", sha)
