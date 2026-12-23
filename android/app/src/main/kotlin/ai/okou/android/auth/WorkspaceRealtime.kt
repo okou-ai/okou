@@ -65,7 +65,6 @@ internal class WorkspaceRealtime : ViewModel() {
                     change.detailThreads.forEach { history.invalidateDetail(it) }
                     change.usageThreads.forEach { history.invalidateUsage(it) }
                 }
-                if (change.resync || change.messageThreads.isNotEmpty()) chats.warming.invalidate()
             }
         addCloseable(updates)
         return updates
