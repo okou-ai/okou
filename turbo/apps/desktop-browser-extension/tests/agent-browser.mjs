@@ -294,7 +294,7 @@ test(
     await page.bringToFront();
     await page.getByLabel("Receipt").check();
     await page.getByLabel("Receipt").blur();
-    await page.getByLabel("Shipping").press("ArrowUp");
+    await page.getByLabel("Shipping").press("e");
     await page.getByLabel("Shipping").blur();
     assert.equal(await page.getByLabel("Shipping").inputValue(), "x");
     await draft.bringToFront();
