@@ -323,8 +323,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
     @Test
     fun debugSwitchEnabledShowsRunDebugLinkDuringProcessingAndTransitionsWithoutDuplicates() {
         val liveRunId = "44444444-4444-4444-8444-444444444444"
-        val longPrompt = (1..24).joinToString("\\n") { "Processing prompt line $it" }
-        val prompt = promptEvent(1, longPrompt, liveRunId)
+        val prompt = promptEvent(1, multilinePrompt("Processing prompt"), liveRunId)
         openDebugChat(
             expected = hasText(str(R.string.conversation_processing)),
             events = listOf(prompt),
@@ -367,10 +366,9 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
     @Test
     fun debugSwitchDisabledHidesActionBarDuringProcessingTurn() {
         val liveRunId = "55555555-5555-4555-8555-555555555555"
-        val longPrompt = (1..24).joinToString("\\n") { "Working quietly line $it" }
         openDebugChat(
             expected = hasText(str(R.string.conversation_processing)),
-            events = listOf(promptEvent(1, longPrompt, liveRunId)),
+            events = listOf(promptEvent(1, multilinePrompt("Working quietly"), liveRunId)),
             debugEnabled = false,
         )
 

@@ -54,6 +54,8 @@ import org.robolectric.shadows.ShadowSystemClock
 private const val WORKFLOW_TITLE = "Release automation"
 private const val RELATED_TITLE = "Related conversation"
 
+internal fun multilinePrompt(prefix: String) = (1..24).joinToString("\n") { "$prefix line $it" }
+
 @Config(qualifiers = "en-rUS-w412dp-h780dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
@@ -210,7 +212,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun standaloneCreditUsageAlignsWithFailureCardAndKeepsCompactEndClearance() {
         ConversationUsageApiFixture(app.fixture)
-        setSingleTurnHistory((1..24).joinToString("\\n") { "Checklist line $it" }, "run.failed")
+        setSingleTurnHistory(multilinePrompt("Checklist"), "run.failed")
         openPersonalChat()
 
         val viewport = tag("conversation").bounds()
@@ -232,7 +234,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun failureCardWithoutReplyActionsKeepsTwentyDpEndClearance() {
         ConversationUsageApiFixture(app.fixture, emptyRuns = true)
-        setSingleTurnHistory((1..24).joinToString("\\n") { "Checklist line $it" }, "run.failed")
+        setSingleTurnHistory(multilinePrompt("Checklist"), "run.failed")
         openPersonalChat(waitFor = "This run couldn’t finish")
         waitGone(hasTestTag("conversation_reply_actions"), 8_000)
 
@@ -494,11 +496,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 """
                     .trimIndent()
             app.fixture.setChatHistory(
-                historyEventWire(
-                    id = UUID(0, 1L).toString(),
-                    seq = 1L,
-                    payload = """{"content":"${body.replace("\n", "\\n")}"}""",
-                ),
+                replyEventWire(UUID(0, 1L).toString(), 1L, body),
                 terminalEvent(2L, "run.completed"),
             )
             app.responseGate.countDown()

@@ -13,8 +13,6 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
-    private fun TestScope.openComputerSetup(h: Harness) = runStep { h.model.openComputerSetup() }
-
     private fun TestScope.checkComputerConnection(h: Harness) = runStep {
         h.model.checkComputerConnection()
     }
