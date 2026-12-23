@@ -9,7 +9,10 @@ import {
   getAction,
 } from "./connector-integrations-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { mockSmallTemplateCatalog } from "./template-catalog-fixtures.ts";
 import {
+  THREAD_ID,
   createTemplateGalleryHelpers,
   expectInlineTemplate,
   openCreateTab,
@@ -325,6 +328,7 @@ test.each([
 ])(
   "$category sends $title with the original brief",
   async ({ category, title, slug }) => {
+    mockSmallTemplateCatalog(context, category);
     const chat = await setupImagePage();
     const editor = await findComposerEditor();
     const brief = "Illustrate a passenger ferry.";
@@ -465,11 +469,18 @@ async function chooseHeader() {
   return findAction("button", "Image size · X · 1500 × 500");
 }
 
+// Opening Create can select Presentation first, which would clear the size.
+async function openImageDirectly(brief = "") {
+  await fill(await findComposerEditor(), `${brief} /image`.trimStart());
+  const menu = await screen.findByTestId("slash-workflow-menu");
+  click(await findFastControl("button", /^Image\b/u, menu));
+}
+
 test("a size applies to one image without a template and the next starts on Auto", async () => {
-  const chat = await setupImagePage();
+  mockSmallTemplateCatalog(context);
+  const chat = await setupImagePage(true, `/chats/${THREAD_ID}`);
   const brief = "Introduce the new collection.";
-  await fill(await findComposerEditor(), brief);
-  await openCreateTab("Image");
+  await openImageDirectly(brief);
   await chooseHeader();
   click(await findAction("button", "Send"));
   await waitFor(() => {
@@ -483,7 +494,7 @@ test("a size applies to one image without a template and the next starts on Auto
     );
     expect(screen.queryByLabelText("Remove Image")).not.toBeInTheDocument();
   });
-  await openCreateTab("Image");
+  await openImageDirectly();
   await findAction("button", "Image size · Auto size");
 });
 
@@ -531,6 +542,7 @@ test("replacing or removing a social design keeps the size selected in Image", a
 });
 
 test("Escape cancels browsing and Auto clears the chosen size", async () => {
+  mockSmallTemplateCatalog(context);
   const chat = await setupImagePage();
   await fill(await findComposerEditor(), "Draw an ocean.");
   await openCreateTab("Image");
@@ -564,6 +576,7 @@ test("Escape cancels browsing and Auto clears the chosen size", async () => {
 });
 
 test("on mobile the model and size open independently and show the selected ratio", async () => {
+  mockSmallTemplateCatalog(context);
   context.mocks.browser.matchMedia((query) => {
     return query === "(width < 640px)";
   });

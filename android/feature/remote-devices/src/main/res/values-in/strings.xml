@@ -63,7 +63,6 @@
     <string name="computers_cloud_busy_notice">Semua komputer cloud sedang sibuk. Pesan baru akan menunggu hingga slot tersedia.</string>
     <string name="computers_cloud_active_chats">Chat aktif saya</string>
     <string name="computers_cloud_no_active_chats">Tidak ada chat aktif saat ini.</string>
-    <string name="computers_cloud_scope_hint">Sebagian proses aktif mungkin berasal dari tugas latar belakang atau chat yang diarsipkan.</string>
     <string name="computers_cloud_load_failed">Tidak dapat memuat status komputer cloud</string>
     <string name="computers_cloud_refresh_failed">Tidak dapat memuat ulang status komputer cloud. Menampilkan status yang terakhir dimuat.</string>
     <string name="computers_cloud_loading">Memuat status komputer cloud</string>

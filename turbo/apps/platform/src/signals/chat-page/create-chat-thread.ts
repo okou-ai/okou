@@ -1,3 +1,9 @@
+import { reloadThreadGit$ } from "../projects/project-git.ts";
+import { authenticatedSessionKey$ } from "../auth.ts";
+import {
+  currentLeftThread$,
+  currentRightThread$,
+} from "./chat-thread-pane-state.ts";
 import { gmailTriggerLink } from "@okouai/api-contracts/validators/gmail-trigger";
 import { createGmailTriggerRegistry } from "./gmail-trigger.ts";
 import {
@@ -33,14 +39,13 @@ import { createVoicePlayer } from "./voice-player.ts";
 import { i18n } from "../../i18n/index.ts";
 import { createChatResourceSignals } from "./chat-resources.ts";
 import { createChatResponseFeedbackSignals } from "./chat-response-feedback.ts";
-import { createThreadMailSignals } from "./thread-mail.ts";
-import { createThreadArtifactCatalogs } from "../artifacts-page/create-artifact-catalog-signals.ts";
+
+import { createThreadResourceCatalog } from "../artifacts-page/create-artifact-catalog-signals.ts";
 import { createChatRelationSignals } from "./chat-relations.ts";
 import {
   createDraftSignals,
   type DraftSignals,
 } from "../okou-page/chat-draft.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { debounceCommand, detach, Reason, settle } from "../utils.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
 import { createChatComposerLayoutOnRef } from "./chat-layout.ts";
@@ -49,6 +54,7 @@ import {
   createTranscriptPages,
   createTranscriptWindow,
 } from "./chat-transcript-pages.ts";
+import { modelSelectionFromUserMessage } from "./run-model-changes.ts";
 import { createChatThreadRows } from "./chat-thread-rows.ts";
 import { createThreadDraftLoad } from "./chat-thread-draft.ts";
 import {
@@ -57,13 +63,9 @@ import {
   type ChatThreadScrollSignals,
   type ThreadScrollPosition,
 } from "./chat-thread-scroll.ts";
-import { createHeaderAutomationSignals } from "./header-automation-menu.ts";
+
 import { prepareUserMessageFromDraft$ } from "./resolve-draft-attachments.ts";
 import { createSessionOutputStreamSignals } from "./session-output-stream.ts";
-import {
-  createThreadSidebarSignals,
-  type ThreadSidebarSignals,
-} from "./thread-sidebar.ts";
 import { createThreadImageNavigationSignals } from "./event-image-navigation.ts";
 
 import type {
@@ -96,6 +98,7 @@ import {
   embedMermaidSignals,
   type MermaidDiagramRegistry,
 } from "../mermaid-diagram.ts";
+import { diagramPreview } from "./diagram-attachment.ts";
 import { openDiagramLightbox$ } from "../okou-page/attachment-chips.ts";
 import {
   writeChatMessageToClipboard,
@@ -110,7 +113,7 @@ import {
 import { isServiceTierAvailableForSelection } from "../okou-page/model-default-selection.ts";
 import { createPersonalModelProviderAuthSignals } from "../okou-page/personal-model-provider-auth.ts";
 import { reloadMountedComposerWorkflows$ } from "../okou-page/tiptap-workflow-composer.ts";
-import { createBrowserPresenceSignals } from "./browser-presence.ts";
+
 import { trimUserMessageForSend } from "../okou-page/user-message-document-codec.ts";
 import { parseComposerVisualizationPreferences } from "../okou-page/composer-additional-info.ts";
 import {
@@ -120,7 +123,7 @@ import {
 import { createAssistantErrorRecoverySignals } from "./assistant-error-recovery.ts";
 import { createBankingCardSignalsRegistry } from "./banking-action-block.ts";
 import { createBrowserSessionSignals } from "./browser-session-block.ts";
-import { activeSidebarBrowserThreadId$ } from "./thread-sidebar-coordinator.ts";
+
 import { createBrowserUserActionCardSignalsRegistry } from "./browser-user-action-block.ts";
 import {
   readOptionsAnswer,
@@ -210,6 +213,7 @@ import {
   type MailDraftBatchCardSignalsRegistry,
 } from "./mail-draft-batch.ts";
 import { embedMarkdownArtifacts$ } from "./markdown-artifacts.ts";
+import { createChatMediaGalleries } from "./chat-media-gallery.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
 import { embedMarkdownMailDrafts$ } from "./markdown-mail-drafts.ts";
 import { runOptionsFromModelProviderSelection } from "./model-selection-request.ts";
@@ -528,6 +532,7 @@ function withPendingAssistantGroup(
     ...groups.slice(0, activeCount),
     {
       beginEventId: replyTurnKey(lastActive),
+      runModel: lastActive?.events.at(-1)?.runModel,
       role: "assistant",
       events: [],
     },
@@ -571,11 +576,13 @@ function createRenderedChatGroups(
     // Storage has already reconciled optimistic and persisted rows by ID.
     // Keep the same turns as the status and follow-up projections.
     const { activeGroups, allGroups } = get(semanticGroups$);
+    // Resolve each run before windowing can separate a reply from its prompt.
+    const modelsByRun = new Map<string, string>();
     const groups = allGroups.map(({ role, events }) => {
       return {
         beginEventId: events[0]!.event.id,
         role,
-        events: enrichedChatEventsFromSemantic(events),
+        events: enrichedChatEventsFromSemantic(events, modelsByRun),
       };
     });
     return withPendingAssistantGroup(
@@ -675,12 +682,8 @@ const registerUserMessageRenderDocument$ = command(
               }
               const attachment = {
                 filename: part.filenameSnapshot,
-                url: canonicalUserMessageFileUrl(
-                  part.annotatedFileId ?? part.fileId,
-                ),
-                contentType: part.annotatedFileId
-                  ? "image/png"
-                  : part.contentType,
+                url: canonicalUserMessageFileUrl(part.fileId),
+                contentType: part.contentType,
               };
               rendered = {
                 type: part.type,
@@ -730,11 +733,23 @@ const registerUserMessageRenderDocument$ = command(
 
 function enrichedChatEventsFromSemantic(
   entries: readonly SemanticChatEventState[],
+  modelsByRun: Map<string, string>,
 ): EnrichedChatEvent[] {
   return entries.map((entry) => {
     const { event, isQueued, inputCreatedAt, inputOriginId } = entry;
+    const { runId } = event;
+    let runModel = runId === undefined ? undefined : modelsByRun.get(runId);
+    if (runModel === undefined && "userMessage" in event) {
+      runModel = modelSelectionFromUserMessage(
+        event.userMessage,
+      )?.selectedModel;
+      if (runId !== undefined && runModel !== undefined) {
+        modelsByRun.set(runId, runModel);
+      }
+    }
     return {
       ...event,
+      runModel,
       tree: undefined,
       isQueued,
       inputCreatedAt,
@@ -1020,6 +1035,7 @@ interface EventBodyIdentity {
   /** Finalizing the same text can complete a URL or enable code highlighting. */
   readonly streaming: boolean;
   readonly chatFormsEnabled: boolean;
+  readonly mediaGalleryEnabled: boolean;
   readonly gmailActionsEnabled: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
 }
@@ -1045,6 +1061,7 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry.workflowRecap === body.workflowRecap &&
     entry.streaming === body.streaming &&
     entry.chatFormsEnabled === body.chatFormsEnabled &&
+    entry.mediaGalleryEnabled === body.mediaGalleryEnabled &&
     entry.gmailActionsEnabled === body.gmailActionsEnabled &&
     entry.htmlPreview === body.htmlPreview
   );
@@ -1060,6 +1077,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
     imageLoads,
   } = registries;
   const registerCardRef$ = createCardRefRegistrar(registries);
+  const embedGalleries$ = createChatMediaGalleries(chatActionContext.threadId);
   return command(
     (
       { get, set },
@@ -1117,7 +1135,17 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       const diagramCodes: string[] = [];
       embedMermaidSignals(tree, (code) => {
         diagramCodes.push(code);
-        return mermaidDiagrams.register(code);
+        const diagram = mermaidDiagrams.register(code);
+        return plan.body.streaming
+          ? diagram
+          : {
+              ...diagram,
+              openPreview$: diagramPreview(
+                chatActionContext.threadId,
+                plan.eventId,
+                diagramCodes.length - 1,
+              ),
+            };
       });
       set(
         embedMarkdownArtifacts$,
@@ -1136,8 +1164,17 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       embedImageLoadSignals(tree, (url) => {
         return set(imageLoads.register$, url);
       });
+      if (plan.body.mediaGalleryEnabled) {
+        set(embedGalleries$, tree, plan.eventId);
+      }
       return { tree, diagramCodes, previews };
     },
+  );
+}
+
+function mayContainMedia(event: ChatEvent, content: string) {
+  return (
+    event.eventType === "output.message" && /[<\]]|https?:\/\//i.test(content)
   );
 }
 
@@ -1147,6 +1184,7 @@ function needsTreeFeatures(event: ChatEvent): boolean {
     !content ||
     !(
       hasChatFormContent(event, content) ||
+      mayContainMedia(event, content) ||
       content.includes("#gmail-trigger?") ||
       content.includes("#gmail-attachment") ||
       (event.eventType === "output.message" && content.includes("html-preview"))
@@ -1224,6 +1262,9 @@ function planEventTreeUpdates(
       chatFormsEnabled:
         features?.[FeatureSwitchKey.ChatForms] === true &&
         hasChatFormContent(event, content),
+      mediaGalleryEnabled:
+        features?.[FeatureSwitchKey.ChatMediaGallery] === true &&
+        mayContainMedia(event, content),
       gmailActionsEnabled:
         !streaming &&
         allowsGmailAction(chatActionContext.threadId, event, features, content),
@@ -1493,15 +1534,16 @@ function createOptionsSelectionReceipts(
   });
 }
 
+const summaryOnly$ = computed(() => {
+  return false;
+});
 function createPagedEventResources({
   chatActionContext,
   chatEvents,
-  onBrowserPageInput$,
   prefillComposer$,
 }: {
   readonly chatActionContext: ChatActionContext;
   readonly chatEvents: ChatEventSignals;
-  readonly onBrowserPageInput$: Command<void, []>;
   readonly prefillComposer$: Command<void, [string]>;
 }) {
   const { threadId } = chatActionContext;
@@ -1513,10 +1555,7 @@ function createPagedEventResources({
   );
   const browserSessionSignals = createBrowserSessionSignals(
     threadId,
-    computed((get) => {
-      return get(activeSidebarBrowserThreadId$) === threadId;
-    }),
-    onBrowserPageInput$,
+    summaryOnly$,
   );
   const artifactCardSignals =
     createArtifactCardSignalsRegistry(artifactDetails);
@@ -1607,9 +1646,7 @@ function createPagedEventResources({
     diagramCodesForEvents$,
     mermaidDiagrams,
     publicSignals: {
-      mailDraftCardSignals,
-      mailDraftBatch,
-      browserSessionSignals,
+      cardArtifactDetails: artifactDetails,
       subscribeBrowserSessions$: browserSessionSignals.subscribe$,
     },
   };
@@ -1738,18 +1775,12 @@ function createMarkThreadReadIfNeeded({
 
 function createEventChangeEffects({
   threadId,
-  artifactDetails,
-  mailDraftCardSignals,
-  mailDraftBatch,
   chatEvents,
   projections,
   scroll,
   syncVisibleEventTrees$,
 }: {
   readonly threadId: string;
-  readonly artifactDetails: ReturnType<typeof createMessageArtifactDetails>;
-  readonly mailDraftCardSignals: MailDraftCardSignalsRegistry;
-  readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
   readonly chatEvents: ChatEventSignals;
   readonly projections: Pick<
     ReturnType<typeof createPagedEventProjections>,
@@ -1761,14 +1792,7 @@ function createEventChangeEffects({
     [boolean, AbortSignal]
   >;
 }) {
-  const catalogs = createThreadArtifactCatalogs(threadId);
-  const sidebar = createThreadSidebarSignals(
-    threadId,
-    mailDraftCardSignals,
-    catalogs.gallery,
-    artifactDetails,
-    mailDraftBatch,
-  );
+  const resourceCatalog = createThreadResourceCatalog(threadId);
   const locallyMarkedReadAt$ = state<string | undefined>(undefined);
   const markThreadReadIfNeeded$ = createMarkThreadReadIfNeeded({
     threadId,
@@ -1816,14 +1840,13 @@ function createEventChangeEffects({
   const eventChangeHandler: ChatEventChangeHandler = Object.freeze({
     command$: afterEventsChange$,
   });
-  return { sidebar, resourceCatalog: catalogs.resources, eventChangeHandler };
+  return { resourceCatalog, eventChangeHandler };
 }
 
 function createChatEventPresentationLifecycle({
   chatEvents,
   eventChangeHandler,
   syncVisibleEventTrees$,
-  enableSidebarEntryAnimations$,
   initialEventsReady$,
 }: {
   readonly chatEvents: ChatEventSignals;
@@ -1832,7 +1855,6 @@ function createChatEventPresentationLifecycle({
     Promise<void>,
     [boolean, AbortSignal]
   >;
-  readonly enableSidebarEntryAnimations$: Command<void, []>;
   readonly initialEventsReady$: State<boolean>;
 }) {
   const setup$ = command(
@@ -1844,7 +1866,6 @@ function createChatEventPresentationLifecycle({
         signal,
       );
       await set(syncVisibleEventTrees$, false, signal);
-      set(enableSidebarEntryAnimations$);
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
       const result = await settle(set(chatEvents.setup$, signal), signal);
       if (!result.ok) {
@@ -1907,43 +1928,16 @@ function createLoadEarlierGroupsAfterScroll(
 }
 
 interface ChatThreadMessagePipelineOptions {
-  onBrowserPageInput$: Command<void, []>;
   chatActionContext: ChatActionContext;
   chatEvents: ChatEventSignals;
   activity: ThreadActivitySummarySignals;
   prefillComposer$: Command<void, [string]>;
 }
 
-function createRefreshArtifactPreviewsCommand(
-  artifactCardSignals: ReturnType<
-    typeof createPagedEventResources
-  >["artifactCardSignals"],
-  sidebar: ThreadSidebarSignals,
-) {
-  return command(({ get, set }) => {
-    set(artifactCardSignals.refresh$);
-    const target = get(sidebar.target$);
-    if (target?.type !== "artifact" || target.source.kind !== "attachment") {
-      return;
-    }
-    const refresh$ = target.source.ref.refreshOnArtifactChange$;
-    // Raw URLs own a graph outside the card registry; shared card refs
-    // were already invalidated above.
-    if (
-      !get(artifactCardSignals.values$).some((card) => {
-        return card.refreshOnArtifactChange$ === refresh$;
-      })
-    ) {
-      set(refresh$);
-    }
-  });
-}
-
 function createChatThreadMessagePipeline({
   chatActionContext,
   chatEvents,
   activity,
-  onBrowserPageInput$,
   prefillComposer$,
 }: ChatThreadMessagePipelineOptions) {
   const { threadId } = chatActionContext;
@@ -1952,7 +1946,6 @@ function createChatThreadMessagePipeline({
   const resources = createPagedEventResources({
     chatActionContext,
     chatEvents,
-    onBrowserPageInput$,
     prefillComposer$,
   });
   const usage = createChatRunUsageSignals(
@@ -1977,6 +1970,7 @@ function createChatThreadMessagePipeline({
     projections.thinkingIndicators$,
   );
   const renderWindow = createChatRenderWindow({
+    threadId,
     syncRun$: agentActivity.sync$,
     allSemanticChatGroups$: projections.allSemanticChatGroups$,
     threadScrollPosition$: position.threadScrollPosition$,
@@ -2008,10 +2002,7 @@ function createChatThreadMessagePipeline({
     initialEventsReadyView$,
   );
   const effects = createEventChangeEffects({
-    artifactDetails: resources.artifactDetails,
     threadId,
-    mailDraftCardSignals: resources.publicSignals.mailDraftCardSignals,
-    mailDraftBatch: resources.publicSignals.mailDraftBatch,
     chatEvents,
     projections,
     scroll,
@@ -2021,7 +2012,6 @@ function createChatThreadMessagePipeline({
     chatEvents,
     eventChangeHandler: effects.eventChangeHandler,
     syncVisibleEventTrees$: renderWindow.ensureVisibleEventTrees$,
-    enableSidebarEntryAnimations$: effects.sidebar.enableEntryAnimations$,
     initialEventsReady$,
   });
   // Recovery belongs to the latest run even while its rows are outside the window.
@@ -2034,16 +2024,12 @@ function createChatThreadMessagePipeline({
   });
   return {
     scroll,
-    sidebar: effects.sidebar,
-    refreshArtifactPreviews$: createRefreshArtifactPreviewsCommand(
-      resources.artifactCardSignals,
-      effects.sidebar,
-    ),
+    refreshArtifactPreviews$: resources.artifactCardSignals.refresh$,
     resourceCatalog: effects.resourceCatalog,
     imageNavigation: createThreadImageNavigationSignals(
       threadId,
       projections.allChatGroups$,
-      effects.sidebar,
+      renderWindow.groupForEvent$,
     ),
     ...lifecycle,
     agentActivity,
@@ -2098,24 +2084,49 @@ function createThreadDraftOwner(threadId: string): ThreadDraftOwner {
   return { draft, persistence$ };
 }
 
-const draftCache$ = state(new Map<string, ThreadDraftOwner>());
+// Keep the working set of recent drafts. Live panes, unfinished transfers
+// and edits still waiting for persistence are never evicted.
+const MAX_RECENT_DRAFTS = 24;
+const draftCache$ = computed((get) => {
+  get(authenticatedSessionKey$);
+  return state(new Map<string, ThreadDraftOwner>());
+});
 
 export const ensureThreadDraft$ = command(({ get, set }, threadId: string) => {
-  const cache = get(draftCache$);
+  const cache$ = get(draftCache$);
+  const cache = get(cache$);
   const existing = cache.get(threadId);
-  if (existing) {
-    return existing;
-  }
-  const entry = createThreadDraftOwner(threadId);
+  const entry = existing ?? createThreadDraftOwner(threadId);
   const next = new Map(cache);
+  next.delete(threadId);
   next.set(threadId, entry);
-  set(draftCache$, next);
+  if (next.size > MAX_RECENT_DRAFTS) {
+    const left = get(currentLeftThread$)?.threadId;
+    const right = get(currentRightThread$)?.threadId;
+    for (const [id, owner] of next) {
+      if (next.size <= MAX_RECENT_DRAFTS || id === threadId) {
+        break;
+      }
+      if (
+        id === left ||
+        id === right ||
+        get(owner.draft.composerDraftHandoff$) ||
+        get(get(owner.persistence$).hasUnsavedChanges$)
+      ) {
+        continue;
+      }
+      next.delete(id);
+    }
+  }
+  set(cache$, next);
   return entry;
 });
 
 export const ensureDraft$ = command(
-  ({ set }, threadId: string): DraftSignals => {
-    return set(ensureThreadDraft$, threadId).draft;
+  ({ get, set }, threadId: string): DraftSignals => {
+    const owner = set(ensureThreadDraft$, threadId);
+    set(get(owner.persistence$).prepareLocalDraft$);
+    return owner.draft;
   },
 );
 
@@ -2136,13 +2147,13 @@ interface RunTrackingDeps {
     | "agentActivity"
     | "syncVisibleRows$"
     | "subscribeBrowserSessions$"
-    | "sidebar"
+    | "cardArtifactDetails"
+    | "resourceCatalog"
     | "refreshArtifactPreviews$"
     | "reloadUsage$"
   >;
   subscribeSessionOutput$: Command<void, [AbortSignal]>;
   subscribeThinkingSummaries$: ThreadActivitySummarySignals["subscribe$"];
-  automationSignals: Pick<ChatPanelSignals, "headerAutomations">;
 }
 
 const INITIAL_RENDER_GROUP_COUNT = 5;
@@ -2268,6 +2279,7 @@ function scrollTargetStartIndex(
 }
 
 interface ChatRenderWindowOptions {
+  readonly threadId: string;
   readonly syncRun$: Command<void, [boolean]>;
   readonly allSemanticChatGroups$: Computed<ChatEventGroup[]>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
@@ -2348,6 +2360,7 @@ function createPreloadPreviousRenderWindowForEvent({
  * same layout computeds; only mounted image refs own object URLs.
  */
 function createEnsureVisibleEventTrees({
+  threadId,
   visibleChatGroups$,
   ensureUserMessageDocuments$,
   ensureEventTrees$,
@@ -2357,6 +2370,7 @@ function createEnsureVisibleEventTrees({
   publishRows$,
   initialEventsReady$,
 }: {
+  readonly threadId: string;
   readonly visibleChatGroups$: Computed<ChatEventGroup[]>;
   readonly ensureUserMessageDocuments$: ChatRenderWindowOptions["ensureUserMessageDocuments$"];
   readonly ensureEventTrees$: ChatRenderWindowOptions["ensureEventTrees$"];
@@ -2375,6 +2389,11 @@ function createEnsureVisibleEventTrees({
       const groups = get(visibleChatGroups$);
       signal.throwIfAborted();
       set(syncVisibleRunUsage$, groups);
+      detach(
+        set(reloadThreadGit$, [threadId], signal),
+        Reason.Daemon,
+        "Refresh project Git status",
+      );
       const visibleEvents = groups.flatMap((group) => {
         return group.events;
       });
@@ -2401,6 +2420,7 @@ function createEnsureVisibleEventTrees({
 }
 
 function createChatRenderWindow({
+  threadId,
   syncRun$,
   allSemanticChatGroups$,
   threadScrollPosition$,
@@ -2427,29 +2447,23 @@ function createChatRenderWindow({
     const range = get(transcriptWindow.range$);
     return !range || range.end === get(allSemanticChatGroups$).length;
   });
+  const windowStart$ = computed((get) => {
+    const groups = get(allSemanticChatGroups$);
+    const start = renderWindowStartIndex(groups, get(cursorGroupId$));
+    if (start === 0) {
+      return 0;
+    }
+    const target = scrollTargetStartIndex(groups, get(threadScrollPosition$));
+    return target === null ? start : Math.min(start, target);
+  });
   const visibleChatGroups$ = computed((get): ChatEventGroup[] => {
     const groups = get(allSemanticChatGroups$);
     const range = get(transcriptWindow.range$);
     if (range) {
       return groups.slice(range.start, range.end);
     }
-    const requestedStartIndex = renderWindowStartIndex(
-      groups,
-      get(cursorGroupId$),
-    );
-    // A complete window cannot be extended by a reading-position anchor.
-    if (requestedStartIndex === 0) {
-      return groups;
-    }
-    const targetStartIndex = scrollTargetStartIndex(
-      groups,
-      get(threadScrollPosition$),
-    );
-    return groups.slice(
-      targetStartIndex === null
-        ? requestedStartIndex
-        : Math.min(requestedStartIndex, targetStartIndex),
-    );
+    const start = get(windowStart$);
+    return start === 0 ? groups : groups.slice(start);
   });
   const renderedVisibleChatGroups$ = computed((get) => {
     return renderChatGroups(
@@ -2483,6 +2497,7 @@ function createChatRenderWindow({
    * commands. Parsing stays command-driven — reading the window never parses.
    */
   const ensureVisibleEventTrees$ = createEnsureVisibleEventTrees({
+    threadId,
     visibleChatGroups$,
     ensureUserMessageDocuments$,
     ensureEventTrees$,
@@ -2512,18 +2527,7 @@ function createChatRenderWindow({
         await set(ensureVisibleEventTrees$, false, signal);
         return true;
       }
-      const requestedStartIndex = renderWindowStartIndex(
-        groups,
-        get(cursorGroupId$),
-      );
-      const targetStartIndex = scrollTargetStartIndex(
-        groups,
-        get(threadScrollPosition$),
-      );
-      const startIndex =
-        targetStartIndex === null
-          ? requestedStartIndex
-          : Math.min(requestedStartIndex, targetStartIndex);
+      const startIndex = get(windowStart$);
       const nextStartIndex = previousRenderWindowStartIndex(groups, startIndex);
       if (nextStartIndex === startIndex) {
         return false;
@@ -2538,6 +2542,7 @@ function createChatRenderWindow({
 
   return {
     transcriptPages,
+    groupForEvent$: transcriptWindow.groupForEvent$,
     pageByEvent$,
     visibleRows$,
     syncVisibleRows$,
@@ -2567,20 +2572,16 @@ const onWorkflowsChanged$ = command(
 );
 
 function createArtifactRealtimeHandlers(messages: RunTrackingDeps["messages"]) {
-  const onArtifactCatalogChanged$ = command(
-    async ({ set }, signal: AbortSignal) => {
-      set(messages.sidebar.artifactDetails.restartRequests$, signal);
-      set(messages.sidebar.artifactCatalog.reload$);
-      set(messages.refreshArtifactPreviews$);
-      await set(messages.sidebar.refreshPreviewSessions$, signal);
-      return false;
-    },
-  );
-  const onArtifactsChanged$ = command(async ({ set }, signal: AbortSignal) => {
-    set(messages.sidebar.artifactCatalog.reloadSelectedArtifactDetail$);
+  const onArtifactCatalogChanged$ = command(({ set }, signal: AbortSignal) => {
+    set(messages.cardArtifactDetails.restartRequests$, signal);
+    set(messages.resourceCatalog.reload$);
     set(messages.refreshArtifactPreviews$);
-    await set(messages.sidebar.refreshPreviewSessions$, signal);
-    return false;
+    return Promise.resolve(false);
+  });
+  const onArtifactsChanged$ = command(({ set }) => {
+    set(messages.resourceCatalog.reloadSelectedArtifactDetail$);
+    set(messages.refreshArtifactPreviews$);
+    return Promise.resolve(false);
   });
   return { onArtifactCatalogChanged$, onArtifactsChanged$ };
 }
@@ -2590,7 +2591,6 @@ function createRunTracking({
   messages,
   subscribeSessionOutput$,
   subscribeThinkingSummaries$,
-  automationSignals,
 }: RunTrackingDeps) {
   const artifactHandlers = createArtifactRealtimeHandlers(messages);
 
@@ -2601,7 +2601,7 @@ function createRunTracking({
       Reason.Daemon,
       "Track thread agent activity",
     );
-    set(messages.sidebar.artifactDetails.restartRequests$, signal);
+    set(messages.cardArtifactDetails.restartRequests$, signal);
     await set(messages.setup$, signal);
     signal.throwIfAborted();
 
@@ -2613,7 +2613,6 @@ function createRunTracking({
       {
         threadId,
         invalidations: {
-          automations: [automationSignals.headerAutomations.reloadAutomations$],
           usage: [messages.reloadUsage$],
         },
         handlers: {
@@ -2861,7 +2860,7 @@ function publicChatThreadEventSignals(events: MessageListSignals) {
     retryAssistantError$: events.retryAssistantError$,
     resetCodexSubscriptionAndRetry$: events.resetCodexSubscriptionAndRetry$,
     imageNavigation: events.imageNavigation,
-    browserSessionSignals: events.browserSessionSignals,
+    cardArtifactDetails: events.cardArtifactDetails,
     hasEvents$: events.hasEvents$,
     thinkingIndicatorsShown$: events.thinkingIndicatorsShown$,
     runFinished$: events.runFinished$,
@@ -3079,28 +3078,6 @@ function publicChatThreadScrollSignals(scroll: ChatThreadScrollSignals) {
   };
 }
 
-function createChatPanelMailSignals(
-  threadId: string,
-  mailDraftCardSignals: MailDraftCardSignalsRegistry,
-  latestRunFinishCreatedAt$: MessageListSignals["latestRunFinishCreatedAt$"],
-  sidebar: ThreadSidebarSignals,
-): ChatPanelSignals["mail"] {
-  const mail = createThreadMailSignals(
-    threadId,
-    mailDraftCardSignals,
-    latestRunFinishCreatedAt$,
-  );
-  const prepareLocation$ = command(({ set }, signal: AbortSignal) => {
-    set(mail.prepareLocation$, signal);
-    detach(
-      set(sidebar.prepareMailBatchLocation$, signal),
-      Reason.Daemon,
-      "Restore mail batch panel",
-    );
-  });
-  return { ...mail, prepareLocation$ };
-}
-
 export function createChatPanelSignals(
   threadId: string,
   draft: DraftSignals,
@@ -3125,14 +3102,6 @@ export function createChatPanelSignals(
     draft,
     persistence,
   );
-  // The native input graph invokes this only after admitting page input.
-  const onPageInput$ = command(({ get, set }) => {
-    detach(
-      set(browserPresence.pageInput$, get(rootSignal$)),
-      Reason.DomCallback,
-      "take over the cloud browser from page input",
-    );
-  });
   const messages = createChatThreadMessagePipeline({
     chatActionContext: {
       threadId,
@@ -3140,21 +3109,8 @@ export function createChatPanelSignals(
     },
     chatEvents,
     activity,
-    onBrowserPageInput$: onPageInput$,
     prefillComposer$: composer.editor.replacePromptText$,
   });
-  const browserPresence = createBrowserPresenceSignals({
-    latestRunId$: messages.latestRunId$,
-    liveRunId$: messages.liveRunId$,
-    sendEvent$: chatEvents.sendEvent$,
-  });
-  const threadOwned = {
-    headerAutomations: createHeaderAutomationSignals(
-      threadId,
-      messages.sidebar,
-    ),
-    copyEvent$,
-  };
   const feedback = createChatThreadFeedbackSignals(
     threadId,
     composer.feedback,
@@ -3179,7 +3135,6 @@ export function createChatPanelSignals(
     messages,
     subscribeThinkingSummaries$: activity.subscribe$,
     subscribeSessionOutput$: sessionOutput.subscribe$,
-    automationSignals: threadOwned,
   });
   const relations = createChatRelationSignals(threadId, messages);
   return {
@@ -3202,23 +3157,13 @@ export function createChatPanelSignals(
     sharing,
     pin: createChatThreadPinSignals(threadId, threadMeta$),
     locator,
-    mail: createChatPanelMailSignals(
-      threadId,
-      messages.mailDraftCardSignals,
-      messages.latestRunFinishCreatedAt$,
-      messages.sidebar,
-    ),
-    mailDraftBatch: messages.mailDraftBatch,
     resources: createChatResourceSignals(
       messages.resourceCatalog,
       messages.initialEventsReady$,
       relations,
-      messages.sidebar,
     ),
     relations,
-    browserPresence,
-    ...threadOwned,
-    sidebar: messages.sidebar,
+    copyEvent$,
     ...publicChatThreadEventSignals(messages),
     subscribeChatThread$: runTracking.subscribeChatThread$,
     ...createThinkingIndicatorSignals(),

@@ -1,3 +1,4 @@
+import { sideChatId$ } from "./panel-location.ts";
 import { command, computed, state } from "ccstate";
 
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
@@ -45,3 +46,12 @@ export const setCurrentRightPane$ = command(
     set(internalRightPane$, pane);
   },
 );
+
+export const sideChatVisible$ = computed((get) => {
+  const id = get(sideChatId$);
+  const pane = get(currentRightPane$);
+  return (
+    id !== null &&
+    id === (pane?.kind === "thread" ? pane.thread.threadId : pane?.threadId)
+  );
+});

@@ -120,4 +120,5 @@
     <string name="updates_required_short" tools:ignore="UnusedResources">Update required</string>
     <string name="updates_required" tools:ignore="UnusedResources">Update Okou to continue</string>
     <string name="updates_required_description" tools:ignore="UnusedResources">This version is no longer supported. Update to keep working.</string>
+    <string name="okou_action_select">Select</string>
 </resources>

@@ -36,7 +36,6 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { connectedConnectorsRoutes } from "../connected-connectors";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { feishuBrowserConnectRoutes } from "../feishu-browser-connect";
@@ -426,7 +425,6 @@ async function connectFromMessageLink(platform: Platform) {
 
   const delivered = await sendDirectMessage(bot, sender);
   expect(delivered.status).toBe(200);
-  await flushApiTasksForTest();
   const link = connectLinkIn(messages);
 
   const connected = await accept(
@@ -785,7 +783,6 @@ async function assertAuthenticatedOAuthConnectAndWelcome(platform: Platform) {
   expect(completedRedirect.searchParams.get("appId")).toBe(bot.appId);
   expect(exchanges.at(-1)).toStrictEqual({ redirectUri: appCallback });
 
-  await flushApiTasksForTest();
   expect(welcomes).toStrictEqual([
     {
       receiveIdType: "open_id",
@@ -856,7 +853,6 @@ async function assertReconnectWithPinnedUri(platform: Platform) {
   await completeMemberOAuth(connectUrl, "initial-code");
 
   const reconnected = await completeMemberOAuth(connectUrl, "reconnect-code");
-  await flushApiTasksForTest();
   expect(reconnected.authorize.searchParams.get("redirect_uri")).toBe(
     appCallback,
   );
@@ -872,7 +868,6 @@ async function assertDisconnectAndRemoveInstallation(platform: Platform) {
   acceptFeishuAuthorizationWithWelcome(platform, memberOpenId);
   const connectUrl = await memberConnectUrl(platform, member);
   await completeMemberOAuth(connectUrl, "initial-code");
-  await flushApiTasksForTest();
 
   await accept(
     feishuClient(platform).disconnect({ headers: await signIn(member) }),
@@ -1037,7 +1032,6 @@ describe("feishu integration", () => {
       bot.encryptKey,
     );
     expect(response.status).toBe(200);
-    await flushApiTasksForTest();
 
     const reply = object({ content: string(), reply_in_thread: boolean() });
     expect(

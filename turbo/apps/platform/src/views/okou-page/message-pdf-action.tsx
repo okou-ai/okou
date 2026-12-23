@@ -1,5 +1,5 @@
 import { Button, buttonVariants, cn, TooltipHint } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import { useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { Root } from "hast";
 import { Download, FileType2 } from "lucide-react";
@@ -10,7 +10,7 @@ import {
   GenerateMessagePdfEvent,
   messagePdfActionRef$,
 } from "../../signals/chat-page/chat-message-pdf.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 
 export function MessagePdfAction({
@@ -25,7 +25,7 @@ export function MessagePdfAction({
   readonly trees: readonly Root[];
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const actionRef = useSet(messagePdfActionRef$);
   const [operation, generate] = useLoadableSet(generateMessagePdf$);
   const generating = operation.state === "loading";
@@ -84,7 +84,7 @@ export function MessagePdfAction({
                     detach(
                       generate(
                         { threadId, eventIds, contents, trees, trigger },
-                        AbortSignal.any([pageSignal, ownerSignal]),
+                        AbortSignal.any([viewSignal, ownerSignal]),
                       ),
                       Reason.DomCallback,
                       "generate message PDF",

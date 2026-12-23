@@ -63,7 +63,6 @@
     <string name="computers_cloud_busy_notice">所有雲端電腦目前都在忙碌中，新訊息將等待空位釋出。</string>
     <string name="computers_cloud_active_chats">我的活躍聊天</string>
     <string name="computers_cloud_no_active_chats">目前沒有執行中的聊天。</string>
-    <string name="computers_cloud_scope_hint">部分活躍執行可能屬於背景工作或已封存的聊天。</string>
     <string name="computers_cloud_load_failed">無法載入雲端電腦狀態</string>
     <string name="computers_cloud_refresh_failed">無法重新整理雲端電腦狀態，目前顯示上次載入的狀態。</string>
     <string name="computers_cloud_loading">正在載入雲端電腦狀態</string>

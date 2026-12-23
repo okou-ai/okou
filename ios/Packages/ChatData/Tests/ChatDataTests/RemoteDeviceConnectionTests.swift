@@ -31,7 +31,7 @@ import Testing
   #expect(connection.kind == .desktop)
   let phone = try #require(devices.last)
   #expect(phone.id == phoneID)
-  #expect(phone.connections.first?.hostKind == .android)
+  #expect(phone.connections.first?.resolvedKind == .android)
   #expect(phone.control.isEmpty)
 
   let recorded = requests.withLock { $0 }

@@ -21,7 +21,7 @@ import org.junit.rules.TemporaryFolder
 class ZipArchiveReaderTest {
     @get:Rule val temporary = TemporaryFolder()
 
-    private fun writeStandardZip(name: String, entries: List<Pair<String, ByteArray>>): File {
+    private fun writeStandardZip(name: String, vararg entries: Pair<String, ByteArray>): File {
         val file = temporary.newFile(name)
         ZipOutputStream(file.outputStream()).use { zos ->
             for ((entryName, bytes) in entries) {
@@ -171,15 +171,13 @@ class ZipArchiveReaderTest {
         val file =
             writeStandardZip(
                 "grouped.zip",
-                listOf(
-                    "docs/spec.md" to "# Spec".toByteArray(),
-                    "zeta.txt" to "z".toByteArray(),
-                    "assets/images/logo.png" to byteArrayOf(1, 2, 3),
-                    "alpha.txt" to "a".toByteArray(),
-                    "docs/API.md" to "# API".toByteArray(),
-                    "docs/" to ByteArray(0),
-                    "assets/icon.webp" to byteArrayOf(4, 5),
-                ),
+                "docs/spec.md" to "# Spec".toByteArray(),
+                "zeta.txt" to "z".toByteArray(),
+                "assets/images/logo.png" to byteArrayOf(1, 2, 3),
+                "alpha.txt" to "a".toByteArray(),
+                "docs/API.md" to "# API".toByteArray(),
+                "docs/" to ByteArray(0),
+                "assets/icon.webp" to byteArrayOf(4, 5),
             )
 
         val index = inspectReady(file)
@@ -284,12 +282,10 @@ class ZipArchiveReaderTest {
         val mixed =
             writeStandardZip(
                 "macos.zip",
-                listOf(
-                    "__MACOSX/._notes.txt" to byteArrayOf(0, 1),
-                    ".DS_Store" to byteArrayOf(2, 3),
-                    "sub/.DS_Store" to byteArrayOf(4, 5),
-                    "notes.txt" to "real".toByteArray(),
-                ),
+                "__MACOSX/._notes.txt" to byteArrayOf(0, 1),
+                ".DS_Store" to byteArrayOf(2, 3),
+                "sub/.DS_Store" to byteArrayOf(4, 5),
+                "notes.txt" to "real".toByteArray(),
             )
         val index = inspectReady(mixed)
         assertEquals(listOf("notes.txt"), index.entries.map { it.normalizedPath })
@@ -297,10 +293,8 @@ class ZipArchiveReaderTest {
         val onlyMeta =
             writeStandardZip(
                 "only-macos.zip",
-                listOf(
-                    "__MACOSX/._a" to byteArrayOf(0),
-                    ".DS_Store" to byteArrayOf(1),
-                ),
+                "__MACOSX/._a" to byteArrayOf(0),
+                ".DS_Store" to byteArrayOf(1),
             )
         assertEquals(ZipInspectResult.Empty, ZipArchiveReader.inspect(onlyMeta))
     }
@@ -310,31 +304,26 @@ class ZipArchiveReaderTest {
         val mixed =
             writeStandardZip(
                 "zipslip-mixed.zip",
-                listOf(
-                    "../evil.txt" to "bad".toByteArray(),
-                    "a/../../evil2.txt" to "bad".toByteArray(),
-                    "/etc/passwd" to "bad".toByteArray(),
-                    "C:\\Windows\\system.ini" to "bad".toByteArray(),
-                    "dir\\..\\escape.txt" to "bad".toByteArray(),
-                    "bad\u0000name.txt" to "bad".toByteArray(),
-                    "safe/good.txt" to "ok".toByteArray(),
-                ),
+                "../evil.txt" to "bad".toByteArray(),
+                "a/../../evil2.txt" to "bad".toByteArray(),
+                "/etc/passwd" to "bad".toByteArray(),
+                "C:\\Windows\\system.ini" to "bad".toByteArray(),
+                "dir\\..\\escape.txt" to "bad".toByteArray(),
+                "bad\u0000name.txt" to "bad".toByteArray(),
+                "safe/good.txt" to "ok".toByteArray(),
             )
         val index = inspectReady(mixed)
         assertEquals(listOf("safe/good.txt"), index.entries.map { it.normalizedPath })
 
         val onlyUnsafe =
-            writeStandardZip(
-                "zipslip-only.zip",
-                listOf("../escape.txt" to "bad".toByteArray()),
-            )
+            writeStandardZip("zipslip-only.zip", "../escape.txt" to "bad".toByteArray())
         assertEquals(ZipInspectResult.Corrupt, ZipArchiveReader.inspect(onlyUnsafe))
     }
 
     @Test
     fun enforcesMaxEntriesLimit() {
-        val entries = (1..6).map { i -> "file-$i.txt" to "x".toByteArray() }
-        val file = writeStandardZip("many.zip", entries)
+        val entries = Array(6) { i -> "file-${i + 1}.txt" to "x".toByteArray() }
+        val file = writeStandardZip("many.zip", entries = entries)
         assertEquals(
             ZipInspectResult.TooManyEntries,
             ZipArchiveReader.inspect(file, maxEntries = 5),
@@ -356,11 +345,10 @@ class ZipArchiveReaderTest {
 
     @Test
     fun returnsEmptyOrCorruptForEmptyAndMalformedArchives() {
-        val empty = writeStandardZip("empty.zip", emptyList())
+        val empty = writeStandardZip("empty.zip")
         assertEquals(ZipInspectResult.Empty, ZipArchiveReader.inspect(empty))
 
-        val dirsOnly =
-            writeStandardZip("dirs.zip", listOf("a/" to ByteArray(0), "a/b/" to ByteArray(0)))
+        val dirsOnly = writeStandardZip("dirs.zip", "a/" to ByteArray(0), "a/b/" to ByteArray(0))
         assertEquals(ZipInspectResult.Empty, ZipArchiveReader.inspect(dirsOnly))
 
         val corrupt = temporary.newFile("corrupt.zip").apply { writeText("not a zip archive") }
@@ -373,7 +361,7 @@ class ZipArchiveReaderTest {
     @Test
     fun extractsEntryToSyntheticFilenameAndStreamsCleanly() {
         val payload = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
-        val file = writeStandardZip("media.zip", listOf("sub/weird name (1).PNG" to payload))
+        val file = writeStandardZip("media.zip", "sub/weird name (1).PNG" to payload)
         val entry = inspectReady(file).entries.single()
         val targetDir = temporary.newFolder("extract-synthetic")
 
@@ -398,8 +386,8 @@ class ZipArchiveReaderTest {
 
     @Test
     fun releasingAnEarlierExtractionKeepsTheReopenedArchiveReadable() {
-        val inner = writeStandardZip("inner.zip", listOf("notes.txt" to "hello".toByteArray()))
-        val outer = writeStandardZip("outer.zip", listOf("inner.zip" to inner.readBytes()))
+        val inner = writeStandardZip("inner.zip", "notes.txt" to "hello".toByteArray())
+        val outer = writeStandardZip("outer.zip", "inner.zip" to inner.readBytes())
         val entry = inspectReady(outer).entries.single()
         val layer = temporary.newFolder()
 
@@ -419,13 +407,7 @@ class ZipArchiveReaderTest {
         val bomUtf8 = "\uFEFFHello UTF-8".toByteArray(Charsets.UTF_8)
         val binaryTxt = byteArrayOf(0x41, 0x42, 0x00, 0x43)
         val file =
-            writeStandardZip(
-                "text-cases.zip",
-                listOf(
-                    "bom.txt" to bomUtf8,
-                    "binary.txt" to binaryTxt,
-                ),
-            )
+            writeStandardZip("text-cases.zip", "bom.txt" to bomUtf8, "binary.txt" to binaryTxt)
         val byName = inspectReady(file).entries.associateBy { it.filename }
 
         assertEquals(
@@ -559,8 +541,7 @@ class ZipArchiveReaderTest {
         assertEquals(0, out.size())
 
         // Corrupt a single payload byte in a valid archive -> CRC32 check fails extraction.
-        val valid =
-            writeStandardZip("crc-test.zip", listOf("data.txt" to "abcdefghij".toByteArray()))
+        val valid = writeStandardZip("crc-test.zip", "data.txt" to "abcdefghij".toByteArray())
         val validEntry = inspectReady(valid).entries.single()
         val bytes = valid.readBytes()
         val dataPos = validEntry.localHeaderOffset.toInt() + 30 + "data.txt".length
@@ -594,7 +575,7 @@ class ZipArchiveReaderTest {
     @Test
     fun extractEntryToTextRejectsBinaryPrefixAndSpoofedOrPrematurelyEndedOversizedEntries() {
         val binaryPayload = ByteArray(64) { if (it == 10) 0 else 'x'.code.toByte() }
-        val binaryZip = writeStandardZip("oversized-bin.zip", listOf("fake.log" to binaryPayload))
+        val binaryZip = writeStandardZip("oversized-bin.zip", "fake.log" to binaryPayload)
         assertEquals(ZipTextExtractResult.Binary, extractText(binaryZip, maxBytes = 32L))
 
         val prematureZip =

@@ -3,13 +3,14 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.runStep
 import ai.okou.android.state.JournalEditor
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
@@ -27,9 +28,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
@@ -63,9 +61,8 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         action: VoiceAction = VoiceAction.Text,
     ): suspend (VoiceCapture) -> VoiceResult = { VoiceResult(wave, action) }
 
-    protected fun TestScope.openAndRun(model: ChatComposerModel, target: ComposerTarget) {
+    protected fun TestScope.openAndRun(model: ChatComposerModel, target: ComposerTarget) = runStep {
         model.open(target)
-        runCurrent()
     }
 
     protected fun TestScope.completeAndRun(gate: CompletableDeferred<Unit>) {
@@ -130,8 +127,6 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class VoiceInputTest : VoiceInputTestFixture() {
     @Test
     fun webVoiceDraftWithFilesBeforeTheBodySurvivesEditingAndFirstSend() =
@@ -165,7 +160,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             assertEquals(mentions, state.mentions(home))
             assertEquals(attachments, state.attachments(home).map { it.reference })
 
-            model.edit(home, "See @Chat!", mentions)
+            model.edit(home, ComposerInlineContent("See @Chat!", mentions))
             advanceUntilIdle()
             val saved = service.drafts.getValue(remote)
             assertEquals(plainDraftDocument("See @Chat!", attachments, mentions = mentions), saved)
@@ -286,8 +281,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
                 )
             startVoice(voice, holding = true)
             assertFalse(editor.keyboardRequested)
-            release.complete(VoiceResult(wave, VoiceAction.Text))
-            runCurrent()
+            runStep { release.complete(VoiceResult(wave, VoiceAction.Text)) }
             assertTrue(voice.converting)
             assertTrue(editor.keyboardRequested)
             editor.keyboardRequested = false
@@ -299,6 +293,97 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             assertTrue(model.attachments().isEmpty())
             assertTrue(service.requests.isEmpty())
         }
+
+    @Test
+    fun convertingAClipWaitsForTheEditorToMatchTheRefreshedDraft() = check { service, _, create ->
+        val skill =
+            ComposerMentionTarget.WorkspaceSkill(CHAT_PERSONAL, "plan", "plan/SKILL.md", "personal")
+        val mentions = listOf(ComposerInlineMention(0, 5, skill))
+        service.drafts[existingRemote] =
+            plainDraftDocument("/plan", listOf(sampleClip), mentions = mentions)
+        val model = openIdle(create)
+        val recording = model.attachments().single()
+        val editor = JournalEditor(TextFieldState("@re", TextRange(3)))
+        var reads = 0
+        val speech =
+            Speech(
+                transcript = { "!" },
+                clip = {
+                    reads++
+                    wave
+                },
+            )
+        val voice = voiceInput(model, editor = editor, speech = speech)
+
+        voice.convert(recording)
+        advanceUntilIdle()
+        assertEquals(0, reads)
+        assertEquals(R.string.voice_changed, voice.error)
+        assertEquals(listOf(recording), model.attachments())
+        assertEquals("/plan", model.entry().text)
+
+        editor.adoptExternal("/plan", TextRange(5))
+        voice.convert(recording)
+        advanceUntilIdle()
+        assertEquals(1, reads)
+        assertEquals("/plan!", editor.text)
+        assertEquals(mentions, model.uiState.value.mentions(existing))
+        assertTrue(model.attachments().isEmpty())
+        assertTrue(service.requests.isEmpty())
+    }
+
+    @Test
+    fun dictatingDuringARefreshKeepsTheRecordingAndTheNewReference() = check { service, _, create ->
+        service.enableAttachments()
+        val model = openModel(create)
+        val report = ComposerMentionTarget.Artifact(CHAT_PERSONAL, "Report")
+        val remote = ComposerInlineContent("Report", listOf(ComposerInlineMention(0, 6, report)))
+        model.edit(existing, remote)
+        val editor = JournalEditor(TextFieldState("@re", TextRange(3)))
+        val voice = voiceInput(model, editor = editor, record = waveRecord())
+
+        voice.start(false)
+        val clip = model.awaitUploaded().attachments(existing).single()
+        assertEquals(R.string.voice_changed, voice.error)
+        assertTrue(clip.voice)
+        assertTrue(model.attachmentFile(clip.key).readBytes().contentEquals(wave))
+        assertEquals(remote, model.uiState.value.inlineContent(existing))
+        assertTrue(service.requests.isEmpty())
+    }
+
+    @Test
+    fun removingAnEmptyNoteBeforeConversionFinishesKeepsTheClip() = check { service, _, create ->
+        service.drafts[existingRemote] =
+            EditableComposerDraft(feedbackBlocks = listOf(ComposerFeedbackBlock("q", "Review")))
+                .draftDocument(listOf(sampleClip))
+        val model = openIdle(create)
+        val state = model.uiState.value
+        val blockId = checkNotNull(state.draft(existing)).feedbackBlocks.single().id
+        val clip = model.attachments().single()
+        val editor = JournalEditor(TextFieldState())
+        val transcript = CompletableDeferred<String>()
+        val voice =
+            VoiceInput(
+                ComposerTextController(editor, model, existing, blockId),
+                state.draftKey(existing),
+                Speech(transcript::await) { wave },
+                playback = null,
+            ) {
+                error("Unexpected send")
+            }
+
+        voice.convert(clip)
+        runCurrent()
+        assertTrue(voice.converting)
+        // The old controller can still be mounted until the next Compose frame.
+        model.removeFeedback(existing, blockId)
+        transcript.complete("Hello")
+        advanceUntilIdle()
+        assertEquals(R.string.voice_changed, voice.error)
+        assertEquals(listOf(clip), model.attachments())
+        assertEquals("", editor.text)
+        assertFalse(model.uiState.value.hasFeedback(existing))
+    }
 
     @Test
     fun editingDuringConversionKeepsTheClipAndRetryPreservesFilesAndMentions() =
@@ -314,11 +399,10 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             val editor = JournalEditor(TextFieldState(text, TextRange(0, 3)))
             val result = CompletableDeferred<String>()
             val voice = voiceInput(model, editor = editor, speech = Speech(result::await) { wave })
-            voice.convert(recording)
-            runCurrent()
+            runStep { voice.convert(recording) }
             assertTrue(voice.converting)
             editor.replace("$text!", TextRange(0, 3))
-            model.edit(existing, editor.text, listOf(mention))
+            model.edit(existing, ComposerInlineContent(editor.text, listOf(mention)))
             result.complete("Updated")
             advanceUntilIdle()
             assertEquals("$text!", editor.text)
@@ -414,8 +498,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             assertTrue(state.canSend(existing))
             val skip = checkNotNull(state.attachmentSkip(existing))
             assertEquals(listOf(failed), skip.attachments.map { it.key })
-            model.send(existing)
-            runCurrent()
+            runStep { model.send(existing) }
             assertTrue(service.requests.isEmpty())
             assertEquals(state.attachments(existing), model.attachments())
             model.send(existing, null, skip)
@@ -621,8 +704,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             val editor = JournalEditor(TextFieldState("Original", TextRange(0, 8)))
             val convertVoice =
                 voiceInput(model, editor = editor, speech = Speech(converted::await) { wave })
-            convertVoice.convert(recording)
-            runCurrent()
+            runStep { convertVoice.convert(recording) }
             assertTrue(convertVoice.converting)
 
             authorized = false
@@ -659,8 +741,6 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     @Test
     fun directionDictatesIntoABlankEditorAndOnlyReplacesTheSelection() =
@@ -1117,8 +1197,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                     throw httpError(400, "BAD_REQUEST")
                 }
                 val model = openModel(create, home)
-                model.send(home)
-                runCurrent()
+                runStep { model.send(home) }
                 val release = service.gate()
                 startDraftRecording(model, home, release)
                 runCurrent()

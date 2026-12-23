@@ -61,7 +61,7 @@ import {
   type ElicitationCardReceiptState,
 } from "../../signals/chat-page/elicitation-action-block.ts";
 import type { PlatformConnectorPermissionMetadata } from "../../signals/connector-domain.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import { Link } from "../router/link.tsx";
@@ -388,7 +388,7 @@ function ElicitationFormLoading({
 }) {
   const { t } = useTranslation();
   const answered = useGet(signals.answeredInTranscript$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const load = useSet(signals.load$);
   if (answered || unavailable) {
     return (
@@ -448,7 +448,7 @@ function ElicitationFormLoading({
       variant="neutral"
       className="shrink-0 self-end @[640px]:self-auto"
       onClick={() => {
-        load(pageSignal);
+        load(viewSignal);
       }}
     >
       {t(($) => {
@@ -766,7 +766,7 @@ function GrantActions({
   const selected = useGet(form.draft$).approval_choice;
   const receipt = resolveReceiptViewState(useLoadable(form.receipt$));
   const {
-    pageSignal,
+    viewSignal,
     respond,
     inFlightAction: pending,
     savedDecision: saved,
@@ -795,7 +795,7 @@ function GrantActions({
         busy={busy}
         pending={pending === "notify"}
         notify={() => {
-          detach(respond({ action: "notify" }, pageSignal), Reason.DomCallback);
+          detach(respond({ action: "notify" }, viewSignal), Reason.DomCallback);
         }}
       />
     );
@@ -830,7 +830,7 @@ function GrantActions({
         }
         choose={(approvalChoice) => {
           detach(
-            respond({ action: "accept", approvalChoice }, pageSignal),
+            respond({ action: "accept", approvalChoice }, viewSignal),
             Reason.DomCallback,
           );
         }}
@@ -845,13 +845,13 @@ function GrantActions({
         pending={pending}
         deny={() => {
           detach(
-            respond({ action: "decline" }, pageSignal),
+            respond({ action: "decline" }, viewSignal),
             Reason.DomCallback,
           );
         }}
         allow={(duration) => {
           detach(
-            respond({ action: "accept", duration }, pageSignal),
+            respond({ action: "accept", duration }, viewSignal),
             Reason.DomCallback,
           );
         }}
@@ -1650,7 +1650,7 @@ function useElicitationResponse(
   signals: ElicitationFormSignals,
   receiptState: ElicitationReceiptViewState,
 ) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const answeredInTranscript = useGet(signals.answeredInTranscript$);
   const inFlightAction = useGet(signals.inFlightAction$);
   const [responseOp, respond] = useLoadableSet(signals.respond$);
@@ -1671,7 +1671,7 @@ function useElicitationResponse(
       : null;
 
   return {
-    pageSignal,
+    viewSignal,
     respond,
     inFlightAction,
     busy,
@@ -1695,7 +1695,7 @@ function ElicitationCardContent({
   readonly receiptState: ElicitationReceiptViewState;
 }) {
   const {
-    pageSignal,
+    viewSignal,
     respond,
     inFlightAction,
     busy,
@@ -1712,7 +1712,7 @@ function ElicitationCardContent({
   const { payload } = signals;
   const handleResponse = (action: ElicitationResponseAction) => {
     if (!controlsDisabled && (action !== "accept" || !needsChoice)) {
-      detach(respond({ action }, pageSignal), Reason.DomCallback);
+      detach(respond({ action }, viewSignal), Reason.DomCallback);
     }
   };
 

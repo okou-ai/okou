@@ -5,30 +5,6 @@ import XCTest
 
 @testable import Okou
 
-/// Exact-length reads and observable bytes at the remote endpoint.
-private actor DesktopPeer {
-  private var input: Data
-  private(set) var received = Data()
-
-  init(_ input: Data = Data()) { self.input = input }
-
-  nonisolated var channel: ComputerChannel {
-    ComputerChannel(
-      read: { try await self.read($0) },
-      write: { await self.receive($0) })
-  }
-
-  private func read(_ size: Int) throws -> Data {
-    guard input.count >= size else { throw ComputerConnectionFailure.disconnected }
-    defer { input.removeFirst(size) }
-    return Data(input.prefix(size))
-  }
-
-  func receive(_ bytes: Data) {
-    received.append(bytes)
-  }
-}
-
 @MainActor
 final class ComputerDesktopTests: XCTestCase {
   private let host = UUID()
@@ -78,6 +54,28 @@ final class ComputerDesktopTests: XCTestCase {
       _ = try await channel.hello(offer(for: host), version: "1.0")
       XCTFail("A host without stream grants must not open a desktop")
     } catch ComputerConnectionFailure.unsupported {}
+  }
+
+  func testFolderIndexUsesOnlyTheFileStreamAndQuotesTheWholeQuery() async throws {
+    let peer = DesktopPeer(response(#"{"type":"opened"}"#))
+    let entries = try await ComputerFileSearch.search(
+      peer.channel, root: "/my work", query: "A+B&x"
+    ) {
+      let body = """
+        {"items":[{"path":"docs","kind":"directory"},{"path":"docs/A+B&x","kind":"file"}],"truncated":false}
+        """
+      return Data("HTTP/1.1 200 OK\r\ncontent-length: \(body.utf8.count)\r\n\r\n\(body)".utf8)
+    }
+    let sent = await peer.received
+    let length = sent.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+    let header = try JSONDecoder().decode(
+      [String: String].self, from: sent.dropFirst(4).prefix(length))
+    XCTAssertEqual(header, ["target": "svc:control", "operation": "fs"])
+    let request = try XCTUnwrap(String(bytes: sent.dropFirst(4 + length), encoding: .utf8))
+    XCTAssertTrue(
+      request.hasPrefix("GET /v1/fs/search?workspace=/my%20work&q=A%2BB%26x&limit=8 HTTP/1.1\r\n"))
+    XCTAssertEqual(entries.map(\.path), ["docs", "docs/A+B&x"])
+    XCTAssertEqual(entries.map(\.kind), [.directory, .file])
   }
 
   func testTerminalGrantOpensOnlyTheTerminalAndLeavesTheFirstMessageIntact() async throws {

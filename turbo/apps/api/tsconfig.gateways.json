@@ -21,7 +21,6 @@
     "src/lib/env.ts",
     "src/lib/log.ts",
     "src/lib/presigned-urls.ts",
-    "src/lib/api-continuation.ts",
     "src/lib/execution-package-sources.ts",
     "src/lib/pg-diagnostics.ts",
     "src/lib/request-runtime.ts",

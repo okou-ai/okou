@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { userTemplatesRoutes } from "../user-templates";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClerkUsers } from "./helpers/clerk-users";
@@ -268,7 +267,6 @@ describe("POST /api/user-templates", () => {
     expect(fixture.signedKey(renamed.body.coverUrl ?? "")).toBe(
       fixture.signedKey(published.coverUrl ?? ""),
     );
-    await flushApiTasksForTest();
     const channels = channelsPublishedTo(context.mocks, CHANGED);
     expect(channels).toContain(
       `user-org:${owner.userId}:${owner.orgId}:member`,
@@ -308,7 +306,6 @@ describe("POST /api/user-templates", () => {
       }),
       [200],
     );
-    await flushApiTasksForTest();
     expect(channelsPublishedTo(context.mocks, CHANGED)).toContain(
       `org:${owner.orgId ?? ""}`,
     );
@@ -326,7 +323,6 @@ describe("POST /api/user-templates", () => {
       title: "Shared edit",
       visibility: "private",
     });
-    await flushApiTasksForTest();
     const channels = channelsPublishedTo(context.mocks, CHANGED);
     expect(channels).toContain(`org:${owner.orgId ?? ""}`);
     expect(channels).not.toContain(

@@ -105,9 +105,7 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
     const device = (await get(remoteDeviceDirectory$)).find(({ id }) => {
       return id === action.deviceId;
     });
-    const computer = device?.connections.find((connection) => {
-      return connection.kind === "desktop";
-    });
+    const computer = device?.connections[0];
     let offline = false;
     const signals = computer && (await get(computers$)).get(computer.id);
     if (signals) {

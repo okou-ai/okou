@@ -3,7 +3,7 @@ import { ExternalLink, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, FullscreenPanel, buttonVariants } from "@okouai/ui";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { useLastResolved, useGet, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -11,7 +11,7 @@ import {
   type BrowserSessionSignals,
 } from "../../signals/chat-page/browser-session-block.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { BrowserSessionPanel } from "./browser-session-panel.tsx";
 import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
@@ -32,7 +32,8 @@ function BrowserSessionActions({
 }: Pick<BrowserSessionSidebarProps, "signals" | "closeSidebar$">) {
   const { t } = useTranslation();
   const closeBrowser = useSet(endSidebarSession$);
-  const pageSignal = useGet(pageSignal$);
+  // The explicit Close action releases the server session after unmount.
+  const rootSignal = useGet(rootSignal$);
   return (
     <>
       <IconTooltip>
@@ -53,7 +54,7 @@ function BrowserSessionActions({
         type="button"
         onClick={() => {
           detach(
-            closeBrowser(closeSidebar$, signals, pageSignal),
+            closeBrowser(closeSidebar$, signals, rootSignal),
             Reason.DomCallback,
             "close thread browser sidebar",
           );

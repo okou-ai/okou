@@ -7,7 +7,7 @@ import { GMAIL_LABEL_NOT_FOUND_ERROR_CODE } from "@okouai/api-contracts/validato
 import { GMAIL_MAILBOX_REQUIRED } from "@okouai/api-contracts/validators/gmail-trigger";
 import type { GmailAutomationEventConfig } from "@okouai/api-contracts/contracts/workflows";
 import type { GmailTriggerSignals } from "../../signals/chat-page/gmail-trigger.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { mailboxChoice } from "../workflows-page/gmail-trigger.tsx";
 import {
@@ -116,7 +116,7 @@ function GmailTriggerContent({
   readonly signals: GmailTriggerSignals;
 }) {
   const { t } = useTranslation();
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const load = useLoadable(signals.review$);
   const review = load.state === "hasData" ? load.data : null;
   const created = useGet(signals.created$) || review?.created;

@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
@@ -17,6 +18,7 @@ import ai.okou.android.settings.ConfirmedSetting
 import ai.okou.android.settings.UsagePackCredits
 import ai.okou.android.settings.testAccountProfile
 import android.os.Looper
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -24,6 +26,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -39,8 +43,6 @@ import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -116,7 +118,6 @@ class ScopedSettingsColdStartEntryApplication : FreshWorkspaceAccessApplication(
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
@@ -200,8 +201,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
                 shadowOf(Looper.getMainLooper()).idle()
                 advanceFrame()
             }
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitMainIdle {
                 instructionsApp.instructionsRequested.isCompleted
             }
             advanceFrame()
@@ -283,6 +283,38 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
 
     @Test
     @Config(application = UnscopedSettingsColdStartApplication::class)
+    fun emailUpdatesKeepsTheSwitchFailureDeadlineWhenTheSettingsModelArrives() {
+        desc("Settings").performClick()
+        text(str(SettingsR.string.settings_email_updates)).performScrollTo().performClick()
+        val scope = hasText(str(SettingsR.string.settings_email_scope))
+        waitExists(scope)
+        assertSwitchFailureSurvivesAuthorization(hasAnyAncestor(hasAnyDescendant(scope)))
+    }
+
+    @Test
+    @Config(application = UnscopedSettingsColdStartApplication::class)
+    fun workflowDirectoryKeepsTheSwitchFailureDeadlineWhenTheCatalogAttaches() {
+        tag("workspace_search_entry").performClick()
+        tag("search_type_Workflows").performScrollTo().performClick()
+        waitTag("workflow_directory")
+        assertSwitchFailureSurvivesAuthorization(hasAnyAncestor(hasTestTag("workflow_directory")))
+    }
+
+    private fun assertSwitchFailureSurvivesAuthorization(inPane: SemanticsMatcher) {
+        tapUnavailableWorkspaceNotification()
+        val failure = hasText(str(R.string.auth_switch_workspace_failed))
+        waitExists(failure and inPane)
+        node(failure).assertIsDisplayed()
+        advance(2_000)
+        completeWorkspace()
+        advance(1_000)
+        node(failure and inPane).assertIsDisplayed()
+        advance(2_500)
+        node(failure).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(application = UnscopedSettingsColdStartApplication::class)
     fun accountPageWaitsForWorkspaceReadinessBeforeShowingProfileActions() {
         desc("Settings").performClick()
         val title = str(SettingsR.string.settings_account_security)
@@ -311,9 +343,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         text(title).performScrollTo().performClick()
         authorizeWorkspace()
         compose.runOnIdle {
-            app.preferencesResponse.completeExceptionally(
-                ApiFailure.Http(400, "BAD_REQUEST", null, null),
-            )
+            app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST"))
         }
         val failure = str(UiR.string.chat_list_first_load_failed)
         waitExists(hasText(failure))
@@ -426,11 +456,9 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     }
 
     private fun failAccessCheck(
-        error: Throwable = ApiFailure.Http(400, "BAD_REQUEST", null, null),
-    ) {
-        compose.runOnIdle {
-            val _ = app.authorizationResponse.completeExceptionally(error)
-        }
+        error: Throwable = httpError(400, "BAD_REQUEST"),
+    ): Unit = compose.runOnIdle {
+        val _ = app.authorizationResponse.completeExceptionally(error)
     }
 
     private fun authorizeWorkspace() {

@@ -1,3 +1,4 @@
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import {
   chatThreadMetadataContract,
@@ -101,6 +102,63 @@ function header(title: string) {
     return el!;
   });
 }
+test("a side chat over Artifacts allows sharing and closing without a primary chat", async () => {
+  mailbox();
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  await setupPage({
+    context,
+    path: "/artifacts?pnl_type=chat&pnl_threadId=" + RUN_THREAD_ID,
+  });
+  const side = await header(firstTitle);
+  expect(queryButton("Share messages", side)).not.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  click(queryButton("Close", side)!);
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/artifacts");
+  });
+});
+
+test.each([
+  ["browser", "Cloud browser", "Browser not live"],
+  ["mails", "Emails", "No emails yet"],
+  ["automations", "Automations", "No automations yet"],
+])(
+  "a %s link loads the requested thread over the artifact library without a chat",
+  async (panel, name, empty) => {
+    const id = crypto.randomUUID();
+    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+      return respond(200, { artifacts: [], nextCursor: null });
+    });
+    context.mocks.api(browserContract.get, ({ params, respond }) => {
+      expect(params.threadId).toBe(id);
+      return respond(404, {
+        error: { code: "BROWSER_NOT_FOUND", message: "Not live" },
+      });
+    });
+    context.mocks.api(mailContract.listThreadMail, ({ params, respond }) => {
+      expect(params.threadId).toBe(id);
+      return respond(200, { mails: [] });
+    });
+    context.mocks.api(
+      workflowAutomationsContract.listForChatThread,
+      ({ respond }) => {
+        return respond(200, []);
+      },
+    );
+    await setupPage({
+      context,
+      path: "/artifacts?pnl_type=" + panel + "&pnl_threadId=" + id,
+    });
+    const region = await screen.findByRole("complementary", { name });
+    await within(region).findByText(empty);
+    expect(location.pathname).toBe("/artifacts");
+  },
+);
+
 test("chat-header-loading-002 empty mail and automation panels explain what will appear", async () => {
   mailbox();
   context.mocks.api(mailContract.listThreadMail, ({ respond }) => {
@@ -115,7 +173,7 @@ test("chat-header-loading-002 empty mail and automation panels explain what will
   await enter();
   const origin = await header(firstTitle);
   await choose("Manage emails", origin);
-  const mail = await screen.findByRole("dialog", { name: "Emails" });
+  const mail = await screen.findByRole("complementary", { name: "Emails" });
   const view = within(mail);
   await expect(view.findByText("No emails yet")).resolves.toBeInTheDocument();
   expect(
@@ -293,13 +351,17 @@ test("chat-header-loading-008 each open chat pane opens the mail for its own thr
   expect(first).toBeVisible();
   expect(second).toBeVisible();
   await choose("Manage emails", first);
-  const empty = await screen.findByRole("dialog", { name: "Emails" });
+  const empty = await screen.findByRole("complementary", { name: "Emails" });
   await expect(
     within(empty).findByText("No emails yet"),
   ).resolves.toBeInTheDocument();
   click(queryButton("Close emails", empty)!);
-  await choose("Manage emails", second);
-  const inbox = await screen.findByRole("dialog", { name: "Emails" });
+  expect(second).not.toBeInTheDocument();
+  await user.keyboard("{Alt>}");
+  await user.click(await findLink(nextTitle));
+  await user.keyboard("{/Alt}");
+  await choose("Manage emails", await header(nextTitle));
+  const inbox = await screen.findByRole("complementary", { name: "Emails" });
   await expect(
     within(inbox).findByText("Customs declaration receipt"),
   ).resolves.toBeInTheDocument();
@@ -466,7 +528,7 @@ test.each(["mobile", "desktop"] as const)(
       origin = await findButton("Manage emails");
       await user.click(origin);
     }
-    const emails = await screen.findByRole("dialog", { name: "Emails" });
+    const emails = await screen.findByRole("complementary", { name: "Emails" });
     expect(screen.queryByRole("menu")).toBeNull();
     await user.click(queryButton("Close emails", emails)!);
     await waitFor(() => {

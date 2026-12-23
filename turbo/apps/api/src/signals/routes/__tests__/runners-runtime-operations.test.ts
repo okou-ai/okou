@@ -7,7 +7,6 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatEventsRoutes } from "../chat-events";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -68,7 +67,6 @@ describe("Runner runtime operations", () => {
         }),
         [200, 400, 404],
       );
-      await flushApiTasksForTest();
     });
   }
 

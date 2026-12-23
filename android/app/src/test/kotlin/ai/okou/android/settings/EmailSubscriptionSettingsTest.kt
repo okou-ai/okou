@@ -2,15 +2,16 @@ package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.SettingsApiFixture
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.advanceAndRun
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.runStep
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -89,15 +90,13 @@ class EmailSubscriptionSettingsTest {
                 EmailSubscriptionUpdate(subscribed)
             }
         val model = openModel(api, service)
-        model.subscribe(true)
-        runCurrent()
+        runStep { model.subscribe(true) }
         assertEquals(true, model.state.value.checked)
         assertTrue(model.state.value.canChange)
         assertEquals(listOf(true), writes)
 
         model.setOpen(false)
-        release.complete(Unit)
-        runCurrent()
+        runStep { release.complete(Unit) }
         assertEquals(listOf(true), writes)
         assertEquals(initial.copy(subscribed = true), server)
         assertSettled(model, checked = true)
@@ -127,8 +126,7 @@ class EmailSubscriptionSettingsTest {
 
             // ON -> OFF while ON is in flight; ON confirms, then follow-up OFF fails and rolls back
             // to the latest confirmed value (ON).
-            model.subscribe(true)
-            runCurrent()
+            runStep { model.subscribe(true) }
             assertEquals(listOf(true), writes)
             assertTrue(model.state.value.canChange)
 
@@ -137,15 +135,13 @@ class EmailSubscriptionSettingsTest {
             assertEquals(false, model.state.value.desired)
             assertEquals(listOf(true), writes)
 
-            firstRelease.complete(Unit)
-            runCurrent()
+            runStep { firstRelease.complete(Unit) }
             assertEquals(listOf(true, false), writes)
             assertEquals(true, model.state.value.read.value?.subscribed)
             assertEquals(false, model.state.value.checked)
             assertNull(model.state.value.saveFailure)
 
-            secondRelease.complete(Unit)
-            runCurrent()
+            runStep { secondRelease.complete(Unit) }
             assertEquals(true, model.state.value.checked)
             assertNull(model.state.value.desired)
             assertEquals(
@@ -156,16 +152,14 @@ class EmailSubscriptionSettingsTest {
 
             // OFF -> ON -> OFF while OFF is in flight settles in a single write when OFF confirms.
             firstRelease = CompletableDeferred()
-            model.subscribe(false)
-            runCurrent()
+            runStep { model.subscribe(false) }
             assertNull(model.state.value.saveFailure)
             assertEquals(listOf(true, false, false), writes)
             model.subscribe(true)
             model.subscribe(false)
             assertEquals(false, model.state.value.checked)
 
-            firstRelease.complete(Unit)
-            runCurrent()
+            runStep { firstRelease.complete(Unit) }
             assertEquals(listOf(true, false, false), writes)
             assertEquals(false, model.state.value.read.value?.subscribed)
             assertSettled(model, checked = false)
@@ -211,8 +205,7 @@ class EmailSubscriptionSettingsTest {
         assertNull(model.state.value.saveFailure)
         assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
 
-        model.setOpen(true)
-        runCurrent()
+        runStep { model.setOpen(true) }
         assertNull(model.state.value.saveFailure)
         assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
     }
@@ -265,13 +258,11 @@ class EmailSubscriptionSettingsTest {
             runCurrent()
             assertTrue(model.state.value.read.refreshing)
             assertNull(model.state.value.read.refreshFailure)
-            advanceTimeBy(5_999)
-            runCurrent()
+            advanceAndRun(5_999)
             assertEquals(listOf(0L, 3_000L), reads)
             assertTrue(model.state.value.read.refreshing)
             assertEquals(initial, model.state.value.read.value)
-            advanceTimeBy(1)
-            runCurrent()
+            advanceAndRun(1)
             assertEquals(listOf(0L, 3_000L, 6_000L), reads)
             assertTrue(model.state.value.read.unavailable)
             assertFalse(model.state.value.read.refreshing)
@@ -281,8 +272,7 @@ class EmailSubscriptionSettingsTest {
             assertNull(model.state.value.read.refreshFailure)
             model.visible(false)
             readFailure = 403
-            model.setOpen(true)
-            runCurrent()
+            runStep { model.setOpen(true) }
             assertTrue(model.state.value.read.initialFailure)
             assertNull(model.state.value.read.refreshFailure)
             assertNull(model.state.value.checked)
@@ -310,8 +300,7 @@ class EmailSubscriptionSettingsTest {
             retired.visible(true)
             entered.await()
             authorized = false
-            release.complete(Unit)
-            runCurrent()
+            runStep { release.complete(Unit) }
             assertNull(retired.state.value.read.value)
 
             val active = model(api)
@@ -322,8 +311,7 @@ class EmailSubscriptionSettingsTest {
                 loaded.read.value?.deliveryStatus,
             )
             assertFalse(loaded.canChange)
-            active.subscribe(true)
-            runCurrent()
+            runStep { active.subscribe(true) }
             assertTrue(fixture.emailWrites.isEmpty())
         }
 
@@ -344,13 +332,11 @@ class EmailSubscriptionSettingsTest {
             }
         val model = openModel(api, service)
 
-        model.subscribe(true)
-        runCurrent()
+        runStep { model.subscribe(true) }
         model.subscribe(false)
         assertEquals(false, model.state.value.checked)
 
-        releaseFirst.complete(Unit)
-        runCurrent()
+        runStep { releaseFirst.complete(Unit) }
         assertEquals(expectedWrites, writes)
         assertSettled(model, checked = false)
     }
@@ -360,11 +346,9 @@ class EmailSubscriptionSettingsTest {
         release: CompletableDeferred<Unit>,
         closeBeforeRelease: Boolean = false,
     ) {
-        model.subscribe(true)
-        runCurrent()
+        runStep { model.subscribe(true) }
         if (closeBeforeRelease) model.setOpen(false)
-        release.complete(Unit)
-        runCurrent()
+        runStep { release.complete(Unit) }
     }
 
     private fun assertSettled(model: EmailSubscriptionSettings, checked: Boolean) {
@@ -401,8 +385,6 @@ class EmailSubscriptionSettingsTest {
         ChatListApiFixture().use { block(it) }
     }
 
-    private fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
-
     private fun stubSession(
         api: ChatListApiFixture,
         onRead: suspend () -> EmailSubscription = { initial },
@@ -431,8 +413,7 @@ class EmailSubscriptionSettingsTest {
 
     private fun TestScope.reopen(model: EmailSubscriptionSettings) {
         model.setOpen(false)
-        model.setOpen(true)
-        runCurrent()
+        runStep { model.setOpen(true) }
     }
 
     private fun TestScope.openModel(
@@ -441,8 +422,7 @@ class EmailSubscriptionSettingsTest {
         cache: WorkspaceSettingsCache? = null,
     ) =
         model(api, service, cache = cache).also {
-            it.setOpen(true)
-            runCurrent()
+            runStep { it.setOpen(true) }
         }
 
     private fun TestScope.model(

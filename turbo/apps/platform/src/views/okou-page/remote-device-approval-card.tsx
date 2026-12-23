@@ -33,7 +33,7 @@ import {
   type RemoteDeviceApprovalSignals,
 } from "../../signals/chat-page/remote-device-approval-block.ts";
 import { mountRemoteHostStatus$ } from "../../signals/remote-devices.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 
@@ -357,7 +357,7 @@ function useApprovalActions({
   readonly canApprove: boolean;
   readonly allowed: boolean;
 }) {
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const needsContinuation = useGet(signals.needsContinuation$);
   const cancel = useSet(signals.cancel$);
   const [operation, confirm] = useLoadableSet(signals.confirm$);

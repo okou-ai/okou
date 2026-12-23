@@ -35,6 +35,7 @@ export const setupWorkflowDetailPage$ = command(
       "abort",
       () => {
         set(cancelGoogleCalendarRecovery$);
+        set(resetWorkflowDetailUiState$);
       },
       { once: true },
     );

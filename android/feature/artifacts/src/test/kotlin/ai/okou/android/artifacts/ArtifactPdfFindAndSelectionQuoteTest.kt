@@ -82,14 +82,13 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
         byPage.values.filterIsInstance<List<*>>().flatten().filterIsInstance<Highlight>()
     }
 
-    private fun awaitActiveHighlight(pageNum: Int? = null) {
+    private fun awaitActiveHighlight(pageNum: Int? = null) =
         compose.waitUntil(5_000) {
             readAppliedHighlights().any {
                 (pageNum == null || it.area.pageNum == pageNum) &&
                     it.color == PdfHighlightActiveColor
             }
         }
-    }
 
     private fun searchMatches(
         vararg entries: Triple<String, Int, RectF>,

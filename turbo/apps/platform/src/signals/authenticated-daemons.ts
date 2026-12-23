@@ -1,12 +1,17 @@
+import { routeSessionChanged$ } from "./route.ts";
+import { setupProjectGit$ } from "./projects/project-git-workspace.ts";
 import { command } from "ccstate";
-import { clerk$, clerkUser$, setupClerk$ } from "./auth.ts";
+import { clerk$, clerkUser$, setupClerk$, type SessionChange } from "./auth.ts";
 import {
   setupChatDatabaseRealtime$,
   startChatEventWarming$,
 } from "./chat-database/realtime.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
 import { initializeChatThreadEventSource$ } from "./chat-page/chat-thread-event-sourcing.ts";
-import { setupUserModelsRealtime$ } from "./external/user-models.ts";
+import {
+  invalidateUserModels$,
+  setupUserModelsRealtime$,
+} from "./external/user-models.ts";
 import { setupBillingRealtime$ } from "./okou-page/billing.ts";
 import { subscribeAgentPhoneChanged$ } from "./okou-page/agentphone.ts";
 import { subscribeCustomTemplatesChanged$ } from "./okou-page/custom-template-library.ts";
@@ -41,13 +46,21 @@ const runAppRealtimeDaemons$ = command(
     set(subscribeCustomTemplatesChanged$, signal);
     set(subscribeProjectArtifactCandidates$, signal);
     set(closeNodeTunnelsOnExit$, signal);
+    set(setupProjectGit$, signal);
   },
 );
+
+const onSessionChanged$ = command(({ set }, change: SessionChange) => {
+  set(invalidateUserModels$);
+  if (change !== "initial") {
+    set(routeSessionChanged$, change === "renewed");
+  }
+});
 
 const initializeAuthenticatedRealtime$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
     const [, user] = await Promise.all([
-      set(setupClerk$, signal),
+      set(setupClerk$, onSessionChanged$, signal),
       get(clerkUser$),
     ]);
     signal.throwIfAborted();

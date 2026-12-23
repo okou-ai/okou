@@ -2,6 +2,7 @@ import { command, computed, state, type Command } from "ccstate";
 import { match } from "path-to-regexp";
 import { ROUTES, type RoutePath } from "./route-paths";
 import {
+  authenticatedSessionKey$,
   clerk$,
   clerkUser$,
   needsOrgSelection$,
@@ -33,7 +34,7 @@ export const pathname$ = computed((get) => {
   return pathname();
 });
 
-export const searchParams$ = computed((get) => {
+const locationParams$ = computed((get) => {
   get(reloadPathname$);
   return new URLSearchParams(search());
 });
@@ -47,56 +48,110 @@ export const historyState$ = computed((get) => {
   return get(internalHistoryState$);
 });
 
-export const updateSearchParams$ = command(
-  (
-    { set },
-    searchParams: URLSearchParams,
-    historyState: unknown = {},
-    hash = "",
-  ) => {
-    const str = searchParams.toString();
-    pushState(historyState, "", `${pathname()}${str ? `?${str}` : ""}${hash}`);
-    set(internalHistoryState$, historyState);
-    set(reloadPathname$, (x) => {
-      return x + 1;
-    });
-  },
-);
+function isPanelParam(key: string) {
+  return key.startsWith("pnl_");
+}
 
-export const replaceSearchParams$ = command(
-  (
-    { set },
-    searchParams: URLSearchParams,
-    historyState: unknown = {},
-    hash = "",
-  ) => {
-    const str = searchParams.toString();
-    replaceState(
-      historyState,
-      "",
-      `${pathname()}${str ? `?${str}` : ""}${hash}`,
-    );
-    set(internalHistoryState$, historyState);
-    set(reloadPathname$, (x) => {
-      return x + 1;
-    });
-  },
-);
+export function withoutPanel(params: URLSearchParams) {
+  return new URLSearchParams(
+    [...params].filter(([key]) => {
+      return !isPanelParam(key);
+    }),
+  );
+}
+
+export function panelQuery(params: URLSearchParams) {
+  const panel = new URLSearchParams(
+    [...params].filter(([key]) => {
+      return isPanelParam(key);
+    }),
+  );
+  return panel.toString();
+}
+
+const panelQuery$ = computed((get) => {
+  return panelQuery(get(locationParams$));
+});
+export const panelSearchParams$ = computed((get) => {
+  return new URLSearchParams(get(panelQuery$));
+});
+
+const pageQuery$ = computed((get) => {
+  return withoutPanel(get(locationParams$)).toString();
+});
+export const searchParams$ = computed((get) => {
+  return new URLSearchParams(get(pageQuery$));
+});
+
+function mergeSearchParams(page: URLSearchParams, panel: URLSearchParams) {
+  const params = withoutPanel(page);
+  for (const [key, value] of panel) {
+    if (isPanelParam(key)) {
+      params.append(key, value);
+    }
+  }
+  return params;
+}
+
+function routePath(path: string, params: URLSearchParams, fragment?: string) {
+  const query = params.toString();
+  return path + (query ? "?" + query : "") + routeHash(fragment);
+}
+
+export const panelHref$ = computed((get) => {
+  const path = get(pathname$);
+  const params = get(searchParams$);
+  const fragment = get(hash$);
+  return (panel: URLSearchParams) => {
+    return routePath(path, mergeSearchParams(params, panel), fragment);
+  };
+});
+
+function writeSearchParams(write: typeof pushState, target: "page" | "panel") {
+  return command(
+    (
+      { get, set },
+      params: URLSearchParams,
+      historyState: unknown = get(historyState$),
+      fragment: string = get(hash$),
+    ) => {
+      const next =
+        target === "panel"
+          ? mergeSearchParams(get(searchParams$), params)
+          : mergeSearchParams(
+              params,
+              panelQuery(params) ? params : get(panelSearchParams$),
+            );
+      const url = routePath(get(pathname$), next, fragment);
+      if (isCurrentLocation(url) && historyState === get(historyState$)) {
+        return;
+      }
+      write(historyState, "", url);
+      set(internalHistoryState$, historyState);
+      set(publishInPlace$);
+    },
+  );
+}
+
+export const updateSearchParams$ = writeSearchParams(pushState, "page");
+export const replaceSearchParams$ = writeSearchParams(replaceState, "page");
+export const updatePanelParams$ = writeSearchParams(pushState, "panel");
+export const replacePanelParams$ = writeSearchParams(replaceState, "panel");
 
 export const replacePathSilently$ = command(
   (
-    { set },
+    { get, set },
     pathnameTemplate: Parameters<typeof generateRouterPath>[0],
     pathParams?: Parameters<typeof generateRouterPath>[1],
     searchParams?: URLSearchParams,
   ) => {
-    const newPath = generateRouterPath(pathnameTemplate, pathParams);
-    const searchStr = searchParams?.toString();
-    replaceState({}, "", `${newPath}${searchStr ? `?${searchStr}` : ""}`);
-    set(internalHistoryState$, {});
-    set(reloadPathname$, (x) => {
-      return x + 1;
+    const path = get(routeHref$)(pathnameTemplate, {
+      pathParams,
+      searchParams,
     });
+    replaceState({}, "", path);
+    set(internalHistoryState$, {});
+    set(publishInPlace$);
   },
 );
 
@@ -106,17 +161,22 @@ interface Route {
   analytics?: boolean;
   /** Query changes the mounted page owns without replacing its lifetime. */
   inPlaceSearchParams?: readonly string[];
+  syncPanel$?: Command<void, [AbortSignal]>;
+  stopPanel$?: Command<void, []>;
+  recordLocation$?: Command<void, []>;
 }
 
 function isInPlaceSearchChange(
   previous: URLSearchParams,
+  previousPanel: string,
   next: URLSearchParams,
-  allowed: readonly string[],
+  route: Route,
 ): boolean {
-  const keys = new Set([...previous.keys(), ...next.keys()]);
+  const page = withoutPanel(next);
+  const keys = new Set([...previous.keys(), ...page.keys()]);
   const changed = [...keys].filter((key) => {
     const before = previous.getAll(key);
-    const after = next.getAll(key);
+    const after = page.getAll(key);
     return (
       before.length !== after.length ||
       before.some((value, index) => {
@@ -124,13 +184,26 @@ function isInPlaceSearchChange(
       })
     );
   });
-  return (
-    changed.length > 0 &&
-    changed.every((key) => {
-      return allowed.includes(key);
-    })
-  );
+  if (!changed.length) {
+    // Re-visiting an identical URL explicitly still reloads the page.
+    return Boolean(route.syncPanel$ && panelQuery(next) !== previousPanel);
+  }
+  return changed.every((key) => {
+    return route.inPlaceSearchParams?.includes(key);
+  });
 }
+
+const staysOnPage$ = command(
+  ({ get }, path: string, params: URLSearchParams, fragment: string) => {
+    const route = get(currentRoute$);
+    return (
+      !!route &&
+      path === get(pathname$) &&
+      fragment === get(hash$) &&
+      isInPlaceSearchChange(get(searchParams$), get(panelQuery$), params, route)
+    );
+  },
+);
 
 const internalRouteConfig$ = state<Route[] | undefined>(undefined);
 
@@ -164,9 +237,106 @@ export const pathParams$ = computed((get) => {
   return result ? result.params : undefined;
 });
 
+// Only links between workspace pages inherit an omitted sibling. A saved
+// destination can explicitly name an empty panel. Popstate never uses this.
+export const routeHref$ = computed((get) => {
+  const config = get(internalRouteConfig$);
+  const panel = get(currentRoute$)?.syncPanel$ ? get(panelSearchParams$) : null;
+  const current = get(pathname$);
+  const href = get(panelHref$);
+  return (template: RoutePath, options: NavigateToOptions = {}) => {
+    const path = generateRouterPath(template, options.pathParams);
+    const params = options.searchParams ?? new URLSearchParams();
+    if (
+      path === current &&
+      options.panel?.size &&
+      !options.searchParams &&
+      options.hash === undefined
+    ) {
+      return href(options.panel);
+    }
+    const inherit =
+      panel &&
+      config?.some((route) => {
+        return route.path === template && !!route.syncPanel$;
+      });
+    const target =
+      options.panel ?? (panelQuery(params) ? params : inherit ? panel : null);
+    return routePath(
+      path,
+      target ? mergeSearchParams(params, target) : params,
+      options.hash,
+    );
+  };
+});
+
+// This is the last address delivered to a guarded workspace, never a source
+// for navigation. A superseded page setup cannot consume a panel change.
+const workspaceReady$ = state(false);
+const deliveredPanel$ = state<string | null>(null);
+const publishWorkspaceLocation$ = command(({ get, set }) => {
+  const route = get(currentRoute$);
+  if (!route?.syncPanel$ || !get(workspaceReady$)) {
+    return;
+  }
+  if (route.recordLocation$) {
+    set(route.recordLocation$);
+  }
+  const key = JSON.stringify([get(authenticatedSessionKey$), get(panelQuery$)]);
+  if (get(deliveredPanel$) !== key) {
+    set(deliveredPanel$, key);
+    set(route.syncPanel$, get(rootSignal$));
+  }
+});
+
+const publishInPlace$ = command(({ set }) => {
+  set(reloadPathname$, (x) => {
+    return x + 1;
+  });
+  set(publishWorkspaceLocation$);
+});
+
+// A Git project can acquire or lose a folder without changing its URL.
+export const syncRoutePanel$ = command(({ get, set }) => {
+  const sync = get(currentRoute$)?.syncPanel$;
+  if (sync) {
+    set(deliveredPanel$, null);
+    set(publishWorkspaceLocation$);
+  }
+});
 const resetRouteSignal$ = resetSignal();
 
+const leaveWorkspace$ = command(({ get, set }) => {
+  set(workspaceReady$, false);
+  set(deliveredPanel$, null);
+  const stop = get(currentRoute$)?.stopPanel$;
+  if (stop) {
+    set(stop);
+  }
+});
+
+// Member changes rebootstrap the document. A new session for the same
+// member can reuse it, but must pass the guards again before opening views.
+export const routeSessionChanged$ = command(
+  ({ get, set }, sameMember: boolean) => {
+    if (!get(currentRoute$)?.syncPanel$) {
+      return;
+    }
+    // Retire the panel immediately. A settled member switch navigates the
+    // document via watchOrgSwitch$. Keep the mounted shell alive until that
+    // navigation so settings can reconcile pending edits against the new identity.
+    const mounted = get(workspaceReady$);
+    set(leaveWorkspace$);
+    if (sameMember) {
+      detach(set(loadRoute$, get(rootSignal$)), Reason.Daemon);
+    } else if (!mounted || !get(authenticatedSessionKey$)) {
+      set(resetRouteSignal$);
+    }
+  },
+);
+
 const loadRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(workspaceReady$, false);
   const routeSignal = set(
     resetRouteSignal$,
     ...([signal].filter(Boolean) as AbortSignal[]),
@@ -175,6 +345,9 @@ const loadRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
   const currentRoute = get(currentRoute$);
   if (!currentRoute) {
     throw new Error("No route matches, pathname: " + get(pathname$));
+  }
+  if (!currentRoute.syncPanel$) {
+    set(deliveredPanel$, null);
   }
   set(markBootstrapRouteSetup$, currentRoute.path);
   L.debug("loading route", currentRoute.path);
@@ -321,7 +494,7 @@ const slideRoute$ = command(
 );
 
 export const initRoutes$ = command(
-  async ({ get, set }, config: readonly Route[], signal: AbortSignal) => {
+  async ({ set }, config: readonly Route[], signal: AbortSignal) => {
     set(internalRouteConfig$, config as Route[]);
     set(navigateToDefaultWhenInvalid$);
 
@@ -329,16 +502,7 @@ export const initRoutes$ = command(
       "popstate",
       onDomEventFn(async (event: PopStateEvent) => {
         const nextParams = new URLSearchParams(search());
-        const route = get(currentRoute$);
-        const inPlace =
-          route?.inPlaceSearchParams !== undefined &&
-          pathname() === get(pathname$) &&
-          hash() === get(hash$) &&
-          isInPlaceSearchChange(
-            get(searchParams$),
-            nextParams,
-            route.inPlaceSearchParams,
-          );
+        const inPlace = set(staysOnPage$, pathname(), nextParams, hash());
         // The browser has already moved to the destination, while the route
         // state still describes the page on screen. After an edge swipe the
         // browser has animated the change itself, so a slide would play twice.
@@ -355,6 +519,8 @@ export const initRoutes$ = command(
         set(navigateToDefaultWhenInvalid$);
         if (!inPlace) {
           await set(loadRoute$, signal);
+        } else {
+          set(publishWorkspaceLocation$);
         }
         if (transition) {
           recordRouteTransition(transition, "navigation_completed", signal);
@@ -366,12 +532,6 @@ export const initRoutes$ = command(
     await set(loadRoute$, signal);
   },
 );
-
-interface NavigateOptions {
-  searchParams?: URLSearchParams;
-  hash?: string;
-  replace?: boolean;
-}
 
 function routeHash(hash: string | undefined): string {
   if (!hash) {
@@ -389,24 +549,32 @@ function isCurrentLocation(path: string): boolean {
 const navigate$ = command(
   async (
     { get, set },
-    pathname: string,
-    options: NavigateOptions,
+    newPath: string,
+    replace: boolean,
     signal: AbortSignal,
   ) => {
-    const searchStr = options.searchParams?.toString();
-    const newPath = `${pathname}${searchStr ? `?${searchStr}` : ""}${routeHash(options.hash)}`;
+    const { pathname, searchParams, hash } = new URL(
+      newPath,
+      window.location.href,
+    );
     // Navigation query strings can carry authorization codes and tokens.
     L.debug("navigating to", pathname);
-    const direction = set(
-      pageTransitionDirectionTo$,
-      pathname,
-      options.searchParams ?? new URLSearchParams(),
-    );
+    const inPlace = set(staysOnPage$, pathname, searchParams, hash);
+    if (inPlace) {
+      set(moveRouteState$, {
+        kind: replace ? "replace" : "push",
+        path: newPath,
+      });
+      set(publishWorkspaceLocation$);
+      signal.throwIfAborted();
+      return;
+    }
+    const direction = set(pageTransitionDirectionTo$, pathname, searchParams);
     // Like the browser, a navigation to the URL already open replaces its
     // history entry instead of adding a duplicate, and still reloads the page:
     // its setup runs again below.
     const move: RouteMove = {
-      kind: options.replace || isCurrentLocation(newPath) ? "replace" : "push",
+      kind: replace || isCurrentLocation(newPath) ? "replace" : "push",
       path: newPath,
     };
     let transition: RouteTransitionContext | undefined;
@@ -428,7 +596,8 @@ const navigate$ = command(
   },
 );
 
-interface NavigateToOptions {
+export interface NavigateToOptions {
+  panel?: URLSearchParams;
   pathParams?: Parameters<typeof generateRouterPath>[1];
   searchParams?: URLSearchParams;
   hash?: string;
@@ -437,15 +606,15 @@ interface NavigateToOptions {
 
 export const navigateTo$ = command(
   (
-    { set },
+    { get, set },
     pathname: Parameters<typeof generateRouterPath>[0],
     options: NavigateToOptions | undefined,
     signal: AbortSignal,
   ) => {
     return set(
       navigate$,
-      generateRouterPath(pathname, options?.pathParams),
-      options ?? {},
+      get(routeHref$)(pathname, options),
+      options?.replace ?? false,
       signal,
     );
   },
@@ -501,7 +670,9 @@ export const setupPageWrapper = (
 ) => {
   return command(async ({ set }, signal: AbortSignal) => {
     set(setPageSignal$, signal);
+    set(publishWorkspaceLocation$);
     await set(fn, signal);
+    signal.throwIfAborted();
   });
 };
 
@@ -520,6 +691,7 @@ export const setupAuthPageWrapper = (
     signal.throwIfAborted();
 
     if (!clerk.loaded) {
+      set(leaveWorkspace$);
       return;
     }
 
@@ -530,6 +702,7 @@ export const setupAuthPageWrapper = (
     signal.throwIfAborted();
 
     if (!user) {
+      set(leaveWorkspace$);
       const authUrl = new URL(
         resolveAppAuthUrl("/sign-in", { redirectUrl: location.href }),
       );
@@ -552,6 +725,7 @@ export const setupAuthPageWrapper = (
     signal.throwIfAborted();
 
     if (needsSelection) {
+      set(leaveWorkspace$);
       L.debug(
         "redirect to choose-organization because org selection is needed",
       );
@@ -571,6 +745,9 @@ export const setupAuthPageWrapper = (
 
     await get(chatDatabaseReady$);
     signal.throwIfAborted();
+    // Neither window waits for the other's data. In-place URL writes are
+    // allowed to synchronize the panel only after this route passed its guards.
+    set(workspaceReady$, true);
     await set(setupPageWrapper(fn), signal);
   });
 };

@@ -77,7 +77,7 @@ private struct MessageAttachmentRows: View {
   ) -> some View {
     if list.loadsThumbnail, attachment.isStackImage || attachment.contentType.hasPrefix("video/") {
       MessageAttachmentValue(read: reads.thumbnail(attachment), reads: reads, content: content)
-        .id(attachment.downloadID)
+        .id(attachment.id)
     } else {
       content(.loading)
     }
@@ -135,7 +135,7 @@ private struct MessageAttachmentContent: View {
   /// added it ("Slides · PPTX · 2 MB").
   private var result: ChatArtifact {
     ChatArtifact(
-      source: .file(attachment.downloadID), filename: attachment.filename,
+      source: .file(attachment.id), filename: attachment.filename,
       contentType: attachment.contentType, size: attachment.size)
   }
 

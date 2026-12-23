@@ -13,7 +13,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { joinAll } from "../../utils";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactMentionCandidatesRoutes } from "../artifact-mention-candidates";
@@ -366,8 +365,7 @@ describe("Project artifact mention candidates", () => {
     );
     await move(actor, later.threadId, currentProject.id);
     const site = `notice-${randomUUID().slice(0, 8)}`;
-    async function expectSourceChatNotification() {
-      await flushApiTasksForTest();
+    function expectSourceChatNotification() {
       const catalogChanges = publications.splice(0).filter(({ name }) => {
         return name.startsWith(chatArtifactCatalogChangedEvent(""));
       });
@@ -379,7 +377,7 @@ describe("Project artifact mention candidates", () => {
       ]);
     }
     const published = await publish(original.token, "Original title", site);
-    await expectSourceChatNotification();
+    expectSourceChatNotification();
     const initial = (await accept(candidates(actor, later.threadId), [200]))
       .body.artifacts[0];
     if (!initial) {
@@ -393,13 +391,13 @@ describe("Project artifact mention candidates", () => {
       }),
       [200],
     );
-    await expectSourceChatNotification();
+    expectSourceChatNotification();
     expect(
       (await accept(candidates(actor, later.threadId), [200])).body.artifacts,
     ).toMatchObject([{ id: initial.id, title: "Renamed title" }]);
 
     await publish(later.token, "Attempted replacement title", site);
-    await expectSourceChatNotification();
+    expectSourceChatNotification();
     const reused = (await accept(candidates(actor, later.threadId), [200])).body
       .artifacts;
     expect(reused).toMatchObject([
@@ -416,7 +414,7 @@ describe("Project artifact mention candidates", () => {
       }),
       [200],
     );
-    await expectSourceChatNotification();
+    expectSourceChatNotification();
     expect(
       (await accept(candidates(actor, later.threadId), [200])).body.artifacts,
     ).toStrictEqual([]);

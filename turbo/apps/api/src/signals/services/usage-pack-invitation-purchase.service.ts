@@ -1,3 +1,5 @@
+import { requestIO } from "../context/request-io";
+import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
 import { syncOrgMemberLimit$ } from "./org-member-limit.service";
 import {
   prepareGetStartedInvitation$,
@@ -3123,6 +3125,15 @@ export const reconcileUsagePackInvitationPurchases$ = command(
         }
         if (result.value.reconciled) {
           reconciled += 1;
+        }
+        if (result.value.getStartedTaskEventId) {
+          requestIO().join(
+            set(
+              publishGetStartedTaskRefresh$,
+              result.value.getStartedTaskEventId,
+              signal,
+            ),
+          );
         }
       }
       cursor = candidates.at(-1)?.id;

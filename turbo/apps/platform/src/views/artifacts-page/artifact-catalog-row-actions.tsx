@@ -10,7 +10,7 @@ import {
   artifactCatalogRowDeletionScope,
 } from "../../signals/artifacts-page/artifact-catalog-row-actions.ts";
 import { rememberArtifactCatalogScrollTarget$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -68,7 +68,7 @@ export function ArtifactCatalogRowActions({
 }) {
   const { t } = useTranslation();
   const scope = artifactCatalogRowDeletionScope;
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const triggerRef = useSet(scope.menuTriggerRef$);
   const menuOpenChanged = useSet(scope.menuOpenChanged$);
   const requestDeletion = useSet(scope.requestFromMenu$);
@@ -102,13 +102,13 @@ export function ArtifactCatalogRowActions({
               selectingDelete: details.reason === "item-press",
               verifyOwnership,
             },
-            pageSignal,
+            viewSignal,
           );
         }}
         onDelete={
           canDelete
             ? () => {
-                requestDeletion(artifact, pageSignal);
+                requestDeletion(artifact, viewSignal);
               }
             : undefined
         }
@@ -120,7 +120,7 @@ export function ArtifactCatalogRowActions({
         {artifact.chatReference && (
           <DropdownMenuItem
             onClick={() => {
-              detach(addToChat(artifact.id, pageSignal), Reason.DomCallback);
+              detach(addToChat(artifact.id, viewSignal), Reason.DomCallback);
             }}
           >
             <MessageSquarePlus aria-hidden="true" />

@@ -1,5 +1,4 @@
 import type {
-  ImageAnnotation,
   PersistedAttachment,
   UserMessageInputDocument,
   UserMessageDocument,
@@ -10,11 +9,6 @@ import {
   type EditorDocumentSnapshot,
 } from "./user-message-document-codec.ts";
 
-interface DraftAttachmentSnapshot extends PersistedAttachment {
-  readonly annotatedFileId?: string;
-  readonly annotations?: ImageAnnotation;
-}
-
 export interface DraftPersistencePayload {
   readonly userMessage: UserMessageInputDocument | null;
   readonly attachments: PersistedAttachment[] | null;
@@ -24,7 +18,7 @@ interface DraftPersistenceSource {
   readonly input: string;
   readonly editorDocument: EditorDocumentSnapshot | null;
   readonly restoredUserMessage: UserMessageDocument | null;
-  readonly attachments: readonly DraftAttachmentSnapshot[];
+  readonly attachments: readonly PersistedAttachment[];
   readonly voiceClipIds: readonly string[];
 }
 
@@ -33,17 +27,7 @@ export function buildDraftPersistencePayload(
 ): DraftPersistencePayload {
   const content = source.input.trim() || null;
   const attachments: PersistedAttachment[] | null =
-    source.attachments.length > 0
-      ? source.attachments.map((attachment) => {
-          return {
-            id: attachment.id,
-            url: attachment.url,
-            filename: attachment.filename,
-            contentType: attachment.contentType,
-            size: attachment.size,
-          };
-        })
-      : null;
+    source.attachments.length > 0 ? [...source.attachments] : null;
   const hasFallbackUserMessageDraft =
     content !== null || attachments !== null || source.voiceClipIds.length > 0;
 

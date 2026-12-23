@@ -1,3 +1,5 @@
+import { requestIO } from "../context/request-io";
+import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { getMemberRoleAndUpdateCache$ } from "../services/auth.service";
 import { checkOAuthCallbackActor$ } from "../services/oauth-callback-actor";
 import { randomUUID } from "node:crypto";
@@ -563,6 +565,11 @@ const finalizeFeishuOAuthConnection$ = command(
     signal: AbortSignal,
   ) => {
     const completed = await set(finishFeishuOAuthConnection$, args, signal);
+    if (completed.rewardEventId) {
+      requestIO().join(
+        set(publishGetStartedTaskRefresh$, completed.rewardEventId, signal),
+      );
+    }
     return feishuConnectionCompletionResponse(
       completed.result,
       args.platform,

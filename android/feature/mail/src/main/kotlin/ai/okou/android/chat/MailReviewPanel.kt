@@ -24,7 +24,7 @@ import ai.okou.android.openWebLink
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.retainLivePageContent
-import ai.okou.android.showFeedbackResult
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.content.ActivityNotFoundException
@@ -728,7 +728,7 @@ fun MailReviewPanel(
                 else -> cannotOpenBrowser.takeUnless { openWebLink(context, url, opener) }
             }
         if (failure != null) {
-            scope.launch { snackbar.showFeedbackResult(failure) }
+            scope.launch { snackbar.showFeedbackFailure(failure) }
         }
     }
     val detailBack =

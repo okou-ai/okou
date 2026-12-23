@@ -1,6 +1,6 @@
 import { Collapsible } from "@base-ui/react/collapsible";
 import { ServiceMenu } from "./remote-service-permissions.tsx";
-import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { Button, Input, Skeleton, buttonVariants, cn } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import {
@@ -11,7 +11,10 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
+import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
+import { createComputerUseGuideSignals } from "../../signals/computer-use-setup.ts";
+import { OKOU_DESKTOP_DOWNLOAD_URL } from "../../signals/okou-page/computer-use-hosts.ts";
+import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
 import {
   mountRemoteHostStatus$,
   deviceAccessAllowed,
@@ -25,7 +28,7 @@ import {
   useComposerDevices,
 } from "./composer-remote-devices.tsx";
 import {
-  computerUseLabel,
+  connectionLabel,
   ComputerGroups,
   deviceLink,
   matchesRemoteDevice,
@@ -37,7 +40,7 @@ function DeviceDetails({
   device,
   enabled,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly enabled: boolean;
 }) {
   const { t } = useTranslation();
@@ -79,7 +82,7 @@ function DeviceDetails({
                 {connection.displayName}
               </span>
               <span className="text-xs text-muted-foreground">
-                {computerUseLabel()}
+                {connectionLabel(connection.kind)}
               </span>
               <ChevronRight size={14} aria-hidden />
             </Link>
@@ -110,7 +113,7 @@ function DeviceRow({
   time,
   toggle,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly expanded: boolean;
   readonly time: number;
   readonly toggle: (id: string) => void;
@@ -192,12 +195,12 @@ function DeviceList({
   thread,
   search,
 }: {
-  readonly thread: ChatPanelSignals;
+  readonly thread: ToolPanel;
   readonly search: string;
 }) {
   const { t } = useTranslation();
   const { mount, devices, load, expiry, time } = useComposerDevices();
-  const panel = thread.sidebar.computers;
+  const panel = thread.panel.computers;
   const monitor = useSet(mountRemoteHostStatus$);
   const id = useGet(panel.deviceId$);
   const toggle = useSet(panel.toggleDevice$);
@@ -206,17 +209,13 @@ function DeviceList({
     devices?.filter((device) => {
       return matchesRemoteDevice(device, term);
     }) ?? [];
-  const renderDevice = (device: RemoteDeviceDirectoryItem) => {
-    if (
-      device.connections.some((c) => {
-        return c.kind === "desktop";
-      })
-    ) {
+  const renderDevice = (device: RemoteDirectoryDevice) => {
+    if (device.connections.length > 0) {
       return (
         <NodeShortcut
           key={device.id}
           device={device}
-          threadId={thread.threadId}
+          threadId={thread.threadId || undefined}
           time={time}
         />
       );
@@ -254,24 +253,27 @@ function DeviceList({
   );
 }
 
-export function ComputersPanel({
-  thread,
-}: {
-  readonly thread: ChatPanelSignals;
-}) {
+const guide = createComputerUseGuideSignals("computers-panel");
+export function ComputersPanel({ thread }: { readonly thread: ToolPanel }) {
   const { t } = useTranslation();
-  const panel = thread.sidebar.computers;
+  const panel = thread.panel.computers;
   const mount = useSet(panel.mount$);
   const search = useGet(panel.search$);
   const change = useSet(panel.searchDevices$);
-  const connect = useSet(
-    thread.composer.computer.setComputerUseDownloadDialogOpen$,
-  );
+  const connect = useSet(guide.setComputerUseDownloadDialogOpen$);
+  const showGuide = useGet(guide.computerUseDownloadDialogOpen$);
   const label = t(($) => {
     return $.remoteDevices.find;
   });
   return (
     <div ref={mount} className="flex min-h-0 flex-1 flex-col">
+      {showGuide && (
+        <ComputerUseDownloadDialog
+          open
+          downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
+          onOpenChange={connect}
+        />
+      )}
       <div className="mx-4 my-3">
         <Input
           type="search"

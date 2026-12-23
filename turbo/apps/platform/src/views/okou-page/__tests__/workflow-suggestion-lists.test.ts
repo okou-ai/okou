@@ -2,7 +2,10 @@ import { screen, within, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import {
+  expectNativeMetaClick,
+  findFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 import {
   slashMenu,
   move,
@@ -38,9 +41,16 @@ test.each(keyboardCases)(
   },
 );
 test("chat-composer-slash-panel-023 Manage workflows opens the workflow directory from expanded suggestions", async () => {
-  const { panel } = await slashMenu(context, { many: true });
+  const { panel, editor } = await slashMenu(context, { many: true });
   click(await findFastControl("button", "Show 8 more", panel));
-  click(await within(panel).findByText("Manage workflows"));
+  const manage = await findFastControl("link", "Manage workflows", panel);
+  const originalPath = location.pathname;
+  await expectNativeMetaClick(context, manage);
+  expect(location.pathname).toBe(originalPath);
+  expect(panel).toBeVisible();
+  expect(editor).toHaveTextContent("Draft /");
+
+  click(manage);
   await waitFor(() => {
     return expect(location.pathname).toBe("/workflows");
   });

@@ -1,3 +1,5 @@
+import { requestIO } from "../context/request-io";
+import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import {
   invalidateGetStartedInvitationClaim$,
   linkGetStartedInvitation$,
@@ -366,12 +368,17 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     throw invitationResult.error;
   }
   if (rewardClaim) {
-    await set(
+    const getStartedTaskEventId = await set(
       linkGetStartedInvitation$,
       rewardClaim.id,
       invitationResult.value.id,
       signal,
     );
+    if (getStartedTaskEventId) {
+      requestIO().join(
+        set(publishGetStartedTaskRefresh$, getStartedTaskEventId, signal),
+      );
+    }
     signal.throwIfAborted();
   }
 
@@ -402,6 +409,11 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
+  if (result.status !== "not_found" && result.getStartedTaskEventId) {
+    requestIO().join(
+      set(publishGetStartedTaskRefresh$, result.getStartedTaskEventId, signal),
+    );
+  }
   if (result.status === "accepted") {
     return invitationConflictError("already_accepted");
   }
@@ -437,8 +449,17 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
   }
 
-  await set(revokeGetStartedInvitation$, { orgId, invitationId }, signal);
+  const getStartedTaskEventId = await set(
+    revokeGetStartedInvitation$,
+    { orgId, invitationId },
+    signal,
+  );
   signal.throwIfAborted();
+  if (getStartedTaskEventId) {
+    requestIO().join(
+      set(publishGetStartedTaskRefresh$, getStartedTaskEventId, signal),
+    );
+  }
   return {
     status: 200 as const,
     body: {
@@ -612,6 +633,15 @@ const purchaseConfirmInner$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (result.status === "confirmed" && result.getStartedTaskEventId) {
+      requestIO().join(
+        set(
+          publishGetStartedTaskRefresh$,
+          result.getStartedTaskEventId,
+          signal,
+        ),
+      );
+    }
     if (result.status === "not_found") {
       return invitationPurchaseError({
         phase: "confirm",

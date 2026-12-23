@@ -185,26 +185,6 @@
       "zoomIn": "放大",
       "zoomOut": "缩小"
     },
-    "annotation": {
-      "attach": "添加标注",
-      "draftOnly": "标注只留在草稿里，发送前都可以改",
-      "inkLabel": "{{color}}墨迹",
-      "notePlaceholder": "想改哪里？",
-      "open": "标注",
-      "preparingCopy": "正在生成 {{filename}} 的标注副本",
-      "redo": "重做",
-      "removeMark": "删除标注",
-      "retryCopy": "重新生成 {{filename}} 的标注副本",
-      "subtitle_other": "{{count}} 处标注",
-      "textPlaceholder": "在这里输入",
-      "tools": {
-        "arrow": "箭头",
-        "box": "方框",
-        "pen": "画笔",
-        "text": "文字"
-      },
-      "undo": "撤销"
-    },
     "attachments": {
       "cancelUpload": "取消上传 {{filename}}",
       "download": "下载 {{filename}}",
@@ -1197,12 +1177,10 @@
       "starting": "正在启动…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} 正在工作",
       "handBack": "交还",
       "handBackMessage": "我在浏览器里操作完了，请继续。",
       "memberInControl": "你正在操作",
-      "takeOver": "接管",
-      "takeOverMessage": "我先接管浏览器，在我交还之前请不要操作它。"
+      "takeOver": "接管"
     },
     "reclaimHint_one": "面板打开时保留，闲置 {{formattedCount}} 分钟后回收。",
     "reclaimHint_other": "面板打开时保留，闲置 {{formattedCount}} 分钟后回收。",
@@ -1984,8 +1962,45 @@
       "wrongMailbox": "请用卡片上的 Gmail 邮箱授权后重试。"
     },
     "holidayTemplates": {
-      "empty": "节日模板即将上线。也可以先在下方描述你想制作的网站。",
-      "title": "节日模板"
+      "aurora": {
+        "description": "转动镜子，让光线点亮所有灯笼。",
+        "sample": "做一个给小朋友玩的反射解谜游戏，每点亮一盏灯笼，就出现一只不同的小动物。",
+        "title": "极光魔镜"
+      },
+      "booth": {
+        "description": "给四连拍加上圣诞贴纸，印出复古大头贴。",
+        "sample": "做一个婚礼拍照亭，让宾客拍完照后给新人留言，再下载印有婚礼日期的照片条。",
+        "title": "圣诞拍照亭"
+      },
+      "cardPrompt": "请帮我定制这款圣诞设计，先问我想改哪些地方，再开始制作。{{url}}",
+      "cards": "制作贺卡",
+      "fill": "填入示例",
+      "fireworks": {
+        "description": "轻点夜空，让照片和心愿随烟花绽放。",
+        "sample": "做一个海港跨年倒计时，零点时让团队合照和大家的新年愿望随烟花一起出现。",
+        "title": "许愿烟花"
+      },
+      "hint": "想把这个网站改成什么样？",
+      "open": "打开此网站",
+      "reference": "参考《{{title}}》制作网站（{{url}}）。",
+      "request": "你的需求",
+      "title": "圣诞创作工厂",
+      "together": {
+        "description": "在雪地写下留言，和朋友一起点亮圣诞树。",
+        "sample": "做一个我和妹妹的雪地乐园。两个人一起长按时，点亮我们小时候住过的小屋。",
+        "title": "一起看雪"
+      },
+      "train": {
+        "description": "把照片和心愿印在开往 2027 的车票上。",
+        "sample": "改成送给好友的生日专列，每一站展示一年的合照，终点打开一封生日信。",
+        "title": "2026 年的末班车"
+      },
+      "tree": {
+        "description": "把照片挂上树，写一封圣诞寄语。",
+        "sample": "做一棵家庭回忆树，挂上十二个月的合照。点开每张照片，都能读到当月的一段故事。",
+        "title": "星光圣诞树"
+      },
+      "tryIt": "试玩"
     },
     "homePage": {
       "getStarted": {
@@ -2385,6 +2400,7 @@
       "keepGoing": "继续",
       "keepGoingAt": "继续 · {{timestamp}}",
       "modelChangedTo": "模型已切换为{{model}}",
+      "modelWorkedFor": "{{model}} 用时 {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} 个成果",
       "relatedArtifactCount_other": "{{formattedCount}} 个成果",
       "relatedArtifacts": "相关成果",
@@ -5169,6 +5185,25 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "无改动",
+    "count": "{{n}} 个文件",
+    "diff": "Diff",
+    "empty": "没有文本改动",
+    "failed": "无法读取改动",
+    "file": "文件",
+    "noPreview": "文件不可用、过大或为二进制文件",
+    "notRepository": "非 Git 目录",
+    "offline": "电脑未连接或无权访问",
+    "resize": "调整变更文件列表高度",
+    "review": "查看 {{name}} 的改动",
+    "staged": "已暂存",
+    "title": "{{name}} · 项目改动",
+    "tooLarge": "改动过多，无法预览",
+    "unstaged": "未暂存",
+    "unsupported": "请更新 Okou Node 后查看改动",
+    "untracked": "未跟踪"
+  },
   "projects": {
     "back": "返回",
     "clearLocalFolder": "清除文件夹",
@@ -6178,6 +6213,9 @@
         "invitationSent": "邀请已发送至{{email}}",
         "invitationUnavailable": "此邀请已失效。",
         "left": "你已退出该工作区",
+        "logoDecodeFailed": "无法解析图片，请检查图片是否损坏。",
+        "logoRejected": "图片上传失败，请更换图片后重试。",
+        "logoUnsupportedType": "不支持该图片格式，请使用 PNG、JPEG、GIF 或 WebP。",
         "memberRemoved": "已移除{{email}}",
         "membershipRequestAccepted": "已通过加入申请",
         "membershipRequestRejected": "已拒绝加入申请",

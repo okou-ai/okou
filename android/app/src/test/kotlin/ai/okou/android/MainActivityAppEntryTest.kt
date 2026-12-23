@@ -17,7 +17,6 @@ import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.awaitClerkWorkspaceSelection
 import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.AppEntryAction
@@ -41,7 +40,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -58,11 +56,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
@@ -95,14 +90,12 @@ internal fun withMainController(
 }
 
 internal fun replyEvent(id: String, seq: Long, thread: String, run: String, replyText: String) =
-    HistoryEvent.decode(
-        historyEventWire(
-            id,
-            seq,
-            thread = thread,
-            run = run,
-            payload = """{"content":"$replyText"}""",
-        ),
+    testHistoryEvent(
+        id,
+        seq,
+        thread = thread,
+        run = run,
+        payload = """{"content":"$replyText"}""",
     )
 
 internal fun replyPage(id: String, seq: Long, thread: String, run: String, replyText: String) =
@@ -198,15 +191,12 @@ open class AppEntryTestApplication : TestOkouApplication() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w411dp-h731dp-notnight",
     application = AppEntryTestApplication::class,
 )
-internal class MainActivityAppEntryTest : ComposeRuleFixture {
-    @get:Rule override val compose = createEmptyComposeRule()
-
+internal class MainActivityAppEntryTest : EmptyComposeFixture() {
     private val app: AppEntryTestApplication
         get() = ApplicationProvider.getApplicationContext()
 
@@ -220,8 +210,6 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
         app.widgetSnapshotPublisherOverride = null
         app.chatServicesByWorkspace = emptyMap()
     }
-
-    private fun clickBack() = desc("Back").performClick()
 
     private fun entryIntent(action: AppEntryAction) = buildAppEntryIntent(app, action)
 

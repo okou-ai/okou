@@ -57,6 +57,37 @@ interface WorkflowsApi {
         @Body body: UpdateWorkflowRequest,
     ): Response<WorkflowDetail>
 
+    @DELETE("/api/workflows/{workflowId}")
+    suspend fun `deleteWorkflow`(
+        @Header("Authorization") token: String,
+        @Path("workflowId") `pathWorkflowId`: String,
+    ): Response<Unit>
+
+    @GET("/api/workflows/{workflowId}/access")
+    suspend fun `workflowAccess`(
+        @Header("Authorization") token: String,
+        @Path("workflowId") `pathWorkflowId`: String,
+    ): Response<WorkflowAccess>
+
+    @PATCH("/api/workflows/{workflowId}/access")
+    suspend fun `updateWorkflowAccess`(
+        @Header("Authorization") token: String,
+        @Path("workflowId") `pathWorkflowId`: String,
+        @Body body: UpdateWorkflowAccessRequest,
+    ): Response<WorkflowAccess>
+
+    @POST("/api/skill-import/sessions")
+    suspend fun `createSkillImportSession`(
+        @Header("Authorization") token: String,
+        @Body body: CreateSkillImportSessionRequest,
+    ): Response<SkillImportSession>
+
+    @GET("/api/skill-import/sessions/{sessionId}/skills")
+    suspend fun `importedSkills`(
+        @Header("Authorization") token: String,
+        @Path("sessionId") `pathSessionId`: String,
+    ): Response<ImportedSkills>
+
     @GET("/api/chat-threads/{threadId}/workflow-automations")
     suspend fun `chatWorkflowAutomations`(
         @Header("Authorization") token: String,

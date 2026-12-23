@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionFileOperation as FileOperation
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
+import ai.okou.android.releaseLatches
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.pm.ProviderInfo
@@ -147,17 +148,14 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
                     api.prepareUrl = storage.url("/upload?signature=fixture").toString()
                     api.response =
                         browserInputResponse(
-                            fields =
-                                listOf(
-                                    browserInputField("file", FieldKind.FILE, InputType.FILE) {
-                                        it.copy(
-                                            fileSetFingerprint = fingerprint,
-                                            accept = "text/plain",
-                                            multiple = false,
-                                            files = emptyList(),
-                                        )
-                                    },
-                                ),
+                            browserInputField("file", FieldKind.FILE, InputType.FILE) {
+                                it.copy(
+                                    fileSetFingerprint = fingerprint,
+                                    accept = "text/plain",
+                                    multiple = false,
+                                    files = emptyList(),
+                                )
+                            },
                         )
                 },
             ) { api, model, changes ->

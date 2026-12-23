@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.284.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.5...runner-rs-v0.284.6) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.4...runner-rs-v0.284.5) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.3...runner-rs-v0.284.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **runner:** recover antigravity inference after an upstream 401 ([#58854](https://github.com/okou-ai/okou/issues/58854)) ([906a2ea](https://github.com/okou-ai/okou/commit/906a2eaa4078624d996757ac4b8013a7c83d7c3b))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.2...runner-rs-v0.284.3) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.284.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.1...runner-rs-v0.284.2) (2026-12-23)
 
 ### Release Dependencies

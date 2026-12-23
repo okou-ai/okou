@@ -1,9 +1,9 @@
-import { useGet, useSet } from "ccstate-react";
+import { useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Route, Shapes, Telescope, UserRoundSearch } from "lucide-react";
 import type { HomeCapability } from "../../signals/okou-page/composer-home.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 
 /** Create's choices and Workflow's kinds, in the order the home and its tray offer them. */
@@ -24,7 +24,7 @@ export const WORKFLOW_KINDS = [
 export function useComposerCapabilities(signals: ComposerSignals) {
   const { t } = useTranslation();
   const activateCapability = useSet(signals.taskChips.home.activateCapability$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const labels = {
     search: t(($) => {
       return $.chat.capabilityHome.search.title;
@@ -41,7 +41,7 @@ export function useComposerCapabilities(signals: ComposerSignals) {
   });
   const run = (capability: HomeCapability) => {
     return () => {
-      detach(activateCapability(capability, pageSignal), Reason.DomCallback);
+      detach(activateCapability(capability, viewSignal), Reason.DomCallback);
     };
   };
   return [

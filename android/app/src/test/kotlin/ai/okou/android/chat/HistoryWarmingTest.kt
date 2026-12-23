@@ -13,9 +13,13 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.HistoryCatchUpRequest
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.auth.WorkspaceRealtime
+import ai.okou.android.completeOnExit
 import ai.okou.android.drainScopeJobs
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
+import ai.okou.android.replyEventWire
+import ai.okou.android.runStep
+import ai.okou.android.withTestMain
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -25,7 +29,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -34,10 +37,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -60,7 +61,7 @@ class HistoryWarmingTest {
     @get:Rule val temporary = TemporaryFolder()
 
     private val ReadyChatListModel.warmingRev: Long
-        get() = model.warming.state.value.revision
+        get() = warming.state.value.revision
 
     private fun ReadyChatListModel.openLease(workspaceId: String = api.identity.workspaceId) =
         cache.open(api.identity.copy(workspaceId = workspaceId)) { true }
@@ -71,8 +72,8 @@ class HistoryWarmingTest {
     }
 
     private fun ReadyChatListModel.resumeWarming() {
-        model.warming.foreground(false)
-        model.warming.foreground(true)
+        warming.foreground(false)
+        warming.foreground(true)
         runCurrent()
     }
 
@@ -147,7 +148,7 @@ class HistoryWarmingTest {
     private fun seqId(seq: Long) = "aaaaaaaa-aaaa-4aaa-8aaa-${seq.toString().padStart(12, '0')}"
 
     private fun event(seq: Long, text: String = "Warmed $seq") =
-        historyEventWire(seqId(seq), seq, CHAT_IN_PROJECT, payload = """{"content":"$text"}""")
+        replyEventWire(seqId(seq), seq, text, thread = CHAT_IN_PROJECT)
 
     private fun batch(seq: Long, text: String = "Warmed $seq") =
         jsonResponse(
@@ -251,7 +252,7 @@ class HistoryWarmingTest {
                     resumeWarming()
                     gate.awaitEntered()
                     updates.foreground(false)
-                    assertEquals(ChatReadPhase.Idle, model.warming.state.value.phase)
+                    assertEquals(ChatReadPhase.Idle, warming.state.value.phase)
                     if (retireAuthorization) {
                         allowed.set(false)
                         owners.clear()
@@ -262,8 +263,7 @@ class HistoryWarmingTest {
                                 """{"events":{${recoveringThreads.joinToString(",") { "\"$it\":[]" }}},"notFoundThreads":[]}""",
                             )
                         }
-                        updates.foreground(true)
-                        runCurrent()
+                        runStep { updates.foreground(true) }
                     }
                     gate.open()
                     gate.awaitAnswered()
@@ -409,16 +409,16 @@ class HistoryWarmingTest {
             val rebuilding =
                 if (newer == PushResult.Rebuild)
                     scope
-                        .async { model.warming.warmThread(CHAT_IN_PROJECT) }
+                        .async { warming.warmThread(CHAT_IN_PROJECT) }
                         .also { pushBatchReady.await() }
                 else null
             val revision = warmingRev
             resumeWarming()
-            try {
+            completeOnExit(releasePush, release, foreground) {
                 started.await()
                 val push =
                     if (newer == PushResult.EmptyTail)
-                        scope.async { model.warming.warmThread(CHAT_IN_PROJECT) }
+                        scope.async { warming.warmThread(CHAT_IN_PROJECT) }
                     else rebuilding
                 if (push != null) pushStarted.await()
                 history.open(thread(CHAT_IN_PROJECT))
@@ -426,7 +426,7 @@ class HistoryWarmingTest {
                 releasePush.complete(Unit)
                 push?.await()
                 release.complete(Unit)
-                model.warming.state.first { it.revision > revision }
+                warming.state.first { it.revision > revision }
                 if (push == null) {
                     assertEquals(HistoryPhase.Missing, history.uiState.value.phase)
                     assertNull(history.uiState.value.transcript)
@@ -434,10 +434,6 @@ class HistoryWarmingTest {
                     assertSame(cached.transcript, history.uiState.value.transcript)
                     assertEquals(37L, reopenLease().historySeq(CHAT_IN_PROJECT))
                 }
-            } finally {
-                releasePush.complete(Unit)
-                release.complete(Unit)
-                foreground.complete(Unit)
             }
         }
     }
@@ -548,12 +544,10 @@ class HistoryWarmingTest {
             }
             val revision = warmingRev
             resumeWarming()
-            try {
+            completeOnExit(release) {
                 batchReady.await()
-                model.warming.warmThread(CHAT_IN_PROJECT)
+                warming.warmThread(CHAT_IN_PROJECT)
                 assertWarmedAndAnchorSaved()
-            } finally {
-                release.complete(Unit)
             }
             awaitWarming(revision)
         }
@@ -579,13 +573,11 @@ class HistoryWarmingTest {
                     statusResponse(404)
                 else rows(request)
             }
-            val push = scope.async { model.warming.warmThread(CHAT_IN_PROJECT) }
-            try {
+            val push = scope.async { warming.warmThread(CHAT_IN_PROJECT) }
+            completeOnExit(release) {
                 pageReady.await()
                 warm()
                 assertWarmedAndAnchorSaved()
-            } finally {
-                release.complete(Unit)
             }
             push.await()
         }
@@ -633,7 +625,7 @@ class HistoryWarmingTest {
                 batch(43)
             }
             warm()
-            assertNull(model.warming.state.value.failure)
+            assertNull(warming.state.value.failure)
         }
 
     @Test
@@ -660,15 +652,13 @@ class HistoryWarmingTest {
                 history.refresh()
                 history.uiState.first { it.phase == HistoryPhase.Ready }
                 updates.foreground(false)
-                updates.foreground(true)
-                runCurrent()
+                runStep { updates.foreground(true) }
                 awaitWarming(revision)
                 firstGate.open()
                 firstGate.awaitAnswered()
                 updates.foreground(false)
                 allowed.set(false)
-                updates.foreground(true)
-                runCurrent()
+                runStep { updates.foreground(true) }
                 assertEquals(2, calls.get())
 
                 updates.foreground(false)
@@ -677,8 +667,7 @@ class HistoryWarmingTest {
                 runCurrent()
                 retiredGate.awaitEntered()
                 allowed.set(false)
-                owners.clear()
-                runCurrent()
+                runStep { owners.clear() }
                 retiredGate.open()
                 retiredGate.awaitAnswered()
                 assertEquals(3, calls.get())
@@ -783,23 +772,21 @@ class HistoryWarmingTest {
 
     @Test
     fun reopeningAfterAccessReturnsShowsWarmedHistoryEvenIfRefreshFails() = withModel {
-        updates.foreground(false)
-        runCurrent()
+        runStep { updates.foreground(false) }
         val project = thread(CHAT_IN_PROJECT)
         val rows = api.historyRows
         workspaceCache.saveReadingAnchor(project.id, ConversationAnchor(CHAT_EVENT, 18f))
         api.historyRows = { statusResponse(403) }
         openAndAwait(project.id, HistoryPhase.Missing)
         api.historyRows = rows
-        openAndAwait(CHAT_PERSONAL)
-        runCurrent()
+        runStep { openAndAwait(CHAT_PERSONAL) }
         assertNull(workspaceCache.loadHistory(project.id))
         assertNull(workspaceCache.loadReadingAnchor(project.id))
         api.historyCatchUp = { request ->
             assertEquals(mapOf(project.id to 0L), cursors(request))
             batch(55, "Restored reply")
         }
-        model.warming.warmThread(project.id)
+        warming.warmThread(project.id)
         assertEquals(55L, workspaceCache.historySeq(project.id))
         val requested = CompletableDeferred<Pair<Long, ConversationUiState>>()
         api.historyRows = { request ->
@@ -821,8 +808,7 @@ class HistoryWarmingTest {
 
     @Test
     fun warmThreadCatchesUpBackgroundThreadSkipsSelectedAndEvictsMissingSnapshot() = withModel {
-        updates.foreground(false)
-        runCurrent()
+        runStep { updates.foreground(false) }
         var catchUpCalls = 0
         api.historyCatchUp = { request ->
             catchUpCalls++
@@ -830,10 +816,10 @@ class HistoryWarmingTest {
             batch(48, "Push warmed")
         }
         // Selected thread (CHAT_PERSONAL) must be skipped without hitting historyCatchUp.
-        model.warming.warmThread(CHAT_PERSONAL)
+        warming.warmThread(CHAT_PERSONAL)
         assertEquals(0, catchUpCalls)
         // Non-selected thread catches up into Room cache even while foreground == false.
-        model.warming.warmThread(CHAT_IN_PROJECT)
+        warming.warmThread(CHAT_IN_PROJECT)
         assertEquals(1, catchUpCalls)
         // Next warmThread reads cursor 48L from Room; if catch-up reports notFoundThreads and
         // snapshot sync returns 404, stale warmed history is cleared cleanly.
@@ -844,8 +830,7 @@ class HistoryWarmingTest {
             secondCursors = cursors(request)
             notFoundCatchUp(request)
         }
-        model.warming.warmThread(CHAT_IN_PROJECT)
-        runCurrent()
+        runStep { warming.warmThread(CHAT_IN_PROJECT) }
         assertEquals(mapOf(CHAT_IN_PROJECT to 48L), secondCursors)
         assertNull(reopenLease().loadHistory(CHAT_IN_PROJECT))
     }
@@ -917,6 +902,7 @@ internal class ReadyChatListModel(
     val scope: TestScope,
     val api: ChatListApiFixture,
     val model: ChatListModel,
+    val warming: ChatHistoryWarming,
     val realtime: TestRealtimeService,
     val updates: ChatUpdatesModel,
     val owners: ViewModelStore,
@@ -931,6 +917,8 @@ internal class ReadyChatListModel(
 
     fun runCurrent() = scope.runCurrent()
 
+    inline fun runStep(action: () -> Unit) = scope.runStep(action)
+
     fun thread(id: String) = model.uiState.value.threads.single { it.id == id }
 
     suspend fun openAndAwait(
@@ -942,7 +930,7 @@ internal class ReadyChatListModel(
     }
 
     suspend fun awaitWarming(afterRevision: Long, phase: ChatReadPhase = ChatReadPhase.Ready) =
-        model.warming.state.first { it.revision > afterRevision && it.phase == phase }
+        warming.state.first { it.revision > afterRevision && it.phase == phase }
 }
 
 internal fun withReadyChatListModel(
@@ -956,9 +944,8 @@ internal fun withReadyChatListModel(
     block: suspend ReadyChatListModel.() -> Unit,
 ) = runTest {
     val dispatcher = StandardTestDispatcher(testScheduler)
-    Dispatchers.setMain(dispatcher)
-    val jobs = mutableListOf<Job>()
-    try {
+    withTestMain(dispatcher) {
+        val jobs = mutableListOf<Job>()
         val cache =
             ChatCacheStore(
                 ApplicationProvider.getApplicationContext(),
@@ -980,11 +967,9 @@ internal fun withReadyChatListModel(
                             ChatListModel(
                                     api.service,
                                     historyService = historyService(api.service),
-                                    warmingService = warmingService(api.service),
                                     cache = lease,
                                     projectCache = lease,
                                     historyCache = lease,
-                                    warmingCache = lease,
                                     api.identity,
                                     allowed::get,
                                     onFailure,
@@ -995,6 +980,16 @@ internal fun withReadyChatListModel(
                                     owners.put("chats", it)
                                     jobs += it.viewModelScope.coroutineContext.job
                                 }
+                        val warming =
+                            owners.openHistoryWarming(
+                                warmingService(api.service),
+                                lease,
+                                model,
+                                allowed::get,
+                                onFailure,
+                                dispatcher,
+                            )
+                        jobs += warming.viewModelScope.coroutineContext.job
                         val workspace = WorkspaceRealtime()
                         owners.put("realtime", workspace)
                         jobs += workspace.viewModelScope.coroutineContext.job
@@ -1002,6 +997,7 @@ internal fun withReadyChatListModel(
                             workspace.attach(
                                 realtime,
                                 model,
+                                warming,
                                 allowed::get,
                                 onFailure,
                                 onDraftChanged = {},
@@ -1023,31 +1019,29 @@ internal fun withReadyChatListModel(
                                 model.uiState.value.threads.single { it.id == CHAT_PERSONAL },
                             )
                         if (refreshMetadata) {
-                            updates.foreground(true)
-                            runCurrent()
+                            runStep { updates.foreground(true) }
                             awaitListReady()
                             model.refreshMetadata()
                             awaitListReady(projects = true)
                             openPersonal()
                             awaitHistoryReady(detail = true)
-                            model.warming.state.first { it.phase == ChatReadPhase.Ready }
+                            warming.state.first { it.phase == ChatReadPhase.Ready }
                             runCurrent()
                         } else {
                             model.refresh()
                             awaitListReady()
                             openPersonal()
                             awaitHistoryReady()
-                            updates.foreground(true)
-                            runCurrent()
-                            model.warming.state.first { it.phase == ChatReadPhase.Ready }
+                            runStep { updates.foreground(true) }
+                            warming.state.first { it.phase == ChatReadPhase.Ready }
                             awaitListReady()
-                            awaitHistoryReady()
-                            runCurrent()
+                            runStep { awaitHistoryReady() }
                         }
                         ReadyChatListModel(
                                 this,
                                 api,
                                 model,
+                                warming,
                                 realtime,
                                 updates,
                                 owners,
@@ -1071,7 +1065,5 @@ internal fun withReadyChatListModel(
         } finally {
             withContext(NonCancellable) { cache.close() }
         }
-    } finally {
-        Dispatchers.resetMain()
     }
 }

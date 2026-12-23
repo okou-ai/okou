@@ -16,7 +16,7 @@ import {
 } from "../../lib/hosted-site-access.ts";
 import { hostedArtifactReferrerPolicy } from "../../lib/platform-host.ts";
 import { artifactVideoFrameRef$ } from "../../signals/artifact-video-frame.ts";
-import type { ArtifactRef } from "../../signals/chat-page/thread-sidebar.ts";
+import type { ArtifactRef } from "../../signals/chat-page/thread-panel.ts";
 import type { MarkdownPreviewTreeComputed } from "../../signals/markdown-preview-tree.ts";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
@@ -486,7 +486,6 @@ function TextBody({
 interface ImageProps {
   imageCanvasSignals: ZoomableImageCanvasSignals;
   imageNavigation?: ArtifactImageNavigationActions;
-  overlay?: ReactNode;
 }
 
 function ImageBody({
@@ -496,7 +495,6 @@ function ImageBody({
   imageNavigation,
   fullscreen,
   url,
-  overlay,
   src,
   recovery,
 }: PreviewProps & ImageProps & { src: string | null; recovery: ReactNode }) {
@@ -532,7 +530,6 @@ function ImageBody({
               canvasTestId={dialog ? "artifact-dialog-image-stage" : undefined}
               maxUpscale={dialog ? undefined : 2}
               pendingContent={<Spinner surface={surface} image="pending" />}
-              overlay={overlay}
             >
               {(controls) => {
                 return (
@@ -764,6 +761,7 @@ function PdfBody({
   if (!dialog && src === null) {
     return <Spinner surface={surface} />;
   }
+  // Remount on URL changes so iframe navigation doesn't add a second Back step.
   // Hide Chromium's side rail, keeping explicit open parameters in the dialog.
   return (
     <DocumentFrame surface={surface} fullscreen={fullscreen} pdf>
@@ -771,6 +769,7 @@ function PdfBody({
         <Spinner surface={surface} />
       ) : (
         <iframe
+          key={src}
           src={dialog && src.includes("#") ? src : `${src}#navpanes=0`}
           title={t(
             ($) => {

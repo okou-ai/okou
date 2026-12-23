@@ -26,7 +26,8 @@ internal class WorkspaceArtifactChanges : ViewModel() {
                 it.resync ||
                     it.list ||
                     it.messageThreads.isNotEmpty() ||
-                    it.artifactThreads.isNotEmpty()
+                    it.artifactThreads.isNotEmpty() ||
+                    it.workflowThreads.isNotEmpty()
             },
             shares,
         )

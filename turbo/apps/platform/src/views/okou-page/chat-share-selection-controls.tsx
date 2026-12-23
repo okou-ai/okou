@@ -2,7 +2,7 @@ import { Button } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { ChatThreadSharingSignals } from "../../signals/chat-page/chat-thread-sharing.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
@@ -88,14 +88,14 @@ function ChatShareCloseButton({
   const { t } = useTranslation();
   const created = useGet(sharing.createdSharedThreadId$) !== null;
   const close = useSet(sharing.close$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <Button
       variant="ghost"
       size="sm"
       onClick={() => {
         detach(
-          close(pageSignal),
+          close(viewSignal),
           Reason.DomCallback,
           "close shared thread selection",
         );

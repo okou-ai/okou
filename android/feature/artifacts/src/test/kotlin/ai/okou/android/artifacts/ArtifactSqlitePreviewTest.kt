@@ -137,19 +137,17 @@ class ArtifactSqlitePreviewTest {
         onBack: () -> Unit = {},
         inputMode: InputModeManager? = null,
         readPage: (suspend (File, SqliteSchemaObject) -> SqliteTableReadResult)? = null,
-    ) {
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalDestinationInteractive provides true,
-                LocalInputModeManager provides (inputMode ?: LocalInputModeManager.current),
-            ) {
-                OkouTheme(dark = dark) {
-                    val current = overlay()
-                    if (readPage != null) {
-                        SqliteTableDetailScreen(current, wide, onBack, current.canExport, readPage)
-                    } else {
-                        SqliteTableDetailScreen(current, wide, onBack, current.canExport)
-                    }
+    ) = compose.setContent {
+        CompositionLocalProvider(
+            LocalDestinationInteractive provides true,
+            LocalInputModeManager provides (inputMode ?: LocalInputModeManager.current),
+        ) {
+            OkouTheme(dark = dark) {
+                val current = overlay()
+                if (readPage != null) {
+                    SqliteTableDetailScreen(current, wide, onBack, current.canExport, readPage)
+                } else {
+                    SqliteTableDetailScreen(current, wide, onBack, current.canExport)
                 }
             }
         }

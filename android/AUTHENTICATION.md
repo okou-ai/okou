@@ -156,11 +156,12 @@ workspace. A change of identity, access loss or required update retires the owne
 Settings opens Clerk's native `UserProfileView` for profile and security
 changes. Only the profile maps Clerk's muted background to the Settings
 surface. Clerk 1.5.3 puts all spare height between action groups and its
-root cannot scroll. The host measures the localized labels and account text
-for the available width and scrolls the resulting finite viewport. Nested
-destinations share those bounds. Recheck the layout metrics and profile
-tests on SDK upgrades. Remove host sizing when Clerk supports a scrollable
-root with fixed section spacing.
+root cannot scroll. The host measures localized labels and account text to
+keep the overview compact. While Clerk handles Back inside the profile,
+give its screens at least the available height. Keep the measured height
+as a minimum for non-scrolling forms in short windows. Recheck the layout
+metrics and Back handling on SDK upgrades. Remove host sizing when Clerk
+supports a scrollable root with fixed section spacing.
 
 The profile's built-in sign-out goes directly to Clerk. The app observes
 session loss or replacement through the same authentication state as other

@@ -57,10 +57,7 @@ import {
 } from "../../signals/okou-page/get-started.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
-import {
-  createAgentPhoneLinkCode$,
-  setAgentPhoneConnectDialogOpen$,
-} from "../../signals/okou-page/agentphone.ts";
+import { openAgentPhoneConnection$ } from "../../signals/okou-page/agentphone.ts";
 import { AgentPhoneConnectDialog } from "./agentphone-connect-dialog.tsx";
 import { GetStartedCheckinDialog } from "./get-started-checkin-dialog.tsx";
 import {
@@ -822,17 +819,13 @@ function QuestMenu({ counter }: { counter: GetStartedProgress }) {
   // The phone dialog outlives the dropdown that opened it, so its connection
   // code stays with this shared owner.
   const [connectionCodeLoadable, createConnectionCode] = useLoadableSet(
-    createAgentPhoneLinkCode$,
+    openAgentPhoneConnection$,
   );
   const pageSignal = useGet(pageSignal$);
-  const setConnectOpen = useSet(setAgentPhoneConnectDialogOpen$);
   const requestConnectionCode = () => {
     detach(createConnectionCode(pageSignal), Reason.DomCallback);
   };
-  const handoffs = useQuestHandoffs(() => {
-    requestConnectionCode();
-    setConnectOpen(true);
-  });
+  const handoffs = useQuestHandoffs(requestConnectionCode);
 
   if (counter.total === 0) {
     return null;

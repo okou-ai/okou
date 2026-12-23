@@ -58,7 +58,7 @@
     <string name="connector_name_preset_company">Unternehmen</string>
     <string name="connector_disconnect">Konto trennen</string>
     <string name="connector_disconnect_title">Dieses Konto trennen?</string>
-    <string name="connector_disconnect_copy">Chats und Automatisierungen, die dieses Konto nutzen, benötigen eventuell eine andere Verbindung. Andere Konten bleiben verfügbar.</string>
+    <string name="connector_disconnect_copy">Chats und Automatisierungen können diese Verbindung nicht mehr nutzen. Andere Konten bleiben verbunden.</string>
     <string name="connector_loading">Connectoren werden geladen…</string>
     <string name="connector_loading_accounts">Konten werden geladen…</string>
     <string name="connector_loading_permissions">Berechtigungen werden geladen…</string>
@@ -74,7 +74,6 @@
     <string name="connector_no_method">Für diesen Dienst ist hier keine Kontoeinrichtung verfügbar.</string>
     <string name="connector_authorize_browser">Wähle auf der Seite des Anbieters ein Konto und prüfe die Zugriffsrechte.</string>
     <string name="connector_authorize_no_auth">Dieser Dienst lässt sich ohne Anmeldung beim Anbieter aktivieren.</string>
-    <string name="connector_google_warning">Google zeigt dir möglicherweise vor dem Fortfahren einen Sicherheitshinweis zur App.</string>
     <string name="connector_continue_provider">Weiter zum Anbieter</string>
     <string name="connector_open_provider">Anbieterseite öffnen</string>
     <string name="connector_return_browser">Kehre nach der Autorisierung zu Okou zurück, um die Verbindung zu bestätigen.</string>
@@ -120,7 +119,8 @@
         <item quantity="one">%d Chat hat dieses Konto ausdrücklich ausgewählt.</item>
         <item quantity="other">%d Chats haben dieses Konto ausdrücklich ausgewählt.</item>
     </plurals>
-    <string name="chat_connector_save_failed">Die Änderung der Zugriffsrichtlinie konnte nicht bestätigt werden.</string>
+    <string name="chat_connector_save_failed">Die Änderung der Zugriffsrichtlinie konnte nicht gespeichert werden.</string>
+    <string name="chat_connector_save_unconfirmed">Die Änderung der Zugriffsrichtlinie konnte nicht bestätigt werden.</string>
     <string name="connector_device_denied">Der Anbieter hat die Autorisierung abgelehnt.</string>
     <string name="connector_device_expired">Der Gerätecode ist abgelaufen. Starte die Autorisierung erneut.</string>
     <string name="connector_device_failed">Die Geräteautorisierung konnte nicht abgeschlossen werden.</string>

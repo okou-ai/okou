@@ -1,5 +1,7 @@
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect } from "vitest";
 
 import { queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -24,6 +26,37 @@ export function findFastControl(
       throw new Error(`${role} ${String(name)} not found`);
     }
     return control;
+  });
+}
+
+export async function expectNativeMetaClick(
+  context: TestContext,
+  link: HTMLElement,
+) {
+  // Inspect the bubbling click after the router, then suppress Happy DOM's
+  // same-window navigation for a browser-owned new-tab gesture.
+  const activation = context.mocks.deferred<{
+    claimed: boolean;
+    meta: boolean;
+  }>();
+  document.addEventListener(
+    "click",
+    (event) => {
+      activation.resolve({
+        claimed: event.defaultPrevented,
+        meta: event.metaKey,
+      });
+      event.preventDefault();
+    },
+    { once: true, signal: context.signal },
+  );
+  const user = userEvent.setup();
+  await user.keyboard("{Meta>}");
+  await user.click(link);
+  await user.keyboard("{/Meta}");
+  await expect(activation.promise).resolves.toStrictEqual({
+    claimed: false,
+    meta: true,
   });
 }
 

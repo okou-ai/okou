@@ -9,7 +9,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsSlackMessageRoutes } from "../integrations-slack-message";
 import { createBddApi } from "./helpers/api-bdd";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
@@ -126,7 +125,6 @@ async function slackSender(options: DestinationOptions = {}) {
     prompt: "Send the release announcement",
   });
   const execution = await owner.executionInput(current.runId);
-  await flushApiTasksForTest();
   slack.clearSlackCallHistory();
   return {
     owner,
@@ -325,7 +323,6 @@ test(
       { "content-type": "application/json" },
       [200],
     );
-    await flushApiTasksForTest();
     context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
       data: [],
     });

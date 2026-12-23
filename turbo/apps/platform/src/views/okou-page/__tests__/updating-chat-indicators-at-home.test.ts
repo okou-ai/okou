@@ -10,10 +10,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { setupPage } from "../../../__tests__/page-helper.ts";
 import { mockNow, mockMonotonicNow } from "../../../lib/time.ts";
-import {
-  testContext,
-  chatEventRowsResponse,
-} from "../../../signals/__tests__/test-helpers.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import {
   continuityThread,
@@ -21,12 +18,12 @@ import {
 } from "./chat-continuity-test-helpers.ts";
 import { threadLinkByTitle } from "./sidebar-test-helpers.tsx";
 const context = testContext();
-function feeds() {
+function feeds(...others: ReturnType<typeof chatListThread>[]) {
   const thread = chatListThread(17, "Release review");
   const witness = chatListThread(18, "Build in progress");
   const { pageOptions } = installContinuityWorkspace(context, {
     caseId: 917,
-    threads: [thread, witness],
+    threads: [thread, witness, ...others],
   });
   return {
     thread,
@@ -43,8 +40,9 @@ function feeds() {
 const notify = () => {
   return context.mocks.ably.trigger("chatIndicatorsChanged", {});
 };
-test("sidebar-controls-010 A pair of server changes updates Unread to Running and back on the home list without loading the conversation", async () => {
-  const { thread, start } = feeds();
+test("sidebar-controls-010 Newly running chats warm separately while the unread badge keeps updating", async () => {
+  const other = chatListThread(19, "Second review");
+  const { thread, witness, start } = feeds(other);
   let utc = Date.UTC(2026, 7, 20);
   mockNow(() => {
     return utc;
@@ -54,17 +52,38 @@ test("sidebar-controls-010 A pair of server changes updates Unread to Running an
     return monotonic;
   }, context.signal);
   let status: "unread" | "active" = "unread";
-  const warmed = context.mocks.deferred<string>();
+  const startup = context.mocks.deferred<string[]>();
+  const activationBodies: string[][] = [];
+  const release = context.mocks.deferred<void>();
   context.mocks.api(
-    chatThreadEventsContract.rows,
-    ({ params, query, respond }) => {
-      warmed.resolve(params.threadId);
-      return respond(200, chatEventRowsResponse([], query));
+    chatThreadEventsContract.catchUp,
+    async ({ body, respond }) => {
+      const ids = body.map(([id]) => {
+        return id;
+      });
+      if (status === "active") {
+        activationBodies.push(ids);
+        await release.promise;
+      } else if (!startup.settled()) {
+        startup.resolve(ids.sort());
+      }
+      return respond(200, {
+        events: Object.fromEntries(
+          ids.map((id) => {
+            return [id, []];
+          }),
+        ),
+        notFoundThreads: [],
+      });
     },
   );
   context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
     return respond(200, {
-      threads: { [thread.id]: status },
+      threads: {
+        [thread.id]: status,
+        [witness.id]: "active",
+        ...(status === "active" ? { [other.id]: "active" as const } : {}),
+      },
       unreadAt: status === "unread" ? { [thread.id]: thread.updatedAt } : {},
     });
   });
@@ -74,19 +93,32 @@ test("sidebar-controls-010 A pair of server changes updates Unread to Running an
   await waitFor(() => {
     return expect(link).toHaveAccessibleName("Release review Unread");
   });
-  status = "active";
-  notify();
-  await waitFor(() => {
-    return expect(link).toHaveAccessibleName("Release review Running");
-  });
-  utc += 60_000;
-  monotonic += 60_000;
-  status = "unread";
-  notify();
-  await waitFor(() => {
-    return expect(link).toHaveAccessibleName("Release review Unread");
-  });
-  expect(warmed.settled()).toBeFalsy();
+  await expect(startup.promise).resolves.toStrictEqual(
+    [thread.id, witness.id, other.id].sort(),
+  );
+  try {
+    status = "active";
+    notify();
+    await waitFor(() => {
+      return expect(link).toHaveAccessibleName("Release review Running");
+    });
+    await waitFor(() => {
+      expect(activationBodies).toContainEqual([thread.id]);
+      expect(activationBodies).toContainEqual([other.id]);
+    });
+    for (const ids of activationBodies) {
+      expect([[thread.id], [other.id]]).toContainEqual(ids);
+    }
+    utc += 60_000;
+    monotonic += 60_000;
+    status = "unread";
+    notify();
+    await waitFor(() => {
+      return expect(link).toHaveAccessibleName("Release review Unread");
+    });
+  } finally {
+    release.resolve();
+  }
 });
 test("sidebar-controls-012 A burst received during an unsuccessful leading refresh still exposes the latest unread chat", async () => {
   const { thread, witness, start } = feeds();

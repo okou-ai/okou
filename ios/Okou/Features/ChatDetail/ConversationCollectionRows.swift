@@ -10,6 +10,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
   var readEventID: String?
   var animatesAvatar = false
   var htmlPreviewEnabled = false
+  var mediaGalleryEnabled = false
   var separatesQuestions = false
   /// The first message owns the visible row. Reading positions can still target any member.
   var imageContinuations: [ChatMessage] = []
@@ -20,6 +21,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
   func hasSameMeasuredLayout(as other: Self) -> Bool {
     content == other.content && interiorDates == other.interiorDates
       && htmlPreviewEnabled == other.htmlPreviewEnabled
+      && mediaGalleryEnabled == other.mediaGalleryEnabled
       && separatesQuestions == other.separatesQuestions
       && imageContinuations == other.imageContinuations
   }

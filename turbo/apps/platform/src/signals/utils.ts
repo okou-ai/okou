@@ -1,7 +1,7 @@
 import { command, state, type Command } from "ccstate";
-import { delay } from "signal-timers";
+import { delay, timeout } from "signal-timers";
 import { IN_VITEST } from "../env.ts";
-import { now } from "../lib/time.ts";
+import { now, readTestMonotonicClock } from "../lib/time.ts";
 import { ApiError } from "../lib/api-error.ts";
 import { fetchFailureContext } from "../lib/network-error.ts";
 import { sentryLogContext } from "../lib/sentry-log-context.ts";
@@ -333,6 +333,44 @@ async function internalSetLoop(
   }
 }
 
+/** Bound even an uncancellable step without aborting a completed request. */
+export async function requestWithDeadline<T>(
+  request: (signal: AbortSignal) => Promise<T>,
+  ms: number,
+  owner: AbortSignal,
+): Promise<T> {
+  owner.throwIfAborted();
+  const deadline = new AbortController();
+  const signal = AbortSignal.any([owner, deadline.signal]);
+  const timer = new AbortController();
+  const waiting = AbortSignal.any([signal, timer.signal]);
+  // A request held by a test must stay pending until the test advances time.
+  const clock = IN_VITEST ? readTestMonotonicClock() : undefined;
+  function schedule() {
+    if (clock && readTestMonotonicClock().now < clock.now + ms) {
+      clock.onNextWrite(() => {
+        schedule();
+      }, waiting);
+      return;
+    }
+    timeout(
+      () => {
+        deadline.abort(new DOMException("signal timed out", "TimeoutError"));
+      },
+      IN_VITEST ? 0 : ms,
+      { signal: waiting },
+    );
+  }
+  schedule();
+  using _cleanup = {
+    [Symbol.dispose]() {
+      timer.abort();
+    },
+  };
+  const aborted = createDeferredPromise<never>({ rejection: "owner" }, waiting);
+  return await Promise.race([request(signal), aborted.promise]);
+}
+
 export function resetSignal(): Command<AbortSignal, AbortSignal[]> {
   const controller$ = state<AbortController | undefined>(undefined);
 
@@ -488,23 +526,23 @@ function commandSignal(
 /**
  * Wait for a quiet interval before invoking the command with its latest args.
  * A new call cancels the previous delay and cooperatively cancels active work.
+ * A bucket key limits cancellation to that key within the current Store.
  * Superseded calls reject with AbortError; the latest call returns its result.
  * The final argument is the caller's lifecycle signal, as on the source command.
  */
 export function debounceCommand<T, Args extends unknown[]>(
   command$: Command<T, [...Args, AbortSignal]>,
   intervalMs: number,
+  bucketKey?: NoInfer<(...args: Args) => CommandBucketKey>,
 ): Command<Promise<Awaited<T>>, [...Args, AbortSignal]> {
-  const reset$ = resetSignal();
+  const getBuckets$ = commandBucketMap<AbortController>();
 
   const runDebounced$ = command(
     async (
       { set },
       args: [...Args, AbortSignal],
-      parentSignal: AbortSignal,
+      signal: AbortSignal,
     ): Promise<Awaited<T>> => {
-      parentSignal.throwIfAborted();
-      const signal = set(reset$, parentSignal);
       await delay(IN_VITEST ? 0 : intervalMs, { signal });
       const invocationArgs: [...Args, AbortSignal] = [...args];
       invocationArgs[invocationArgs.length - 1] = signal;
@@ -514,14 +552,38 @@ export function debounceCommand<T, Args extends unknown[]>(
     },
   );
 
+  const schedule$ = command(
+    async (
+      { set },
+      args: [...Args, AbortSignal],
+      parentSignal: AbortSignal,
+    ): Promise<Awaited<T>> => {
+      parentSignal.throwIfAborted();
+      const buckets = set(getBuckets$);
+      const key = bucketKey
+        ? bucketKey(...commandBusinessArgs(args))
+        : DEFAULT_COMMAND_BUCKET;
+      const previous = buckets.get(key);
+      const controller = new AbortController();
+      buckets.set(key, controller);
+      previous?.abort();
+      const signal = AbortSignal.any([controller.signal, parentSignal]);
+      return await set(runDebounced$, args, signal).finally(() => {
+        if (buckets.get(key) === controller) {
+          buckets.delete(key);
+        }
+      });
+    },
+  );
+
   return command(({ set }, ...args: [...Args, AbortSignal]) => {
-    return set(runDebounced$, args, commandSignal(args));
+    return set(schedule$, args, commandSignal(args));
   });
 }
 
-type ThrottleBucketKey = string | number | symbol;
+type CommandBucketKey = string | number | symbol;
 
-const DEFAULT_THROTTLE_BUCKET = Symbol("default");
+const DEFAULT_COMMAND_BUCKET = Symbol("default");
 
 interface ThrottleRun<T, Args extends unknown[]> {
   readonly promise: Promise<T>;
@@ -556,8 +618,8 @@ function isThrottleBucketExpired<T, Args extends unknown[]>(
 }
 
 function getOrCreateThrottleBucket<T, Args extends unknown[]>(
-  buckets: Map<ThrottleBucketKey, ThrottleBucket<T, Args>>,
-  key: ThrottleBucketKey,
+  buckets: Map<CommandBucketKey, ThrottleBucket<T, Args>>,
+  key: CommandBucketKey,
   intervalMs: number,
 ): ThrottleBucket<T, Args> {
   const existing = buckets.get(key);
@@ -581,18 +643,15 @@ function getOrCreateThrottleBucket<T, Args extends unknown[]>(
   return created;
 }
 
-function throttleBucketMapCommand<T, Args extends unknown[]>() {
-  const buckets$ = state<Map<
-    ThrottleBucketKey,
-    ThrottleBucket<T, Args>
-  > | null>(null);
+function commandBucketMap<Bucket>() {
+  const buckets$ = state<Map<CommandBucketKey, Bucket> | null>(null);
 
   return command(({ get, set }) => {
     const existing = get(buckets$);
     if (existing !== null) {
       return existing;
     }
-    const created = new Map<ThrottleBucketKey, ThrottleBucket<T, Args>>();
+    const created = new Map<CommandBucketKey, Bucket>();
     set(buckets$, created);
     return created;
   });
@@ -610,9 +669,9 @@ function throttleBucketMapCommand<T, Args extends unknown[]>() {
 export function throttleCommand<T, Args extends unknown[]>(
   command$: Command<T, [...Args, AbortSignal]>,
   intervalMs: number,
-  bucketKey?: NoInfer<(...args: Args) => ThrottleBucketKey>,
+  bucketKey?: NoInfer<(...args: Args) => CommandBucketKey>,
 ): Command<Promise<Awaited<T>>, [...Args, AbortSignal]> {
-  const getBuckets$ = throttleBucketMapCommand<Awaited<T>, Args>();
+  const getBuckets$ = commandBucketMap<ThrottleBucket<Awaited<T>, Args>>();
 
   const executeScheduled$ = command(
     async (
@@ -653,7 +712,7 @@ export function throttleCommand<T, Args extends unknown[]>(
       const buckets = set(getBuckets$);
       const key = bucketKey
         ? bucketKey(...commandBusinessArgs(args))
-        : DEFAULT_THROTTLE_BUCKET;
+        : DEFAULT_COMMAND_BUCKET;
       const bucket = getOrCreateThrottleBucket(buckets, key, intervalMs);
       if (bucket.trailing) {
         bucket.trailing.args = args;

@@ -44,8 +44,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -56,12 +54,9 @@ import org.robolectric.shadows.ShadowSystemClock
 private const val WORKFLOW_TITLE = "Release automation"
 private const val RELATED_TITLE = "Related conversation"
 
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w412dp-h780dp",
-    application = ChatListApplication::class,
-)
+internal fun multilinePrompt(prefix: String) = (1..24).joinToString("\n") { "$prefix line $it" }
+
+@Config(qualifiers = "en-rUS-w412dp-h780dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     private fun openPersonalChat(waitFor: String? = "148") {
@@ -71,14 +66,6 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         if (waitFor != null) awaitText(waitFor)
     }
 
-    private fun promptEvent(id: String, seq: Long, text: String) =
-        historyEventWire(
-            id,
-            seq,
-            type = "input.prompt",
-            payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
-        )
-
     private fun terminalEvent(seq: Long, type: String) =
         historyEventWire(HISTORY_LAST_EVENT, seq, type = type, payload = "null")
 
@@ -87,9 +74,9 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         terminalType: String = "run.completed",
         promptId: String = "51385000-0000-4000-8000-000000000011",
     ) {
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(promptEvent(promptId, 1, prompt), terminalEvent(2, terminalType)),
+        app.fixture.setChatHistory(
+            promptEventWire(promptId, 1, prompt),
+            terminalEvent(2, terminalType),
         )
     }
 
@@ -112,7 +99,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val initialBounds =
             releaseLatchesResult(release) {
                 openPersonalChat(waitFor = USAGE_REPLY)
-                waitUntilMainIdle(8_000) { usage.reads.isNotEmpty() }
+                waitMainIdle(8_000) { usage.reads.isNotEmpty() }
                 advance(300)
                 desc("Credit usage").assertDoesNotExist()
                 desc("Share reply").assertIsDisplayed()
@@ -225,7 +212,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun standaloneCreditUsageAlignsWithFailureCardAndKeepsCompactEndClearance() {
         ConversationUsageApiFixture(app.fixture)
-        setSingleTurnHistory((1..24).joinToString("\\n") { "Checklist line $it" }, "run.failed")
+        setSingleTurnHistory(multilinePrompt("Checklist"), "run.failed")
         openPersonalChat()
 
         val viewport = tag("conversation").bounds()
@@ -247,7 +234,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun failureCardWithoutReplyActionsKeepsTwentyDpEndClearance() {
         ConversationUsageApiFixture(app.fixture, emptyRuns = true)
-        setSingleTurnHistory((1..24).joinToString("\\n") { "Checklist line $it" }, "run.failed")
+        setSingleTurnHistory(multilinePrompt("Checklist"), "run.failed")
         openPersonalChat(waitFor = "This run couldn’t finish")
         waitGone(hasTestTag("conversation_reply_actions"), 8_000)
 
@@ -293,18 +280,11 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     fun steeredRunEndingWithTextlessCompletionAnchorsCreditUsageOnFinalTurn() {
         ConversationUsageApiFixture(app.fixture)
         val finalPromptId = "51385000-0000-4000-8000-000000000043"
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                promptEvent("51385000-0000-4000-8000-000000000041", 1, "First prompt"),
-                historyEventWire(
-                    "51385000-0000-4000-8000-000000000042",
-                    2,
-                    payload = """{"content":"First steered reply"}""",
-                ),
-                promptEvent(finalPromptId, 3, "Final silent steer"),
-                terminalEvent(4, "run.completed"),
-            ),
+        app.fixture.setChatHistory(
+            promptEventWire("51385000-0000-4000-8000-000000000041", 1, "First prompt"),
+            replyEventWire("51385000-0000-4000-8000-000000000042", 2, "First steered reply"),
+            promptEventWire(finalPromptId, 3, "Final silent steer"),
+            terminalEvent(4, "run.completed"),
         )
         openPersonalChat()
 
@@ -328,7 +308,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun promptlessCompletedTurnShowsCreditUsageAboveFinishMark() {
         ConversationUsageApiFixture(app.fixture)
-        app.fixture.setHistoryEvents(CHAT_PERSONAL, listOf(terminalEvent(1, "run.completed")))
+        app.fixture.setChatHistory(terminalEvent(1, "run.completed"))
         openPersonalChat()
 
         val header = tag("conversation_reply_header").bounds()
@@ -343,7 +323,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun promptlessCompletedTurnHidesActionBarWhenUsageResolvesEmpty() {
         ConversationUsageApiFixture(app.fixture, emptyRuns = true)
-        app.fixture.setHistoryEvents(CHAT_PERSONAL, listOf(terminalEvent(1, "run.completed")))
+        app.fixture.setChatHistory(terminalEvent(1, "run.completed"))
         openPersonalChat(waitFor = null)
         compose.waitUntil("Promptless finish mark appears", 8_000) {
             hasAny(hasTestTag("conversation_finish_mark"))
@@ -515,16 +495,9 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 | https://pv-demo.okou.app/ |
                 """
                     .trimIndent()
-            app.fixture.setHistoryEvents(
-                CHAT_PERSONAL,
-                listOf(
-                    historyEventWire(
-                        id = UUID(0, 1L).toString(),
-                        seq = 1L,
-                        payload = """{"content":"${body.replace("\n", "\\n")}"}""",
-                    ),
-                    terminalEvent(2L, "run.completed"),
-                ),
+            app.fixture.setChatHistory(
+                replyEventWire(UUID(0, 1L).toString(), 1L, body),
+                terminalEvent(2L, "run.completed"),
             )
             app.responseGate.countDown()
             awaitText(fixture.sourceTitle)
@@ -652,7 +625,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 )
             val rows =
                 if ((request.requestUrl?.queryParameter("sinceSeqId")?.toLong() ?: 0L) == 0L)
-                    "$launch,${historyEventWire(type = "run.completed", payload = "null")}"
+                    "$launch,${completedEventWire()}"
                 else ""
             jsonResponse(
                 """{"rows":[$rows],"cursor":{"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37},"hasMore":false}""",

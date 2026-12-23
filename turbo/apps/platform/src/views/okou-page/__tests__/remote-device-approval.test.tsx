@@ -316,6 +316,42 @@ test("dismissing identity verification keeps the device request open without an 
   ]);
 });
 
+test("an updated device name does not discard a newer inline edit", async () => {
+  const device = {
+    id: deviceId,
+    displayName: "Build Mac",
+    accessAllowed: false,
+    accessExpiresAt: null,
+    connections: [],
+  };
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices: [device] });
+  });
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&remoteDevice=${deviceId}`,
+  });
+  const dialog = await screen.findByRole("dialog", { name: "Build Mac" });
+  await fill(
+    within(dialog).getByRole("textbox", { name: "Device name" }),
+    "New draft",
+  );
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscription("remoteDevicesChanged"),
+    ).toBeTruthy();
+  });
+  device.displayName = "Earlier save";
+  context.mocks.ably.trigger("remoteDevicesChanged");
+  const refreshed = await screen.findByRole("dialog", { name: "Earlier save" });
+  expect(
+    within(refreshed).getByRole("textbox", { name: "Device name" }),
+  ).toHaveValue("New draft");
+  await expect(
+    findFastControl("button", "Save", refreshed),
+  ).resolves.toBeEnabled();
+});
+
 test("renames a device inline in device details and retains the draft after a failed save", async () => {
   let device = {
     id: deviceId,
@@ -1124,7 +1160,7 @@ test("a computer row opens permissions directly and changes Control without gran
   expect(permissions).toHaveAccessibleDescription("Access still active");
   await expect(findFastControl("link", "Terminal")).resolves.toHaveAttribute(
     "href",
-    `/computers?scope=remote-control&terminal=${deviceId}&sidebar=1`,
+    `/computers?scope=remote-control&pnl_type=terminal&pnl_connectionId=${deviceId}`,
   );
   await user.click(permissions);
   await findFastControl("menuitem", "Stop and ask next time");
@@ -1489,7 +1525,7 @@ test("a recipient can open the shared desktop and terminal without agent permiss
   for (const label of ["Desktop", "Terminal"]) {
     await expect(findFastControl("link", label)).resolves.toHaveAttribute(
       "href",
-      `/computers?scope=remote-control&${label.toLowerCase()}=${deviceId}&sidebar=1`,
+      `/computers?scope=remote-control&pnl_type=${label.toLowerCase()}&pnl_connectionId=${deviceId}`,
     );
   }
 });
@@ -1820,6 +1856,67 @@ test("devices only request resource tickets when selected, including when the en
   expect(tickets).toStrictEqual([deviceId]);
 });
 
+async function openConnectionDetails(
+  hostKind: "standalone" | "android",
+  linkKind: string,
+) {
+  const displayName = hostKind === "android" ? "Pixel" : "Build node";
+  const connectionName = hostKind === "android" ? "Pixel 8" : "Linux server";
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: deviceId,
+              displayName: connectionName,
+              kind: "desktop",
+              hostKind,
+              sshDependencyIds: [],
+              lastSeenAt: "2026-12-08T14:45:00Z",
+            },
+          ],
+        },
+      ],
+    });
+  });
+  await setupPage({
+    context,
+    path: `/computers?scope=remote-control&remoteDevice=${deviceId}&remoteResource=${linkKind}:${deviceId}`,
+  });
+  return screen.findByRole("dialog", { name: connectionName });
+}
+
+test.each(["desktop", "standalone"])(
+  "closing a standalone Node's %s link returns to its settings",
+  async (kind) => {
+    const detail = await openConnectionDetails("standalone", kind);
+    expect(detail).toHaveTextContent("Build node · Computer use");
+    expect(within(detail).getByText(/Last seen/)).toBeVisible();
+    click(await findFastControl("button", "Close", detail));
+    await expect(
+      screen.findByRole("textbox", { name: "Device name" }),
+    ).resolves.toHaveValue("Build node");
+  },
+);
+
+test.each(["desktop", "android"])(
+  "closing a phone's %s link returns directly to the directory",
+  async (kind) => {
+    const detail = await openConnectionDetails("android", kind);
+    expect(detail).toHaveTextContent("Pixel · Android phone");
+    click(await findFastControl("button", "Close", detail));
+    await waitFor(() => {
+      expect(location.search).toBe("?scope=remote-control");
+      expect(detail).not.toBeInTheDocument();
+    });
+  },
+);
+
 test("Add node provides a direct Mac download and copies the Linux installer verbatim", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();
   await setupPage({
@@ -2146,10 +2243,6 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   ).toBeVisible();
   expect(usageSummary).toHaveTextContent(/1\s*Other members/);
   expect(usageSummary).toHaveTextContent(/7\s*Available now/);
-  await expect(findFastControl("link", "New chat")).resolves.toHaveAttribute(
-    "href",
-    "/",
-  );
   await screen.findByRole("heading", { name: "My active chats 1" });
   await expect(
     findFastControl("link", "Review launch notes"),
@@ -2238,7 +2331,9 @@ async function openComputerChat() {
   if (!row) {
     throw new Error("Missing computer row");
   }
-  await click(await findFastControl("button", "New chat", row));
+  const newChat = await findFastControl("button", "New chat", row);
+  expect(newChat).toHaveTextContent(/^$/);
+  await click(newChat);
   const dialog = await screen.findByRole("dialog", { name: "New chat" });
   return { dialog, expiresAt, extended };
 }

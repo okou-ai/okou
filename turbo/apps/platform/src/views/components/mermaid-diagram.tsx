@@ -1,4 +1,4 @@
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useLoadable, useSet } from "ccstate-react";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -6,7 +6,7 @@ import type {
   MermaidDiagramImage,
   MermaidDiagramSignals,
 } from "../../signals/mermaid-diagram.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { CodeBlockCopyButton } from "./code-block-copy-button.tsx";
 import { MarkdownCodeBlock } from "./markdown-code-block.tsx";
 
@@ -63,7 +63,7 @@ export function MermaidDiagramView({
 }) {
   const { t } = useTranslation();
   const openPreview = useSet(signals.openPreview$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const loadable = useLoadable(signals.diagram$);
   const image = loadable.state === "hasData" ? loadable.data : null;
   const expandLabel = t(($) => {
@@ -98,7 +98,7 @@ export function MermaidDiagramView({
           }
           // File metadata lets each preview surface present the diagram as
           // diagram.svg with download support.
-          openPreview(image.file, event.currentTarget, pageSignal);
+          openPreview(image.file, event.currentTarget, viewSignal);
         }}
       >
         {image ? (

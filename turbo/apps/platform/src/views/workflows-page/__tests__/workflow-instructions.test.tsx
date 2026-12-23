@@ -108,3 +108,35 @@ test("opens a retired snapshot file from its original URL with read-only content
   expect(file).toBeDisabled();
   expect(screen.queryByText("Save")).toBeNull();
 });
+
+test("returning to Instructions without a file shows the main text and keeps the attachment draft separate", async () => {
+  const work = salesWorkflow(context);
+  serveWorkflows(context, () => {
+    return [work];
+  });
+  const path = `/workflows/${work.id}/instructions`;
+  await setupPage({ context, path: path + "?pnl_type=queue" });
+  const user = userEvent.setup({ delay: null });
+  await user.click(await screen.findByLabelText("Workflow files"));
+  await user.click(await screen.findByText("notes.md"));
+  await fill(
+    await screen.findByLabelText("Workflow file content"),
+    "Unpublished notes",
+  );
+  await screen.findByText("You have unsaved changes");
+  expect(new URLSearchParams(location.search).get("file")).toBe("notes.md");
+
+  click(await findAction("tab", "Settings"));
+  await screen.findByLabelText("Name");
+  click(await findAction("tab", "Instructions"));
+  expect(location.pathname + location.search).toBe(path + "?pnl_type=queue");
+  await expect(
+    screen.findByLabelText("Workflow instruction"),
+  ).resolves.toHaveTextContent("Review the pipeline");
+
+  await user.click(screen.getByLabelText("Workflow files"));
+  await user.click(await screen.findByText("notes.md"));
+  await expect(
+    screen.findByLabelText("Workflow file content"),
+  ).resolves.toHaveTextContent("Unpublished notes");
+});

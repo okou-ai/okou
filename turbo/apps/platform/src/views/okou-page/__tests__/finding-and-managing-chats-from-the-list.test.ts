@@ -58,7 +58,7 @@ async function conversations(selected?: number, split = false) {
   await setupPage({
     context,
     ...pageOptions,
-    path: path + (split ? "?sidebar=" + threads[7]!.id : ""),
+    path: path + (split ? "?pnl_type=chat&pnl_threadId=" + threads[7]!.id : ""),
   });
   await within(screen.getByTestId("chat-list-column")).findByText(
     "Release plan",
@@ -179,7 +179,7 @@ test("sidebar-controls-014 A double-click opens and renames a chat while a later
 test("sidebar-chat-history-009 All keeps the active chat alongside the right pane", async () => {
   const threads = await conversations(0, true);
   await title("Release plan");
-  expect(new URLSearchParams(location.search).get("sidebar")).toBe(
+  expect(new URLSearchParams(location.search).get("pnl_threadId")).toBe(
     threads[7]!.id,
   );
   openChatListMenu();

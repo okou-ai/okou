@@ -28,7 +28,7 @@ import {
   numberFormat$,
   zonedDateTimeFormat$,
 } from "../../signals/locale-formatters.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 import {
@@ -146,7 +146,7 @@ function SubscriptionResetCardContent({
   const loadable = useLoadable(signals.status$);
   const last = useLastLoadable(signals.status$);
   const [operation, confirm] = useLoadableSet(signals.confirm$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const status =
     loadable.state === "hasData"
       ? loadable.data
@@ -183,7 +183,7 @@ function SubscriptionResetCardContent({
             refreshing || readFailed,
           )}
           onConfirm={() => {
-            detach(confirm(pageSignal), Reason.DomCallback);
+            detach(confirm(viewSignal), Reason.DomCallback);
           }}
           notice={notice}
         />

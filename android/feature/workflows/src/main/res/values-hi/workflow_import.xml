@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_import">स्किल आयात करें</string>
+    <string name="workflow_copy_prompt">निर्देश कॉपी करें</string>
+    <string name="workflow_copy_again">फिर कॉपी करें</string>
+    <string name="workflow_import_help">कंप्यूटर पर चुने गए टूल में निर्देश पेस्ट करें। इनमें अस्थायी क्रेडेंशियल है। सिर्फ़ अपने सत्र में इस्तेमाल करें।</string>
+    <string name="workflow_waiting">निर्देश कॉपी हुए। स्किल का इंतज़ार है…</string>
+    <string name="workflow_session_expired">सत्र समाप्त हो गया। जारी रखने के लिए नए निर्देश कॉपी करें।</string>
+    <string name="workflow_imported">निजी वर्कफ़्लो के रूप में आयात हुए</string>
+    <string name="workflow_copy_failed">निर्देश कॉपी नहीं किए जा सके। फिर से कोशिश करें।</string>
+    <string name="workflow_import_results_failed">आयात की गई स्किल रीफ़्रेश नहीं हो सकीं।</string>
+</resources>

@@ -29,7 +29,7 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
   public var shared: Bool { device.sharedWithMe == true }
   public var connection: ChatRemoteDevice.Connection? { device.connections.first }
   public var lastSeen: Date? { host?.lastSeenAt ?? connection?.lastSeenAt }
-  public var isAndroid: Bool { connection?.hostKind == .android }
+  public var isAndroid: Bool { connection?.resolvedKind == .android }
   public var isMac: Bool { device.software?.product == "desktop" }
   public var needsUpdate: Bool {
     device.supportsTunnelV3 == false || device.serviceSessions == false
@@ -124,13 +124,26 @@ extension ChatRemoteDevices {
   /// The renderer receives only the selected host's short-lived Control ticket.
   /// Desktop and Terminal each require separate, single-use authorization.
   public func open(_ session: ChatComputer.Session) async throws -> Data {
+    try await client.reverify()
+    try Task.checkCancellation()
+    return try await openControl(session.connectionID)
+  }
+
+  /// The project supplies the immutable host binding. File searches only use the
+  /// Control service ticket, never a Desktop or Terminal stream grant.
+  public func openProjectFiles(_ project: ChatProject) async throws -> Data {
+    guard let connectionID = project.connectionId, project.path?.isEmpty == false else {
+      throw APIClientError.invalidURL
+    }
+    return try await openControl(connectionID)
+  }
+
+  private func openControl(_ connectionID: UUID) async throws -> Data {
     struct Open: Encodable {
       let connectionId: String
       let services = ["svc:meta", "svc:fs", "svc:resources"]
     }
-    try await client.reverify()
-    try Task.checkCancellation()
-    let body = Open(connectionId: session.connectionID.uuidString.lowercased())
+    let body = Open(connectionId: connectionID.uuidString.lowercased())
     return try await client.data(
       "/api/node-tunnel/v3/connect", method: "POST",
       query: [URLQueryItem(name: "service", value: "control")],

@@ -70,7 +70,7 @@ private struct MessageAttachmentPreviewValue: View {
 
   var body: some View {
     let artifact = ChatArtifact(
-      source: .file(preview.attachment.downloadID), filename: preview.attachment.filename,
+      source: .file(preview.attachment.id), filename: preview.attachment.filename,
       contentType: preview.attachment.contentType, size: preview.attachment.size)
     let file = download.data ?? nil
     let failure = download.error
@@ -101,7 +101,7 @@ private struct MessageAttachmentPreviewValue: View {
     .task(id: preview.id) {
       guard navigation != nil else { return }
       let keys = [preview.index - 1, preview.index, preview.index + 1]
-        .filter(preview.attachments.indices.contains).map { preview.attachments[$0].downloadID }
+        .filter(preview.attachments.indices.contains).map { preview.attachments[$0].id }
       covers = covers.filter { keys.contains($0.key) }
       async let previous: Void = loadCover(-1)
       async let next: Void = loadCover(1)
@@ -114,7 +114,7 @@ private struct MessageAttachmentPreviewValue: View {
     guard files.count > 1 else { return nil }
     func cover(at index: Int) -> UIImage? {
       let attachment = files[index]
-      return covers[attachment.downloadID] ?? viewer.cachedThumbnail(attachment)
+      return covers[attachment.id] ?? viewer.cachedThumbnail(attachment)
     }
     return MessageImageNavigation(
       index: preview.index, count: files.count, cover: cover,
@@ -131,7 +131,7 @@ private struct MessageAttachmentPreviewValue: View {
     if let image = try? await viewer.graph.get(read.value).value.image,
       !Task.isCancelled, viewer.preview?.id == preview.id
     {
-      covers[preview.attachments[index].downloadID] = image
+      covers[preview.attachments[index].id] = image
     }
   }
 }

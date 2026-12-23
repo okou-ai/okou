@@ -60,13 +60,16 @@ final class ComputersModel: ObservableObject {
     }
   }
 
-  func open(_ computer: RemoteComputer, client: ComputerClient, control: Bool) {
+  func open(
+    _ computer: RemoteComputer, client: ComputerClient, control: Bool, mode: ViewerSession.Mode
+  ) {
     if let viewer, viewer.session.computer.connection.id == computer.connection.id {
+      if viewer.session.mode != mode { viewer.session.start(mode, control: control) }
       viewer.showWindow(nil)
       return
     }
     viewer?.close()
-    let window = ViewerWindow(computer: computer, client: client, control: control)
+    let window = ViewerWindow(computer: computer, client: client, control: control, mode: mode)
     window.onClose = { [weak self] in self?.viewer = nil }
     viewer = window
     window.showWindow(nil)
@@ -79,13 +82,13 @@ struct ComputersView: View {
   @State private var query = ""
   @State private var overview = false
   @State private var filter: ComputerDirectory.Filter = .all
-  @State private var desktop = false
   @State private var showingShortcuts = false
   @State private var replacement: Replacement?
 
   private struct Replacement: Identifiable {
     let computer: RemoteComputer
     let control: Bool
+    let mode: ViewerSession.Mode
     var id: String { computer.connection.id }
   }
 
@@ -127,30 +130,27 @@ struct ComputersView: View {
       }
     }
     .onChange(of: model.runtime.hostId) { refresh() }
-    .onChange(of: query) {
-      filter = .all
-      desktop = false
-    }
+    .onChange(of: query) { filter = .all }
     .alert(item: $replacement) { request in
       Alert(
         title: Text("Switch to \(request.computer.name)?"),
-        message: Text("This will close your current remote desktop window."),
+        message: Text("This will close your current connection. Terminal sessions keep running."),
         primaryButton: .default(Text("Switch computer")) {
           guard let client = model.computerClient,
             let current = directory.computers.first(where: { $0.connection.id == request.id }),
-            canView(current)
+            current.reachable(directory.presence[current.connection.id]),
+            request.mode == .desktop ? current.supportsDesktop : current.supportsTerminal
           else { return }
-          directory.open(current, client: client, control: request.control)
+          directory.open(current, client: client, control: request.control, mode: request.mode)
         }, secondaryButton: .cancel())
     }
   }
 
   private func refresh() { directory.revision = UUID() }
 
-  private func select(_ computer: RemoteComputer, desktop: Bool = false) {
+  private func select(_ computer: RemoteComputer) {
     directory.selection = computer.id
     overview = false
-    self.desktop = desktop
   }
 
   private func sidebar(_ list: ComputerDirectory, selected: RemoteComputer?) -> some View {
@@ -334,19 +334,22 @@ struct ComputersView: View {
 
   @ViewBuilder private func quickActions(_ computer: RemoteComputer) -> some View {
     if computer.reachable(directory.presence[computer.connection.id]) {
-      if let url = computer.terminalURL(platform: model.configuration.platformUrl) {
-        Link(destination: url) { Image(systemName: "terminal") }
-          .help("Open Terminal in your browser").accessibilityLabel("Terminal")
+      if computer.supportsTerminal {
+        Button {
+          open(computer, control: false, mode: .terminal)
+        } label: {
+          Image(systemName: "terminal")
+        }.buttonStyle(.borderless).help("Terminal").accessibilityLabel("Terminal")
       }
       if computer.supportsDesktop {
+        let current = viewer(for: computer)
+        let title = current == nil ? "View only" : "Show window"
         Button {
-          select(computer, desktop: true)
-        } label: {
-          Image(systemName: "display")
-        }.buttonStyle(.borderless).help("Desktop").accessibilityLabel("Desktop")
-        let title = viewer(for: computer) == nil ? "View only" : "Show window"
-        Button {
-          open(computer, control: false)
+          if let current {
+            current.showWindow(nil)
+          } else {
+            open(computer, control: false)
+          }
         } label: {
           Image(systemName: "eye")
         }.buttonStyle(.borderless).help(title).accessibilityLabel(title)
@@ -374,12 +377,13 @@ struct ComputersView: View {
     computer.supportsDesktop && computer.reachable(directory.presence[computer.connection.id])
   }
 
-  private func open(_ computer: RemoteComputer, control: Bool) {
+  private func open(_ computer: RemoteComputer, control: Bool, mode: ViewerSession.Mode = .desktop)
+  {
     guard let client = model.computerClient else { return }
     if directory.viewer != nil && viewer(for: computer) == nil {
-      replacement = Replacement(computer: computer, control: control)
+      replacement = Replacement(computer: computer, control: control, mode: mode)
     } else {
-      directory.open(computer, client: client, control: control)
+      directory.open(computer, client: client, control: control, mode: mode)
     }
   }
 
@@ -387,7 +391,6 @@ struct ComputersView: View {
     let presence = directory.presence[computer.connection.id]
     let viewer = viewer(for: computer)
     let reachable = computer.reachable(presence)
-    let showDesktop = desktop && (canView(computer) || viewer != nil)
     return VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 10) {
         VStack(alignment: .leading, spacing: 6) {
@@ -400,49 +403,34 @@ struct ComputersView: View {
           }
         }
         Spacer()
-        if let viewer {
-          Button("Show window") { viewer.showWindow(nil) }.buttonStyle(.borderedProminent)
-        } else if canView(computer) {
-          Button {
-            open(computer, control: false)
-          } label: {
-            Label("View only", systemImage: "eye")
+        HStack(spacing: 10) {
+          if reachable && computer.supportsTerminal {
+            Button {
+              open(computer, control: false, mode: .terminal)
+            } label: {
+              Label("Terminal", systemImage: "terminal")
+            }.buttonStyle(.bordered)
           }
-          Button {
-            open(computer, control: true)
-          } label: {
-            Label("Take control", systemImage: "cursorarrow")
-          }.buttonStyle(.borderedProminent)
-        } else if !reachable {
-          Button("Refresh", action: refresh)
-        }
-      }.controlSize(.large)
-      VStack(alignment: .leading, spacing: 8) {
-        HStack(spacing: 8) {
-          tab("Dashboard", symbol: "waveform.path.ecg", selected: !showDesktop) { desktop = false }
-          if reachable, let url = computer.terminalURL(platform: model.configuration.platformUrl) {
-            Link(destination: url) {
-              Label("Terminal ↗", systemImage: "terminal")
-            }.buttonStyle(.borderless).help("Open Terminal in your browser")
+          if let viewer {
+            Button("Show window") { viewer.showWindow(nil) }.buttonStyle(.borderedProminent)
+          } else if canView(computer) {
+            Button {
+              open(computer, control: false)
+            } label: {
+              Label("View only", systemImage: "eye")
+            }
+            Button {
+              open(computer, control: true)
+            } label: {
+              Label("Take control", systemImage: "cursorarrow")
+            }.buttonStyle(.borderedProminent)
+          } else if !reachable {
+            Button("Refresh", action: refresh)
           }
-          if canView(computer) || viewer != nil {
-            tab("Desktop", symbol: "display", selected: showDesktop) { desktop = true }
-          }
-        }
-        Divider()
+        }.controlSize(.large).fixedSize()
       }
-      if showDesktop {
-        preview(computer, viewer: viewer)
-      } else if computer.shared {
-        ContentUnavailableView(
-          "Shared with you", systemImage: "person.2",
-          description: Text(
-            viewer == nil
-              ? "Availability is checked when you connect."
-              : "Resource data isn’t available for this shared computer.")
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else if !reachable {
+      Divider()
+      if !reachable {
         if directory.loading && presence == nil {
           ProgressView("Checking status…").frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -468,6 +456,8 @@ struct ComputersView: View {
         if let input = viewer?.session.input, input.hasVideo {
           Label(
             input.controlling ? "Controlling desktop" : "Viewing desktop", systemImage: "display")
+        } else if viewer?.session.mode == .terminal {
+          Text("Terminal window open")
         } else if let viewer {
           Text(viewer.session.error ?? "Connecting…").lineLimit(1)
         } else if computer.supportsDesktop {
@@ -479,37 +469,6 @@ struct ComputersView: View {
         shortcuts
       }.font(.callout).foregroundStyle(.secondary)
     }.padding(24)
-  }
-
-  private func tab(
-    _ title: String, symbol: String, selected: Bool, action: @escaping () -> Void
-  ) -> some View {
-    Button(action: action) {
-      Label(title, systemImage: symbol)
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(.primary.opacity(selected ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 7))
-        .contentShape(Rectangle())
-    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-  }
-
-  private func preview(_ computer: RemoteComputer, viewer: ViewerWindow?) -> some View {
-    ZStack {
-      RoundedRectangle(cornerRadius: 14).fill(.quaternary)
-      if let viewer, viewer.session.input?.hasVideo == true {
-        VideoPreview(session: viewer.session).clipShape(RoundedRectangle(cornerRadius: 14))
-          .onTapGesture { viewer.showWindow(nil) }
-      } else {
-        VStack(spacing: 14) {
-          Image(systemName: "display").font(.system(size: 56, weight: .light))
-          if let viewer {
-            Text(viewer.session.error ?? "Connecting…")
-          } else {
-            Button("Preview screen") { open(computer, control: false) }
-              .buttonStyle(.link).help("Connect in view-only mode")
-          }
-        }.foregroundStyle(.secondary).padding()
-      }
-    }
   }
 }
 

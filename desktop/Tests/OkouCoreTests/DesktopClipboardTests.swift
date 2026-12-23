@@ -1,10 +1,52 @@
 import AppKit
 import XCTest
 
+@testable import OkouCore
 @testable import ScreenClipboard
 
 @MainActor
 final class DesktopClipboardTests: XCTestCase {
+  func testViewerPreviewsOnlyNewCopiesAndDetectsChangesBeforeSend() throws {
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    board.setString("before control", forType: .string)
+    var unlocked = true
+    let viewer = ViewerPasteboard(board: board, canAccess: { unlocked })
+    XCTAssertNil(viewer.preview())
+    board.clearContents()
+    board.setString("private", forType: .string)
+    board.setData(Data([1]), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+    XCTAssertNil(viewer.preview())
+    board.clearContents()
+    board.setString("猫", forType: .string)
+    let preview = try XCTUnwrap(viewer.preview())
+    XCTAssertEqual(preview.item, .text("猫"))
+    XCTAssertTrue(viewer.isCurrent(preview))
+    XCTAssertTrue(viewer.copy(.text("remote")))
+    XCTAssertFalse(viewer.isCurrent(preview))
+    XCTAssertEqual(board.string(forType: .string), "remote")
+    unlocked = false
+    XCTAssertNil(viewer.preview())
+    XCTAssertFalse(viewer.copy(.text("blocked")))
+    XCTAssertEqual(board.string(forType: .string), "remote")
+  }
+
+  func testViewerCopiesPNGAndRejectsMalformedImagesWithoutClearingBoard() throws {
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let viewer = ViewerPasteboard(board: board, canAccess: { true })
+    let bitmap = try XCTUnwrap(
+      NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4,
+        hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 8,
+        bitsPerPixel: 32))
+    let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+    XCTAssertTrue(viewer.copy(.image(png)))
+    XCTAssertEqual(viewer.preview()?.item, .image(png))
+    XCTAssertFalse(viewer.copy(.image(Data([1, 2, 3]))))
+    XCTAssertEqual(board.data(forType: .png), png)
+  }
+
   func testExportsOnlyNewUnmarkedCopiesWhileUnlocked() throws {
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }

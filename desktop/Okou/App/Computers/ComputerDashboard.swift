@@ -8,7 +8,7 @@ struct ComputerDashboard: View {
   let revision: UUID
 
   private enum StateOfLoad {
-    case loading, verify
+    case loading
     case failed(String)
     case ready(ComputerResources)
   }
@@ -17,20 +17,18 @@ struct ComputerDashboard: View {
   @State private var network: ComputerNetwork?
   @State private var traffic = ComputerTraffic()
   @State private var attempt = UUID()
-  @State private var verify = false
 
   var body: some View {
     Group {
       switch state {
       case .loading:
         ProgressView("Loading resources…")
-      case .verify:
-        message("Verify access to view resources", action: "Verify access") {
-          verify = true
-          attempt = UUID()
-        }
       case .failed(let detail):
-        message(detail, action: "Try again") { attempt = UUID() }
+        VStack(spacing: 12) {
+          Image(systemName: "waveform.path.ecg").font(.largeTitle)
+          Text(detail).multilineTextAlignment(.center)
+          Button("Try again") { attempt = UUID() }
+        }.foregroundStyle(.secondary)
       case .ready(let sample):
         ScrollView {
           VStack(spacing: 16) {
@@ -59,25 +57,14 @@ struct ComputerDashboard: View {
     .task(id: visible ? [revision, attempt] : []) { await monitor() }
   }
 
-  private func message(_ title: String, action: String, perform: @escaping () -> Void) -> some View
-  {
-    VStack(spacing: 12) {
-      Image(systemName: "waveform.path.ecg").font(.largeTitle)
-      Text(title).multilineTextAlignment(.center)
-      Button(action, action: perform)
-    }.foregroundStyle(.secondary)
-  }
-
   private func monitor() async {
     state = .loading
     network = nil
     traffic = ComputerTraffic()
-    let explicit = verify
-    verify = false
     guard visible, !Task.isCancelled else { return }
     do {
       try await client.monitor(
-        computer, verify: explicit,
+        computer,
         network: { sample in
           if !Task.isCancelled { network = sample }
         },
@@ -88,9 +75,7 @@ struct ComputerDashboard: View {
         })
     } catch {
       guard !Task.isCancelled else { return }
-      if error is DashboardAccess || error is CancellationError {
-        state = .verify
-      } else if let failure = error as? ComputerFailure, failure == .denied {
+      if let failure = error as? ComputerFailure, failure == .denied {
         state = .failed("Access denied. Check your workspace permissions.")
       } else {
         state = .failed("Couldn’t load resource data. Check the connection and try again.")

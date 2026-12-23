@@ -557,6 +557,7 @@ private struct WorkspaceChatDetail: View {
   let workspaceName: String?
   let notifications: NotificationService
   let topContentInset: CGFloat
+  @ResolvedValue private var projects: [ChatProject]?
   @ResolvedValue private var threads: [ChatThread]?
 
   init(
@@ -568,6 +569,7 @@ private struct WorkspaceChatDetail: View {
     self.workspaceName = workspaceName
     self.notifications = notifications
     self.topContentInset = topContentInset
+    _projects = ResolvedValue(store.projects.confirmedValue)
     _threads = ResolvedValue(store.list.threadsValue)
   }
 
@@ -576,7 +578,9 @@ private struct WorkspaceChatDetail: View {
       conversation: conversation, workspaceName: workspaceName,
       didSend: { await notifications.requestAfterSend() },
       topContentInset: topContentInset,
-      mentionSource: ComposerMentionSource(threads: threads ?? store.list.threads),
+      mentionSource: ComposerMentionSource(
+        threads: threads ?? store.list.threads, projects: projects ?? store.projects.projects,
+        threadID: conversation.thread.id),
       onFirstMessagePresented: { store.newChatSubmission?.presentMessage($0) },
       fork: { store.startFork($0, from: conversation) }
     )
@@ -623,7 +627,9 @@ private struct WorkspaceNewChatComposer: View {
         refresh: nil,
         modelSelection: store.newModelSelection,
         connectorSelection: store.newModelSelection.connectors,
-        mentionSource: ComposerMentionSource(threads: threads ?? store.list.threads),
+        mentionSource: ComposerMentionSource(
+          threads: threads ?? store.list.threads, projects: projects ?? store.projects.projects,
+          projectID: shell.newChatProjectID),
         workflowSource: store.composerWorkflows,
         placeholder: String(localized: "What can I help with?"),
         project: shell.newChatProjectID.flatMap { id in
@@ -676,7 +682,7 @@ private struct WorkspaceForkSheet: View {
   var body: some View {
     ChatForkView(
       flow: flow, webURL: store.webURL, threads: threads ?? store.list.threads,
-      project: (projects ?? store.projects.projects).first { $0.id == flow.projectID },
+      projects: projects ?? store.projects.projects,
       needsUpgrade: (actionStatus ?? store.actionStatus).needsUpgrade, dismiss: store.dismissFork)
   }
 }

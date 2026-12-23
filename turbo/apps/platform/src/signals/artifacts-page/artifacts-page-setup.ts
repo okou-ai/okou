@@ -13,30 +13,24 @@ import { closeLightboxImmediately$ } from "../okou-page/attachment-chips.ts";
 import { historyState$, searchParams$ } from "../route.ts";
 import {
   artifactCatalogScrollTargetFromHistoryState,
-  artifactIdFromCatalogSearchParams,
   cancelArtifactCatalogQuery$,
   initializeArtifactCatalogQueryFromRoute$,
   loadThroughArtifactCatalog$,
-  openArtifact$,
-  prepareArtifactCatalogPreviewHistory$,
   reloadArtifactCatalog$,
 } from "./artifact-catalog-signals.ts";
 
-import { artifactCatalogSidebar } from "./artifact-catalog-instance.ts";
+import { libraryArtifactId$ } from "./artifact-location.ts";
 
-const onArtifactsChanged$ = command(async ({ set }, signal: AbortSignal) => {
+const onArtifactsChanged$ = command(({ set }) => {
   set(reloadArtifactCatalog$);
-  await set(artifactCatalogSidebar.refreshPreviewSessions$, signal);
-  return false;
+  return Promise.resolve(false);
 });
 
 export const setupArtifactsPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    set(artifactCatalogSidebar.close$);
     signal.addEventListener(
       "abort",
       () => {
-        set(artifactCatalogSidebar.close$);
         set(cancelArtifactCatalogQuery$);
       },
       { once: true },
@@ -44,7 +38,7 @@ export const setupArtifactsPage$ = command(
     const favoritesEnabled = await get(artifactFavoritesEnabled$);
     signal.throwIfAborted();
     const routeSearchParams = new URLSearchParams(get(searchParams$));
-    const artifactId = artifactIdFromCatalogSearchParams(routeSearchParams);
+    const artifactId = get(libraryArtifactId$);
     // Each visit installs its route-owned query and starts fresh paging.
     set(
       initializeArtifactCatalogQueryFromRoute$,
@@ -62,9 +56,7 @@ export const setupArtifactsPage$ = command(
       },
       signal,
     );
-    if (artifactId) {
-      set(prepareArtifactCatalogPreviewHistory$, artifactId, routeSearchParams);
-    } else {
+    if (!artifactId) {
       set(closeLightboxImmediately$);
     }
     const scrollToArtifactId =
@@ -75,7 +67,7 @@ export const setupArtifactsPage$ = command(
       createElement(ArtifactLibraryPage, {
         scrollTargetId: scrollToArtifactId,
       }),
-      "custom",
+      "sidebar",
     );
     set(
       updateDocumentTitle$,
@@ -85,9 +77,6 @@ export const setupArtifactsPage$ = command(
     );
     await set(hideAppSkeleton$, signal);
 
-    if (artifactId) {
-      await set(openArtifact$, artifactId, signal);
-    }
     if (scrollToArtifactId) {
       await set(loadThroughArtifactCatalog$, scrollToArtifactId, signal);
     }

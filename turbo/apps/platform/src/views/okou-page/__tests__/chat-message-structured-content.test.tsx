@@ -47,7 +47,13 @@ async function openReview(events: AttachmentChatEvent[]) {
     {
       threadId: SECOND_ATTACHMENT_THREAD_ID,
       title: "Companion desk",
-      events: [entry([{ type: "text", text: "Companion checklist" }])],
+      // IndexedDB keys events by ID across both chats.
+      events: [
+        {
+          ...entry([{ type: "text", text: "Companion checklist" }]),
+          id: "companion-checklist",
+        },
+      ],
     },
   );
   await setupPage({ context, path: "/chats/" + SECOND_ATTACHMENT_THREAD_ID });
@@ -324,8 +330,19 @@ test("chat-message-structured-content-008 keeps the original file and source in 
     .getByText("Reconcile these receipts")
     .closest<HTMLElement>('[data-role="user"]')!;
   expect(within(retained).getByText(file)).toBeInTheDocument();
-  expect(getNamedLink("Receipts intake", retained)).toHaveAttribute(
-    "href",
-    href,
+  const destination = new URL(
+    getNamedLink("Receipts intake", retained).getAttribute("href")!,
+    location.href,
   );
+  expect(destination.pathname + destination.hash).toBe(href);
+  expect(Object.fromEntries(destination.searchParams)).toStrictEqual({
+    pnl_type: "chat",
+    pnl_threadId: SECOND_ATTACHMENT_THREAD_ID,
+  });
+  const companion = document.querySelector<HTMLElement>(
+    `[data-chat-thread-container-id="${SECOND_ATTACHMENT_THREAD_ID}"]`,
+  )!;
+  await within(companion).findByText("Companion checklist");
+  expect(within(companion).queryByText(file)).toBeNull();
+  expect(within(companion).queryByText("Receipts intake")).toBeNull();
 });

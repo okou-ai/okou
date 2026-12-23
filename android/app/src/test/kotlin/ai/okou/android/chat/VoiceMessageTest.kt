@@ -5,6 +5,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.httpStatusResponse
@@ -321,9 +322,7 @@ class VoiceMessageTest {
         val authorized = AtomicBoolean(false)
         withService(canRead = authorized::get) { service ->
             val wav = oneSecondWav()
-            assertTrue(
-                runCatching { service.resolve(first) }.exceptionOrNull() is CancellationException,
-            )
+            expectFailure<CancellationException> { service.resolve(first) }
             assertTrue(
                 runCatching { service.dictate(wav, "", 0, 0) }.exceptionOrNull()
                     is CancellationException,
@@ -340,9 +339,7 @@ class VoiceMessageTest {
                     }
                 }
             authorized.set(true)
-            assertTrue(
-                runCatching { service.resolve(first) }.exceptionOrNull() is CancellationException,
-            )
+            expectFailure<CancellationException> { service.resolve(first) }
             assertEquals(1, attempts.get())
 
             authorized.set(true)

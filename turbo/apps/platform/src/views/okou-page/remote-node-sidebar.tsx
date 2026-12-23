@@ -32,10 +32,10 @@ import {
   remoteDeviceDirectory$,
   mountRemoteHostStatus$,
 } from "../../signals/remote-devices.ts";
-import type {
-  NodeSidebarSignals,
-  NodeSidebarSlot,
-  NodeTab,
+import {
+  nodePanel$,
+  type NodeSidebarSignals,
+  type NodeTab,
 } from "../../signals/remote-node.ts";
 import { ResourceDetails } from "./node-resources.tsx";
 import { RemoteDesktop, RemotePanelActions } from "./remote-desktop.tsx";
@@ -230,12 +230,12 @@ function Dashboard({
   );
 }
 
-function useNode(connectionId: string, name?: string) {
+function useNode(connectionId: string) {
   const { t } = useTranslation();
   const devices = useLastResolved(remoteDeviceDirectory$);
   const device = devices?.find((item) => {
     return item.connections.some((c) => {
-      return c.kind === "desktop" && c.id === connectionId;
+      return c.id === connectionId;
     });
   });
   const connection = device?.connections.find((c) => {
@@ -244,7 +244,6 @@ function useNode(connectionId: string, name?: string) {
   const { terminal, desktop } = getNodeCapabilities(device, connection, now());
   const title =
     device?.displayName ??
-    name ??
     t(($) => {
       return $.remoteDevices.title;
     });
@@ -266,43 +265,24 @@ function usePopout(
 }
 interface SidebarProps {
   readonly connectionId: string;
-  readonly initial: NodeTab;
-  readonly cwd?: string;
-  readonly name?: string;
   readonly onClose: () => void;
 }
 
-export function RemoteNodeSidebar({
-  slot,
-  ...props
-}: SidebarProps & { readonly slot: NodeSidebarSlot }) {
-  const mount = useSet(slot.mount$);
-  const panel = useGet(slot.panel$);
-  const { connectionId, initial } = props;
-  return (
-    <div
-      key={initial + connectionId}
-      className="contents"
-      ref={mount}
-      data-connection-id={connectionId}
-      data-tab={initial}
-    >
-      {panel?.connectionId === connectionId && panel.initial === initial && (
-        <NodePanel {...props} panel={panel} />
-      )}
-    </div>
-  );
+export function RemoteNodeSidebar(props: SidebarProps) {
+  const panel = useGet(nodePanel$);
+  return panel?.connectionId === props.connectionId ? (
+    <NodePanel key={panel.connectionId} {...props} panel={panel} />
+  ) : null;
 }
 
 function NodePanel({
   panel,
   connectionId,
-  cwd,
-  name,
   onClose,
 }: SidebarProps & { readonly panel: NodeSidebarSignals }) {
   const { t } = useTranslation();
-  const { title, terminal, desktop, device } = useNode(connectionId, name);
+  const { title, terminal, desktop, device } = useNode(connectionId);
+  const cwd = useGet(panel.cwd$);
   const monitor = useSet(mountRemoteHostStatus$);
   const requested = useGet(panel.tab$);
   const select = useSet(panel.select$);
@@ -310,7 +290,7 @@ function NodePanel({
     (requested === "desktop" && !desktop) ||
     (requested === "terminal" && !terminal)
       ? "dashboard"
-      : requested;
+      : (requested ?? "dashboard");
   const disconnect = useSet(panel.disconnect$);
   const terminalOpen = useGet(panel.terminalOpen$);
   const desktopOpen = useGet(panel.desktopOpen$);
@@ -383,7 +363,7 @@ function NodePanel({
             supported={!!device?.supportsResources}
           />
         </TabsContent>
-        {terminal && terminalOpen && (
+        {terminal && (terminalOpen || tab === "terminal") && (
           <TabsContent value="terminal" keepMounted className="min-h-0 flex-1">
             <RemoteTerminal
               cwd={cwd}

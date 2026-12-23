@@ -1,13 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.ContentComposeFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.node
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitExists
-import ai.okou.android.waitTag
+import ai.okou.android.assertMissing
+import ai.okou.android.setOkouContent
 import android.util.AndroidRuntimeException
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
@@ -32,7 +29,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -46,18 +42,13 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
-internal class ConversationMarkdownSyntaxTest : ComposeRuleFixture {
-    @get:Rule override val compose = createComposeRule()
+internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
 
     @Test
     fun doubleTildeStrikethroughRendersLineThroughWhileSingleTildeStaysLiteral() {
@@ -277,25 +268,23 @@ internal class ConversationMarkdownSyntaxTest : ComposeRuleFixture {
         val enabled = mutableStateOf(true)
         val streaming = mutableStateOf(true)
         val viewport = ConversationHtmlViewport(LazyListState()) { CompletableDeferred(true) }
-        compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalHtmlViewport provides viewport) {
-                    Box(Modifier.layoutBounds(viewport.bounds)) {
-                        HistoryMarkdown(
-                            source = markdown.value,
-                            style = MaterialTheme.typography.bodyLarge,
-                            artifacts = null,
-                            messageId = "reply",
-                            artifactTurnKey = "reply",
-                            requireUrlTerminator = streaming.value,
-                            actionContext =
-                                ConversationActionContext(
-                                    "thread",
-                                    htmlPreviewEnabled = enabled.value,
-                                ),
-                            code = dummyCodeBody("reply"),
-                        )
-                    }
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalHtmlViewport provides viewport) {
+                Box(Modifier.layoutBounds(viewport.bounds)) {
+                    HistoryMarkdown(
+                        source = markdown.value,
+                        style = MaterialTheme.typography.bodyLarge,
+                        artifacts = null,
+                        messageId = "reply",
+                        artifactTurnKey = "reply",
+                        requireUrlTerminator = streaming.value,
+                        actionContext =
+                            ConversationActionContext(
+                                "thread",
+                                htmlPreviewEnabled = enabled.value,
+                            ),
+                        code = dummyCodeBody("reply"),
+                    )
                 }
             }
         }
@@ -303,8 +292,7 @@ internal class ConversationMarkdownSyntaxTest : ComposeRuleFixture {
         val placeholder = "conversation_html_placeholder"
         val code = "conversation_code_card"
         tag(placeholder).assertIsDisplayed()
-        tag(preview).assertDoesNotExist()
-        tag(code).assertDoesNotExist()
+        assertMissing(tag(preview), tag(code))
         compose.runOnIdle { markdown.value = complete }
         waitTag(preview, 5_000)
         text("More details").assertIsDisplayed()
@@ -436,32 +424,29 @@ internal class ConversationMarkdownSyntaxTest : ComposeRuleFixture {
     @Config(shadows = [MissingWebViewProvider::class])
     fun missingSystemProviderKeepsTheReplyReadableAsCode() {
         val enabled = mutableStateOf(true)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                val context = LocalContext.current
-                val viewport = remember {
-                    ConversationHtmlViewport(LazyListState()) { startChatWebView(context) }
-                }
-                val active = viewport.takeIf { enabled.value }
-                CompositionLocalProvider(LocalHtmlViewport provides active) {
-                    Box(Modifier.width(260.dp).height(200.dp).layoutBounds(viewport.bounds)) {
-                        HistoryMarkdown(
-                            source = "```html-preview\n<p>Sales</p>\n```",
-                            style = MaterialTheme.typography.bodyLarge,
-                            artifacts = null,
-                            messageId = "reply",
-                            artifactTurnKey = "reply",
-                            actionContext =
-                                ConversationActionContext("thread", htmlPreviewEnabled = true),
-                        )
-                    }
+        compose.setOkouContent {
+            val context = LocalContext.current
+            val viewport = remember {
+                ConversationHtmlViewport(LazyListState()) { startChatWebView(context) }
+            }
+            val active = viewport.takeIf { enabled.value }
+            CompositionLocalProvider(LocalHtmlViewport provides active) {
+                Box(Modifier.width(260.dp).height(200.dp).layoutBounds(viewport.bounds)) {
+                    HistoryMarkdown(
+                        source = "```html-preview\n<p>Sales</p>\n```",
+                        style = MaterialTheme.typography.bodyLarge,
+                        artifacts = null,
+                        messageId = "reply",
+                        artifactTurnKey = "reply",
+                        actionContext =
+                            ConversationActionContext("thread", htmlPreviewEnabled = true),
+                    )
                 }
             }
         }
         fun assertSourceOnly() {
             text("<p>Sales</p>", substring = true).assertIsDisplayed()
-            tag("conversation_html_placeholder").assertDoesNotExist()
-            tag("conversation_html_preview").assertDoesNotExist()
+            assertMissing(tag("conversation_html_placeholder"), tag("conversation_html_preview"))
         }
         waitTag("conversation_code_card", 5_000)
         assertSourceOnly()
@@ -479,22 +464,20 @@ internal class ConversationMarkdownSyntaxTest : ComposeRuleFixture {
         code: ConversationCodeBody? = null,
         highlight: ConversationFindHighlight? = null,
         wrapper: @Composable (@Composable () -> Unit) -> Unit = { it() },
-    ) {
-        compose.setContent {
-            OkouTheme(dark = dark) {
-                wrapper {
-                    HistoryMarkdown(
-                        source = source,
-                        style = MaterialTheme.typography.bodyLarge,
-                        artifacts = null,
-                        messageId = id,
-                        artifactTurnKey = id,
-                        highlight = highlight,
-                        links = links,
-                        code = code,
-                        requireUrlTerminator = requireUrlTerminator,
-                    )
-                }
+    ) = compose.setContent {
+        OkouTheme(dark = dark) {
+            wrapper {
+                HistoryMarkdown(
+                    source = source,
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts = null,
+                    messageId = id,
+                    artifactTurnKey = id,
+                    highlight = highlight,
+                    links = links,
+                    code = code,
+                    requireUrlTerminator = requireUrlTerminator,
+                )
             }
         }
     }
@@ -579,10 +562,4 @@ class MissingWebViewProvider {
     }
 }
 
-private fun syntaxReply(text: String) =
-    HistoryMessage(
-        id = "syntax-reply",
-        runId = null,
-        role = HistoryRole.Assistant,
-        blocks = listOf(HistoryBlock(HistoryBlockKind.Text, text)),
-    )
+private fun syntaxReply(text: String) = testReply(text, id = "syntax-reply")

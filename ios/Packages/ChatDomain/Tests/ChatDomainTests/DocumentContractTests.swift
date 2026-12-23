@@ -15,6 +15,32 @@ final class DocumentContractTests: XCTestCase {
     return try ChatEventProjection.history(rows: [prompt])
   }
 
+  func testProjectAndWorkspaceReferencesRoundTripInDraftsAndReadBackInHistory() throws {
+    let id = "30000000-0000-4000-8000-000000000001"
+    let project = #"{"type":"project","projectId":"\#(id)","nameSnapshot":"Launch"}"#
+    let file =
+      #"{"type":"workspace_file","workspaceId":"\#(id)","path":"src/App.swift","entryKind":"file"}"#
+    let folder =
+      #"{"type":"workspace_file","workspaceId":"\#(id)","path":"docs","entryKind":"directory"}"#
+    for input in [
+      project, file, folder, #"{"type":"feedback","quote":"Here","note":[\#(file),\#(folder)]}"#
+    ] {
+      let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: data(input))
+      XCTAssertTrue(draft.isSupported)
+      XCTAssertTrue(draft.hasTextContent)
+      let saved = try JSONEncoder().encode(draft.trimmingWhitespace())
+      XCTAssertEqual(
+        try JSONDecoder().decode(MessageJSON.self, from: saved),
+        try JSONDecoder().decode(MessageJSON.self, from: data(input)))
+    }
+    XCTAssertEqual(
+      try transcript("\(project),\(file),\(folder)").messages.first?.text,
+      "Launch@src/App.swift@docs")
+    let future = file.replacingOccurrences(of: #""file""#, with: #""unknown""#)
+    let protected = try JSONDecoder().decode(ChatDraftDocument.self, from: data(future))
+    XCTAssertFalse(protected.isSupported)
+  }
+
   func testDraftStoragePreservesNumbersBeyondDoublePrecision() throws {
     let bytes = data(#"{"type":"future","id":9007199254740993}"#)
     let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: bytes)

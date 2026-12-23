@@ -52,7 +52,7 @@ import {
   findUserModel,
   userModels$,
 } from "../../signals/external/user-models.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   formatChatEffort,
@@ -152,9 +152,9 @@ function useModelSelectionChange(
   composer: ComposerSignals,
 ): (selection: ModelProviderSelection | null) => void {
   const setModelSelection = useSet(composer.model.setModelSelection$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (selection) => {
-    detach(setModelSelection(selection, pageSignal), Reason.DomCallback);
+    detach(setModelSelection(selection, viewSignal), Reason.DomCallback);
   };
 }
 
@@ -169,10 +169,9 @@ function useModelSubmenus(
 ): { readonly model: SlashSubmenu; readonly effort: SlashSubmenu } {
   const models = useLastResolved(userModels$);
   const onChange = useModelSelectionChange(composer);
-  const changeModel = useExplicitModelSelectionChange({
-    value: selection,
-    onChange,
-  });
+  const { select: changeModel, selecting } = useExplicitModelSelectionChange(
+    composer.model,
+  );
   const { efforts, effort: currentEffort } = useChatEffort(selection);
   if (selection === null) {
     return { model: { items: [] }, effort: { items: [] } };
@@ -198,14 +197,10 @@ function useModelSubmenus(
             state.selection?.selectedModel ?? null,
             runModel.id,
           ),
-          disabled: !isV2ModelConfigurable(runModel),
+          disabled: selecting || !isV2ModelConfigurable(runModel),
           run: () => {
             leave();
-            changeModel(
-              sameSelectedModel(selection.selectedModel, targetModel)
-                ? selection
-                : { selectedModel: targetModel },
-            );
+            changeModel({ selectedModel: targetModel });
           },
         };
       }),
@@ -216,7 +211,7 @@ function useModelSubmenus(
           id: level,
           label: formatChatEffort(level),
           checked: level === currentEffort,
-          disabled: !configurable,
+          disabled: selecting || !configurable,
           run: () => {
             leave();
             const model = selection.selectedModel;
@@ -396,7 +391,7 @@ function useThreadActions(
   leave: () => void,
 ): SlashAction[] {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const navigateHome = useSet(detachedNavigateTo$);
   const openRename = useSet(openRenameChatThreadDialogForThreadId$);
   const pin = useSet(pinChatThread$);
@@ -434,7 +429,7 @@ function useThreadActions(
       keywords: ["rename", "title"],
       run: () => {
         leave();
-        openRename(threadId, pageSignal);
+        openRename(threadId, viewSignal);
       },
     },
     {
@@ -451,7 +446,7 @@ function useThreadActions(
       run: () => {
         leave();
         detach(
-          (pinned ? unpin : pin)(threadId, pageSignal),
+          (pinned ? unpin : pin)(threadId, viewSignal),
           Reason.DomCallback,
         );
       },
@@ -467,7 +462,7 @@ function useThreadActions(
     run: () => {
       leave();
       detach(
-        setArchived({ threadId, archived: true }, pageSignal),
+        setArchived({ threadId, archived: true }, viewSignal),
         Reason.DomCallback,
       );
     },
@@ -484,7 +479,7 @@ function useThreadActions(
     keywords: ["share", "link"],
     run: () => {
       leave();
-      detach(startSharing(threadId, pageSignal), Reason.DomCallback);
+      detach(startSharing(threadId, viewSignal), Reason.DomCallback);
     },
   });
   return actions;

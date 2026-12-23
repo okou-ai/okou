@@ -15,13 +15,8 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
     private val projectB = "22222222-2222-4222-8222-222222222222"
     private val projectC = "33333333-3333-4333-8333-333333333333"
@@ -33,15 +28,9 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
 
     private fun ConfirmedChat.effortOf(model: String) = modelSettings?.get(model)?.effort?.name
 
-    private fun TestScope.release(g: CompletableDeferred<Unit>) {
-        g.complete(Unit)
-        runCurrent()
-    }
+    private fun TestScope.release(g: CompletableDeferred<Unit>) = runStep { g.complete(Unit) }
 
-    private fun TestScope.refreshList(model: ChatListModel) {
-        model.refreshList()
-        runCurrent()
-    }
+    private fun TestScope.refreshList(model: ChatListModel) = runStep { model.refreshList() }
 
     private inner class Env(
         val scope: TestScope,
@@ -76,6 +65,8 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         }
 
         fun runCurrent() = scope.runCurrent()
+
+        inline fun runStep(action: () -> Unit) = scope.runStep(action)
     }
 
     private fun projectTest(
@@ -476,22 +467,17 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
                     HistoryBatch(
                         mapOf(
                             CHAT_IN_PROJECT to
-                                listOf(
-                                    HistoryEvent.decode(
-                                        historyEventWire(thread = CHAT_IN_PROJECT, seq = 42),
-                                    ),
-                                ),
+                                listOf(testHistoryEvent(thread = CHAT_IN_PROJECT, seq = 42)),
                         ),
                         emptyList(),
                     )
             }
         withCatchUpModel(service, wallMillis = { wallNow }) { model ->
-            model.refresh()
-            runCurrent()
+            runStep { model.refresh() }
             assertEquals(1_700_000_000_000L, workspaceCache.loadProjects()?.confirmedAt)
 
             wallNow = 1_700_000_123_000L
-            model.warming.warmThread(CHAT_IN_PROJECT)
+            warming.warmThread(CHAT_IN_PROJECT)
             assertEquals(
                 1_700_000_123_000L,
                 workspaceCache.loadHistory(CHAT_IN_PROJECT)?.confirmedAt,
@@ -505,8 +491,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
     ) = runTest {
         val service = ModelService(write)
         withCatchUpModel(service) { model ->
-            model.refresh()
-            runCurrent()
+            runStep { model.refresh() }
             block(service, model)
         }
     }
@@ -520,9 +505,9 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         fast: Boolean? = null,
     ) = saveConversationModel(CHAT_PERSONAL, model, effort, fast)
 
-    private fun ChatListModel.dismissSingleSaveFailure() {
+    private fun ChatListModel.dismissSingleSaveFailure(expected: Int) {
         val failure = checkNotNull(edits).failures.single()
-        assertEquals(R.string.chat_model_save_failed, failure.value)
+        assertEquals(expected, failure.value)
         dismissConversationModelFailure(CHAT_PERSONAL, failure)
     }
 
@@ -575,8 +560,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
     fun delayedHttpReceiptKeepsTheNewerCanonicalModel() {
         val acknowledge = gate()
         modelEditTest({ acknowledge.await() }) { service, model ->
-            model.selectModel("first-model")
-            runCurrent()
+            runStep { model.selectModel("first-model") }
             service.listRead = { page(confirmedEvents(service.requests.single(), seq = 18)) }
             refreshList(model)
             val reads = service.reads
@@ -596,8 +580,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         modelEditTest({ request ->
             if (request.model == "first") first.await() else next.await()
         }) { service, model ->
-            model.selectModel("first")
-            runCurrent()
+            runStep { model.selectModel("first") }
             val receipt = service.requests.single()
             model.selectModel("next")
             model.editModel("next", effort = Effort.HIGH)
@@ -637,11 +620,9 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             }
         projectTest(service) {
             fun chat(id: String) = st().confirmedThreads.single { it.id == id }
-            model.selectModel("rejected")
-            runCurrent()
+            runStep { model.selectModel("rejected") }
             model.editModel("rejected", effort = Effort.HIGH)
-            model.selectModel("accepted", CHAT_IN_PROJECT)
-            runCurrent()
+            runStep { model.selectModel("accepted", CHAT_IN_PROJECT) }
             val pending = chat(CHAT_PERSONAL).withModelEdits(model.edits)
             assertEquals("HIGH", pending.effortOf("rejected"))
             assertEquals("accepted", chat(CHAT_IN_PROJECT).selectedModel)
@@ -651,7 +632,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             assertNull(chat(CHAT_PERSONAL).withModelEdits(model.edits).selectedModel)
             assertEquals("accepted", chat(CHAT_IN_PROJECT).selectedModel)
             assertEquals(setOf(CHAT_PERSONAL), st().conversationModelEdits.keys)
-            model.dismissSingleSaveFailure()
+            model.dismissSingleSaveFailure(R.string.chat_model_save_failed)
             assertTrue(st().conversationModelEdits.isEmpty())
         }
     }
@@ -659,8 +640,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
     @Test
     fun replacementSnapshotCanAdvancePastAnAcknowledgedModelWrite() =
         modelEditTest { service, model ->
-            model.selectModel("first-model")
-            runCurrent()
+            runStep { model.selectModel("first-model") }
             assertEquals("first-model", model.confirmedChat.selectedModel)
             service.snapshot =
                 ChatSnapshotVariant1(
@@ -692,8 +672,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             model.selectModel("lost-model")
             model.editModel("lost-model", effort = Effort.HIGH)
             model.selectModel("next-model")
-            model.editModel("next-model", effort = Effort.MEDIUM)
-            runCurrent()
+            runStep { model.editModel("next-model", effort = Effort.MEDIUM) }
             assertEquals(listOf("lost-model"), service.models)
             assertEquals("next-model", model.displayedChat.selectedModel)
             assertEquals("MEDIUM", model.displayedChat.effortOf("next-model"))
@@ -704,7 +683,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             assertEquals("next-model", model.confirmedChat.selectedModel)
             assertEquals("MEDIUM", model.confirmedChat.effortOf("next-model"))
             assertTrue(checkNotNull(model.edits).pending.isEmpty())
-            model.dismissSingleSaveFailure()
+            model.dismissSingleSaveFailure(R.string.chat_model_save_unconfirmed)
             assertNull(model.edits)
         }
     }
@@ -715,8 +694,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         modelEditTest({ request -> if (request.model == "first-model") holdFirst.await() }) {
             service,
             model ->
-            model.selectModel("first-model")
-            runCurrent()
+            runStep { model.selectModel("first-model") }
             model.selectModel("second-model")
             model.selectModel("third-model")
             model.editModel("third-model", effort = Effort.HIGH)
@@ -761,18 +739,15 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
                     }
             }
         }) { service, model ->
-            model.selectModel("gpt-test")
-            runCurrent()
+            runStep { model.selectModel("gpt-test") }
             service.requests.clear()
 
             // Toggle Fast on -> 429 backoff -> toggle back to Standard -> settles silently.
             mode = "throttle"
-            model.editModel("gpt-test", fast = true)
-            runCurrent()
+            runStep { model.editModel("gpt-test", fast = true) }
             assertEquals(1, service.requests.size)
 
-            model.editModel("gpt-test", fast = false)
-            runCurrent()
+            runStep { model.editModel("gpt-test", fast = false) }
             advanceTimeBy(10_000L)
             runCurrent()
             assertEquals(1, service.requests.size)
@@ -782,8 +757,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             // Toggle Fast on -> uncertain timeout while reverted to Standard -> sends follow-up.
             service.requests.clear()
             mode = "uncertain"
-            model.editModel("gpt-test", fast = true)
-            runCurrent()
+            runStep { model.editModel("gpt-test", fast = true) }
             model.editModel("gpt-test", fast = false)
             release(holdUncertain)
             assertEquals(2, service.requests.size)
@@ -793,25 +767,29 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun consecutiveFailedModelEditsDeduplicateRollbackNotices() {
-        val holdFirst = gate()
-        modelEditTest({ request ->
-            if (request.model == "first-fail") {
-                holdFirst.await()
-                httpFail(503)
-            }
-            httpFail(400)
-        }) { service, model ->
-            model.selectModel("first-fail")
-            runCurrent()
-            model.selectModel("second-fail")
-            release(holdFirst)
+    fun consecutiveFailedModelEditsKeepOneNoticeForTheCombinedOutcome() {
+        fun checkFailures(first: Int, second: Int, expected: Int) {
+            val holdFirst = gate()
+            modelEditTest({ request ->
+                if (request.model == "first-fail") {
+                    holdFirst.await()
+                    httpFail(first)
+                }
+                httpFail(second)
+            }) { service, model ->
+                runStep { model.selectModel("first-fail") }
+                model.selectModel("second-fail")
+                release(holdFirst)
 
-            assertEquals(listOf("first-fail", "second-fail"), service.models)
-            val failures = checkNotNull(model.edits).failures
-            assertEquals(1, failures.size)
-            assertEquals(R.string.chat_model_save_failed, failures.single().value)
+                assertEquals(listOf("first-fail", "second-fail"), service.models)
+                model.dismissSingleSaveFailure(expected)
+                assertNull(model.edits)
+            }
         }
+
+        checkFailures(400, 400, R.string.chat_model_save_failed)
+        checkFailures(503, 400, R.string.chat_model_save_unconfirmed)
+        checkFailures(400, 503, R.string.chat_model_save_unconfirmed)
     }
 
     private inner class ModelService(private val write: suspend (SetThreadModelRequest) -> Unit) :

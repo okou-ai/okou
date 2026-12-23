@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.releaseLatches
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -64,11 +65,9 @@ class ArtifactActionsTest {
             artifactJsonResponse("""{"artifactId":"$artifactId","favorited":true}""")
         }
         val result = async { resolve() }
-        try {
+        releaseLatches(release) {
             requested.await()
             whilePending()
-        } finally {
-            release.countDown()
         }
         result.await()
     }

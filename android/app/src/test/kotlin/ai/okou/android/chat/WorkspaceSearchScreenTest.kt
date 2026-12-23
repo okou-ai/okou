@@ -5,8 +5,6 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
-import ai.okou.android.advanceFrame
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.assertDisplayed
@@ -14,17 +12,15 @@ import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.focus
-import ai.okou.android.node
+import ai.okou.android.indeterminateProgress
+import ai.okou.android.politeLiveRegion
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.SearchResultAnchor
-import ai.okou.android.tag
 import ai.okou.android.testConfirmedChat
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
 import ai.okou.android.withTestFontScale
@@ -44,7 +40,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -94,6 +89,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
     protected val animationScale = mutableFloatStateOf(1f)
     @get:Rule
@@ -272,8 +269,6 @@ internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixture() {
 
     @Test
@@ -718,8 +713,6 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
 
     @Test
@@ -1026,11 +1019,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         failure.assertDoesNotExist()
 
         setChats(ChatListUiState(listReadFailure = ChatListReadFailure.NeedsRetry))
-        failure
-            .assertIsDisplayed()
-            .assert(
-                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
-            )
+        failure.assertIsDisplayed().assert(politeLiveRegion)
         assertMissing(retry, desc("Loading chats…"), partial)
 
         setChats(chatState())
@@ -1448,12 +1437,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
 
         val progress = desc("Searching…")
         advance(280)
-        progress.assert(
-            SemanticsMatcher.expectValue(
-                SemanticsProperties.ProgressBarRangeInfo,
-                ProgressBarRangeInfo.Indeterminate,
-            ),
-        )
+        progress.assert(indeterminateProgress)
         val bounds = progress.bounds()
         assertEquals(4.dp, bounds.bottom - bounds.top)
 

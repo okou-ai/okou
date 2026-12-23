@@ -36,13 +36,10 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     @Test
@@ -239,21 +236,16 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h800dp")
-    fun directionMatchesChatFramesOnAPhone() {
-        assertMatchingFrames()
-    }
+    fun directionMatchesChatFramesOnAPhone() = assertMatchingFrames()
 
     @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
-    fun directionMatchesCappedChatFramesInTwoPanes() {
-        assertMatchingFrames(twoPanes = true)
-    }
+    fun directionMatchesCappedChatFramesInTwoPanes() = assertMatchingFrames(twoPanes = true)
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h470dp")
-    fun directionMatchesChatFramesInACompactWindowWithIme() {
+    fun directionMatchesChatFramesInACompactWindowWithIme() =
         assertMatchingFrames(imeHeight = 300.dp)
-    }
 
     @Test
     fun acceptedDirectionRecordsItsWorkflowInRecentHistory() {

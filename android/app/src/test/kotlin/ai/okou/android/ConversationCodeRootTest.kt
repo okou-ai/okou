@@ -46,13 +46,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -62,8 +59,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowClipboardManager
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h840dp", application = ChatListApplication::class)
+@Config(qualifiers = "en-rUS-w1180dp-h840dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     @Test
@@ -240,7 +236,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         emit(2, itemLines(14..79))
         awaitText("val item79 = 79", partial = true)
         val scrolling =
-            compose.onNode(
+            node(
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
                     hasAnyAncestor(hasTestTag("conversation_full_code")),
             )
@@ -332,7 +328,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         val fence = "```mermaid\n$source"
         realtime.emitCode(at, 0, "$fence```\n\n$fence")
         val diagram = hasTestTag("conversation_mermaid_preview")
-        compose.waitUntilExactlyOneExists(diagram, 10_000)
+        waitExists(diagram)
         val preview = horizontalCodeScroll("conversation_code_card")
         val offset = scrollCodeHorizontally(preview)
         tag("conversation_code_source").assertIsNotFocused()
@@ -354,7 +350,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         awaitSentImage(fixture.second)
         val scope = tag("artifact_preview_scope_title")
         scope.assertTextEquals("Message attachments")
-        waitUntilMainIdle(10_000) { fixture.originalReads.contains(fixture.second) }
+        waitMainIdle(10_000) { fixture.originalReads.contains(fixture.second) }
         assertEquals(listOf(fixture.second), fixture.originalReads.toList())
 
         recreate()
@@ -388,8 +384,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
 
         back()
         awaitText(fixture.prompt)
-        desc(fixture.second).assertIsDisplayed()
-        text("Notes.txt").assertIsDisplayed()
+        assertDisplayed(desc(fixture.second), text("Notes.txt"))
     }
 
     @Test
@@ -549,7 +544,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             clickAfter("Personal chat")
             awaitText(gallery.draftText)
             desc(str(UiR.string.composer_send)).assertIsEnabled().performClick()
-            waitUntilMainIdle(10_000) { pendingApp.pending.count == 0L }
+            waitMainIdle(10_000) { pendingApp.pending.count == 0L }
             val tapped =
                 hasContentDescription(gallery.second) and
                     hasAnyAncestor(hasTestTag("chat-message-attachments"))
@@ -650,7 +645,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun horizontalCodeScroll(containerTag: String) =
-        compose.onNode(
+        node(
             SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange) and
                 hasAnyAncestor(hasTestTag(containerTag)),
         )
@@ -666,25 +661,18 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
 
     private fun input() =
-        historyEventWire(
+        promptEventWire(
             "51385000-0000-4000-8000-000000000001",
             1,
-            type = "input.prompt",
-            payload =
-                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Show the release code."}]}}""",
+            "Show the release code.",
             createdAt = Instant.now().toString(),
         )
 
     private fun settled(markdown: String) =
         listOf(
             input(),
-            historyEventWire(ReplyId, 2, payload = """{"content":${JsonPrimitive(markdown)}}"""),
-            historyEventWire(
-                "51385000-0000-4000-8000-000000000003",
-                3,
-                type = "run.completed",
-                payload = "null",
-            ),
+            replyEventWire(ReplyId, 2, markdown),
+            completedEventWire("51385000-0000-4000-8000-000000000003", 3),
         )
 
     private fun startChat(events: List<String>) {
@@ -700,12 +688,10 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(expected, actual)
     }
 
-    private fun rejectClipboardWrites() {
-        compose.runOnIdle {
-            val clipboard = compose.activity.clipboardManager()
-            Shadow.extract<ConversationClipboardShadow>(clipboard).rejection =
-                SecurityException("Clipboard blocked by fixture")
-        }
+    private fun rejectClipboardWrites(): Unit = compose.runOnIdle {
+        val clipboard = compose.activity.clipboardManager()
+        Shadow.extract<ConversationClipboardShadow>(clipboard).rejection =
+            SecurityException("Clipboard blocked by fixture")
     }
 
     private companion object {
@@ -736,13 +722,7 @@ class ChatPendingImageApplication : PendingChatAttachmentApplication("pending-ga
                 payload = """{"userMessage":$message}""",
                 run = run,
             ),
-            historyEventWire(
-                id = "51475000-0000-4000-8000-000000000007",
-                seq = 41,
-                type = "run.completed",
-                payload = "null",
-                run = run,
-            ),
+            completedEventWire("51475000-0000-4000-8000-000000000007", 41, run = run),
         )
     }
 

@@ -1,8 +1,8 @@
 package ai.okou.android
 
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.RemoteDeviceAccessTarget
@@ -27,7 +27,6 @@ import ai.okou.android.remotedevices.RemoteDeviceSoftwareInfo
 import ai.okou.android.remotedevices.RemoteDeviceSoftwareProduct
 import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.remotedevices.computerRowKey
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,7 +43,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -63,10 +61,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
@@ -170,11 +165,9 @@ internal fun ownedDevice() =
             ),
     )
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class WorkspaceComputersScreenTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
 
     private fun buildModel(
         service: RemoteDeviceDirectoryService,
@@ -294,7 +287,7 @@ internal class WorkspaceComputersScreenTest : ComposeRuleFixture {
             "Expected cloud title ($titleCenterY) and Manage limit ($manageCenterY) to align vertically",
             abs(titleCenterY - manageCenterY) <= 2f,
         )
-        assertDisplayed(tag("cloud-busy-callout"), tag("cloud-scope-hint"))
+        assertDisplayed(tag("cloud-busy-callout"))
         tag("cloud-active-chat-chat-active").assertIsDisplayed().assertTextContains("Deploy build")
         assertMissing(tag("cloud-active-chat-chat-archived-active"))
 
@@ -510,7 +503,7 @@ internal class WorkspaceComputersScreenTest : ComposeRuleFixture {
                 buildModel(
                     StubDirectoryService(
                         listHandler = {
-                            throw ApiFailure.Http(403, "FORBIDDEN", "Access denied", null)
+                            throw httpError(403, "FORBIDDEN", message = "Access denied")
                         },
                     ),
                 ),
@@ -656,7 +649,7 @@ internal class WorkspaceComputersScreenTest : ComposeRuleFixture {
             buildModel(
                 StubDirectoryService(
                     devices = listOf(multiConnDevice),
-                    usageHandler = { throw ApiFailure.Http(403, "FORBIDDEN", "denied", null) },
+                    usageHandler = { throw httpError(403, "FORBIDDEN", message = "denied") },
                 ),
             )
         mountHub(computers = model, chatsState = chatsState, isWorkspaceAdmin = true)
@@ -711,7 +704,7 @@ internal class WorkspaceComputersScreenTest : ComposeRuleFixture {
 
             // Unconfirmed presence (503) uses the single-action informational dialog with
             // non-question title instead of claiming the computer is online for remote update.
-            presenceGate.completeExceptionally(ApiFailure.Http(503, null, "Unavailable", null))
+            presenceGate.completeExceptionally(httpError(503, message = "Unavailable"))
             tag("computer-update-button").assertIsEnabled().performClick()
 
             assertDisplayed(
@@ -833,7 +826,7 @@ internal class WorkspaceComputersScreenTest : ComposeRuleFixture {
         compose.waitForIdle()
         assertEquals(2, cloudCalls)
 
-        updateGate.completeExceptionally(ApiFailure.Http(409, null, "Offline", null))
+        updateGate.completeExceptionally(httpError(409, message = "Offline"))
 
         scrollDirectory(hasTestTag(computerRowKey(devB.id)))
         tag(computerRowKey(devB.id)).performClick()

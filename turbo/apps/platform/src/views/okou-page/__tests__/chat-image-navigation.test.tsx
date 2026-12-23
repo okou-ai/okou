@@ -1,10 +1,20 @@
+import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import userEvent from "@testing-library/user-event";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, setupPage, fill } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   ATTACHMENT_THREAD_ID,
   findNamedLink,
@@ -37,11 +47,12 @@ import {
 
 const context = testContext();
 
-function twoImageChat() {
+function twoImageChat(id = crypto.randomUUID()) {
   const names = ["quay.png", "harbor.png"];
   mockAttachmentChat(context, {
     chatEvents: [
       {
+        id,
         role: "user",
         content: "Inspect both stations",
         createdAt: "2026-03-10T01:00:00Z",
@@ -77,6 +88,251 @@ test("opens an uploaded photo and switches to its neighbor on browsers without U
   await expect(
     within(sidebar).findByRole("group", { name: "harbor.png preview" }),
   ).resolves.toBeVisible();
+});
+
+function watchGalleryReads() {
+  const requests: string[] = [];
+  context.mocks.api(chatThreadEventsContract.rows, ({ params, respond }) => {
+    requests.push(params.threadId);
+    return respond(200, {
+      rows: [],
+      cursor: { lastEventId: null, lastSeqId: 0 },
+      hasMore: false,
+    });
+  });
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  return requests;
+}
+
+test("a cold gallery link loads the selected upload and its neighbor without mounting Chat", async () => {
+  const groupId = crypto.randomUUID();
+  twoImageChat(groupId);
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  const params = new URLSearchParams({
+    pnl_type: "image",
+    pnl_threadId: ATTACHMENT_THREAD_ID,
+    pnl_groupId: groupId,
+    pnl_imageId: "file:harbor.png",
+  });
+  await setupPage({ context, path: "/artifacts?" + params.toString() });
+  const gallery = await screen.findByTestId("artifact-sidebar");
+  await within(gallery).findByRole("group", { name: "harbor.png preview" });
+  click(await findNamedButton("Previous image artifact", gallery));
+  await within(gallery).findByRole("group", { name: "quay.png preview" });
+  expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+});
+
+test("a missing gallery stays unavailable after one catch-up", async () => {
+  const requests = watchGalleryReads();
+  const path =
+    "/artifacts?pnl_type=image&pnl_threadId=" +
+    ATTACHMENT_THREAD_ID +
+    "&pnl_groupId=missing&pnl_imageId=file%3Aquay.png";
+  await setupPage({ context, path });
+  await screen.findByText("This artifact is no longer available.");
+  expect(requests).toStrictEqual([ATTACHMENT_THREAD_ID]);
+  expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+});
+
+test("the selected upload reopens on the artifact library from a fresh runtime without loading the source chat", async () => {
+  twoImageChat();
+  const first = await openFirstPhoto();
+  const initial = new URLSearchParams(location.search);
+  expect(initial.get("pnl_type")).toBe("image");
+  expect(initial.get("pnl_threadId")).toBe(ATTACHMENT_THREAD_ID);
+  expect(initial.get("pnl_groupId")).toBeTruthy();
+  expect(initial.get("pnl_imageId")).toBe("file:quay.png");
+  click(await findNamedButton("Next image artifact", first));
+  await within(first).findByRole("group", { name: "harbor.png preview" });
+  initial.set("pnl_imageId", "file:harbor.png");
+  expect(new URLSearchParams(location.search)).toStrictEqual(initial);
+  const path = "/artifacts" + location.search;
+  cleanup();
+  if (vi.isMockFunction(history.replaceState)) {
+    vi.mocked(history.replaceState).mockRestore();
+  }
+  const requests = watchGalleryReads();
+  await setupPage({ context: createTestRuntime(context), path });
+  const gallery = await screen.findByTestId("artifact-sidebar");
+  await within(gallery).findByRole("group", { name: "harbor.png preview" });
+  click(await findNamedButton("Previous image artifact", gallery));
+  await within(gallery).findByRole("group", { name: "quay.png preview" });
+  expect(location.pathname).toBe("/artifacts");
+  expect(new URLSearchParams(location.search).get("pnl_imageId")).toBe(
+    "file:quay.png",
+  );
+  expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+  expect(requests).toStrictEqual([]);
+  click(await findNamedButton("Close artifact", gallery));
+  expect(location.search).toBe("");
+});
+
+test("a queued upload and the next image share a gallery after the previous run ends", async () => {
+  const original = {
+    role: "user" as const,
+    content: "Inspect the station",
+    id: crypto.randomUUID(),
+    runId: undefined,
+    createdAt: "2026-03-10T01:00:00Z",
+    fileParts: [
+      {
+        type: "file" as const,
+        filenameSnapshot: "quay.png",
+        fileId: "quay.png",
+        contentType: "image/png",
+      },
+    ],
+  };
+  const claimedId = crypto.randomUUID();
+  mockAttachmentChat(context, {
+    chatEvents: [
+      original,
+      {
+        role: "assistant",
+        runId: crypto.randomUUID(),
+        content: null,
+        runLifecycleEvent: "completed",
+        createdAt: "2026-03-10T01:00:01Z",
+      },
+      {
+        ...original,
+        id: claimedId,
+        runId: ATTACHMENT_RUN_ID,
+        revokesEventId: original.id,
+        createdAt: "2026-03-10T01:00:02Z",
+      },
+      {
+        role: "user",
+        runId: ATTACHMENT_RUN_ID,
+        content: "Compare with this one",
+        createdAt: "2026-03-10T01:00:03Z",
+        fileParts: [
+          {
+            type: "file",
+            filenameSnapshot: "harbor.png",
+            fileId: "harbor.png",
+            contentType: "image/png",
+          },
+        ],
+      },
+    ],
+  });
+  const gallery = await openFirstPhoto();
+  await within(gallery).findByRole("group", { name: "quay.png preview" });
+  expect(new URLSearchParams(location.search).get("pnl_groupId")).toBe(
+    claimedId,
+  );
+  click(await findNamedButton("Next image artifact", gallery));
+  await within(gallery).findByRole("group", { name: "harbor.png preview" });
+});
+
+test("an open gallery keeps its turn snapshot until reopened after a new reply image arrives", async () => {
+  const first = artifactFile("opening.png", { contentType: "image/png" });
+  const later = artifactFile("later.png", { contentType: "image/png" });
+  const events = [first, later].map((file, index) => {
+    return {
+      role: "assistant" as const,
+      id: crypto.randomUUID(),
+      seqId: index + 1,
+      runId: ATTACHMENT_RUN_ID,
+      runEventId: crypto.randomUUID(),
+      sequenceNumber: index + 1,
+      content: "[" + file.filename + "](" + file.url + ")",
+      createdAt: "2026-03-10T00:00:0" + String(index) + "Z",
+    };
+  });
+  const chatEvents = events.slice(0, 1);
+  mockAttachmentChat(context, {
+    chatEvents,
+    artifacts: [first, later],
+  });
+  await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
+  click(await findNamedLink(first.filename));
+  const initial = await screen.findByTestId("artifact-sidebar");
+  chatEvents.push(events[1]!);
+  context.mocks.ably.trigger(
+    "chatThreadMessageCreated:" + ATTACHMENT_THREAD_ID,
+    { threadId: ATTACHMENT_THREAD_ID },
+  );
+  await findNamedLink(later.filename);
+  expect(queryNamedButton("Next image artifact", initial)).toBeNull();
+  click(await findNamedButton("Close artifact", initial));
+  click(await findNamedLink(later.filename));
+  const reopened = await screen.findByTestId("artifact-sidebar");
+  click(await findNamedButton("Previous image artifact", reopened));
+  await within(reopened).findByRole("group", { name: "opening.png preview" });
+  expect(location.search).not.toContain("https");
+  history.back();
+  await waitFor(() => {
+    expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+  });
+  history.forward();
+  await screen.findByRole("group", { name: "opening.png preview" });
+});
+
+test("a gallery on a later transcript page includes the whole reply across sequence gaps", async () => {
+  const first = artifactFile("route.png", { contentType: "image/png" });
+  const second = artifactFile("arrival.png", { contentType: "image/png" });
+  const next = artifactFile("other.png", { contentType: "image/png" });
+  const earlier = Array.from({ length: 24 }, (_, index) => {
+    return {
+      role: "assistant" as const,
+      content: "Earlier response " + index,
+      runEventId: crypto.randomUUID(),
+      runId: crypto.randomUUID(),
+      seqId: index + 1,
+      createdAt: new Date(Date.UTC(2026, 2, 10, 0, index)).toISOString(),
+    };
+  });
+  const start = crypto.randomUUID();
+  mockAttachmentChat(context, {
+    chatEvents: [
+      ...earlier,
+      {
+        role: "assistant",
+        id: start,
+        runId: ATTACHMENT_RUN_ID,
+        seqId: 50,
+        content: "[Route](" + first.url + ")",
+        createdAt: "2026-03-10T01:00:00Z",
+      },
+      {
+        role: "assistant",
+        runId: ATTACHMENT_RUN_ID,
+        seqId: 70,
+        content: "[Arrival](" + second.url + ")",
+        createdAt: "2026-03-10T01:01:00Z",
+      },
+      {
+        role: "assistant",
+        runId: ATTACHMENT_RUN_ID,
+        seqId: 90,
+        content: null,
+        runLifecycleEvent: "completed",
+        createdAt: "2026-03-10T01:02:00Z",
+      },
+      {
+        role: "assistant",
+        runId: crypto.randomUUID(),
+        seqId: 95,
+        runEventId: crypto.randomUUID(),
+        content: "[Next route](" + next.url + ")",
+        createdAt: "2026-03-10T01:03:00Z",
+      },
+    ],
+    artifacts: [first, second, next],
+  });
+  await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
+  click(await findNamedLink("Arrival"));
+  const gallery = await screen.findByTestId("artifact-sidebar");
+  expect(new URLSearchParams(location.search).get("pnl_groupId")).toBe(start);
+  expect(queryNamedButton("Next image artifact", gallery)).toBeNull();
+  click(await findNamedButton("Previous image artifact", gallery));
+  await within(gallery).findByRole("group", { name: "route.png preview" });
 });
 
 test("the same photo opens in its clicked message group without reading either thread list", async () => {
@@ -140,7 +396,7 @@ test("the same photo opens in its clicked message group without reading either t
   expect(listRequests).toStrictEqual([]);
 });
 
-test("an extensionless image uses its single detail for opening and returning from its neighbor", async () => {
+test("the card and panel each read image details once across neighbor navigation", async () => {
   const id = "a7000000-0000-4000-a000-000000000c61";
   const first = artifactReferencePath(id);
   const second = artifactFile("neighbor.png", {
@@ -202,15 +458,15 @@ test("an extensionless image uses its single detail for opening and returning fr
     queries.filter((url) => {
       return new URL(url, location.origin).pathname === first;
     }),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
   expect(
     queries.filter((url) => {
       return new URL(url, location.origin).pathname === second.url;
     }),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
 });
 
-test("a relative file link and its API URL share a detail and open the signed original", async () => {
+test("opening the same signed original via either link reads its details for each panel lifetime", async () => {
   const path = "/api/web/file-url?file_id=file-blueprint&filename=Plan.png";
   const apiLink = "https://api.okou.ai" + path;
   mockAttachmentChat(context, {
@@ -246,6 +502,7 @@ test("a relative file link and its API URL share a detail and open the signed or
     path: "/chats/" + ATTACHMENT_THREAD_ID,
   });
   for (const label of ["floor plan", "original file"]) {
+    const reads = queries.length;
     click(await findNamedLink(label));
     const viewer = await screen.findByTestId("artifact-sidebar");
     await waitFor(() => {
@@ -253,9 +510,9 @@ test("a relative file link and its API URL share a detail and open the signed or
         within(viewer).getByTestId("artifact-sidebar-body-image"),
       ).toHaveAttribute("src", original);
     });
+    expect(queries).toHaveLength(reads + 1);
     click(await findNamedButton("Close artifact", viewer));
   }
-  expect(queries).toHaveLength(1);
 });
 
 test("artifact-image-viewer-001 waits for decoded pixels despite knowing the first photo's size", async () => {

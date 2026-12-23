@@ -23,7 +23,7 @@ import {
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { currentOrgInfo$ } from "../../signals/auth.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { SharedThreadVisibilitySignals } from "../../signals/shared-thread-visibility.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ShareMenuContent } from "./artifact-share-menu.tsx";
@@ -276,7 +276,7 @@ export function SharedThreadShareMenu({
   const [changeState, change] = useLoadableSet(session.change$);
   const copy = useSet(session.copy$);
   const copied = useGet(session.copied$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const saving = changeState.state === "loading";
   const saveError = useGet(session.saveError$);
   const recipient = status.state === "hasData" && !status.data;

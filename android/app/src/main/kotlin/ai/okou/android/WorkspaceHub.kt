@@ -359,6 +359,7 @@ internal fun WorkspaceHubPane(
             val canNavigate = !workflowEditing && !workflowWriting && !handoffPending
             val draftFocusAction = workflowRoute.draftReturn?.action
             WorkflowCatalogBody(
+                model = workflows,
                 state = resolvedWorkflowState,
                 scope = workflowRoute.scope,
                 selectedId = workflowRoute.id.takeIf { wide },
