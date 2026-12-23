@@ -1,8 +1,10 @@
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { sessionOutputChannelName } from "@okouai/api-contracts/contracts/realtime";
+import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import {
   mockChatEventRows,
   normalizeMockChatEvents,
+  type MockChatEventInput,
 } from "./chat-event-test-helpers.ts";
 import {
   act,
@@ -197,7 +199,7 @@ function pagedTurns(
 }
 
 async function openPagedHistory(
-  events: ReturnType<typeof pagedTurns>,
+  events: MockChatEventInput[],
   height = () => {
     return 600;
   },
@@ -246,6 +248,71 @@ test.each([19, 20])(
     await expectTail(pane);
   },
 );
+
+function historyWithRetries() {
+  const events: MockChatEventInput[] = pagedTurns(7);
+  // The failure notices disappear when the next prompt arrives. The six
+  // consecutive bubbles then span three pages of the underlying history.
+  for (let turn = 8; turn <= 12; turn++) {
+    const [prompt, , end] = pagedTurn(turn);
+    events.push(prompt, { ...end, runLifecycleEvent: "failed" });
+  }
+  return [...events, ...pagedTurn(13)];
+}
+
+test("Returning to the latest reply after retries keeps the transcript at the bottom", async () => {
+  const pane = await openPagedHistory(historyWithRetries());
+  const transcript = within(pane);
+  const answer = "Locator answer 13";
+  const earlier = "Locator question 8";
+  await transcript.findByText(answer);
+  await expectTail(pane);
+  const initialOffset = messageOffset(answer, pane);
+
+  fireEvent.scroll(pane);
+  const deltaY = messageOffset("Locator question 12", pane);
+  fireEvent.wheel(pane, { deltaY });
+  pane.scrollTop += deltaY;
+  fireEvent.scroll(pane);
+  await transcript.findByText(earlier);
+  await waitFor(() => {
+    expect(messageOffset("Locator question 12", pane)).toBe(0);
+  });
+
+  fireEvent.wheel(pane, { deltaY: pane.scrollHeight });
+  pane.scrollTop = pane.scrollHeight;
+  fireEvent.scroll(pane);
+  fireEvent(pane, new Event("scrollend"));
+  await waitFor(() => {
+    expect(transcript.queryByText(earlier)).not.toBeInTheDocument();
+  });
+  await expectTail(pane);
+  expect(messageOffset(answer, pane)).toBe(initialOffset);
+});
+
+test("Sharing the last prompt after retries excludes a deselected group on the preceding page", async () => {
+  const events = historyWithRetries();
+  const submitted = context.mocks.deferred<string[]>();
+  context.mocks.api(
+    sharedThreadVisibilityContract.create,
+    ({ body, respond }) => {
+      submitted.resolve(body.eventIds);
+      return respond(201, { id: crypto.randomUUID() });
+    },
+  );
+  const pane = await openPagedHistory(events);
+  await within(pane).findByText("Locator answer 13");
+  click(await findFastControl("button", "Share messages"));
+  const create = await findFastControl("button", "Create link");
+  const transcript = within(pane);
+  click(transcript.getByText("Locator question 13"));
+  // The previous four prompts share a checkbox. Deselect them from the
+  // other end of the group while leaving the final prompt selected.
+  click(transcript.getByText("Locator question 12"));
+  click(transcript.getByText("Locator question 9"));
+  click(create);
+  await expect(submitted.promise).resolves.toStrictEqual([pagedTurn(13)[0].id]);
+});
 
 test("A paged conversation follows the growing reply through completion", async () => {
   const events = pagedTurns(15);
@@ -524,18 +591,7 @@ test("Avatar loading preserves a wheel movement before scroll delivery", async (
   expect(pane.scrollTop).toBe(reading + 60);
 });
 
-test("A browser without overflow anchoring keeps its reading offset when the preceding page mounts", async () => {
-  const css = CSS;
-  vi.stubGlobal("CSS", css);
-  const supported = css.supports.bind(css);
-  vi.spyOn(css, "supports").mockImplementation((property, value?: string) => {
-    if (property === "overflow-anchor") {
-      return false;
-    }
-    return value === undefined
-      ? supported(property)
-      : supported(property, value);
-  });
+test("Browsing history keeps the reading offset when the preceding page mounts", async () => {
   const pane = await openPagedHistory(pagedTurns(26));
   await within(pane).findByText("Locator answer 26");
   await expectTail(pane);

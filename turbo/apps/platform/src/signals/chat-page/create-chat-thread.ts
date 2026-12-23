@@ -2423,6 +2423,9 @@ function createChatRenderWindow({
     allSemanticChatGroups$,
     threadScrollPosition$,
   );
+  const pageByEvent$ = computed((get) => {
+    return get(transcriptWindow.index$)?.pageByEvent;
+  });
   const includesTail$ = computed((get) => {
     const range = get(transcriptWindow.range$);
     return !range || range.end === get(allSemanticChatGroups$).length;
@@ -2464,6 +2467,7 @@ function createChatRenderWindow({
     syncRun$,
     includesTail$,
     hasLaterReply$: transcriptWindow.hasLaterReply$,
+    pageByEvent$,
     renderedGroups$: renderedVisibleChatGroups$,
     threadScrollPosition$,
   });
@@ -2537,6 +2541,7 @@ function createChatRenderWindow({
 
   return {
     transcriptPages,
+    pageByEvent$,
     visibleRows$,
     syncVisibleRows$,
     ensureVisibleEventTrees$,
@@ -3160,6 +3165,7 @@ export function createChatPanelSignals(
     threadId,
     messages.scroll,
     messages.allSemanticChatGroups$,
+    messages.pageByEvent$,
     feedback.close$,
   );
   const locator = createChatConversationLocatorSignals({
