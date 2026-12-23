@@ -13,35 +13,32 @@ import { TEMPLATE_CARD } from "./template-card.tsx";
 
 export function holidayAsset(file: string) {
   return platformStaticAssetUrl(
-    `views/okou-page/assets/christmas-studio-69181ce1c5cf/${file}`,
+    `views/okou-page/assets/christmas-studio-764b3a49e288/${file}`,
   );
 }
 
-// North Pole Post design IDs, in display order. Intrinsic sizes reserve
-// the space for each print before its lazy image has loaded.
+// North Pole Post design IDs, in display order.
 const designs = [
-  [3, "Bear Hugs", "小熊的拥抱", 800],
-  [11, "On the Tree", "树上的照片", 800],
-  [2, "A Little Snow", "飘雪水晶球", 800],
-  [0, "The Tree Incident", "圣诞树疑案", 670],
-  [4, "After Dark", "平安夜邀请函", 684],
-  [15, "Reindeer Cam", "驯鹿合影", 800],
-  [16, "Christmas Express", "北极列车票", 598],
-  [13, "Deck the Halls", "点亮圣诞树", 604],
-  [8, "The Holiday Issue", "圣诞杂志封面", 688],
-  [12, "Gingerbread Duo", "姜饼搭档", 800],
-  [5, "Jingle Disco", "圣诞舞会", 800],
-  [17, "The Nutcracker", "胡桃夹子", 800],
-  [18, "By the Fire", "壁炉旁", 800],
-  [10, "Sleigh Bells", "雪橇铃声", 800],
-  [21, "Kitten Post", "小猫来信", 800],
-  [6, "The Bookshop", "冬日书店", 800],
-  [1, "Santa’s IOU", "圣诞兑换券", 614],
-  [7, "Sweater Weather", "圣诞毛衣", 598],
-  [14, "Stocking Stuffers", "圣诞袜", 800],
-  [19, "Elf of the Year", "年度小精灵", 662],
-  [9, "Santa’s Secret", "圣诞老人的秘密", 800],
-  [20, "The Carol Club", "企鹅合唱团", 800],
+  [8, "The Holiday Issue", "圣诞杂志封面"],
+  [18, "By the Fire", "壁炉旁"],
+  [3, "Bear Hugs", "小熊的拥抱"],
+  [21, "Kitten Post", "小猫来信"],
+  [2, "A Little Snow", "飘雪水晶球"],
+  [0, "The Tree Incident", "圣诞树疑案"],
+  [11, "On the Tree", "树上的照片"],
+  [5, "Jingle Disco", "圣诞舞会"],
+  [6, "The Bookshop", "冬日书店"],
+  [16, "Christmas Express", "北极列车票"],
+  [4, "After Dark", "平安夜邀请函"],
+  [12, "Gingerbread Duo", "姜饼搭档"],
+  [10, "Sleigh Bells", "雪橇铃声"],
+  [19, "Elf of the Year", "年度小精灵"],
+  [14, "Stocking Stuffers", "圣诞袜"],
+  [15, "Reindeer Cam", "驯鹿合影"],
+  [17, "The Nutcracker", "胡桃夹子"],
+  [1, "Santa’s IOU", "圣诞兑换券"],
+  [9, "Santa’s Secret", "圣诞老人的秘密"],
+  [7, "Sweater Weather", "圣诞毛衣"],
 ] as const;
 
 export function HolidayCards() {
@@ -54,11 +51,11 @@ export function HolidayCards() {
   return (
     <section aria-label={make} className="mt-3">
       <h3 className="mb-3 text-base font-medium">{make}</h3>
-      <div className="columns-3 gap-2 @md:gap-4">
-        {designs.map(([id, name, localized, height]) => {
+      <div className="grid grid-cols-3 gap-2 @md:gap-4">
+        {designs.map(([id, name, localized]) => {
           const title = chinese ? localized : name;
           return (
-            <div key={id} className="break-inside-avoid pb-2 @md:pb-4">
+            <div key={id}>
               <Dialog>
                 <DialogTrigger
                   aria-label={`${make} · ${title}`}
@@ -69,7 +66,7 @@ export function HolidayCards() {
                       alt=""
                       src={holidayAsset(`post/${String(id)}.webp`)}
                       width={600}
-                      height={height}
+                      height={800}
                       loading="lazy"
                       className="h-auto w-full group-hover/tile:scale-[1.04] motion-safe:transition-transform motion-safe:duration-300"
                     />
