@@ -5696,6 +5696,7 @@
       "personal": {
         "accountFallback": "खाता {{number}}",
         "activeAccount": "सक्रिय",
+        "activeFirst": "सक्रिय खाता पहले",
         "antigravityGroup": "आपका Google AI प्लान",
         "autoCredits": "Okou क्रेडिट इस्तेमाल करता है",
         "autoDescription": "और मॉडल इस्तेमाल करने के लिए अपना ChatGPT या Claude खाता कनेक्ट करें।",
@@ -5712,6 +5713,7 @@
           "remaining": "शेष कोटा",
           "resets": "रीसेट"
         },
+        "compactCredits": "{{value}} क्रेडिट",
         "connect": "कनेक्ट करें",
         "connectAccount": "खाता कनेक्ट करें",
         "creditsBalance": "{{value}} {{provider}} क्रेडिट",
@@ -5721,12 +5723,15 @@
         "disconnectDescription": "इससे खाता Okou से हट जाएगा। इससे प्रदाता की आपकी सदस्यता रद्द नहीं होगी।",
         "disconnecting": "डिस्कनेक्ट हो रहा है…",
         "disconnectTitle": "{{account}} को डिस्कनेक्ट करें?",
+        "fiveHourRemaining": "5 घंटे में शेष",
         "loadError": "आपके खाते लोड नहीं हो सके।",
         "loadingAccounts": "खाते लोड हो रहे हैं…",
         "managePlans": "प्लान मैनेज करें",
+        "modelRemaining": "{{model}} साप्ताहिक शेष",
         "noAccounts": "कोई खाता कनेक्ट नहीं है।",
         "ownPlan": "अपने प्लान से चलाएं",
         "reconnectAccount": "फिर से कनेक्ट करें",
+        "sortAccounts": "खाते क्रम से लगाएँ",
         "status": {
           "connected": "जुड़े हुए",
           "fiveHour": "5 घंटे",
@@ -5737,7 +5742,9 @@
           "week": "सप्ताह",
           "weekShort": "स"
         },
-        "useAccount": "उपयोग करें"
+        "useAccount": "उपयोग करें",
+        "waitingForUsage": "इस्तेमाल के डेटा की प्रतीक्षा है",
+        "weekRemaining": "इस हफ़्ते शेष"
       },
       "picker": {
         "auto": "Okou",

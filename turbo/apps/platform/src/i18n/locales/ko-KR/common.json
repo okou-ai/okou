@@ -5667,6 +5667,7 @@
       "personal": {
         "accountFallback": "계정 {{number}}",
         "activeAccount": "활성",
+        "activeFirst": "사용 중인 계정 먼저",
         "antigravityGroup": "내 Google AI 요금제",
         "autoCredits": "Okou 크레딧 사용",
         "autoDescription": "ChatGPT 또는 Claude 계정을 연결하여 더 많은 모델을 사용하세요.",
@@ -5683,6 +5684,7 @@
           "remaining": "남은 할당량",
           "resets": "초기화 횟수"
         },
+        "compactCredits": "{{value}} 크레딧",
         "connect": "연결",
         "connectAccount": "계정 연결",
         "creditsBalance": "{{value}} {{provider}} 크레딧",
@@ -5692,12 +5694,15 @@
         "disconnectDescription": "Okou에서 계정을 제거합니다. 공급자 구독은 취소되지 않습니다.",
         "disconnecting": "연결 해제 중…",
         "disconnectTitle": "{{account}}의 연결을 해제할까요?",
+        "fiveHourRemaining": "5시간 잔여량",
         "loadError": "계정을 불러오지 못했습니다.",
         "loadingAccounts": "계정 불러오는 중…",
         "managePlans": "요금제 관리",
+        "modelRemaining": "{{model}} 주간 잔여량",
         "noAccounts": "연결된 계정이 없습니다.",
         "ownPlan": "내 요금제로 실행",
         "reconnectAccount": "다시 연결",
+        "sortAccounts": "계정 정렬",
         "status": {
           "connected": "연결됨",
           "fiveHour": "5시간",
@@ -5708,7 +5713,9 @@
           "week": "주간",
           "weekShort": "주"
         },
-        "useAccount": "사용"
+        "useAccount": "사용",
+        "waitingForUsage": "사용량 데이터 대기 중",
+        "weekRemaining": "이번 주 잔여량"
       },
       "picker": {
         "auto": "Okou",

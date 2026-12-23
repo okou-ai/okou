@@ -5667,6 +5667,7 @@
       "personal": {
         "accountFallback": "帳號 {{number}}",
         "activeAccount": "使用中",
+        "activeFirst": "使用中的帳號置頂",
         "antigravityGroup": "你的 Google AI 方案",
         "autoCredits": "消耗 Okou 點數",
         "autoDescription": "連接你的 ChatGPT 或 Claude 帳號，即可使用更多模型。",
@@ -5683,6 +5684,7 @@
           "remaining": "剩餘額度",
           "resets": "重設次數"
         },
+        "compactCredits": "{{value}} 點數",
         "connect": "連接",
         "connectAccount": "連接帳號",
         "creditsBalance": "{{value}} {{provider}} 積分",
@@ -5692,12 +5694,15 @@
         "disconnectDescription": "這會把帳號從 Okou 中移除，但不會取消你在該服務商處的訂閱。",
         "disconnecting": "正在斷開…",
         "disconnectTitle": "斷開{{account}}？",
+        "fiveHourRemaining": "5 小時餘額",
         "loadError": "無法載入你的帳號。",
         "loadingAccounts": "正在載入帳號…",
         "managePlans": "管理方案",
+        "modelRemaining": "{{model}} 每週餘額",
         "noAccounts": "還沒有連線任何帳號。",
         "ownPlan": "使用你自己的方案",
         "reconnectAccount": "重新連線",
+        "sortAccounts": "帳號排序",
         "status": {
           "connected": "已連線",
           "fiveHour": "5 小時",
@@ -5708,7 +5713,9 @@
           "week": "本週",
           "weekShort": "週"
         },
-        "useAccount": "使用"
+        "useAccount": "使用",
+        "waitingForUsage": "等待用量資料",
+        "weekRemaining": "本週餘額"
       },
       "picker": {
         "auto": "Okou",

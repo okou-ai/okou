@@ -1,6 +1,9 @@
 import { command, computed, state } from "ccstate";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
+import type {
+  ModelProviderResponse,
+  PersonalSubscriptionProviderType,
+} from "@okouai/api-contracts/contracts/model-providers";
 import type { ResetPersonalModelProviderSubscriptionUsageResponse } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
   activatePersonalModelProviderAccount$,
@@ -66,6 +69,34 @@ export const setAccountMenuCodexResetDialog$ = command(
 export const setPersonalAccountDisconnectDialog$ = command(
   ({ set }, dialog: PersonalAccountDisconnectDialogState | null) => {
     set(internalPersonalAccountDisconnectDialog$, dialog);
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Account order is local to Settings. It never changes the selected credential.
+// ---------------------------------------------------------------------------
+
+export interface PersonalAccountSort {
+  readonly key: string;
+  readonly direction: "ascending" | "descending";
+}
+
+const internalPersonalAccountSort$ = state<
+  Partial<Record<PersonalSubscriptionProviderType, PersonalAccountSort>>
+>({});
+export const personalAccountSort$ = computed((get) => {
+  return get(internalPersonalAccountSort$);
+});
+
+export const setPersonalAccountSort$ = command(
+  (
+    { set },
+    type: PersonalSubscriptionProviderType,
+    sort: PersonalAccountSort | undefined,
+  ) => {
+    set(internalPersonalAccountSort$, (current) => {
+      return { ...current, [type]: sort };
+    });
   },
 );
 

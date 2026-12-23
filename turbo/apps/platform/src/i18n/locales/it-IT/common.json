@@ -5751,6 +5751,7 @@
       "personal": {
         "accountFallback": "Account {{number}}",
         "activeAccount": "Attivo",
+        "activeFirst": "Prima l’account attivo",
         "antigravityGroup": "Il tuo piano Google AI",
         "autoCredits": "Usa i crediti Okou",
         "autoDescription": "Collega il tuo account ChatGPT o Claude per usare più modelli.",
@@ -5767,6 +5768,7 @@
           "remaining": "Quota residua",
           "resets": "Ripristini"
         },
+        "compactCredits": "{{value}} crediti",
         "connect": "Collega",
         "connectAccount": "Collega account",
         "creditsBalance": "{{value}} crediti {{provider}}",
@@ -5776,12 +5778,15 @@
         "disconnectDescription": "Questa azione rimuove l'account da Okou. Non annulla l'abbonamento con il provider.",
         "disconnecting": "Disconnessione…",
         "disconnectTitle": "Disconnettere {{account}}?",
+        "fiveHourRemaining": "Residuo su 5 h",
         "loadError": "Impossibile caricare i tuoi account.",
         "loadingAccounts": "Caricamento degli account…",
         "managePlans": "Gestisci piani",
+        "modelRemaining": "{{model}} residuo settimanale",
         "noAccounts": "Nessun account collegato.",
         "ownPlan": "Usa il tuo piano",
         "reconnectAccount": "Riconnetti",
+        "sortAccounts": "Ordina account",
         "status": {
           "connected": "Connesso",
           "fiveHour": "5 ore",
@@ -5792,7 +5797,9 @@
           "week": "Settimana",
           "weekShort": "S"
         },
-        "useAccount": "Usa"
+        "useAccount": "Usa",
+        "waitingForUsage": "In attesa dei dati di utilizzo",
+        "weekRemaining": "Residuo settimanale"
       },
       "picker": {
         "auto": "Okou",

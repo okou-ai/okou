@@ -5667,6 +5667,7 @@
       "personal": {
         "accountFallback": "Akun {{number}}",
         "activeAccount": "Aktif",
+        "activeFirst": "Akun aktif di atas",
         "antigravityGroup": "Paket Google AI Anda",
         "autoCredits": "Memakai kredit Okou",
         "autoDescription": "Hubungkan akun ChatGPT atau Claude Anda untuk menggunakan lebih banyak model.",
@@ -5683,6 +5684,7 @@
           "remaining": "Sisa kuota",
           "resets": "Reset"
         },
+        "compactCredits": "{{value}} kredit",
         "connect": "Hubungkan",
         "connectAccount": "Hubungkan akun",
         "creditsBalance": "{{value}} kredit {{provider}}",
@@ -5692,12 +5694,15 @@
         "disconnectDescription": "Ini menghapus akun dari Okou. Langganan Anda dengan penyedia tidak akan dibatalkan.",
         "disconnecting": "Memutuskan…",
         "disconnectTitle": "Putuskan {{account}}?",
+        "fiveHourRemaining": "Sisa 5 jam",
         "loadError": "Akun Anda tidak dapat dimuat.",
         "loadingAccounts": "Memuat akun…",
         "managePlans": "Kelola paket",
+        "modelRemaining": "Sisa mingguan {{model}}",
         "noAccounts": "Belum ada akun terhubung.",
         "ownPlan": "Jalankan dengan paket Anda sendiri",
         "reconnectAccount": "Hubungkan ulang",
+        "sortAccounts": "Urutkan akun",
         "status": {
           "connected": "Terhubung",
           "fiveHour": "5 jam",
@@ -5708,7 +5713,9 @@
           "week": "Minggu",
           "weekShort": "M"
         },
-        "useAccount": "Gunakan"
+        "useAccount": "Gunakan",
+        "waitingForUsage": "Menunggu data penggunaan",
+        "weekRemaining": "Sisa minggu ini"
       },
       "picker": {
         "auto": "Okou",

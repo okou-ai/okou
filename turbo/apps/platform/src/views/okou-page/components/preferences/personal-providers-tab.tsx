@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type {
   ModelProviderResponse,
   PersonalSubscriptionProviderType,
@@ -12,10 +13,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  IconButton,
+  surfaceVariants,
   Skeleton,
   Tooltip,
   TooltipContent,
@@ -24,13 +28,9 @@ import {
 } from "@okouai/ui";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { EllipsisVertical, Plus } from "lucide-react";
+import { Check, Clock3, Ellipsis, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import {
-  fallbackSubscriptionUsage,
-  formatSubscriptionPlan,
-} from "../../../../lib/subscription-usage-windows.ts";
-import { now } from "../../../../lib/time.ts";
+import { formatSubscriptionPlan } from "../../../../lib/subscription-usage-windows.ts";
 import {
   numberFormat$,
   twoDecimalMaxFormat$,
@@ -47,6 +47,9 @@ import {
   confirmPersonalAccountDisconnect$,
   personalAccountDisconnectDialog$,
   personalConfiguredProviders$,
+  personalAccountSort$,
+  setPersonalAccountSort$,
+  type PersonalAccountSort,
   setPersonalAccountDisconnectDialog$,
   setSettingsCodexResetDialog$,
   settingsCodexResetDialog$,
@@ -59,14 +62,27 @@ import { ProviderIcon } from "../settings/provider-icons.tsx";
 import { formatSubscriptionCredits } from "../../subscription-credits-format.ts";
 import {
   SubscriptionResetCreditExpiry,
-  SubscriptionUsageRings,
+  SubscriptionUsageIndicator,
+  SubscriptionUsageMeter,
   SubscriptionUsageUpdatedAt,
+  SubscriptionUsageWindowDetails,
 } from "./subscription-usage-rings.tsx";
 import {
   CodexResetCreditsButton,
   formatCodexResetCredits,
   CodexResetUsageDialog,
 } from "./codex-reset-usage-dialog.tsx";
+
+import {
+  AccountQuotaHeadings,
+  AccountSortMenu,
+  personalAccountTable,
+  quotaGrid,
+  type AccountQuotaColumn,
+  type PersonalAccountRow,
+} from "./personal-account-quotas.tsx";
+
+const ACCOUNT_LIMIT = 10;
 
 export function PersonalProvidersTab() {
   return (
@@ -118,7 +134,6 @@ function OAuthAccountGroupsSection() {
   const setResetDialog = useSet(setSettingsCodexResetDialog$);
   const pageSignal = useGet(pageSignal$);
 
-  const isLoading = providersLoadable.state === "loading";
   const providers =
     providersLoadable.state === "hasData" ? providersLoadable.data : [];
   const groupTypes: readonly PersonalSubscriptionProviderType[] =
@@ -186,7 +201,6 @@ function OAuthAccountGroupsSection() {
         <PersonalProviderAccountsTable
           accountGroups={accountGroups}
           onConnect={openAccountAuth}
-          isLoading={isLoading}
           onReconnect={openAccountAuth}
           onDisconnect={(account, fallbackIndex) => {
             setDisconnectDialog({ account, fallbackIndex });
@@ -229,10 +243,10 @@ function AutoPersonalAccountsReadState({
           aria-label={t(($) => {
             return $.settings.models.personal.loadingAccounts;
           })}
-          className="rounded-xl border border-surface-border bg-card p-4"
+          className={surfaceVariants({ className: "@container p-4 @xl:p-6" })}
         >
           <Skeleton className="h-4 w-32" />
-          <OAuthAccountTableRowSkeleton />
+          <OAuthAccountTableRowSkeleton grid={ACCOUNT_GRID} />
         </div>
       )}
     </section>
@@ -241,11 +255,9 @@ function AutoPersonalAccountsReadState({
 
 function ConnectPersonalAccountAction({
   group,
-  isLoading,
   onAdd,
 }: {
   readonly group: PersonalProviderAccountGroup;
-  readonly isLoading: boolean;
   readonly onAdd: (type: PersonalSubscriptionProviderType) => void;
 }) {
   const { t } = useTranslation();
@@ -258,7 +270,7 @@ function ConnectPersonalAccountAction({
       variant="neutral"
       size="sm"
       className="h-9 w-9 gap-2 rounded-lg px-0 @[25rem]:w-auto @[25rem]:px-3"
-      disabled={isLoading || group.accounts.length >= 10}
+      disabled={group.accounts.length >= ACCOUNT_LIMIT}
       onClick={() => {
         onAdd(group.type);
       }}
@@ -276,14 +288,12 @@ function ConnectPersonalAccountAction({
 function PersonalProviderAccountsTable({
   accountGroups,
   onConnect,
-  isLoading,
   onReconnect,
   onDisconnect,
   onReset,
 }: {
   readonly accountGroups: readonly PersonalProviderAccountGroup[];
   readonly onConnect: (type: PersonalSubscriptionProviderType) => void;
-  readonly isLoading: boolean;
   readonly onReconnect: (
     type: PersonalSubscriptionProviderType,
     modelProviderId: string,
@@ -295,14 +305,13 @@ function PersonalProviderAccountsTable({
   readonly onReset: (account: ModelProviderResponse) => void;
 }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       {accountGroups.map((group) => {
         return (
           <PersonalProviderAccountTable
             key={group.type}
             group={group}
             onConnect={onConnect}
-            isLoading={isLoading}
             onReconnect={onReconnect}
             onDisconnect={onDisconnect}
             onReset={onReset}
@@ -313,17 +322,63 @@ function PersonalProviderAccountsTable({
   );
 }
 
+function AccountGroupHeader({
+  group,
+  headingId,
+  onConnect,
+  sortMenu,
+}: {
+  readonly group: PersonalProviderAccountGroup;
+  readonly headingId: string;
+  readonly onConnect: (type: PersonalSubscriptionProviderType) => void;
+  readonly sortMenu: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const empty = group.accounts.length === 0;
+  return (
+    <div className="flex items-center gap-2 py-4 @xl:gap-3 @xl:py-5">
+      <span className="shrink-0 @max-3xs:hidden">
+        <ProviderIcon type={group.type} size={24} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h4
+            id={headingId}
+            className="text-base font-semibold tracking-tight text-foreground wrap-anywhere"
+          >
+            {group.title}
+          </h4>
+          {!empty && (
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {group.accounts.length} / {ACCOUNT_LIMIT}
+            </span>
+          )}
+        </div>
+        {empty && (
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {t(($) => {
+              return $.settings.models.personal.noAccounts;
+            })}
+          </p>
+        )}
+      </div>
+      {sortMenu}
+      {group.canAdd && (
+        <ConnectPersonalAccountAction group={group} onAdd={onConnect} />
+      )}
+    </div>
+  );
+}
+
 function PersonalProviderAccountTable({
   group,
   onConnect,
-  isLoading,
   onReconnect,
   onDisconnect,
   onReset,
 }: {
   readonly group: PersonalProviderAccountGroup;
   readonly onConnect: (type: PersonalSubscriptionProviderType) => void;
-  readonly isLoading: boolean;
   readonly onReconnect: (
     type: PersonalSubscriptionProviderType,
     modelProviderId: string,
@@ -334,73 +389,87 @@ function PersonalProviderAccountTable({
   ) => void;
   readonly onReset: (account: ModelProviderResponse) => void;
 }) {
-  const { t } = useTranslation();
   const headingId = `personal-provider-accounts-${group.type}`;
   // A provider without accounts is a single row: the status sits under its
   // name instead of reserving an empty table body.
-  const empty = !isLoading && group.accounts.length === 0;
+  const empty = group.accounts.length === 0;
+
+  const sort = useGet(personalAccountSort$)[group.type];
+  const setSort = useSet(setPersonalAccountSort$);
+  const onSort = (next: PersonalAccountSort | undefined) => {
+    setSort(group.type, next);
+  };
+  const { rows, quotas, choices, selected } = personalAccountTable(
+    group.accounts,
+    sort,
+  );
+  const codex = group.type === "codex-oauth-token";
+  const shared =
+    quotas.length > 0 &&
+    quotas.length <= 5 &&
+    (rows.length >= 4 || quotas.length >= 4);
+  const grid = cn(
+    ACCOUNT_GRID,
+    codex
+      ? "@3xl:grid-cols-[32%_5rem_minmax(0,1fr)_6.5rem_2rem]"
+      : "@3xl:grid-cols-[32%_5rem_minmax(0,1fr)_2rem]",
+  );
 
   return (
-    <section aria-labelledby={headingId} className="@container">
-      <div className="overflow-hidden rounded-xl border border-surface-border bg-card">
-        <div
-          className={cn(
-            "flex flex-wrap items-center gap-2 px-3 py-2.5",
-            !empty && "border-b border-border/50",
-          )}
-        >
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gray-50 dark:bg-gray-100 @max-3xs:hidden">
-            <ProviderIcon type={group.type} size={18} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h4
-              id={headingId}
-              className="text-sm font-medium text-foreground wrap-anywhere"
-            >
-              {group.title}
-            </h4>
-            {empty && (
-              <p className="text-xs text-muted-foreground">
-                {t(($) => {
-                  return $.settings.models.personal.noAccounts;
-                })}
-              </p>
-            )}
-          </div>
-          {group.canAdd && (
-            <ConnectPersonalAccountAction
-              group={group}
-              isLoading={isLoading}
-              onAdd={onConnect}
-            />
-          )}
-        </div>
+    <section aria-labelledby={headingId} className="@container/provider">
+      <div className={surfaceVariants({ className: "px-4 @xl:px-6" })}>
+        <AccountGroupHeader
+          group={group}
+          headingId={headingId}
+          onConnect={onConnect}
+          sortMenu={
+            rows.length > 1 &&
+            choices.length > 0 && (
+              <AccountSortMenu
+                choices={choices}
+                selected={selected}
+                onSort={onSort}
+              />
+            )
+          }
+        />
         {!empty && (
-          <div role="table" aria-labelledby={headingId}>
-            {!isLoading && <AccountColumnHeaders />}
-            <div role="rowgroup" className="p-2 @max-3xs:px-0">
-              {isLoading ? (
-                <OAuthAccountTableRowSkeleton />
-              ) : (
-                group.accounts.map((account, index) => {
-                  return (
-                    <OAuthAccountTableRow
-                      key={account.id}
-                      account={account}
-                      fallbackIndex={index + 1}
-                      onReconnect={() => {
-                        onReconnect(group.type, account.id);
-                      }}
-                      onDisconnect={() => {
-                        onDisconnect(account, index + 1);
-                      }}
-                      onReset={() => {
-                        onReset(account);
-                      }}
-                    />
-                  );
-                })
-              )}
+          <div
+            role="table"
+            aria-labelledby={headingId}
+            className="border-t border-t-gray-400"
+          >
+            <AccountColumnHeaders
+              grid={grid}
+              shared={shared}
+              codex={codex}
+              quotas={quotas}
+              selected={selected}
+              onSort={onSort}
+              sortable={rows.length > 1}
+            />
+            <div role="rowgroup">
+              {rows.map((row) => {
+                const { account, fallbackIndex } = row;
+                return (
+                  <OAuthAccountTableRow
+                    key={account.id}
+                    row={row}
+                    grid={grid}
+                    quotas={quotas}
+                    shared={shared}
+                    onReconnect={() => {
+                      onReconnect(group.type, account.id);
+                    }}
+                    onDisconnect={() => {
+                      onDisconnect(account, fallbackIndex);
+                    }}
+                    onReset={() => {
+                      onReset(account);
+                    }}
+                  />
+                );
+              })}
             </div>
           </div>
         )}
@@ -409,30 +478,34 @@ function PersonalProviderAccountTable({
   );
 }
 
-const ACCOUNT_GRID =
-  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-2 @2xl:grid-cols-[minmax(0,1fr)_4.5rem_11rem_7.5rem_2rem]";
-const PERSONAL_ACCOUNT_ROW_CLASS = cn(
-  ACCOUNT_GRID,
-  "relative rounded-lg py-1.5 after:pointer-events-none after:absolute after:bottom-0 after:left-9 after:right-3 after:h-px after:bg-divider/50 after:content-[''] last:after:hidden hover:bg-gray-50 dark:hover:bg-gray-100",
-);
-const ACCOUNT_IDENTITY_CLASS =
-  "flex min-h-10 min-w-0 items-center gap-2.5 @max-3xs:gap-1";
-const ACCOUNT_DETAILS_CLASS =
-  "col-span-full grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 @max-2xs:grid-cols-[3.5rem_minmax(0,1fr)] @2xl:contents";
-const ACCOUNT_MENU_CLASS =
-  "col-start-2 row-start-1 flex min-h-10 items-center justify-end @2xl:col-start-5";
-
-function AccountColumnHeaders() {
+function AccountColumnHeaders({
+  grid,
+  shared,
+  codex,
+  quotas,
+  selected,
+  onSort,
+  sortable,
+}: {
+  readonly grid: string;
+  readonly shared: boolean;
+  readonly codex: boolean;
+  readonly quotas: readonly AccountQuotaColumn[];
+  readonly selected: PersonalAccountSort | undefined;
+  readonly onSort: (sort: PersonalAccountSort | undefined) => void;
+  readonly sortable: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <div
       role="row"
       className={cn(
-        ACCOUNT_GRID,
-        "mx-2 pt-3 text-xs text-muted-foreground wrap-anywhere @max-2xl:hidden",
+        grid,
+        "pt-3 text-xs text-muted-foreground wrap-anywhere",
+        shared ? "@max-3xl:hidden" : "sr-only",
       )}
     >
-      <span role="columnheader" className="pl-6.5">
+      <span role="columnheader">
         {t(($) => {
           return $.settings.models.personal.columns.account;
         })}
@@ -442,16 +515,27 @@ function AccountColumnHeaders() {
           return $.settings.models.personal.columns.plan;
         })}
       </span>
-      <span role="columnheader">
-        {t(($) => {
-          return $.settings.models.personal.columns.remaining;
-        })}
-      </span>
-      <span role="columnheader">
-        {t(($) => {
-          return $.settings.models.personal.columns.resets;
-        })}
-      </span>
+      {shared ? (
+        <AccountQuotaHeadings
+          quotas={quotas}
+          selected={selected}
+          onSort={onSort}
+          sortable={sortable}
+        />
+      ) : (
+        <span role="columnheader">
+          {t(($) => {
+            return $.settings.models.personal.columns.remaining;
+          })}
+        </span>
+      )}
+      {codex && (
+        <span role="columnheader">
+          {t(($) => {
+            return $.settings.models.personal.columns.resets;
+          })}
+        </span>
+      )}
       <span role="columnheader" className="sr-only">
         {t(($) => {
           return $.settings.shared.moreOptions;
@@ -461,7 +545,10 @@ function AccountColumnHeaders() {
   );
 }
 
-const STALE_USAGE_MS = 24 * 60 * 60 * 1000;
+const ACCOUNT_GRID =
+  "grid min-w-0 grid-cols-[minmax(0,1fr)_auto_2rem] items-center gap-x-2 gap-y-3 @3xl:gap-x-4";
+const ACCOUNT_MENU_CLASS =
+  "col-start-3 row-start-1 flex justify-end @3xl:col-start-auto @3xl:row-start-auto";
 
 function nonBlank(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
@@ -497,19 +584,24 @@ function personalProviderTitle(
 }
 
 function OAuthAccountTableRow({
-  account,
-  fallbackIndex,
+  row,
+  grid,
+  quotas,
+  shared,
   onReconnect,
   onDisconnect,
   onReset,
 }: {
-  readonly account: ModelProviderResponse;
-  readonly fallbackIndex: number;
+  readonly row: PersonalAccountRow;
+  readonly grid: string;
+  readonly quotas: readonly AccountQuotaColumn[];
+  readonly shared: boolean;
   readonly onReconnect: () => void;
   readonly onDisconnect: () => void;
   readonly onReset: () => void;
 }) {
   const { t } = useTranslation();
+  const { account, fallbackIndex } = row;
   const [activation, activate] = useLoadableSet(
     activatePersonalOAuthCredentialAccount$,
   );
@@ -518,11 +610,8 @@ function OAuthAccountTableRow({
   const onActivate = () => {
     detach(activate(account.id, pageSignal), Reason.DomCallback);
   };
-  const usage = fallbackSubscriptionUsage(account);
-  const hasUsage = !account.needsReconnect && usage !== null;
-  const visibleEmail = nonBlank(account.accountEmail);
   const visibleWorkspace = nonBlank(account.workspaceName);
-  const visibleIdentity = visibleEmail ?? visibleWorkspace;
+  const visibleIdentity = nonBlank(account.accountEmail) ?? visibleWorkspace;
   const accessibleIdentity =
     visibleIdentity ??
     t(
@@ -532,71 +621,71 @@ function OAuthAccountTableRow({
       { number: fallbackIndex },
     );
   const plan = formatSubscriptionPlan(account);
-  const detail =
-    visibleIdentity === null || visibleWorkspace === visibleIdentity
-      ? null
-      : visibleWorkspace;
+  const detail = visibleWorkspace === visibleIdentity ? null : visibleWorkspace;
+  const canSwitch = !account.needsReconnect && !account.isActive;
 
   return (
     <div
       role="row"
       data-testid={`oauth-account-${account.id}`}
-      className={PERSONAL_ACCOUNT_ROW_CLASS}
+      className={cn(
+        grid,
+        "group/account min-h-20 py-4 not-first:border-t not-first:border-t-gray-400",
+      )}
     >
-      <div role="cell" className={ACCOUNT_IDENTITY_CLASS}>
-        <OAuthAccountActivateButton
-          actionPending={actionPending}
-          detail={detail}
-          accessibleIdentity={accessibleIdentity}
-          visibleIdentity={visibleIdentity}
-          isActive={account.isActive ?? false}
-          onActivate={onActivate}
-        />
+      <div role="cell" className="min-w-0">
         <OAuthAccountIdentity
-          account={account}
-          detail={detail}
+          row={row}
           identity={visibleIdentity}
-          updatedAt={hasUsage ? account.subscriptionUsageCachedAt : null}
+          detail={detail}
+          action={
+            !account.needsReconnect && (
+              <OAuthAccountActivateButton
+                actionPending={actionPending}
+                detail={detail}
+                accessibleIdentity={accessibleIdentity}
+                isActive={account.isActive ?? false}
+                onActivate={onActivate}
+              />
+            )
+          }
         />
       </div>
-      <div className={ACCOUNT_DETAILS_CLASS}>
-        <div role="cell" className="min-w-0 max-w-full wrap-anywhere">
-          {plan ? (
-            <Badge className="max-w-full text-[11px] font-normal whitespace-normal text-muted-foreground">
-              {plan}
-            </Badge>
-          ) : (
-            <span className="text-xs text-muted-foreground">—</span>
-          )}
-        </div>
-        <div role="cell" className="min-w-0 max-w-full">
-          {account.needsReconnect ? (
-            <Button
-              variant="neutral"
-              size="sm"
-              className="h-auto min-h-8 max-w-full whitespace-normal wrap-anywhere"
-              disabled={actionPending}
-              onClick={onReconnect}
-            >
-              {t(($) => {
-                return $.settings.models.personal.reconnectAccount;
-              })}
-            </Button>
-          ) : hasUsage ? (
-            <SubscriptionUsageRings
-              identity={accessibleIdentity}
-              usage={usage}
-              inlinePercent
-              className="ml-0 min-w-0 flex-wrap justify-start"
-              details={<AccountUsageDetails account={account} />}
-            />
-          ) : (
-            <span className="text-xs text-muted-foreground">—</span>
-          )}
-        </div>
+      <div role="cell" className="min-w-0 max-w-24 wrap-anywhere">
+        {plan ? (
+          <Badge className="max-w-full text-xs font-medium whitespace-normal text-muted-foreground">
+            {plan}
+          </Badge>
+        ) : (
+          <span className="text-xs text-muted-foreground">—</span>
+        )}
+      </div>
+      <div role="cell" className="col-span-full min-w-0 @3xl:col-span-1">
+        {account.needsReconnect ? (
+          <Button
+            variant="neutral"
+            size="sm"
+            className="h-auto min-h-8 max-w-full whitespace-normal wrap-anywhere"
+            disabled={actionPending}
+            onClick={onReconnect}
+          >
+            {t(($) => {
+              return $.settings.models.personal.reconnectAccount;
+            })}
+          </Button>
+        ) : (
+          <AccountMeters
+            row={row}
+            identity={accessibleIdentity}
+            quotas={quotas}
+            shared={shared}
+          />
+        )}
+      </div>
+      {account.type === "codex-oauth-token" && (
         <div
           role="cell"
-          className="min-w-0 empty:hidden @max-2xs:col-span-full @max-2xs:justify-self-end @2xs:w-25 @2xl:w-auto @2xl:empty:block"
+          className="col-span-full min-w-0 empty:hidden @3xl:col-span-1 @3xl:justify-self-center @3xl:empty:block"
         >
           <OAuthAccountResetControl
             account={account}
@@ -604,14 +693,71 @@ function OAuthAccountTableRow({
             onReset={onReset}
           />
         </div>
-      </div>
+      )}
       <div role="cell" className={ACCOUNT_MENU_CLASS}>
         <OAuthAccountMenu
           actionPending={actionPending}
+          onActivate={canSwitch ? onActivate : undefined}
+          onReset={canResetAccount(account) ? onReset : undefined}
           onReconnect={onReconnect}
           onDisconnect={onDisconnect}
         />
       </div>
+    </div>
+  );
+}
+
+function AccountMeters({
+  row,
+  identity,
+  quotas,
+  shared,
+}: {
+  readonly row: PersonalAccountRow;
+  readonly identity: string;
+  readonly quotas: readonly AccountQuotaColumn[];
+  readonly shared: boolean;
+}) {
+  const { t } = useTranslation();
+  const { account, windows } = row;
+  if (!windows.size) {
+    return (
+      <span className="flex items-center gap-1.5 text-xs text-muted-foreground wrap-anywhere">
+        <Clock3 size={14} aria-hidden className="shrink-0" />
+        {t(($) => {
+          return $.settings.models.personal.waitingForUsage;
+        })}
+      </span>
+    );
+  }
+  return (
+    <div className={quotaGrid(quotas.length)}>
+      {quotas.map(({ key, label }) => {
+        const item = windows.get(key);
+        const caption = (
+          <span
+            className={cn(
+              "text-xs font-normal text-muted-foreground wrap-anywhere",
+              shared && "@3xl/provider:hidden",
+            )}
+          >
+            {label}
+          </span>
+        );
+        return item ? (
+          <SubscriptionUsageIndicator
+            key={key}
+            identity={identity}
+            item={item}
+            meterLabel={caption}
+            details={<AccountUsageDetails account={account} />}
+          />
+        ) : (
+          <span key={key} className="min-w-0 pb-1">
+            <SubscriptionUsageMeter label={caption} remaining={null} />
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -641,6 +787,14 @@ function AccountUsageDetails({
   );
 }
 
+function canResetAccount(account: ModelProviderResponse) {
+  return (
+    account.type === "codex-oauth-token" &&
+    account.subscriptionResetCredits !== undefined &&
+    account.subscriptionResetCredits !== 0
+  );
+}
+
 function OAuthAccountResetControl({
   account,
   resetPending,
@@ -650,16 +804,12 @@ function OAuthAccountResetControl({
   readonly resetPending: boolean;
   readonly onReset: () => void;
 }) {
-  if (
-    account.type !== "codex-oauth-token" ||
-    account.subscriptionResetCredits === undefined ||
-    account.subscriptionResetCredits === 0
-  ) {
+  if (!canResetAccount(account)) {
     return null;
   }
   return (
     <CodexResetCreditsButton
-      resetCredits={account.subscriptionResetCredits}
+      resetCredits={account.subscriptionResetCredits ?? null}
       resetCreditsNextExpiresAt={account.subscriptionResetCreditsNextExpiresAt}
       resetPending={resetPending}
       onReset={onReset}
@@ -674,14 +824,12 @@ function OAuthAccountActivateButton({
   actionPending,
   detail,
   accessibleIdentity,
-  visibleIdentity,
   isActive,
   onActivate,
 }: {
   readonly actionPending: boolean;
   readonly detail: string | null | undefined;
   readonly accessibleIdentity: string;
-  readonly visibleIdentity: string | null;
   readonly isActive: boolean;
   readonly onActivate: () => void;
 }) {
@@ -694,54 +842,44 @@ function OAuthAccountActivateButton({
         return $.settings.models.personal.useAccount;
       });
   const accessibleLabel = `${action}: ${accessibleIdentity}${detail ? ` (${detail})` : ""}`;
-  const tooltipLabel = visibleIdentity
-    ? `${action}: ${visibleIdentity}${detail ? ` (${detail})` : ""}`
-    : action;
-
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="quiet"
-            size="icon-2xs"
-            className={cn(
-              "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border bg-input transition-colors hover:border-foreground/40 hover:bg-input disabled:cursor-default disabled:opacity-100",
-              isActive && "border-primary bg-primary hover:bg-primary",
-            )}
-            aria-label={accessibleLabel}
-            aria-pressed={isActive}
-            disabled={isActive || actionPending}
-            onClick={onActivate}
-          >
-            {isActive ? (
-              <span className="h-1.5 w-1.5 rounded-full bg-[hsl(var(--on-filled))]" />
-            ) : null}
-          </Button>
-        }
-      />
-      <TooltipContent side="top" sideOffset={6}>
-        {tooltipLabel}
-      </TooltipContent>
-    </Tooltip>
+    <Button
+      type="button"
+      variant="quiet"
+      size="xs"
+      className={cn(
+        "h-auto min-h-6 max-w-full shrink-0 gap-1 rounded-md px-1.5 text-xs font-medium whitespace-normal wrap-anywhere [&_svg]:size-3.5",
+        isActive
+          ? "bg-emerald-500/10 text-emerald-700 disabled:opacity-100 dark:text-emerald-400"
+          : "bg-gray-50 hover:bg-state-hover pointer-coarse:min-h-9 @3xl:pointer-fine:opacity-0 @3xl:pointer-fine:group-hover/account:opacity-100 @3xl:pointer-fine:group-focus-within/account:opacity-100",
+      )}
+      aria-label={accessibleLabel}
+      aria-pressed={isActive}
+      disabled={isActive || actionPending}
+      onClick={onActivate}
+    >
+      {isActive && <Check aria-hidden />}
+      {action}
+    </Button>
   );
 }
 
 function OAuthAccountIdentity({
-  account,
+  row,
+  action,
   detail,
   identity,
-  updatedAt,
 }: {
-  readonly updatedAt: string | null | undefined;
-  readonly account: ModelProviderResponse;
+  readonly action: ReactNode;
+  readonly row: PersonalAccountRow;
   readonly detail: string | null | undefined;
   readonly identity: string | null;
 }) {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const twoDecimalMaxFormat = useGet(twoDecimalMaxFormat$);
+  const { account, windows } = row;
+  const updatedAt = windows.size > 0 ? account.subscriptionUsageCachedAt : null;
   const statusLabel = account.needsReconnect
     ? t(($) => {
         return $.settings.models.personal.status.stale;
@@ -760,47 +898,44 @@ function OAuthAccountIdentity({
         })
       : null;
 
+  const showStatus = account.needsReconnect || (!updatedAt && !creditBalance);
   return (
     <div className="min-w-0">
-      {identity ? (
-        detail ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <span
-                  tabIndex={0}
-                  className="block min-w-0 truncate rounded-md px-1 py-0.5 -mx-1 -my-0.5 text-sm font-medium text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover"
-                >
-                  {identity}
-                </span>
-              }
-            />
-            <TooltipContent side="bottom" align="start" sideOffset={8}>
-              {detail}
-            </TooltipContent>
-          </Tooltip>
+      <div className="flex min-w-0 items-center gap-1.5">
+        {identity ? (
+          <AccountDetails
+            row={row}
+            identity={identity}
+            workspace={detail}
+            credits={creditBalance?.text}
+          />
         ) : (
-          <span className="block min-w-0 truncate text-sm font-medium text-foreground">
-            {identity}
-          </span>
-        )
-      ) : null}
-      <div
-        className={cn(
-          "flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-muted-foreground wrap-anywhere @3xs:[&_time]:before:mr-1 @3xs:[&_time]:before:content-['·']",
-          identity && "mt-0.5",
+          <ConnectorEntryStatus
+            label={statusLabel}
+            tone={account.needsReconnect ? "warning" : "success"}
+          />
         )}
-      >
-        <ConnectorEntryStatus
-          label={
-            creditBalance === null
-              ? statusLabel
-              : `${statusLabel} · ${creditBalance.text}`
-          }
-          tone={account.needsReconnect ? "warning" : "success"}
-          className="@max-2xl:gap-1 @max-2xl:[&>span]:whitespace-normal"
-        />
-        {updatedAt && now() - Date.parse(updatedAt) >= STALE_USAGE_MS && (
+        {action}
+      </div>
+      <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-muted-foreground wrap-anywhere empty:hidden">
+        {identity && showStatus && (
+          <ConnectorEntryStatus
+            label={statusLabel}
+            tone={account.needsReconnect ? "warning" : "success"}
+          />
+        )}
+        {creditBalance && (
+          <span>
+            {t(
+              ($) => {
+                return $.settings.models.personal.compactCredits;
+              },
+              { value: creditBalance.value },
+            )}
+          </span>
+        )}
+        {creditBalance && updatedAt && <span aria-hidden>·</span>}
+        {updatedAt && (
           <SubscriptionUsageUpdatedAt compact timestamp={updatedAt} />
         )}
       </div>
@@ -808,31 +943,112 @@ function OAuthAccountIdentity({
   );
 }
 
-function OAuthAccountTableRowSkeleton() {
+function AccountDetails({
+  row,
+  identity,
+  workspace,
+  credits,
+}: {
+  readonly row: PersonalAccountRow;
+  readonly identity: string;
+  readonly workspace: string | null | undefined;
+  readonly credits: string | undefined;
+}) {
+  const { t } = useTranslation();
+  const { account, windows } = row;
+  const plan = formatSubscriptionPlan(account);
+  return (
+    <Dialog>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DialogTrigger
+              render={
+                <Button
+                  variant="quiet"
+                  size="xs"
+                  className="-mx-1 h-auto min-h-6 min-w-0 rounded-md px-1 text-sm font-medium text-foreground"
+                >
+                  <span className="truncate">{identity}</span>
+                </Button>
+              }
+            />
+          }
+        />
+        <TooltipContent
+          side="bottom"
+          align="start"
+          sideOffset={8}
+          className="max-w-[var(--available-width)] wrap-anywhere"
+        >
+          {identity}
+          {workspace && <span className="block">{workspace}</span>}
+        </TooltipContent>
+      </Tooltip>
+      <DialogContent
+        closeLabel={t(($) => {
+          return $.settings.shared.close;
+        })}
+        contentClassName="text-sm wrap-anywhere"
+      >
+        <DialogHeader>
+          <DialogTitle className="pr-8">{identity}</DialogTitle>
+          <DialogDescription>
+            {[workspace, personalProviderTitle(account.type, t), plan]
+              .filter(Boolean)
+              .join(" · ")}
+          </DialogDescription>
+        </DialogHeader>
+        {account.needsReconnect ? (
+          <span>
+            {t(($) => {
+              return $.settings.models.personal.status.stale;
+            })}
+          </span>
+        ) : (
+          <>
+            {windows.size === 0 && (
+              <span className="text-muted-foreground">
+                {t(($) => {
+                  return $.settings.models.personal.waitingForUsage;
+                })}
+              </span>
+            )}
+            {Array.from(windows, ([key, item]) => {
+              return <SubscriptionUsageWindowDetails key={key} item={item} />;
+            })}
+            {credits && <span>{credits}</span>}
+            <AccountUsageDetails account={account} />
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function OAuthAccountTableRowSkeleton({ grid }: { readonly grid: string }) {
   return (
     <div
       role="row"
       data-testid="oauth-account-table-skeleton"
-      className={cn(PERSONAL_ACCOUNT_ROW_CLASS, "hover:bg-transparent")}
+      className={cn(grid, "min-h-20 py-4")}
     >
-      <div role="cell" className={cn(ACCOUNT_IDENTITY_CLASS, "animate-pulse")}>
-        <span className="h-4 w-4 shrink-0 rounded-full bg-muted/50" />
-        <div className="min-w-0">
-          <span className="block h-4 w-36 max-w-full rounded bg-muted/50" />
-          <span className="mt-1.5 block h-3 w-20 max-w-full rounded bg-muted/30" />
-        </div>
+      <div role="cell" className="min-w-0 space-y-2">
+        <Skeleton className="h-4 w-36 max-w-full" />
+        <Skeleton className="h-3 w-20 max-w-full" />
       </div>
-      <div className={ACCOUNT_DETAILS_CLASS}>
-        <div role="cell">
-          <span className="block h-5 w-12 animate-pulse rounded bg-muted/30" />
-        </div>
-        <div role="cell" className="flex animate-pulse items-center gap-1.5">
-          <span className="h-7 w-7 rounded-full bg-muted/30" />
-          <span className="h-7 w-7 rounded-full bg-muted/30" />
-        </div>
+      <div role="cell">
+        <Skeleton className="h-5 w-12" />
+      </div>
+      <div
+        role="cell"
+        className="col-span-full grid grid-cols-2 gap-4 @3xl:col-span-1"
+      >
+        <Skeleton className="h-7" />
+        <Skeleton className="h-7" />
       </div>
       <div role="cell" className={ACCOUNT_MENU_CLASS}>
-        <span className="block h-8 w-8 animate-pulse rounded-lg bg-muted/30" />
+        <Skeleton className="size-8" />
       </div>
     </div>
   );
@@ -840,10 +1056,14 @@ function OAuthAccountTableRowSkeleton() {
 
 function OAuthAccountMenu({
   actionPending,
+  onActivate,
+  onReset,
   onReconnect,
   onDisconnect,
 }: {
   readonly actionPending: boolean;
+  readonly onActivate: (() => void) | undefined;
+  readonly onReset: (() => void) | undefined;
   readonly onReconnect: () => void;
   readonly onDisconnect: () => void;
 }) {
@@ -851,16 +1071,26 @@ function OAuthAccountMenu({
   const menuItems = [
     {
       label: t(($) => {
+        return $.settings.models.personal.useAccount;
+      }),
+      onSelect: onActivate,
+    },
+    {
+      label: t(($) => {
+        return $.settings.models.actions.resetUsage;
+      }),
+      onSelect: onReset,
+    },
+    {
+      label: t(($) => {
         return $.settings.models.personal.reconnectAccount;
       }),
-      disabled: actionPending,
       onSelect: onReconnect,
     },
     {
       label: t(($) => {
         return $.settings.models.personal.disconnectAccount;
       }),
-      disabled: actionPending,
       onSelect: onDisconnect,
     },
   ];
@@ -869,29 +1099,29 @@ function OAuthAccountMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button
+          <IconButton
             showTooltip
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 shrink-0 rounded-lg text-muted-foreground hover:bg-state-hover hover:text-foreground"
+            className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
             aria-label={t(($) => {
               return $.settings.shared.moreOptions;
             })}
           />
         }
       >
-        <EllipsisVertical size={14} />
+        <Ellipsis size={16} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
         {menuItems.map((item) => {
           return (
-            <DropdownMenuItem
-              key={item.label}
-              disabled={item.disabled}
-              onClick={item.onSelect}
-            >
-              {item.label}
-            </DropdownMenuItem>
+            item.onSelect && (
+              <DropdownMenuItem
+                key={item.label}
+                disabled={actionPending}
+                onClick={item.onSelect}
+              >
+                {item.label}
+              </DropdownMenuItem>
+            )
           );
         })}
       </DropdownMenuContent>

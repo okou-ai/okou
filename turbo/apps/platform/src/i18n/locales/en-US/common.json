@@ -5696,6 +5696,7 @@
       "personal": {
         "accountFallback": "Account {{number}}",
         "activeAccount": "Active",
+        "activeFirst": "Active account first",
         "antigravityGroup": "Your Google AI plan",
         "autoCredits": "Uses Okou credits",
         "autoDescription": "Connect your ChatGPT or Claude account to use more models.",
@@ -5712,6 +5713,7 @@
           "remaining": "Remaining",
           "resets": "Resets"
         },
+        "compactCredits": "{{value}} credits",
         "connect": "Connect",
         "connectAccount": "Connect account",
         "creditsBalance": "{{value}} {{provider}} credits",
@@ -5721,12 +5723,15 @@
         "disconnectDescription": "This removes the account from Okou. It won’t cancel your subscription with the provider.",
         "disconnecting": "Disconnecting…",
         "disconnectTitle": "Disconnect {{account}}?",
+        "fiveHourRemaining": "5h remaining",
         "loadError": "Couldn’t load your accounts.",
         "loadingAccounts": "Loading accounts…",
         "managePlans": "Manage plans",
+        "modelRemaining": "{{model}} remaining",
         "noAccounts": "No accounts connected.",
         "ownPlan": "Run on your own plan",
         "reconnectAccount": "Reconnect",
+        "sortAccounts": "Sort accounts",
         "status": {
           "connected": "Connected",
           "fiveHour": "5h",
@@ -5737,7 +5742,9 @@
           "week": "Week",
           "weekShort": "W"
         },
-        "useAccount": "Use"
+        "useAccount": "Use",
+        "waitingForUsage": "Awaiting usage data",
+        "weekRemaining": "Week remaining"
       },
       "picker": {
         "auto": "Okou",
