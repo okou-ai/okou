@@ -22,6 +22,7 @@ import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ChatSnapshot
 import ai.okou.android.api.generated.ChatSnapshotVariant1
+import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.api.generated.ProjectArchive
@@ -422,6 +423,7 @@ internal abstract class ChatListModelTestFixture : AppFilesFixture() {
         var detailRead: (suspend (String) -> ThreadDetail)? = null
         var chatSnapshotRead: (suspend () -> ChatSnapshot)? = null
         var chatArchiveRead: (suspend (String) -> ChatArchive)? = null
+        var historySnapshotRead: (suspend (String) -> HistorySnapshot)? = null
         var historyRowsRead: (suspend (String, HistoryCursor) -> HistoryPage)? = null
         var readWrite: (suspend (String, String?) -> ReadState)? = null
         var unreadWrite: (suspend (String) -> ReadState)? = null
@@ -449,6 +451,9 @@ internal abstract class ChatListModelTestFixture : AppFilesFixture() {
 
         override suspend fun threadDetail(threadId: String) =
             detailRead?.invoke(threadId) ?: super.threadDetail(threadId)
+
+        override suspend fun historySnapshot(threadId: String) =
+            historySnapshotRead?.invoke(threadId) ?: super.historySnapshot(threadId)
 
         override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
             historyRowsRead?.invoke(threadId, cursor) ?: super.historyRows(threadId, cursor)
