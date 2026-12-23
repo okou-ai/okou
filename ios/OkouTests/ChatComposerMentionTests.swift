@@ -1,6 +1,7 @@
 import ChatData
 import ChatDataTestSupport
 import ChatDomain
+import Observation
 import SwiftUI
 import XCTest
 
@@ -152,8 +153,10 @@ final class ChatComposerMentionTests: XCTestCase {
   }
 
   func testKeyboardSelectsTheIntendedDesktopAndSendsItsIdentityAfterEditing() async throws {
+    let started = ContinuousClock.now
     let fixture = AttachmentFlowFixture(computerDirectory: { request in
       XCTAssertEqual(request.value(forHTTPHeaderField: "X-Okou-Service-Access"), "1")
+      print("Desktop mention directory response at \(started.duration(to: .now))")
       return ChatHTTPResponse(
         body: """
           {"devices":[
@@ -178,8 +181,30 @@ final class ChatComposerMentionTests: XCTestCase {
     let input = try XCTUnwrap(mentionInputs(in: host.view).first)
     try await focusMentionInput(input)
     let composer = workspace.newComposer
+    print("Desktop mention focused at \(started.duration(to: .now))")
     input.insertText("@mAc")
-    try await waitForBusinessResult { !composer.editor.mentionSuggestions.isEmpty }
+    print("Desktop mention inserted at \(started.duration(to: .now))")
+    // Wake XCTest when the editor changes. A separate observation task can be delayed
+    // by native table layout even after the editor receives its suggestions.
+    let deadline = ContinuousClock.now + .seconds(3)
+    while composer.editor.mentionSuggestions.isEmpty {
+      let changed = XCTestExpectation(description: "Desktop mention suggestions changed")
+      withObservationTracking {
+        _ = composer.editor.mentionSuggestions
+      } onChange: {
+        changed.fulfill()
+        print("Desktop mention notification at \(started.duration(to: .now))")
+      }
+      let remaining = ContinuousClock.now.duration(to: deadline) / .seconds(1)
+      let result = await XCTWaiter.fulfillment(of: [changed], timeout: max(0, remaining))
+      try Task.checkCancellation()
+      _ = try XCTUnwrap(result == .completed ? true : nil, mentionState(input, in: host.view))
+    }
+    print("Desktop mention ready at \(started.duration(to: .now))")
+    let selectedID = "19000000-0000-4000-8000-000000000004"
+    XCTAssertEqual(
+      composer.editor.mentionSuggestions.map(\.referenceID),
+      ["19000000-0000-4000-8000-000000000003", selectedID])
     try mentionKey(UIKeyCommand.inputDownArrow, input: input, host: host.view)
     input.insertText("\n")
     try await waitForBusinessResult(watching: composer) {
@@ -197,7 +222,7 @@ final class ChatComposerMentionTests: XCTestCase {
       .array([
         .object([
           "type": .string("remote_device"), "nameSnapshot": .string("Mac"),
-          "deviceId": .string("19000000-0000-4000-8000-000000000004")
+          "deviceId": .string(selectedID)
         ]),
         .object(["type": .string("text"), "text": .string(" Check the report")])
       ]))

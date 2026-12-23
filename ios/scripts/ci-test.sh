@@ -135,6 +135,23 @@ if [[ "$ios_test_phase" == all || "$ios_test_phase" == run ]]; then
       exit "$test_status"
     }
   cat "$test_log"
+  if [[ "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]]; then
+    echo "Running ten focused desktop mention iterations after the complete suite"
+    xcodebuild -xctestrun "${test_runs[0]}" \
+      -destination "$IOS_TEST_DESTINATION" \
+      -parallel-testing-enabled NO \
+      -maximum-concurrent-test-simulator-destinations 1 \
+      -collect-test-diagnostics never \
+      -only-testing:OkouTests/ChatComposerMentionTests/testKeyboardSelectsTheIntendedDesktopAndSendsItsIdentityAfterEditing \
+      -test-iterations 10 \
+      -resultBundlePath "$build_root/DesktopMentions.xcresult" \
+      test-without-building >"$test_log" 2>&1 || {
+        test_status=$?
+        cat "$test_log" >&2 || true
+        exit "$test_status"
+      }
+    cat "$test_log"
+  fi
   cmp "$resolved" "$build_root/Package.resolved.before"
   echo "iOS test-without-building: $((SECONDS - ios_phase_started)) seconds"
 fi
