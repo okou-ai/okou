@@ -579,6 +579,13 @@ binding. The check visits calls in string templates and ignores literal text.
 It matches call names without resolving types and does not trace setup through helpers.
 Review those transitions manually.
 
+For AndroidX UI Automator, the check reports `UiSelector` and `UiObject` at
+the import (including aliases) or the fully qualified reference. With
+`import androidx.test.uiautomator.*`, it flags each use of either short name
+unless an explicit import binds that name. Use explicit imports to avoid
+ambiguity with local declarations. `By`, `BySelector` and `UiObject2`, including
+`scroll()` and `scrollUntil()`, remain supported.
+
 ### Saved-state policy
 
 Reviewed `ai.okou.android.state` boundary files own first-party Bundle metadata and both
