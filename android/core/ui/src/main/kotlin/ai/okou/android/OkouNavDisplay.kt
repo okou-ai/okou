@@ -860,15 +860,19 @@ fun <T : Any> OkouNavDisplay(
         previousScene.routeKey()?.let { layerState.routesBySceneKey[previousSceneKey] = it }
     }
 
-    val hasBackTarget =
-        onBack != null && previousSceneKey != null && previousSceneKey != currentSceneKey
-    val backEnabled = hasBackTarget && rememberDestinationResumed()
-    // Re-registering on resume would put this handler ahead of a still-mounted nested screen.
+    // Register a returning page's handlers parent first, then child. Keep that order across
+    // an app pause so resuming the parent does not give it priority over a mounted child.
+    val activeBackTarget =
+        hostInteractive &&
+            onBack != null &&
+            previousSceneKey != null &&
+            previousSceneKey != currentSceneKey
+    val backEnabled = activeBackTarget && rememberDestinationResumed()
     val backRegistration =
         remember(
-            currentSceneKey.takeIf { hasBackTarget },
-            previousSceneKey.takeIf { hasBackTarget },
-            backVisitKey.takeIf { hasBackTarget },
+            currentSceneKey.takeIf { activeBackTarget },
+            previousSceneKey.takeIf { activeBackTarget },
+            backVisitKey.takeIf { activeBackTarget },
         ) {
             Any()
         }
