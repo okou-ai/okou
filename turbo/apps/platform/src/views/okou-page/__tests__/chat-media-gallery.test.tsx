@@ -114,3 +114,23 @@ test("a horizontal swipe switches the gallery while vertical scrolling leaves th
     prefix + "two.jpg",
   );
 });
+
+test("the strip thumbnail holds the frame until the selected image loads", async () => {
+  await reply(`[01](${prefix}one.png) · [02](${prefix}two.jpg)`);
+  const second = await findAction("button", "2 / 2 · 02");
+  click(second);
+  const selected = await screen.findByRole("img", { name: "02" });
+  const frame = selected.closest("a");
+  const placeholder = frame?.querySelector('img[aria-hidden="true"]');
+  expect(placeholder).toHaveAttribute(
+    "src",
+    second.querySelector("img")?.getAttribute("src"),
+  );
+  Object.defineProperties(selected, {
+    naturalWidth: { value: 900 },
+    naturalHeight: { value: 1600 },
+  });
+  fireEvent.load(selected);
+  expect(placeholder).not.toBeInTheDocument();
+  expect(selected).toBeVisible();
+});

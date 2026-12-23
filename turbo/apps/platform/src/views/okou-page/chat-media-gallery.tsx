@@ -14,6 +14,8 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { shouldUseNativeAnchorNavigation } from "./attachment-preview.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
 
+const thumbnailSize = { width: 128, height: 128 } as const;
+
 function VideoPoster({ signals }: { signals: ArtifactSignals }) {
   const poster = useLastResolved(signals.previewImageUrl$);
   return poster ? (
@@ -64,7 +66,7 @@ function ArtifactThumbnail({ signals }: { signals: ArtifactSignals }) {
   const source = useLastResolved(signals.thumbnailSource$);
   return source ? (
     <img
-      src={attachmentThumbnailUrl(source, { width: 128, height: 128 })}
+      src={attachmentThumbnailUrl(source, thumbnailSize)}
       alt=""
       loading="lazy"
       className="size-full object-cover object-top"
@@ -72,16 +74,69 @@ function ArtifactThumbnail({ signals }: { signals: ArtifactSignals }) {
   ) : null;
 }
 
+const galleryImageClass =
+  "block h-auto max-h-[180cqw] w-full object-cover object-top [aspect-ratio:auto_16/9]";
+
+function GalleryImage({
+  item,
+  selection,
+  src,
+  placeholder,
+}: {
+  item: ChatMedia;
+  selection: ChatMediaGallery["selection"];
+  src: string;
+  placeholder?: string;
+}) {
+  const measured = useSet(selection.measured$);
+  return (
+    <>
+      {placeholder && (
+        <img
+          src={placeholder}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          draggable={false}
+          className={cn(galleryImageClass, "bg-muted")}
+        />
+      )}
+      <img
+        src={src}
+        alt={item.label}
+        loading="lazy"
+        draggable={false}
+        onLoad={({ currentTarget }) => {
+          measured(
+            item.url,
+            currentTarget.naturalWidth,
+            currentTarget.naturalHeight,
+          );
+        }}
+        onError={() => {
+          measured(item.url, 0, 0);
+        }}
+        className={cn(
+          galleryImageClass,
+          placeholder && "absolute inset-0 opacity-0",
+        )}
+      />
+    </>
+  );
+}
+
 function MediaFrame({
   item,
   selection,
   src,
+  thumbnail,
   poster,
   failed: unavailable,
 }: {
   item: ChatMedia;
   selection: ChatMediaGallery["selection"];
   src?: string;
+  thumbnail?: string;
   poster?: string;
   failed?: boolean;
 }) {
@@ -90,6 +145,10 @@ function MediaFrame({
   const display = useGet(selection.display$);
   const failed =
     unavailable || (display?.url === item.url && display.format === "error");
+  // A new full-size request may take much longer than a swipe. Keep the
+  // already requested strip image in flow until the new image has dimensions.
+  const placeholder =
+    display?.url !== item.url && thumbnail !== src ? thumbnail : undefined;
   const open = useSet(openMarkdownArtifact$);
   const signal = useGet(pageSignal$);
   const label = t(
@@ -132,22 +191,11 @@ function MediaFrame({
       ) : (
         <>
           {item.kind === "image" && (
-            <img
+            <GalleryImage
+              item={item}
+              selection={selection}
               src={src}
-              alt={item.label}
-              loading="lazy"
-              draggable={false}
-              onLoad={({ currentTarget }) => {
-                measured(
-                  item.url,
-                  currentTarget.naturalWidth,
-                  currentTarget.naturalHeight,
-                );
-              }}
-              onError={() => {
-                measured(item.url, 0, 0);
-              }}
-              className="block h-auto max-h-[180cqw] w-full object-cover object-top"
+              placeholder={placeholder}
             />
           )}
           <span
@@ -195,10 +243,12 @@ function ArtifactFrame({
   item,
   selection,
   signals,
+  hasStrip,
 }: {
   item: ChatMedia;
   selection: ChatMediaGallery["selection"];
   signals: ArtifactSignals;
+  hasStrip: boolean;
 }) {
   const source = useLoadable(signals.thumbnailSource$);
   const poster = useLastResolved(signals.previewImageUrl$);
@@ -213,6 +263,11 @@ function ArtifactFrame({
       item={item}
       selection={selection}
       src={src}
+      thumbnail={
+        hasStrip && item.kind === "image" && source.state === "hasData"
+          ? attachmentThumbnailUrl(source.data, thumbnailSize)
+          : undefined
+      }
       poster={poster}
       failed={source.state === "hasError"}
     />
@@ -278,6 +333,7 @@ export function ChatMediaGalleryView({
               selection={selection}
               item={item}
               signals={item.card.signals}
+              hasStrip={items.length > 1}
             />
           ) : (
             <MediaFrame

@@ -122,18 +122,22 @@ private struct GalleryPreview: View {
     if thumbnail {
       picture
     } else {
-      Button {
-        open(value.data?.artifact ?? item.resource, value.data?.thumbnail)
-      } label: {
-        picture
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel(Text("Preview \(item.title)"))
-      .accessibilityIdentifier("generated-result-card")
-      .contextMenu {
-        if value.error != nil { Button("Retry preview") { reads.retry(read) } }
-      }
+      // A plain Button can activate on finger-up inside its bounds even after
+      // a horizontal drag. A tap recognizer cancels once the finger moves.
+      picture
+        .onTapGesture(perform: openSelected)
+        .accessibilityRepresentation {
+          Button("Preview \(item.title)", action: openSelected)
+            .accessibilityIdentifier("generated-result-card")
+        }
+        .contextMenu {
+          if value.error != nil { Button("Retry preview") { reads.retry(read) } }
+        }
     }
+  }
+
+  private func openSelected() {
+    open(value.data?.artifact ?? item.resource, value.data?.thumbnail)
   }
 }
 
