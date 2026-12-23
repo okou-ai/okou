@@ -240,8 +240,10 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
         component = "ai.okou.android/.MainActivity"
         hierarchy = """<hierarchy>
           <node package="ai.okou.android" text="Update Okou to continue"/>
-          <node package="ai.okou.android" text="Current version: 0.36.0"/>
-          <node package="ai.okou.android" text="New version: 0.40.0"/>
+          <node package="ai.okou.android" text="Installed"/>
+          <node package="ai.okou.android" text="0.36.0"/>
+          <node package="ai.okou.android" text="Available"/>
+          <node package="ai.okou.android" text="0.40.0"/>
         </hierarchy>"""
         screenshot = b"\x89PNG\r\n\x1a\nfixture"
 

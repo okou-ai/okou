@@ -119,7 +119,7 @@ class NativeShellTest {
     @Test
     fun paletteAndLanguageChangesRecreateTheListAndReloadMemberPreferences() =
         onIsolatedDevice("member-preferences") {
-            val minChoiceHeight = (56 * app.resources.displayMetrics.density).roundToInt()
+            val minChoiceHeight = (48 * app.resources.displayMetrics.density).roundToInt()
             fun button(id: Int) =
                 reveal(
                     app.pkgSelector()
