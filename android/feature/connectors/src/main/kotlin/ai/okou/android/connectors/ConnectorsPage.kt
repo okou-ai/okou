@@ -554,11 +554,32 @@ private fun ConnectorCatalogHeaderRow(
 }
 
 @Composable
+fun rememberConnectorCatalogState(
+    state: ConnectorUiState,
+    scope: ConnectorDirectoryScope,
+    filter: ConnectorBrowseFilter?,
+    query: String,
+    hasPendingInput: Boolean,
+): ConnectorUiState =
+    key(
+        scope,
+        filter,
+        query,
+        state.browse.failure == ConnectorReadFailure.Unavailable,
+        state.connected.failure == ConnectorReadFailure.Unavailable,
+        state.customConnectors.failure == ConnectorReadFailure.Unavailable,
+        state.matches?.entries?.failure == ConnectorReadFailure.Unavailable,
+        state.accounts.failure == ConnectorReadFailure.Unavailable,
+    ) {
+        retainSearchResultsWhileComposing(state, hasPendingInput)
+    }
+
+@Composable
 fun ConnectorCatalogBody(
     scope: ConnectorDirectoryScope,
     category: String?,
     query: String,
-    hasPendingInput: Boolean,
+    directory: ConnectorUiState,
     state: ConnectorUiState,
     filter: ConnectorBrowseFilter?,
     position: LazyListState,
@@ -594,19 +615,6 @@ fun ConnectorCatalogBody(
         }
     }
     val restoreRow = returnFocus.pending?.rowKey
-    val directory =
-        key(
-            scope,
-            filter,
-            query,
-            state.browse.failure == ConnectorReadFailure.Unavailable,
-            state.connected.failure == ConnectorReadFailure.Unavailable,
-            state.customConnectors.failure == ConnectorReadFailure.Unavailable,
-            state.matches?.entries?.failure == ConnectorReadFailure.Unavailable,
-            state.accounts.failure == ConnectorReadFailure.Unavailable,
-        ) {
-            retainSearchResultsWhileComposing(state, hasPendingInput)
-        }
     val connectedOnly = scope == ConnectorDirectoryScope.Connected
     val customOnly = scope == ConnectorDirectoryScope.Custom
     val recommended = scope == ConnectorDirectoryScope.All && filter == null

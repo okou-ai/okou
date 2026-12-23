@@ -563,13 +563,44 @@ internal fun workflowReturnRowPosition(
 }
 
 @Composable
+fun rememberWorkflowCatalogState(
+    state: WorkflowState,
+    scope: WorkflowScope,
+    keyword: String,
+    hasPendingInput: Boolean,
+): WorkflowState {
+    if (state.catalogFailure == WorkflowReadFailure.Unavailable) return state
+    val displayed =
+        key(keyword, scope) { retainSearchResultsWhileComposing(state, hasPendingInput) }
+    if (displayed === state) return state
+    return remember(displayed, state) {
+        // Hold the rendered order and labels during composition, but never restore a removed ID.
+        val current = state.catalog
+        val rows = displayed.catalog
+        val catalog =
+            when {
+                current == null -> null
+                rows == null || rows === current -> rows
+                else -> {
+                    val visibleIds = current.mapTo(mutableSetOf()) { it.id }
+                    rows.filter { it.id in visibleIds }
+                }
+            }
+        state.copy(
+            membership = WorkflowMembership(catalog),
+            rules = displayed.rules.takeIf { state.rules != null },
+            connections = displayed.connections.takeIf { state.connections != null },
+        )
+    }
+}
+
+@Composable
 fun WorkflowCatalogBody(
     model: WorkflowModel?,
     state: WorkflowState,
     scope: WorkflowScope,
     selectedId: String?,
     keyword: String,
-    hasPendingInput: Boolean,
     position: LazyListState,
     announced: PaneReadAnnouncements,
     canNavigate: Boolean,
@@ -603,26 +634,9 @@ fun WorkflowCatalogBody(
             )
         }
     }
-    val displayedState =
-        if (state.catalogFailure == WorkflowReadFailure.Unavailable) state
-        else key(keyword, scope) { retainSearchResultsWhileComposing(state, hasPendingInput) }
-    val catalog =
-        remember(displayedState.catalog, state.catalog) {
-            val displayed = displayedState.catalog
-            val current = state.catalog
-            when {
-                current == null -> null
-                displayed == null || displayed === current -> displayed
-                else -> {
-                    // Preserve composition order without restoring rows removed by the current
-                    // catalog.
-                    val visibleIds = current.mapTo(mutableSetOf()) { it.id }
-                    displayed.filter { it.id in visibleIds }
-                }
-            }
-        }
-    val rules = displayedState.rules.takeIf { state.rules != null }
-    val connections = displayedState.connections.takeIf { state.connections != null }
+    val catalog = state.catalog
+    val rules = state.rules
+    val connections = state.connections
     val rows =
         remember(catalog, scope, keyword) {
             catalog?.filter { it.matches(scope, keyword) }.orEmpty()

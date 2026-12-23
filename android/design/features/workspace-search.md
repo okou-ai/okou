@@ -73,6 +73,9 @@ promoted results and those beyond the preview. With the same query and filters,
 All and the full directory agree. Narrowing a directory updates its count.
 Show and announce a confirmed zero. While only partial results are available,
 keep the available hits in All and omit that domain's total.
+During IME composition, keep the committed results in place. If a workflow
+disappears from the authorized catalog or a connector source denies access,
+update the visible results, count and TalkBack description together.
 
 - **`All` layout:** Lead with up to two `Top match` rows for exact or prefix
   workflow names/commands, connector service names, or computer display names

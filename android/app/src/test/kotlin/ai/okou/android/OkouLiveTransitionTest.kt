@@ -778,7 +778,6 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         scope = WorkflowScope.All,
                         selectedId = null,
                         keyword = "unmatched",
-                        hasPendingInput = false,
                         position = rememberLazyListState(),
                         announced = PaneReadAnnouncements(),
                         canNavigate = true,
