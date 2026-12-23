@@ -85,6 +85,7 @@ class _FirewallAuthState:
     in_flight: asyncio.Task[dict] | None = None
     force_refresh_pending: bool = False
     last_force_refresh_monotonic_at: float | None = None
+    retryable_rejection: FirewallAuthCacheEntryIdentity | None = None
 
 
 @dataclass(frozen=True, repr=False)
@@ -212,13 +213,29 @@ def request_force_refresh(cache_key: FirewallAuthCacheKey) -> None:
 def invalidate_cached_firewall_headers(
     cache_key: FirewallAuthCacheKey,
     cache_entry_identity: FirewallAuthCacheEntryIdentity,
-) -> None:
-    """Invalidate the matching entry; only application keys force OAuth refresh."""
+    *,
+    allow_client_retry: bool = False,
+) -> bool:
+    """Invalidate only the consumed entry and report whether to signal a client retry."""
     state = _find_auth_state(cache_key)
-    if state is None or state.cache is None or state.cache.identity is not cache_entry_identity:
-        return
+    if state is None:
+        return False
+    # Concurrent responses using the rejected credentials share the same recovery.
+    # Never evict a replacement or schedule a second refresh for a late response.
+    if allow_client_retry and state.retryable_rejection is cache_entry_identity:
+        return True
+    if state.cache is None or state.cache.identity is not cache_entry_identity:
+        return False
     state.cache = None
+    # One inference attempt can outlast the refresh cooldown. Bound client retries
+    # by the auth owner's lifetime, independently of elapsed time.
+    if allow_client_retry and state.retryable_rejection is not None:
+        return False
     request_force_refresh(cache_key)
+    if allow_client_retry and state.force_refresh_pending:
+        state.retryable_rejection = cache_entry_identity
+        return True
+    return False
 
 
 def reconcile_registry_cache_ownership(active_run_generations: dict[str, int]) -> None:

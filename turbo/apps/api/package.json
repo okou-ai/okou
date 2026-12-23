@@ -9,7 +9,7 @@
     "test:s3-client": "node --test scripts/s3-client.node-test.mjs scripts/content-bundle-url-signing.node-test.mjs",
     "check:prompt-budget": "node --import tsx scripts/prompt-budget.mjs",
     "test:runner-dispatch-transport": "node --import tsx scripts/runner-dispatch-transport.node-test.mjs",
-    "test:subscription-usage-cli-parity": "vitest run --config vitest.cli-parity.config.ts",
+    "test:subscription-usage-cli-parity": "node --test scripts/antigravity-inference.node-test.mjs && vitest run --config vitest.cli-parity.config.ts",
     "check-types:worker": "bash scripts/check-types.sh worker",
     "dev": "bash scripts/dev.sh",
     "env:validate": "tsx src/scripts/validate-env.ts",

@@ -148,6 +148,7 @@ _STALE_FIREWALL_AUTHORIZATION_METADATA_KEYS = (
     metadata_keys.FIREWALL_BILLABLE,
     metadata_keys.FIREWALL_ACTION,
     metadata_keys.FIREWALL_ERROR,
+    metadata_keys.FIREWALL_ORIGINAL_STATUS,
     metadata_keys.CONNECTOR_ROUTE_REASON,
     metadata_keys.CONNECTOR_ROUTE_CANDIDATES,
     metadata_keys.AUTH_RESOLVED_SECRETS,
@@ -2017,8 +2018,11 @@ def responseheaders(flow: http.HTTPFlow) -> None:
     # Invalidate cached firewall credentials on 401/403 before response headers
     # stream downstream so an immediate client retry (or aborted error body)
     # observes the cleared cache and force-refresh marker.
-    if flow_metadata.run_id(flow.metadata):
-        handle_response_auth_failure(flow)
+    if flow_metadata.run_id(flow.metadata) and handle_response_auth_failure(flow, at_headers=True):
+        # A 401 starts AGY's own OAuth flow within the old attempt deadline.
+        # A 503 lets AGY start a fresh attempt without replaying the POST here.
+        response_streaming.replace_with_empty_error(flow, 503)
+        return
     codex_model_catalog_cache.observe_authenticated_models_etag(flow)
     catalog = codex_model_catalog_cache.handle_response_headers(flow)
     if catalog == "stop":
@@ -2247,7 +2251,8 @@ def _finish_response_handling(
     firewall_action: str,
 ) -> Awaitable[None] | None:
     request_size = http_network_log.request_size(flow)
-    status_code = flow.response.status_code if flow.response else 0
+    client_status = flow.response.status_code if flow.response else 0
+    status_code = flow.metadata.get(metadata_keys.FIREWALL_ORIGINAL_STATUS, client_status)
 
     # [NETWORK_LOG_FIELDS] The Runner combines HTTP rows with its DNS and kmsg rows.
     network_log_path = flow_metadata.network_log_path(flow.metadata)
@@ -2278,7 +2283,7 @@ def _finish_response_handling(
     response_streaming.finalize_connector_response_state(flow)
     usage.report_connector_usage(flow, run_id)
 
-    handle_response_auth_failure(flow)
+    handle_response_auth_failure(flow, at_headers=False)
 
     # Log HTTP error responses to the per-job proxy JSONL log.
     if flow.response and flow.response.status_code >= _HTTP_STATUS_ERROR_MIN:
@@ -2286,9 +2291,10 @@ def _finish_response_handling(
         log_proxy_entry(
             proxy_log_path,
             "warn",
-            f"Response {flow.response.status_code}: {url_projection.value}",
+            f"Response {status_code}: {url_projection.value}",
             type="http_error",
-            status=flow.response.status_code,
+            status=status_code,
+            **({"client_status": client_status} if client_status != status_code else {}),
             **url_projection.truncation_fields(),
         )
 

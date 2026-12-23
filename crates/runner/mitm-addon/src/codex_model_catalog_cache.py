@@ -671,7 +671,7 @@ def _reject_encoded_response(
     state: _FlowState,
 ) -> None:
     _bypass_response(flow, state, "response_encoding")
-    response_streaming.replace_with_empty_bad_gateway(flow)
+    response_streaming.replace_with_empty_error(flow, 502)
 
 
 @dataclass(frozen=True, slots=True)

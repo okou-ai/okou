@@ -982,13 +982,33 @@ Runner/addon ship together; older artifacts keep their embedded behavior until
 replaced, and normal artifact rollback restores it. No alternate buffered path,
 transparent retry, replay or body worker pool is provided.
 
+## Antigravity inference authentication
+
+Only the API refreshes the Google grant. The Guest has placeholders and the
+Google token endpoint stays blocked. For an authorized Antigravity Cloud Code
+inference POST with a host-injected credential, a provider HTTP 401 at response
+headers can trigger one recovery per active Run, API and auth identity. The
+addon invalidates the consumed entry, marks the next auth fetch for refresh
+and sends an empty 503 to AGY. AGY owns the new attempt and its deadline.
+The addon never retains a request for replay or interprets an error inside an
+already-started stream as a retry signal.
+
+Concurrent rejections of the same entry share that decision and the existing
+auth fetch. They cannot invalidate its replacement. A rejected replacement
+passes through even after the refresh cooldown. For inference, a confirmed
+reconnect from the auth API reaches AGY as 424 because AGY retries 502.
+The network log preserves the provider 401 with `antigravity_oauth_retry` or
+the resolver 502 with `antigravity_oauth_reconnect_required` for host diagnosis.
+The proxy error log also records the translated `client_status`. Verify these
+client behaviors with the pinned CLI parity job on every AGY upgrade.
+
 ## Header-phase credential-resolution failures
 
 If credential resolution fails while preparing a request for authenticated
-streaming, the addon preserves the existing local HTTP status and JSON error.
+streaming, the addon delivers the local HTTP status and JSON error.
 The exact-version compatibility owner completes that response from the native
 request-header hook before `100 Continue`, body buffering or upstream forwarding.
-It invokes the normal response hooks and serialization, records the actual local
+It invokes the normal response hooks and serialization, records the original
 status and releases the HTTP flow and its parser/inspection state once. No
 credential resolution retry or unauthorized upstream request is introduced.
 

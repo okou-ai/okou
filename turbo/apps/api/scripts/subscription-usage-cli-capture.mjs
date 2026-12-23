@@ -351,7 +351,7 @@ function mockCliUpstreamResponse(host, method, pathname) {
   };
 }
 
-async function startConnectMitmProxy(tlsMaterial, signal) {
+async function startConnectMitmProxy(tlsMaterial, signal, respond) {
   const captured = [];
   const sockets = new Set();
 
@@ -368,7 +368,7 @@ async function startConnectMitmProxy(tlsMaterial, signal) {
     req.once("end", () => {
       const rawBody = Buffer.concat(chunks).toString("utf8");
       const parsedUrl = new URL(urlPath, `https://${host}`);
-      captured.push({
+      const request = {
         method: req.method ?? "GET",
         url: `${parsedUrl.origin}${parsedUrl.pathname}${parsedUrl.search}`,
         pathname: parsedUrl.pathname,
@@ -382,16 +382,15 @@ async function startConnectMitmProxy(tlsMaterial, signal) {
           }),
         ),
         rawBody,
-      });
+      };
+      captured.push(request);
 
-      const reply = mockCliUpstreamResponse(
-        host,
-        req.method ?? "GET",
-        parsedUrl.pathname,
-      );
-      const payload = JSON.stringify(reply.body);
+      const reply =
+        respond?.(request) ??
+        mockCliUpstreamResponse(host, request.method, request.pathname);
+      const payload = reply.rawBody ?? JSON.stringify(reply.body);
       res.writeHead(reply.status, {
-        "content-type": "application/json",
+        "content-type": reply.contentType ?? "application/json",
         "content-length": Buffer.byteLength(payload, "utf8"),
       });
       res.end(payload);
@@ -511,7 +510,7 @@ async function stopChild(child) {
   }
 }
 
-function createCodexRpcClient(child, signal) {
+function createCliRpcClient(child, signal, onNotification) {
   let stderr = "";
   let fatalError = null;
   const pendingResponses = new Map();
@@ -527,14 +526,12 @@ function createCodexRpcClient(child, signal) {
     stderr += chunk.toString("utf8");
   });
   child.once("error", (error) => {
-    failPending(
-      new Error(`codex app-server failed to spawn: ${error.message}`),
-    );
+    failPending(new Error(`CLI failed to spawn: ${error.message}`));
   });
   child.once("exit", (code, exitSignal) => {
     failPending(
       new Error(
-        `codex app-server exited unexpectedly (code=${code}, signal=${exitSignal}): ${stderr}`,
+        `CLI exited unexpectedly (code=${code}, signal=${exitSignal}): ${stderr}`,
       ),
     );
   });
@@ -550,12 +547,14 @@ function createCodexRpcClient(child, signal) {
     } catch (error) {
       failPending(
         new Error(
-          `Invalid JSON from codex app-server: ${error instanceof Error ? error.message : String(error)}; line=${line}`,
+          `Invalid JSON from CLI: ${error instanceof Error ? error.message : String(error)}; line=${line}`,
         ),
       );
       return;
     }
-    if (parsed.id !== undefined && pendingResponses.has(parsed.id)) {
+    if (parsed.id === undefined) {
+      onNotification?.(parsed);
+    } else if (pendingResponses.has(parsed.id)) {
       const waiter = pendingResponses.get(parsed.id);
       pendingResponses.delete(parsed.id);
       waiter.resolve(parsed);
@@ -563,6 +562,7 @@ function createCodexRpcClient(child, signal) {
   });
 
   const rpc = async (id, method, params) => {
+    signal.throwIfAborted();
     if (fatalError) {
       throw fatalError;
     }
@@ -571,7 +571,7 @@ function createCodexRpcClient(child, signal) {
     const onAbort = () => {
       pendingResponses.delete(id);
       deferred.reject(
-        new Error(`Timed out waiting for codex RPC ${method}: ${stderr}`),
+        new Error(`Timed out waiting for CLI RPC ${method}: ${stderr}`),
       );
     };
     signal.addEventListener("abort", onAbort, { once: true });
@@ -583,7 +583,7 @@ function createCodexRpcClient(child, signal) {
       assert.equal(
         response.error,
         undefined,
-        `Codex app-server RPC ${method} returned error: ${JSON.stringify(response.error)}`,
+        `CLI RPC ${method} returned error: ${JSON.stringify(response.error)}`,
       );
       return response;
     } finally {
@@ -636,7 +636,7 @@ async function captureCodexCliRequests(proxy, tlsMaterial, clientInfo, signal) {
     stdio: ["pipe", "pipe", "pipe"],
   });
 
-  const client = createCodexRpcClient(child, signal);
+  const client = createCliRpcClient(child, signal);
 
   try {
     const guest = clientInfo.name === "vm0-guest-agent";
@@ -731,8 +731,7 @@ async function captureClaudeCliRequests(proxy, tlsMaterial, signal) {
   }
 }
 
-async function captureAntigravityCliRequests(proxy, tlsMaterial, signal) {
-  const home = await mkdtemp(join(tmpdir(), "usage-cli-parity-agy-"));
+async function antigravityEnv(home, proxy, tlsMaterial) {
   const agyDir = join(home, ".gemini/antigravity-cli");
   await mkdir(agyDir, { recursive: true });
   const agyTokenPath = join(agyDir, "antigravity-oauth-token");
@@ -753,20 +752,25 @@ async function captureAntigravityCliRequests(proxy, tlsMaterial, signal) {
   );
   await chmod(agyTokenPath, 0o600);
 
+  return {
+    PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
+    HOME: home,
+    USE_AICODE: "false",
+    AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+    HTTPS_PROXY: proxy.proxyUrl,
+    HTTP_PROXY: proxy.proxyUrl,
+    https_proxy: proxy.proxyUrl,
+    http_proxy: proxy.proxyUrl,
+    NO_PROXY: "",
+    no_proxy: "",
+    SSL_CERT_FILE: tlsMaterial.caCertPath,
+  };
+}
+
+async function captureAntigravityCliRequests(proxy, tlsMaterial, signal) {
+  const home = await mkdtemp(join(tmpdir(), "usage-cli-parity-agy-"));
   const child = spawn("agy", ["usage", "--json"], {
-    env: {
-      PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
-      HOME: home,
-      USE_AICODE: "false",
-      AGY_CLI_DISABLE_AUTO_UPDATE: "true",
-      HTTPS_PROXY: proxy.proxyUrl,
-      HTTP_PROXY: proxy.proxyUrl,
-      https_proxy: proxy.proxyUrl,
-      http_proxy: proxy.proxyUrl,
-      NO_PROXY: "",
-      no_proxy: "",
-      SSL_CERT_FILE: tlsMaterial.caCertPath,
-    },
+    env: await antigravityEnv(home, proxy, tlsMaterial),
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -789,6 +793,71 @@ async function captureAntigravityCliRequests(proxy, tlsMaterial, signal) {
     return proxy.takeCaptured();
   } finally {
     await stopChild(child);
+    await rm(home, { recursive: true, force: true });
+  }
+}
+
+export async function captureAntigravityInference(
+  signal,
+  respond,
+  model,
+  text,
+) {
+  const tls = await createLoopbackTlsMaterial();
+  const proxy = await startConnectMitmProxy(tls, signal, respond);
+  const home = await mkdtemp(join(tmpdir(), "inference-cli-parity-agy-"));
+  try {
+    const env = await antigravityEnv(home, proxy, tls);
+    const cwd = join(home, "workspace");
+    await mkdir(cwd);
+    const child = spawn(
+      "agy",
+      ["acp", "--disable-telemetry", "--include-default-customizations=false"],
+      { cwd, env },
+    );
+    let answer = "";
+    const client = createCliRpcClient(child, signal, (message) => {
+      const update = message.params?.update;
+      if (update?.sessionUpdate === "agent_message_chunk") {
+        answer += update.content.text;
+      }
+    });
+    try {
+      await client.rpc(1, "initialize", {
+        protocolVersion: 1,
+        clientCapabilities: {},
+      });
+      const session = await client.rpc(2, "session/new", {
+        cwd,
+        mcpServers: [],
+      });
+      const { sessionId } = session.result;
+      await client.rpc(3, "session/set_mode", {
+        sessionId,
+        modeId: "accept-edits",
+      });
+      await client.rpc(4, "session/set_config_option", {
+        sessionId,
+        configId: "model",
+        value: model,
+      });
+      const { result } = await client.rpc(5, "session/prompt", {
+        sessionId,
+        prompt: [{ type: "text", text }],
+      });
+      await client.rpc(6, "session/close", { sessionId });
+      return {
+        answer,
+        stopReason: result.stopReason,
+        requests: proxy.takeCaptured(),
+      };
+    } finally {
+      client.close();
+      await stopChild(child);
+    }
+  } finally {
+    await proxy.close();
+    await tls.cleanup();
     await rm(home, { recursive: true, force: true });
   }
 }

@@ -613,11 +613,11 @@ def _discard_upstream_response_body(_chunk: bytes) -> bytes:
     return b""
 
 
-def replace_with_empty_bad_gateway(flow: http.HTTPFlow) -> None:
-    """Replace the response with an empty 502 and discard the upstream body."""
+def replace_with_empty_error(flow: http.HTTPFlow, status: int) -> None:
+    """Send only a local error and discard upstream headers and body."""
     subscription_usage_webhook.release_flow(flow)
     flow.response = http.Response.make(
-        _HTTP_STATUS_BAD_GATEWAY,
+        status,
         b"",
         {"Content-Type": "text/plain"},
     )
@@ -651,7 +651,7 @@ def configure_response_stream(
     if setup.rejection_reason is not None:
         upstream_status_code = flow.response.status_code
         # Diagnostics must not prevent rejection.
-        replace_with_empty_bad_gateway(flow)
+        replace_with_empty_error(flow, _HTTP_STATUS_BAD_GATEWAY)
         _log_response_encoding_fail_closed(flow, upstream_status_code, setup.rejection_reason)
         return
 

@@ -91,6 +91,8 @@ Firewall and auth context
 - ``FIREWALL_ERROR``: optional ``str`` error code for auth, forwarding, or
   registry failures. It is orthogonal to ``FIREWALL_ACTION``: an ``ALLOW``
   decision can still have an auth or forwarding error.
+- ``FIREWALL_ORIGINAL_STATUS``: optional ``int`` before an auth-specific HTTP
+  status translation. The terminal hook preserves it in host diagnostics.
 - ``CONNECTOR_DIAGNOSTIC_SLUG``: optional ``str`` connector slug stored under
   the canonical slug key for a generic connector availability diagnostic.
   Ordinary allowed requests retain private eligibility and catalog lookup
@@ -252,6 +254,7 @@ FIREWALL_PARAMS: Final = "firewall_params"
 FIREWALL_BILLABLE: Final = "firewall_billable"
 FIREWALL_ACTION: Final = "firewall_action"
 FIREWALL_ERROR: Final = "firewall_error"
+FIREWALL_ORIGINAL_STATUS: Final = "firewall_original_status"
 CONNECTOR_DIAGNOSTIC_SLUG: Final = "connector_diagnostic_slug"
 CONNECTOR_DIAGNOSTIC_REASON: Final = "connector_diagnostic_reason"
 CONNECTOR_DIAGNOSTIC_ENV_NAMES: Final = "connector_diagnostic_env_names"
