@@ -223,3 +223,26 @@ test("command-scheduling-009 Bucketed throttle isolates cooldown intervals per k
   ).resolves.toBe("b:independent");
   expect(starts).toStrictEqual(["a:one", "a:other-store", "b:independent"]);
 });
+
+test("command-scheduling-010 Debouncing a reprint leaves other labels pending", async () => {
+  const issued: string[] = [];
+  const print = debounceCommand(
+    issueLabels((label) => {
+      issued.push(label);
+    }),
+    20,
+    (text) => {
+      return text;
+    },
+  );
+  const caller = createStore();
+  const first = caller.set(print, "a", 1, context.signal);
+  const other = caller.set(print, "b", 1, context.signal);
+  const replacement = caller.set(print, "a", 2, context.signal);
+  await expect(first).rejects.toMatchObject({ name: "AbortError" });
+  await expect(Promise.all([other, replacement])).resolves.toStrictEqual([
+    "b",
+    "aa",
+  ]);
+  expect(issued.sort()).toStrictEqual(["aa", "b"]);
+});
