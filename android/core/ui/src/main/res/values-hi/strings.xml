@@ -130,7 +130,7 @@
     <string name="updates_downloaded">डाउनलोड हो गया</string>
     <string name="updates_title">ऐप अपडेट</string>
     <string name="updates_installed">मौजूदा वर्शन: %1$s</string>
-    <string name="updates_fact_installed" tools:ignore="UnusedResources">इंस्टॉल किया गया</string>
+    <string name="updates_fact_installed">इंस्टॉल किया गया</string>
     <string name="updates_toolbar">अपडेट</string>
     <string name="updates_required">जारी रखने के लिए Okou अपडेट करें</string>
     <string name="updates_required_description">यह वर्शन अब समर्थित नहीं है। काम जारी रखने के लिए अपडेट करें।</string>

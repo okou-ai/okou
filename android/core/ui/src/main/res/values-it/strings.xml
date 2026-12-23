@@ -130,7 +130,7 @@
     <string name="updates_downloaded">Scaricato</string>
     <string name="updates_title">Aggiornamenti app</string>
     <string name="updates_installed">Versione corrente: %1$s</string>
-    <string name="updates_fact_installed" tools:ignore="UnusedResources">Installata</string>
+    <string name="updates_fact_installed">Installata</string>
     <string name="updates_toolbar">Aggiorna</string>
     <string name="updates_required">Aggiorna Okou per continuare</string>
     <string name="updates_required_description">Questa versione non è più supportata. Aggiorna per continuare a lavorare.</string>

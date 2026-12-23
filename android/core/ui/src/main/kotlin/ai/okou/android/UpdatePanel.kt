@@ -1,24 +1,27 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.actions.OkouButtonDefaults
+import ai.okou.android.designsystem.components.actions.okouFloatingContainer
+import ai.okou.android.designsystem.components.listsandrows.OkouInsetDivider
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouSurfaceCard
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouSpace
 import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -32,6 +35,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -43,15 +47,15 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.DpSize
 import java.text.NumberFormat
 
 data class UpdateProgress(val downloaded: Long, val total: Long) {
@@ -120,8 +124,8 @@ fun UpdateSettingsRow(
             if (available) {
                 {
                     Box(
-                        Modifier.size(8.dp)
-                            .background(MaterialTheme.colorScheme.primary, CircleShape),
+                        Modifier.size(OkouControl.unreadDot)
+                            .background(LocalOkouColors.current.running, CircleShape),
                     )
                 }
             } else null,
@@ -157,74 +161,67 @@ fun UpdateFeedback(
     }
 }
 
-data class UpdateLabels(val actions: List<String>, val progress: List<String>)
-
 @Composable
 fun UpdatePanel(
-    installedVersion: String,
-    labels: UpdateLabels,
+    labels: List<String>,
     close: () -> Unit,
-    action: @Composable (Modifier) -> Unit,
-    details: @Composable (compact: Boolean) -> Unit,
+    action: @Composable () -> Unit,
+    details: @Composable () -> Unit,
 ) {
-    val compactHeight = isShortWindowHeight(currentWindowSizeDp().height)
-    val measureActions = updateActionSizer(labels, required = false)
-    val resultSpacing = 4.dp
-    // Match the rounding of each text row and the gap.
-    val resultMinHeight =
-        with(LocalDensity.current) {
-            val bodyLineHeight = MaterialTheme.typography.bodyMedium.lineHeight.toDp()
-            (bodyLineHeight.roundToPx() * 2 + resultSpacing.roundToPx()).toDp()
-        }
     SettingsSheet(
         title = stringResource(UiR.string.updates_title),
         onDismiss = close,
         modifier = Modifier.testTag("update-sheet"),
         actions = {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val actions = measureActions(maxWidth)
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(updateSheetActionGap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ActionText(
-                        stringResource(UiR.string.updates_close),
-                        close,
-                        Modifier.width(actions.dismissWidth).heightIn(min = actions.height),
-                    )
-                    action(Modifier.weight(1f).heightIn(min = actions.height))
-                }
-            }
+            OkouFormActions(
+                cancelLabel = stringResource(UiR.string.updates_close),
+                confirmLabel = null,
+                cancel = close,
+                confirm = {},
+                confirmEnabled = false,
+                secondaryAction = action,
+            )
         },
         pinActions = true,
-        actionSpacing = if (compactHeight) 12.dp else 16.dp,
+        actionSpacing = OkouSpace.lg,
+        animateSize = true,
         keyboardReadingBody = true,
-        compactActionHeight = { measureActions(it).height },
+        compactActionHeight = updateActionsHeight(labels),
     ) {
-        UpdateCopy(
-            stringResource(UiR.string.updates_installed, installedVersion),
-            muted = true,
-        )
-        Column(
-            Modifier.heightIn(min = resultMinHeight),
-            verticalArrangement = Arrangement.spacedBy(resultSpacing),
-        ) {
-            details(compactHeight)
-        }
+        Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) { details() }
     }
 }
 
 @Composable
-fun UpdateCopy(label: String, modifier: Modifier = Modifier, muted: Boolean = false) {
-    Text(
-        label,
-        modifier = modifier,
-        color =
-            if (muted) MaterialTheme.colorScheme.onSurfaceVariant
-            else MaterialTheme.colorScheme.onSurface,
-        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-    )
+fun UpdateDetails(
+    installedVersion: String,
+    required: Boolean,
+    extraFacts: List<Pair<Int, String>> = emptyList(),
+    feedback: @Composable () -> Unit,
+) {
+    val facts: @Composable () -> Unit = {
+        SettingsDetailRow(
+            stringResource(UiR.string.updates_fact_installed),
+            installedVersion,
+            Modifier.padding(OkouListDefaults.RowContentPadding),
+        )
+        for ((label, value) in extraFacts) {
+            OkouInsetDivider(startInset = OkouListDefaults.DividerInset)
+            SettingsDetailRow(
+                stringResource(label),
+                value,
+                Modifier.padding(OkouListDefaults.RowContentPadding),
+            )
+        }
+    }
+    if (required) OkouSurfaceCard { facts() } else SettingsGroup { facts() }
+    val line = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+    Column(
+        Modifier.padding(horizontal = OkouListDefaults.RowEdge).fillMaxWidth().heightIn(min = line),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+    ) {
+        feedback()
+    }
 }
 
 @Composable
@@ -232,44 +229,33 @@ fun UpdateControl(
     modifier: Modifier,
     label: String,
     onClick: (() -> Unit)?,
-    required: Boolean = false,
+    labels: List<String> = emptyList(),
+    primary: Boolean = true,
     percent: Int? = null,
-    muted: Boolean = false,
     waitingToInstall: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = ButtonDefaults.shape
-    val contentPadding =
-        if (required)
-            PaddingValues(requiredUpdateActionHorizontalPadding, updateActionVerticalPadding)
-        else updateActionPadding
+    val shape = OkouButtonDefaults.capsuleShape
     val focus = remember { UpdateControlFocus() }
     val inputMode = LocalInputModeManager.current
-
-    val progress = label.takeIf { onClick == null }
-    val showingProgress = progress != null
+    val showingProgress = onClick == null
     // Capture focus before the button and the progress target replace each other.
     val retainFocus = remember(showingProgress) { focus.isFocused }
     LaunchedWhenInteractive(showingProgress) {
         if (retainFocus) focus.requester.restoreFocusIfKeyboard(inputMode)
     }
-    val controlModifier = modifier.heightIn(min = updateActionMinHeight).then(focus.modifier)
-    if (progress != null) {
+    val controlModifier =
+        modifier.heightIn(min = OkouButtonDefaults.CompactHeight).then(focus.modifier)
+    if (onClick == null) {
         val fraction = percent?.let { it / 100f }
-        val disabledColors = ButtonDefaults.buttonColors()
-        val useDisabledColors = muted || waitingToInstall
+        val style = OkouButtonDefaults.textStyle(compact = true)
         Box(
             controlModifier
                 .updateFocusOutline(shape, colors.onSurface)
                 .focusable()
                 .clip(shape)
-                .background(
-                    if (useDisabledColors) disabledColors.disabledContainerColor
-                    else colors.surfaceContainerHigh,
-                )
-                .semantics(
-                    mergeDescendants = true,
-                ) {
+                .okouFloatingContainer(shape)
+                .semantics(mergeDescendants = true) {
                     if (waitingToInstall) {
                         disabled()
                     } else {
@@ -280,27 +266,37 @@ fun UpdateControl(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                progress,
-                modifier = Modifier.padding(contentPadding),
-                color =
-                    if (useDisabledColors) disabledColors.disabledContentColor
-                    else colors.onSurface,
-                style = updateProgressStyle(),
-                textAlign = TextAlign.Center,
-            )
+            Box(
+                Modifier.padding(okouActionContentPadding(OkouActionTreatment.Primary)),
+                contentAlignment = Alignment.Center,
+            ) {
+                for (reserved in labels) {
+                    Text(
+                        reserved,
+                        Modifier.clearAndSetSemantics {}.alpha(0f),
+                        style = style,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                Text(
+                    label,
+                    color = colors.onSurface,
+                    style = style.copy(fontFeatureSettings = "tnum"),
+                    textAlign = TextAlign.Center,
+                )
+            }
             if (fraction != null) {
-                Box(Modifier.align(Alignment.BottomStart).matchParentSize()) {
+                // Work in progress takes the running sky, on a neutral track along the edge.
+                Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomStart) {
                     Box(
-                        Modifier.align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .height(2.dp)
+                        Modifier.fillMaxWidth()
+                            .height(OkouSpace.two)
                             .background(colors.secondaryContainer),
                     ) {
                         Box(
                             Modifier.fillMaxWidth(fraction)
-                                .fillMaxSize()
-                                .background(colors.primary),
+                                .fillMaxHeight()
+                                .background(LocalOkouColors.current.running),
                         )
                     }
                 }
@@ -311,9 +307,11 @@ fun UpdateControl(
 
     OkouActionButton(
         label = label,
-        onClick = checkNotNull(onClick),
+        onClick = onClick,
         modifier = controlModifier,
-        contentPadding = contentPadding,
+        treatment = if (primary) OkouActionTreatment.Primary else OkouActionTreatment.Outline,
+        layoutLabels = labels,
+        contentPadding = okouActionContentPadding(OkouActionTreatment.Primary),
     )
 }
 
@@ -325,74 +323,33 @@ private class UpdateControlFocus {
     val modifier = Modifier.focusRequester(requester).onFocusChanged { isFocused = it.isFocused }
 }
 
+/** The sheet's action row at a width, for a short window to tell whether it can stay pinned. */
 @Composable
-private fun ActionText(label: String, action: () -> Unit, modifier: Modifier = Modifier) {
-    OkouActionButton(
-        label = label,
-        onClick = action,
-        modifier = modifier.heightIn(min = updateActionMinHeight),
-        treatment = OkouActionTreatment.Text,
-        contentPadding = updateActionPadding,
-    )
-}
-
-private val updateActionMinHeight = 48.dp
-private val updateActionHorizontalPadding = 12.dp
-private val requiredUpdateActionHorizontalPadding = 16.dp
-private val updateActionVerticalPadding = 8.dp
-private val updateSheetActionGap = 8.dp
-private val updateActionPadding =
-    PaddingValues(updateActionHorizontalPadding, updateActionVerticalPadding)
-
-@Composable
-private fun updateProgressStyle() =
-    MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
-
-private data class UpdateActionSize(val dismissWidth: Dp, val height: Dp)
-
-// Reserve room for both buttons and progress so localized wrapping cannot move the footer.
-@Composable
-fun requiredUpdateActionHeight(labels: UpdateLabels, width: Dp) =
-    updateActionSizer(labels, required = true)(width).height
-
-@Composable
-private fun updateActionSizer(labels: UpdateLabels, required: Boolean): (Dp) -> UpdateActionSize {
-    val measurer = rememberTextMeasurer(cacheSize = 16)
-    val dismissLabel = if (required) null else stringResource(UiR.string.updates_close)
-    val horizontalPadding =
-        if (required) requiredUpdateActionHorizontalPadding else updateActionHorizontalPadding
-
-    val labelStyle = MaterialTheme.typography.labelLarge
-    val progressStyle = updateProgressStyle()
+private fun updateActionsHeight(labels: List<String>): (Dp) -> Dp {
+    val close = stringResource(UiR.string.updates_close)
+    val measurer = rememberTextMeasurer(cacheSize = labels.size + 1)
+    val style = OkouButtonDefaults.textStyle(compact = true)
     val density = LocalDensity.current
     return { width ->
         with(density) {
-            val dismissWidth =
-                dismissLabel?.let {
-                    (measurer.measure(it, labelStyle, softWrap = false).size.width.toDp() +
-                            horizontalPadding * 2)
-                        .coerceAtLeast(72.dp)
-                        .coerceAtMost((width - updateSheetActionGap - 48.dp).coerceAtLeast(0.dp))
-                } ?: 0.dp
-            val mainWidth = if (required) width else width - dismissWidth - updateSheetActionGap
-            fun textHeight(label: String, style: TextStyle, slotWidth: Dp): Dp {
-                val available = (slotWidth - horizontalPadding * 2).roundToPx().coerceAtLeast(0)
-                return measurer
-                    .measure(label, style, constraints = Constraints(maxWidth = available))
-                    .size
-                    .height
-                    .toDp()
-            }
-            val textHeight =
-                maxOf(
-                    dismissLabel?.let { textHeight(it, labelStyle, dismissWidth) } ?: 0.dp,
-                    labels.actions.maxOf { textHeight(it, labelStyle, mainWidth) },
-                    labels.progress.maxOf { textHeight(it, progressStyle, mainWidth) },
+            fun size(label: String, side: Dp): DpSize {
+                val room = (width - side * 2).roundToPx().coerceAtLeast(0)
+                val text =
+                    measurer.measure(label, style, constraints = Constraints(maxWidth = room))
+                return DpSize(
+                    text.size.width.toDp() + side * 2,
+                    (text.size.height.toDp() + OkouSpace.sm * 2).coerceAtLeast(
+                        OkouButtonDefaults.CompactHeight,
+                    ),
                 )
-            UpdateActionSize(
-                dismissWidth,
-                (textHeight + updateActionVerticalPadding * 2).coerceAtLeast(updateActionMinHeight),
-            )
+            }
+            val dismiss = size(close, OkouSpace.md)
+            val action = labels.map { size(it, OkouButtonDefaults.CapsuleSidePadding) }
+            val actionHeight = action.maxOf { it.height }
+            val gap = OkouFormLayout.ActionGap
+            if (dismiss.width + gap + action.maxOf { it.width } <= width)
+                maxOf(dismiss.height, actionHeight)
+            else dismiss.height + gap + actionHeight
         }
     }
 }

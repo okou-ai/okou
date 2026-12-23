@@ -171,7 +171,7 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
             text("Checking…").assertIsDisplayed().assertHasNoClickAction()
             check.complete(Unit)
             compose.waitUntil(10_000) { app.updates.state.value.canDownload }
-            text("New version: 99.2.0").assertIsDisplayed()
+            text("99.2.0").assertIsDisplayed()
             text("Download update").assertIsEnabled()
             assertEquals(listOf(app.latest), app.fixture.downloadedReleases)
         }

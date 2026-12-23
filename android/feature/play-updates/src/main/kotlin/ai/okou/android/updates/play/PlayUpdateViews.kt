@@ -2,16 +2,15 @@ package ai.okou.android.updates.play
 
 import ai.okou.android.RequiredUpdateLayout
 import ai.okou.android.UpdateControl
-import ai.okou.android.UpdateCopy
+import ai.okou.android.UpdateDetails
 import ai.okou.android.UpdateFeedback
-import ai.okou.android.UpdateLabels
 import ai.okou.android.UpdatePanel
 import ai.okou.android.UpdateSettingsRow
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.playupdates.R
 import ai.okou.android.openAppLink
 import ai.okou.android.rememberDestinationResumed
-import ai.okou.android.requiredUpdateActionHeight
 import ai.okou.android.sizeLabel
 import ai.okou.android.state.rememberSettingsFlag
 import ai.okou.android.updateDownloadLabel
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -48,8 +46,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import kotlinx.coroutines.launch
@@ -206,61 +202,49 @@ internal fun PlayUpdateContent(
             modifier,
             if (percent != null) updateDownloadLabel(percent) else stringResource(ui.label),
             onClick = ui.onClick,
-            required = required,
+            labels = labels,
+            primary =
+                ui.label != UiR.string.updates_check && ui.label != UiR.string.updates_retry_check,
             percent = percent,
-            muted =
-                status.step == PlayCheck.Checking ||
-                    (required && status.delivery == PlayDelivery.Installing),
         )
     }
     val message = openError ?: ui.message
-    val feedback: @Composable () -> Unit = {
-        status.progress?.sizeLabel()?.let { UpdateCopy(it, muted = true) }
-        if (message != null) {
-            Text(
-                stringResource(message),
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color =
-                    if (
-                        openError != null ||
-                            status.step == PlayCheck.Storage ||
-                            status.delivery == PlayDelivery.InstallFailed
-                    )
-                        MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = if (required) TextAlign.Center else TextAlign.Unspecified,
-            )
+    val body: @Composable () -> Unit = {
+        UpdateDetails(installedVersion, required) {
+            status.progress?.sizeLabel()?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                )
+            }
+            if (message != null) {
+                Text(
+                    stringResource(message),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color =
+                        if (
+                            openError != null ||
+                                status.step == PlayCheck.Storage ||
+                                status.delivery == PlayDelivery.InstallFailed
+                        )
+                            MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
     }
     if (required) {
         RequiredUpdateLayout(
-            title = { short ->
-                stringResource(
-                    if (short) UiR.string.updates_required_short else UiR.string.updates_required,
-                )
-            },
-            details = { short ->
-                Text(
-                    stringResource(UiR.string.updates_required_description),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                )
-                UpdateCopy(
-                    stringResource(UiR.string.updates_installed, installedVersion),
-                    Modifier.padding(vertical = if (short) 12.dp else 16.dp),
-                    muted = true,
-                )
-                feedback()
-            },
-        ) { width ->
-            action(
-                Modifier.fillMaxWidth().heightIn(min = requiredUpdateActionHeight(labels, width)),
-            )
+            title = stringResource(UiR.string.updates_required),
+            description = stringResource(UiR.string.updates_required_description),
+            action = { action(Modifier.fillMaxWidth().heightIn(min = OkouControl.largeHeight)) },
+        ) {
+            body()
         }
     } else {
-        UpdatePanel(installedVersion, labels, { details = false }, action) { feedback() }
+        UpdatePanel(labels, { details = false }, { action(Modifier) }, body)
     }
 }
 
@@ -354,23 +338,17 @@ private fun PlayUpdateStatus.presentation(
 
 @Composable
 private fun playLabels() =
-    UpdateLabels(
-        actions =
-            listOf(
-                stringResource(UiR.string.updates_toolbar),
-                stringResource(UiR.string.updates_check),
-                stringResource(UiR.string.updates_retry_check),
-                stringResource(UiR.string.updates_retry_download),
-                stringResource(R.string.play_update_restart),
-                stringResource(R.string.play_update_store),
-                stringResource(R.string.play_update_manage_storage),
-            ),
-        progress =
-            listOf(
-                updateDownloadLabel(null),
-                updateDownloadLabel(100),
-                stringResource(UiR.string.chat_project_checking),
-                stringResource(UiR.string.updates_installing),
-                stringResource(R.string.play_update_waiting),
-            ),
+    listOf(
+        stringResource(UiR.string.updates_toolbar),
+        stringResource(UiR.string.updates_check),
+        stringResource(UiR.string.updates_retry_check),
+        stringResource(UiR.string.updates_retry_download),
+        stringResource(R.string.play_update_restart),
+        stringResource(R.string.play_update_store),
+        stringResource(R.string.play_update_manage_storage),
+        updateDownloadLabel(null),
+        updateDownloadLabel(100),
+        stringResource(UiR.string.chat_project_checking),
+        stringResource(UiR.string.updates_installing),
+        stringResource(R.string.play_update_waiting),
     )

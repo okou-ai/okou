@@ -130,7 +130,7 @@
     <string name="updates_downloaded">已下載</string>
     <string name="updates_title">應用程式更新</string>
     <string name="updates_installed">目前版本 %1$s</string>
-    <string name="updates_fact_installed" tools:ignore="UnusedResources">目前版本</string>
+    <string name="updates_fact_installed">目前版本</string>
     <string name="updates_toolbar">更新</string>
     <string name="updates_required">請更新 Okou 後繼續</string>
     <string name="updates_required_description">目前版本已不受支援。請更新至新版本以繼續工作。</string>

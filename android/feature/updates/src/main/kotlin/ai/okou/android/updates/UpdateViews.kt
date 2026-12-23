@@ -2,15 +2,14 @@ package ai.okou.android.updates
 
 import ai.okou.android.RequiredUpdateLayout
 import ai.okou.android.UpdateControl
-import ai.okou.android.UpdateCopy
+import ai.okou.android.UpdateDetails
 import ai.okou.android.UpdateFeedback
-import ai.okou.android.UpdateLabels
 import ai.okou.android.UpdatePanel
 import ai.okou.android.UpdateProgress
 import ai.okou.android.UpdateSettingsRow
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.updates.R
-import ai.okou.android.requiredUpdateActionHeight
 import ai.okou.android.sizeLabel
 import ai.okou.android.state.rememberUpdateWorkspaceState
 import ai.okou.android.updateDownloadLabel
@@ -18,18 +17,11 @@ import ai.okou.android.updatePercent
 import android.text.format.Formatter
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -38,17 +30,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 
 // The row, notice and both panels use the same package and check result.
 private class ApkPresentation(val state: UpdateUiState, @StringRes installProgress: Int?) {
@@ -228,27 +215,9 @@ fun UpdateSheet(
     close: () -> Unit,
 ) {
     val ui = ApkPresentation(state, installProgress)
-    val release = state.offeredRelease
-    UpdatePanel(
-        state.installedVersion,
-        updateLabels(),
-        close,
-        action = { UpdateAction(ui, check, download, install, it) },
-    ) { compactHeight ->
-        if (release != null) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(if (compactHeight) 12.dp else 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                UpdateMetadata(release, ui.progress, compact = compactHeight)
-            }
-        } else if (state.check == UpdateCheck.Checked) {
-            UpdateStatusText(UiR.string.updates_current)
-        }
-        if (ui.requiresNewerAndroid) {
-            UpdateStatusText(R.string.updates_android_unsupported)
-        }
-        UpdateProblems(ui)
+    val labels = updateLabels()
+    UpdatePanel(labels, close, action = { UpdateAction(ui, check, download, install, labels) }) {
+        ApkDetails(ui)
     }
 }
 
@@ -261,97 +230,61 @@ private fun RequiredUpdateScreen(
     @StringRes installProgress: Int?,
 ) {
     val ui = ApkPresentation(state, installProgress)
-    val requiresNewerAndroid = ui.requiresNewerAndroid
     RequiredUpdateLayout(
-        title = { short ->
+        title =
             stringResource(
-                when {
-                    requiresNewerAndroid && short -> R.string.updates_required_incompatible_short
-                    requiresNewerAndroid -> R.string.updates_required_incompatible
-                    short -> UiR.string.updates_required_short
-                    else -> UiR.string.updates_required
-                },
+                if (ui.requiresNewerAndroid) R.string.updates_required_incompatible
+                else UiR.string.updates_required,
+            ),
+        description =
+            stringResource(
+                if (ui.requiresNewerAndroid) R.string.updates_required_incompatible_description
+                else UiR.string.updates_required_description,
+            ),
+        action = {
+            UpdateAction(
+                ui,
+                check,
+                download,
+                install,
+                updateLabels(),
+                Modifier.fillMaxWidth().heightIn(min = OkouControl.largeHeight),
             )
         },
-        details = { shortTitle ->
-            if (requiresNewerAndroid) {
-                UpdateStatusText(
-                    R.string.updates_newer_android_required,
-                    Modifier.padding(bottom = 8.dp),
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Text(
-                stringResource(
-                    if (requiresNewerAndroid) R.string.updates_required_incompatible_description
-                    else UiR.string.updates_required_description,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(if (shortTitle) 12.dp else 16.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                UpdateCopy(
-                    stringResource(UiR.string.updates_installed, state.installedVersion),
-                    muted = true,
-                )
-                state.offeredRelease?.let { UpdateMetadata(it, ui.progress) }
-            }
-            // New feedback follows the existing content so it cannot shift what is being read.
-            UpdateProblems(ui, Modifier.padding(top = 8.dp), TextAlign.Center)
-        },
-    ) { width ->
-        val actionHeight = requiredUpdateActionHeight(updateLabels(), width)
-        UpdateAction(
-            ui,
-            check,
-            download,
-            install,
-            Modifier.fillMaxWidth().heightIn(min = actionHeight),
-        )
+    ) {
+        ApkDetails(ui)
     }
 }
 
 @Composable
-private fun UpdateMetadata(
-    release: UpdateRelease,
-    progress: UpdateProgress?,
-    compact: Boolean = false,
-) {
-    UpdateCopy(stringResource(R.string.updates_version, release.version), muted = true)
-    val size =
-        progress?.sizeLabel() ?: Formatter.formatShortFileSize(LocalContext.current, release.size)
-    val packageSize = stringResource(R.string.updates_package_size, size)
-    UpdateCopy(
-        if (compact) size else packageSize,
-        muted = true,
-        modifier =
-            if (compact) Modifier.clearAndSetSemantics { contentDescription = packageSize }
-            else Modifier,
-    )
-}
-
-@Composable
-private fun UpdateProblems(
-    ui: ApkPresentation,
-    modifier: Modifier = Modifier,
-    textAlign: TextAlign = TextAlign.Unspecified,
-) {
-    ui.problem?.let { UpdateStatusText(it, modifier, textAlign) }
-    if (ui.showCheckError) {
-        UpdateStatusText(UiR.string.updates_error_check, modifier, textAlign)
+private fun ApkDetails(ui: ApkPresentation) {
+    val state = ui.state
+    val release = state.offeredRelease
+    val facts =
+        if (release == null) emptyList()
+        else
+            listOf(
+                R.string.updates_fact_available to release.version,
+                R.string.updates_fact_size to
+                    (ui.progress?.sizeLabel()
+                        ?: Formatter.formatShortFileSize(LocalContext.current, release.size)),
+            )
+    UpdateDetails(state.installedVersion, state.required, facts) {
+        if (!state.required && release == null && state.check == UpdateCheck.Checked)
+            UpdateStatusText(UiR.string.updates_current)
+        if (ui.requiresNewerAndroid)
+            UpdateStatusText(
+                if (state.required) R.string.updates_newer_android_required
+                else R.string.updates_android_unsupported,
+            )
+        ui.problem?.let { UpdateStatusText(it) }
+        if (ui.showCheckError) UpdateStatusText(UiR.string.updates_error_check)
     }
 }
 
 @Composable
 private fun UpdateStatusText(
     @StringRes message: Int,
-    modifier: Modifier = Modifier,
-    textAlign: TextAlign = TextAlign.Unspecified,
 ) {
     val colors = MaterialTheme.colorScheme
     Text(
@@ -368,8 +301,7 @@ private fun UpdateStatusText(
                 else -> colors.onSurfaceVariant
             },
         style = MaterialTheme.typography.bodyMedium,
-        textAlign = textAlign,
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
 
@@ -379,7 +311,8 @@ private fun UpdateAction(
     check: () -> Unit,
     download: (UpdateRelease) -> Unit,
     install: (UpdateRelease) -> Unit,
-    modifier: Modifier,
+    labels: List<String>,
+    modifier: Modifier = Modifier,
 ) {
     val transfer = ui.state.transfer
     val percent = ui.progress?.percent
@@ -398,32 +331,28 @@ private fun UpdateAction(
         modifier,
         progress ?: stringResource(label),
         onClick = action.takeIf { progress == null },
-        required = ui.state.required,
+        labels = labels,
+        primary =
+            label == R.string.updates_ready ||
+                label == R.string.updates_download ||
+                label == UiR.string.updates_retry_download,
         percent = percent,
-        muted = ui.checking || (ui.state.required && ui.installing != null),
         waitingToInstall = ui.installing == R.string.updates_waiting_to_install,
     )
 }
 
 @Composable
-private fun updateLabels(): UpdateLabels {
-    val mainLabels =
-        listOf(
-            stringResource(R.string.updates_download),
-            stringResource(UiR.string.updates_check),
-            stringResource(R.string.updates_check_compatible),
-            stringResource(UiR.string.updates_retry_check),
-            stringResource(UiR.string.updates_retry_download),
-            stringResource(R.string.updates_ready),
-        )
-    val progressLabels =
-        listOf(
-            updateDownloadLabel(null),
-            updateDownloadLabel(100),
-            stringResource(UiR.string.chat_project_checking),
-            stringResource(UiR.string.updates_installing),
-            stringResource(R.string.updates_waiting_to_install),
-        )
-
-    return UpdateLabels(mainLabels, progressLabels)
-}
+private fun updateLabels() =
+    listOf(
+        stringResource(R.string.updates_download),
+        stringResource(UiR.string.updates_check),
+        stringResource(R.string.updates_check_compatible),
+        stringResource(UiR.string.updates_retry_check),
+        stringResource(UiR.string.updates_retry_download),
+        stringResource(R.string.updates_ready),
+        updateDownloadLabel(null),
+        updateDownloadLabel(100),
+        stringResource(UiR.string.chat_project_checking),
+        stringResource(UiR.string.updates_installing),
+        stringResource(R.string.updates_waiting_to_install),
+    )

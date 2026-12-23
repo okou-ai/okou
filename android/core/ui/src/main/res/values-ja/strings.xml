@@ -130,7 +130,7 @@
     <string name="updates_downloaded">ダウンロード済み</string>
     <string name="updates_title">アプリの更新</string>
     <string name="updates_installed">現在のバージョン %1$s</string>
-    <string name="updates_fact_installed" tools:ignore="UnusedResources">現在のバージョン</string>
+    <string name="updates_fact_installed">現在のバージョン</string>
     <string name="updates_toolbar">更新</string>
     <string name="updates_required">続行するには Okou を更新してください</string>
     <string name="updates_required_description">このバージョンはサポートされていません。作業を続けるには更新してください。</string>

@@ -254,6 +254,27 @@ class NativeUpdateTest {
                 }
                 assertNotNull("Expected keyboard focus on $reader", find(focused))
             }
+            fun pageTo(
+                description: String,
+                key: Int = KeyEvent.KEYCODE_PAGE_DOWN,
+                visible: () -> Boolean,
+            ) {
+                val target =
+                    Condition<UiDevice, Boolean> {
+                        try {
+                            check(automation.clearCache())
+                            visible()
+                        } catch (_: StaleObjectException) {
+                            false
+                        }
+                    }
+                repeat(6) {
+                    if (target.apply(device)) return
+                    assertTrue(device.pressKeyCode(key))
+                    if (device.wait(target, 1_000)) return
+                }
+                assertTrue("Paging did not reveal $description", target.apply(device))
+            }
             fun withShortWindowAndLargeText(
                 width: Int,
                 height: Int = 850,
@@ -333,7 +354,7 @@ class NativeUpdateTest {
                 if (detailsOpen) awaitFocusedWindowShowing(updateTitle, without = back)
             }
             device.awaitChatList(app)
-            val searchLabel = app.getString(R.string.chat_search_workspace)
+            val searchLabel = app.getString(R.string.chat_search_short)
             val search = app.pkgDesc(searchLabel)
             val searchBounds = button(search).visibleBounds
             val density = app.resources.displayMetrics.density
@@ -347,21 +368,24 @@ class NativeUpdateTest {
             val filterAction = app.pkgDesc(R.string.chat_filter)
             val settingsAction = app.pkgDesc(R.string.settings)
             val moreAction = app.pkgDesc(UiR.string.chat_more_actions)
-            assertGap(8, searchBounds.left - button(avatar).visibleBounds.right)
-            assertGap(8, button(filterAction).visibleBounds.left - searchBounds.right)
-            assertGap(
-                4,
-                button(settingsAction).visibleBounds.left -
-                    button(filterAction).visibleBounds.right,
-            )
+            // The header holds the workspace and the filter; Settings, New Message and Search share
+            // the bottom bar. Both stand on the rows' page edge.
+            val filterBounds = button(filterAction).visibleBounds
+            val settingsBounds = button(settingsAction).visibleBounds
+            val newMessageBounds = button(app.pkgText(R.string.chat_new_message)).visibleBounds
+            assertGap(24, button(avatar).visibleBounds.left)
+            assertGap(24, device.displayWidth - filterBounds.right)
+            assertTrue(filterBounds.bottom < searchBounds.top)
+            assertGap(24, settingsBounds.left)
+            assertGap(12, newMessageBounds.left - settingsBounds.right)
+            assertGap(12, searchBounds.left - newMessageBounds.right)
+            assertGap(24, device.displayWidth - searchBounds.right)
             assertFalse(device.hasObject(moreAction))
             captureState("toolbar-current")
-            val updateTarget = app.getString(UpdatesR.string.updates_version, "99.0.0")
-            val installedVersion =
-                app.getString(UiR.string.updates_installed, app.installedVersion.name)
+            val updateTarget = "99.0.0"
             val close = app.pkgText(UiR.string.updates_close)
-            fun detailsBounds() =
-                checkNotNull(text(installedVersion)).visibleBounds to button(close).visibleBounds
+            // The sheet stands on its actions: facts that arrive grow it upwards.
+            fun detailsBounds() = button(close).visibleBounds
             fun closeDetails() {
                 assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
                 assertTrue("Back did not dismiss the update details", device.waitGone(close))
@@ -415,6 +439,7 @@ class NativeUpdateTest {
             click(UiR.string.updates_title)
             button(app.pkgText(UiR.string.updates_check))
             assertFalse(device.hasObject(app.pkgText(UiR.string.updates_current)))
+            assertNotNull(text(app.installedVersion.name))
             captureState("details-unchecked")
             val initialDetailsBounds = detailsBounds()
             fun assertDetailsUnchanged() = assertEquals(initialDetailsBounds, detailsBounds())
@@ -477,14 +502,7 @@ class NativeUpdateTest {
             recheck.complete(Unit)
             exists(UpdatesR.string.updates_android_unsupported)
             assertNotNull(text(updateTarget))
-            assertNotNull(
-                text(
-                    app.getString(
-                        UpdatesR.string.updates_package_size,
-                        Formatter.formatShortFileSize(app, release.size),
-                    ),
-                ),
-            )
+            assertNotNull(text(Formatter.formatShortFileSize(app, release.size)))
             captureState("details-incompatible")
             closeDetails()
             backToChatList()
@@ -520,20 +538,26 @@ class NativeUpdateTest {
             assertTrue(device.waitGone(close))
 
             backToChatList()
-            assertEquals(searchBounds, button(search).visibleBounds)
-            val filterBounds = button(filterAction).visibleBounds
-            val settingsBounds = button(settingsAction).visibleBounds
-            assertGap(8, filterBounds.left - searchBounds.right)
-            assertGap(4, settingsBounds.left - filterBounds.right)
-            assertFalse(device.hasObject(moreAction))
+            fun assertControlsStay() {
+                assertEquals(filterBounds, button(filterAction).visibleBounds)
+                assertEquals(settingsBounds, button(settingsAction).visibleBounds)
+                assertEquals(searchBounds, button(search).visibleBounds)
+                assertEquals(
+                    newMessageBounds,
+                    button(app.pkgText(R.string.chat_new_message)).visibleBounds,
+                )
+                assertFalse(device.hasObject(moreAction))
+            }
+            assertControlsStay()
             captureState("toolbar-available")
             withShortWindowAndLargeText(width = 1000, height = 1600) {
                 val scaledSearch = button(search).visibleBounds
-                assertTrue(scaledSearch.height() > searchBounds.height())
-                assertGap(8, button(filterAction).visibleBounds.left - scaledSearch.right)
-                button(settingsAction)
+                val scaledSettings = button(settingsAction).visibleBounds
+                assertTrue(button(filterAction).visibleBounds.bottom < scaledSettings.top)
+                assertTrue(scaledSettings.right < scaledSearch.left)
                 captureState("toolbar-available-large-text")
             }
+            assertControlsStay()
             val newProject = app.getString(R.string.chat_project_create)
             val inbox = app.getString(R.string.chat_inbox)
             fun pressAndFocus(target: BySelector, press: () -> Boolean) {
@@ -545,19 +569,28 @@ class NativeUpdateTest {
             fun pressMenuAndFocus(label: String, press: () -> Boolean) =
                 pressAndFocus(app.pkgText(label), press)
             button(filterAction).click()
+            // One menu holds the filters and New project; Settings stays in the bottom bar.
             assertNotNull(text(inbox))
+            assertNotNull(text(newProject))
+            assertFalse(device.hasObject(app.pkgText(R.string.settings)))
             instrumentation.setInTouchMode(false)
+            device.awaitKeyboardFocus(app.pkgText(inbox))
             captureState("toolbar-project-filter")
             pressKeyAndFocus(KeyEvent.KEYCODE_MOVE_END, app.pkgText(newProject))
             pressMenuAndFocus(inbox, device::pressDPadDown)
             pressMenuAndFocus(newProject, device::pressDPadUp)
             pressKeyAndFocus(KeyEvent.KEYCODE_MOVE_HOME, app.pkgText(inbox))
-            pressKeyAndFocus(KeyEvent.KEYCODE_ESCAPE, filterAction)
-            pressMenuAndFocus(inbox, device::pressDPadCenter)
-            pressKeyAndFocus(KeyEvent.KEYCODE_BACK, filterAction)
+            // A popup can close without emitting the accessibility event that pressBack awaits.
+            for (keyCode in listOf(KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK)) {
+                assertTrue(device.pressKeyCode(keyCode))
+                assertTrue(device.waitGone(app.pkgText(inbox)))
+                device.awaitKeyboardFocus(filterAction)
+                pressMenuAndFocus(inbox, device::pressDPadCenter)
+            }
+            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            assertTrue(device.waitGone(app.pkgText(inbox)))
+            device.awaitKeyboardFocus(filterAction)
             captureState("toolbar-focused")
-            pressKeyAndFocus(KeyEvent.KEYCODE_DPAD_RIGHT, settingsAction)
-            pressKeyAndFocus(KeyEvent.KEYCODE_DPAD_LEFT, filterAction)
             pressMenuAndFocus(inbox, device::pressDPadCenter)
             device.click(settingsBounds.centerX(), settingsBounds.centerY())
             assertTrue(device.waitGone(app.pkgText(inbox)))
@@ -620,7 +653,7 @@ class NativeUpdateTest {
             candidate.set(release.copy(version = "99.1.0", minimumSdk = 36))
             instrumentation.runOnMainSync { owner.check() }
             exists(UpdatesR.string.updates_android_unsupported)
-            assertNotNull(text(app.getString(UpdatesR.string.updates_version, "99.1.0")))
+            assertNotNull(text("99.1.0"))
             val downloadError = app.pkgText(UiR.string.updates_error_download)
             assertFalse(device.hasObject(downloadError))
             assertDetailsUnchanged()
@@ -645,42 +678,26 @@ class NativeUpdateTest {
             assertDetailsUnchanged()
             val retry = app.pkgText(UiR.string.updates_retry_download)
             withShortWindowAndLargeText(width = 780, detailsOpen = true) {
-                awaitFocusedWindowShowing(retry)
+                // With three-button navigation the actions follow the facts instead of being
+                // pinned.
+                focusReadingRegion(back)
+                pageTo("the retry action") { device.hasObject(retry) }
                 captureState("details-short-retry-waiting")
             }
             withShortWindowAndLargeText(width = 1000, height = 620, detailsOpen = true) {
-                val installed = app.pkgText(installedVersion)
-                val dialog = awaitFocusedWindowShowing(installed)
-                checkNotNull(dialog.findObject(back))
+                val installed = app.pkgText(UiR.string.updates_fact_installed)
+                val dialog = awaitFocusedWindowShowing(back)
                 val headerBounds = checkNotNull(dialog.findObject(updateTitle)).visibleBounds
                 val minimumHeight = (48 * density).roundToInt() - 1
 
-                fun pageDownTo(description: String, visible: () -> Boolean) {
-                    val target =
-                        Condition<UiDevice, Boolean> {
-                            try {
-                                check(automation.clearCache())
-                                visible()
-                            } catch (_: StaleObjectException) {
-                                false
-                            }
-                        }
-                    repeat(6) {
-                        if (target.apply(device)) return
-                        assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_DOWN))
-                        if (device.wait(target, 1_000)) return
-                    }
-                    assertTrue("Page Down did not reveal $description", target.apply(device))
-                }
-
-                focusReadingRegion(installed)
-                assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_UP))
-                assertNotNull(text(installedVersion))
+                focusReadingRegion(back)
+                pageTo("the first fact", KeyEvent.KEYCODE_PAGE_UP) { device.hasObject(installed) }
                 captureState("details-extreme-short")
-                pageDownTo("the download error") { device.hasObject(downloadError) }
+                pageTo("the download error") { device.hasObject(downloadError) }
                 // Insets and large text leave too little space for a body line and a pinned footer.
-                pageDownTo("both actions with a usable touch target") {
-                    listOf(close, retry).all { label ->
+                // They stack at this size, so each one is reached in turn.
+                for (label in listOf(close, retry)) {
+                    pageTo("$label with a usable touch target") {
                         generateSequence(device.findObject(label)) { it.parent }
                             .any {
                                 it.isClickable &&
@@ -731,6 +748,8 @@ class NativeUpdateTest {
             captureState("details-ready")
             val ready = app.pkgText(UpdatesR.string.updates_ready)
             withShortWindowAndLargeText(width = 1000, height = 900, detailsOpen = true) {
+                focusReadingRegion(back)
+                pageTo("the install action") { device.hasObject(ready) }
                 val panel = awaitFocusedWindowShowing(ready)
                 device.enabledUpdateControl(ready, within = panel).click()
                 val dialog = awaitFocusedWindowShowing(permissionHeading)
@@ -794,11 +813,11 @@ class NativeUpdateTest {
             exists(UpdatesR.string.updates_required_incompatible)
             exists(UpdatesR.string.updates_newer_android_required)
             exists(UpdatesR.string.updates_required_incompatible_description)
-            assertNotNull(text(app.getString(UpdatesR.string.updates_version, "99.1.0")))
+            assertNotNull(text("99.1.0"))
             assertEquals(checkVersionsBounds, button(checkVersions).visibleBounds)
             captureState("required-incompatible")
             withShortWindowAndLargeText(width = 1000) {
-                exists(UpdatesR.string.updates_required_incompatible_short)
+                exists(UpdatesR.string.updates_required_incompatible)
                 val action = button(checkVersions)
                 assertTrue(action.visibleBounds.height() >= (48 * density).roundToInt() - 1)
                 focusReadingRegion(checkVersions)

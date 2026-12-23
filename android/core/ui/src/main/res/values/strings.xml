@@ -133,7 +133,7 @@
     <string name="updates_downloaded" tools:ignore="UnusedResources">Downloaded</string>
     <string name="updates_title" tools:ignore="UnusedResources">App updates</string>
     <string name="updates_installed" tools:ignore="UnusedResources">Current version: %1$s</string>
-    <string name="updates_fact_installed" tools:ignore="UnusedResources">Installed</string>
+    <string name="updates_fact_installed">Installed</string>
     <string name="updates_toolbar" tools:ignore="UnusedResources">Update</string>
     <string name="updates_required" tools:ignore="UnusedResources">Update Okou to continue</string>
     <string name="updates_required_description" tools:ignore="UnusedResources">This version is no longer supported. Update to keep working.</string>
