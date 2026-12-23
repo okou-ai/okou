@@ -8,6 +8,7 @@ import {
 } from "./chat-database/realtime.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
 import { initializeChatThreadEventSource$ } from "./chat-page/chat-thread-event-sourcing.ts";
+import { refreshBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
 import {
   invalidateUserModels$,
   setupUserModelsRealtime$,
@@ -54,6 +55,7 @@ const runAppRealtimeDaemons$ = command(
 
 const onSessionChanged$ = command(({ set }, change: SessionChange) => {
   set(invalidateUserModels$);
+  set(refreshBuiltinTemplateCatalog$);
   if (change !== "initial") {
     set(releaseSessionTunnels$);
     set(routeSessionChanged$, change === "renewed");

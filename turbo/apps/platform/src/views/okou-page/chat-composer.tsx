@@ -4,6 +4,7 @@ import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 
+import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
 
@@ -1734,7 +1735,7 @@ function usePresentationTemplatePanels() {
   ].filter((panel) => {
     return panel.value === "all" || panel.items.length > 0;
   });
-  return { isLoading, panels };
+  return { isLoading, catalogReady: catalog !== null, panels };
 }
 
 export function ComposerPresentationRecommendations({
@@ -1752,7 +1753,7 @@ export function ComposerPresentationRecommendations({
   ).filter((template) => {
     return matchesTemplateQuery(query, template.title);
   });
-  const { isLoading, panels } = usePresentationTemplatePanels();
+  const { isLoading, catalogReady, panels } = usePresentationTemplatePanels();
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
   });
@@ -1763,6 +1764,7 @@ export function ComposerPresentationRecommendations({
       aria-label={label}
       aria-busy={isLoading || undefined}
     >
+      <BuiltinTemplateError />
       <TemplateCategoryFilter
         page={page}
         label={t(($) => {
@@ -1785,7 +1787,7 @@ export function ComposerPresentationRecommendations({
               <TemplateCategoryBody page={page}>
                 <TemplateSearchResults
                   page={page}
-                  isLoading={isLoading}
+                  catalogReady={catalogReady}
                   count={items.length + (all ? custom.length : 0)}
                 >
                   <PresentationRail

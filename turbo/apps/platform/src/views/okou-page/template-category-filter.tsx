@@ -75,21 +75,24 @@ export function TemplateSearchEmpty({
 }
 
 /**
- * A page catalog's cards, or `TemplateSearchEmpty` once a search has left it
- * none. Outside a search, or while loading, the cards always show.
+ * Only a loaded catalog can confirm an empty search. Keep local matches
+ * accessible while the built-in catalog loads or needs a retry.
  */
 export function TemplateSearchResults({
   page,
-  isLoading,
+  catalogReady,
   count,
   children,
 }: {
   readonly page: TemplatePage | undefined;
-  readonly isLoading: boolean;
+  readonly catalogReady: boolean;
   readonly count: number;
   readonly children: ReactNode;
 }) {
-  return page && templatePageQuery(page) !== "" && !isLoading && count === 0 ? (
+  return page &&
+    templatePageQuery(page) !== "" &&
+    catalogReady &&
+    count === 0 ? (
     <TemplateSearchEmpty />
   ) : (
     children

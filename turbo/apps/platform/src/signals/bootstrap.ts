@@ -16,6 +16,7 @@ import {
 import { initTheme$, syncThemePreferences$ } from "./theme.ts";
 import { initLocale$, syncLocalePreference$ } from "./locale.ts";
 import { prepareUserModels$ } from "./external/user-models.ts";
+import { refreshBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
 import { prepareBillingStatus$ } from "./okou-page/billing.ts";
 import { setupMailBatchReader$ } from "./chat-page/mail-draft-batch.ts";
 import { setRootSignal$ } from "./root-signal.ts";
@@ -748,6 +749,7 @@ export const bootstrap$ = command(
     const clerkIdentitySetup = set(setupClerkUser$, signal);
     set(prepareBillingStatus$);
     set(prepareUserModels$);
+    set(refreshBuiltinTemplateCatalog$);
     set(setupMailBatchReader$, signal);
     set(setupLoggers$);
 
