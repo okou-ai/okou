@@ -137,8 +137,10 @@ Back, and returns.
   entry; on creation failure, keep follow-up edits with the restored draft.
 - **Indicators & sync:** Update list draft indicators on meaningful local edits
   (pending/queued sends do not count as drafts). Persist locally and sync
-  text, inline references, editable quotes, uploaded files, and voice clips
-  silently with bounded retry. Pause sync and leave the server draft untouched
+  text, inline references, editable quotes, uploaded files, voice clips, and
+  visualization choices silently with bounded retry. When only the choices
+  change while opening a draft, retain the incoming message, references and
+  attachments. Pause sync and leave the server draft untouched
   if Android cannot edit any part of it, including unknown attachment details
   or malformed references in the body or quote notes. An empty list of parts
   in a saved message is invalid. Each uploaded file needs an ID, filename and

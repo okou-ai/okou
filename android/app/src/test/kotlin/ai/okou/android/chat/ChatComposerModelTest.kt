@@ -17,6 +17,7 @@ import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort as ReasoningEffort
 import ai.okou.android.api.generated.CreateThreadRequestServiceTier
 import ai.okou.android.api.generated.CreatedThread
+import ai.okou.android.api.generated.DraftReceipt
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
 import ai.okou.android.api.generated.SendRequestVariant4
@@ -255,6 +256,13 @@ internal abstract class ChatComposerModelTestFixture {
         }
 
         override suspend fun composerDraft(target: ServerDraftTarget) = draftRead(target)
+
+        var draftCommit: suspend (ServerDraftTarget, JsonObject) -> DraftReceipt = { _, _ ->
+            error("Unexpected realtime draft commit")
+        }
+
+        override suspend fun commitDraft(target: ServerDraftTarget, document: JsonObject) =
+            draftCommit(target, document)
 
         override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) {
             saves += target to text

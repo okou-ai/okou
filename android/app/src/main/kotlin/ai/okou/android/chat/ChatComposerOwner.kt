@@ -799,6 +799,7 @@ internal class ChatComposerOwner(
         if (key == "new:") journal.followUp?.visualizationEdited = true
         val edited =
             draft.copy(visualization = selection, dirty = true, revision = draft.revision + 1)
+        draftSynchronizer.markVisualizationEdited(key, draft, edited)
         journal.commitDraftEdit(connection, target, key, edited)
     }
 

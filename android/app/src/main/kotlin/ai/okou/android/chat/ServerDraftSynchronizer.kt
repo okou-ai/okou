@@ -43,6 +43,7 @@ internal class ServerDraftSynchronizer(
         var job: Job? = null
         var refresh = false
         var syncRequested = false
+        var selectionOnly: EditableComposerDraft? = null
     }
 
     private val draftWork = mutableMapOf<String, DraftWork>()
@@ -67,6 +68,15 @@ internal class ServerDraftSynchronizer(
             val resumed = if (key == "new:") state.value.journal?.followUp?.sync else null
             resumed ?: DraftSyncSession()
         }
+
+    fun markVisualizationEdited(
+        key: String,
+        previous: EditableComposerDraft,
+        edited: EditableComposerDraft,
+    ) {
+        val work = draftWork[key] ?: return
+        if (!previous.needsSave || previous === work.selectionOnly) work.selectionOnly = edited
+    }
 
     private fun DraftWork.current() = connection.current() && draftWork[target.key] === this
 
@@ -108,7 +118,15 @@ internal class ServerDraftSynchronizer(
         val journal = state.value.journal ?: return false
         val local = journal.drafts[target.key] ?: EditableComposerDraft()
         val pending = journal.pendingFor(target)
-        val updated = session(target.key).read(local, document, pending?.eventId, suggestion?.draft)
+        val updated =
+            session(target.key)
+                .read(
+                    local,
+                    document,
+                    pending?.eventId,
+                    suggestion?.draft,
+                    selectionOnly = draftWork[target.key]?.selectionOnly === local,
+                )
         if (updated == null) {
             if (suggestion == null) syncStatus(target.key, ComposerSync.Unsupported)
             return false
