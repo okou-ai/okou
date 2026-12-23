@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import org.commonmark.node.FencedCodeBlock
+import org.jsoup.nodes.CDataNode
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
 
@@ -21,10 +22,18 @@ internal fun FencedCodeBlock.searchPreview(source: String): SearchPreview? {
         val decoded = node.wholeText
         val range = node.sourceRange()
         val copies =
-            if (range.isTracked) {
-                val raw = literal.substring(range.startPos(), range.endPos())
-                copiedText(raw, decoded, html = true)
-            } else emptyList()
+            when {
+                !range.isTracked -> emptyList()
+                // Jsoup tracks the delimiters too. Everything between them is literal.
+                node is CDataNode -> {
+                    val start = "<![CDATA[".length
+                    listOf(LiteralCopy(start until start + decoded.length, 0))
+                }
+                else -> {
+                    val raw = literal.substring(range.startPos(), range.endPos())
+                    copiedText(raw, decoded, html = true)
+                }
+            }
         var part = 0
         var line = range.start().lineNumber() - 1
         for ((index, char) in decoded.withIndex()) {

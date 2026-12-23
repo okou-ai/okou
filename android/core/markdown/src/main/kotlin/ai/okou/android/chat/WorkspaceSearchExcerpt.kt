@@ -311,6 +311,17 @@ private val inlineTextEscapes =
     Regex("""\\${Escaping.ESCAPABLE}|${Escaping.ENTITY}""", RegexOption.IGNORE_CASE)
 private val htmlEntities = Regex("""&(?:#[xX][a-fA-F0-9]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*);?""")
 
+// Without a valid terminated name, Jsoup can consume just a prefix, as in &copy2026.
+private fun htmlEntityToken(candidate: String): String {
+    if (candidate[1] == '#') return candidate
+    if (
+        candidate.endsWith(';') &&
+            Entities.isNamedEntity(candidate.substring(1, candidate.lastIndex))
+    )
+        return candidate
+    return "&" + Entities.findPrefix(candidate.substring(1))
+}
+
 internal data class LiteralCopy(val source: IntRange, val visibleStart: Int) {
     val visibleEnd
         get() = visibleStart + source.last - source.first + 1
@@ -324,7 +335,7 @@ internal fun copiedText(raw: String, literal: String, html: Boolean = false): Li
     var visibleStart = 0
     val escapes = if (html) htmlEntities else inlineTextEscapes
     for (escape in escapes.findAll(raw)) {
-        val token = escape.value
+        val token = if (html) htmlEntityToken(escape.value) else escape.value
         val decoded = if (html) Entities.unescape(token) else Escaping.unescapeString(token)
         if (token == decoded) continue
         val end = escape.range.first
@@ -340,7 +351,7 @@ internal fun copiedText(raw: String, literal: String, html: Boolean = false): Li
             start = end + 1
             visibleStart = decodedStart
         } else {
-            start = escape.range.last + 1
+            start = end + token.length
             visibleStart = decodedStart + decoded.length
         }
     }

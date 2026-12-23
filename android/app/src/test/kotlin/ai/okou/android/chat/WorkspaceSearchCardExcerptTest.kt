@@ -258,6 +258,39 @@ class WorkspaceSearchCardExcerptTest {
     }
 
     @Test
+    fun chartCdataMapsTheLiteralLabelWithoutItsDelimiters() {
+        val source =
+            "~~~html-preview\n<p hidden>Sales</p><svg><text><![CDATA[Q4 &amp;\nSales]]></text></svg>\n~~~"
+        val text = "Q4 &amp; Sales"
+        val matches = Regex("Sales").findAll(source).map { it.range }.toList()
+        assertEquals(
+            SearchMessageExcerpt(text, listOf(text.match("Sales")), matches.last()),
+            workspaceSearchMessageExcerpt(source, matches, htmlPreviewEnabled = true),
+        )
+        val delimiter = source.match("CDATA")
+        assertEquals(
+            SearchMessageExcerpt(text, emptyList(), delimiter),
+            workspaceSearchMessageExcerpt(source, listOf(delimiter), htmlPreviewEnabled = true),
+        )
+    }
+
+    @Test
+    fun onlyTheDecodedPartOfAnEntityIsExcludedFromTheHighlight() {
+        val source = "~~~html-preview\n<p>&copy2026 &notin; Roadmap</p>\n~~~"
+        val matches =
+            listOf(source.match("copy2026"), source.match("notin"), source.match("Roadmap"))
+        val text = "©2026 ∉ Roadmap"
+        assertEquals(
+            SearchMessageExcerpt(
+                text,
+                listOf(text.match("2026"), text.match("Roadmap")),
+                matches.first(),
+            ),
+            workspaceSearchMessageExcerpt(source, matches, htmlPreviewEnabled = true),
+        )
+    }
+
+    @Test
     fun aTextlessPreviewContributesNoMarkupEvenWhenItIsTheOnlyContext() {
         val image = "```html-preview\n<img src='chart.png'>\n```"
         val hidden = image.match("chart")
