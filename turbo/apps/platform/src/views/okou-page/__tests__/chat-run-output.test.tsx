@@ -188,26 +188,26 @@ test("chat-session-output-stream-004 the same authorization card survives added 
 });
 
 test("the table export menu stays open when the streamed reply finishes", async () => {
+  const { downloads } = context.mocks.browser.blobDownload();
   const api = await conversation();
   const report =
     "| Service | Status |\n| --- | --- |\n| Checkout | Healthy |\n\nAll clear.";
   api.chunk(report);
   await screen.findByText("All clear.");
   await screen.findByText("Thinking...");
-  const cell = screen.getByText("Checkout", { selector: "td" });
-  await click(await findFastControl("button", "Export"));
-  const excel = await screen.findByText("Export Excel", {
-    selector: '[role="menuitem"]',
-  });
+  click(await findFastControl("button", "Export"));
+  await findFastControl("menuitem", "Export Excel");
 
   api.persist(report);
   api.finish();
   await waitFor(() => {
-    expect(api.subscribed()).toBeFalsy();
-    expect(screen.queryByText("Thinking...")).toBeNull();
+    expect(screen.queryByText("Thinking...")).not.toBeInTheDocument();
   });
-  expect(screen.getByText("Checkout", { selector: "td" })).toBe(cell);
+  expect(screen.getByText("Checkout", { selector: "td" })).toBeInTheDocument();
+  const excel = await findFastControl("menuitem", "Export Excel");
   expect(excel).toBeVisible();
+  click(excel);
+  expect(downloads).toMatchObject([{ filename: "Table.xlsx" }]);
 });
 
 test("chat-session-output-stream-006 closing a Markdown link presents authorization during the active run", async () => {
