@@ -1,5 +1,43 @@
 # Changelog
 
+## [11.62.4](https://github.com/okou-ai/okou/compare/cli-v11.62.3...cli-v11.62.4) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.105.1
+    * @okouai/core bumped to 8.1029.1
+    * @okouai/pi-agent-runtime bumped to 1.59.45
+
+## [11.62.3](https://github.com/okou-ai/okou/compare/cli-v11.62.2...cli-v11.62.3) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.105.0
+    * @okouai/core bumped to 8.1029.0
+    * @okouai/pi-agent-runtime bumped to 1.59.44
+
+## [11.62.2](https://github.com/okou-ai/okou/compare/cli-v11.62.1...cli-v11.62.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **browser:** confirm chrome clicks across scrolling and navigation ([#58981](https://github.com/okou-ai/okou/issues/58981)) ([6381b2d](https://github.com/okou-ai/okou/commit/6381b2d6e86e553f23fb7d33603bab16dd2ee7e6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.104.0
+    * @okouai/core bumped to 8.1028.0
+    * @okouai/pi-agent-runtime bumped to 1.59.43
+
 ## [11.62.1](https://github.com/okou-ai/okou/compare/cli-v11.62.0...cli-v11.62.1) (2026-12-23)
 
 

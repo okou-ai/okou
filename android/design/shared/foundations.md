@@ -65,6 +65,35 @@ conversation links, Markdown table headers, integration/automation names in
 detail sections, the account name being disconnected, and plain preview failure
 titles.
 
+### Inline references
+
+In [composer text](../features/composer.md#at-sign-mention-suggestions) and
+[user messages](../features/conversation.md#structured-feedback-and-inline-references),
+keep the localized type and name on the surrounding baseline in Medium weight.
+Use the surrounding role throughout the sentence, normally `bodyLarge`
+(`16/24sp`), including in comments on quotes. Preserve smaller roles in compact
+previews. Center a decorative outlined symbol at 1.125 times the actual scaled
+local font size (`18dp` at default `16sp`) within the existing line. At default
+size leave about `3dp` on each side of the symbol and `6dp` on each side of
+the short `1dp` vertical rule between type and name. Center both in their
+respective gaps. Above `1.3×` font scale, use the natural width of the enlarged
+spaces without extra padding so short labels still fit with punctuation.
+Keep a thin space after the name. All spacing is visual only.
+
+Use the workspace’s Material 3 `PrimaryContainer` behind the occupied text
+on each line. Use `OnPrimaryContainer` for the symbol, type and name. Leave
+the rounded fill free of an outer stroke.
+At default size use a `21dp` band within the `24sp` line and `4dp` corners.
+Scale the band with the text and keep the space between lines clear. Draw
+the native selection above it. Decorations never increase line height or
+add an accessibility stop. In a sent message, an address, chat or project opens
+when tapped.
+
+Move short references to a fresh line together when possible. Keep the type
+with the start of a longer name and let the full name or path wrap. Allow a
+break after the reference so following prose can wrap with its punctuation.
+Announce type and name once. Keep copy, selection and Find free of decorative marks.
+
 ### Registered typography exceptions
 
 | Surface                                                                                                                                                  | Override and rationale                                                                                                                                                                                              |
@@ -75,6 +104,7 @@ titles.
 | [Workspace avatar monogram](../features/workspace.md#workspace-identity-and-switching)                                                                   | `SemiBold` (`600`), `0sp` tracking, sized at `44%` of diameter for wide glyphs and `50%` otherwise.                                                                                                                 |
 | [Custom connector](../features/custom-connectors.md#catalog-and-detail-presentation) & [credit member](../features/credits.md#member-balances) monograms | `Medium` (`500`), `0sp` tracking, sized at `45%` of circle diameter with a `10dp` floor and matching line height. The decorative initial stays centered at all font scales. The surrounding row announces the name. |
 | [Markdown `<sup>`, `<sub>` and footnote references](../features/conversation-content.md#markdown-formatting)                                             | `75%` of surrounding text size with raised or lowered baseline.                                                                                                                                                     |
+| [Inline references](#inline-references) | Keep the surrounding font size and line height. Use `0sp` tracking inside the reference so the spacing around the symbol and divider does not compound at large font sizes and leave punctuation stranded. |
 
 ## Spacing, shape, and accessibility
 
@@ -195,7 +225,7 @@ control not listed here uses its Material 3 default role mapping.
 | [Settings group cards](../features/settings.md#settings-layout)                                                                                                                                                                                    | Borderless, shadowless `GroupedRow` cards (white in light, `#1C1C1E` in dark) at `26dp` corners on the `GroupedBackground` page ground and top bar.                                                                                                                                                                                                                                                                                                                                                                                              |
 | [Segmented list rows](components.md#list-rows-and-segmented-lists)                                                                                                                                                                                 | Resting and disabled `SegmentedListItem` rows and loading skeletons use `SurfaceContainerLow` on `Background`; selected rows use `SecondaryContainer` / `OnSecondaryContainer`.                                                                                                                                                                                                                                                                                                                                                                  |
 | Other selected and current rows                                                                                                                                                                                                                    | Current two-pane chat row and selected composer candidates use `SecondaryContainer` / `OnSecondaryContainer` (`8%` `OnSecondaryContainer` hover layer when enabled).                                                                                                                                                                                                                                                                                                                                                                             |
-| [Inline composer mentions](../features/composer.md#at-sign-mention-suggestions)                                                                                                                                                                    | `SecondaryContainer` highlight with `OnSecondaryContainer` Medium-weight text span.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| [Inline references](#inline-references) | Keep the `PrimaryContainer` and `OnPrimaryContainer` pair in editors, notes, bubbles and Find results. Use `32%` `Primary` for the internal separator. In fields and paragraphs containing references, use the native selection color at `30%` in light mode and `20%` in dark mode to keep selected text readable over `PrimaryContainer`. |
 | [Options preview template variables](../features/conversation-cards.md#options-preview-and-confirmation)                                                                                                                                           | `TertiaryContainer` highlight with `OnTertiaryContainer` Medium-weight text span on `SurfaceContainerLow`.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | [Confirmed Options selection](../features/conversation-cards.md#options-preview-and-confirmation)                                                                                                                                                  | A decorative `16dp` `Primary` check distinguishes the submitted choice from the preview. Its label stays `bodyMedium` in `OnSurfaceVariant`.                                                                                                                                                                                                                                                                                                                                                                                                     |
 | [Selected conversation share messages](../features/sharing.md#conversation-sharing)                                                                                                                                                                | Selected message row uses `SecondaryContainer` and `OnSecondaryContainer`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |

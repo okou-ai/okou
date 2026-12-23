@@ -170,7 +170,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
     }
 
     @Test
-    fun imeVisibilitySuppressesPredictiveDragWhileDeliveringBackOnCommit() {
+    fun imeVisibilitySuppressesPredictiveDragWhileDeliveringBackOnCommit() =
         assertPredictiveDragSuppressedAndCommits {
             compose.runOnIdle {
                 val ime = WindowInsets.Type.ime()
@@ -182,7 +182,6 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                 )
             }
         }
-    }
 
     @Test
     fun reducedMotionSuppressesPredictiveDragWhileDeliveringBackOnCommit() {
@@ -493,8 +492,8 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                 "Expected opaque exiting blue page 1 at center, saw $bottomCenter",
                 bottomCenter.blue > 0.95f && bottomCenter.red < 0.05f && bottomCenter.green < 0.05f,
             )
-            assertDimmedRed(frame.sample(0.02f))
-            assertDimmedRed(frame.sample(0.2f))
+            assertDimmedRed(frame.sample(0.02f), 0.75f..0.995f)
+            assertDimmedRed(frame.sample(0.2f), 0.75f..0.995f)
         }
         compose.waitForIdle()
         pageNode(0).assertIsDisplayed()

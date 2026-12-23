@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="visualization_title">Visualizzazione</string>
+    <string name="visualization_format">Formato di output</string>
+    <string name="visualization_none">Nessuna preferenza</string>
+    <string name="visualization_types">Tipi di grafico</string>
+    <string name="visualization_clear">Cancella selezione</string>
+    <string name="visualization_edit">Modifica visualizzazione</string>
+    <string name="visualization_presentation">Presentazione</string>
+    <string name="visualization_website">Sito web</string>
+    <string name="visualization_spreadsheet">Foglio di calcolo</string>
+    <string name="visualization_report">Report</string>
+    <string name="visualization_bar">Grafico a barre</string>
+    <string name="visualization_line">Grafico a linee</string>
+    <string name="visualization_pie">Grafico a torta</string>
+    <string name="visualization_scatter">Grafico a dispersione</string>
+    <string name="visualization_area">Grafico ad area</string>
+    <string name="visualization_stacked_bar">Grafico a barre in pila</string>
+    <string name="visualization_heatmap">Mappa di calore</string>
+    <string name="visualization_bubble">Grafico a bolle</string>
+    <string name="visualization_radar">Grafico radar</string>
+    <string name="visualization_sankey">Diagramma di Sankey</string>
+    <string name="visualization_gantt">Diagramma di Gantt</string>
+    <string name="visualization_bar_race">Classifica animata a barre</string>
+    <string name="visualization_candlestick">Grafico a candele</string>
+    <string name="visualization_funnel">Grafico a imbuto</string>
+    <string name="visualization_nested_donut">Grafico ad anelli concentrici</string>
+    <string name="visualization_route_map">Mappa dei percorsi</string>
+    <string name="visualization_choropleth_map">Mappa coropletica</string>
+    <string name="visualization_word_cloud">Nuvola di parole</string>
+</resources>

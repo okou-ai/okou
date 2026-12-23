@@ -1,4 +1,8 @@
-import { useGet, useSet } from "ccstate-react";
+import { gitProjectId$ } from "../../signals/projects/project-git.ts";
+import { threadProjects$ } from "../../signals/projects/project-git-workspace.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
@@ -8,6 +12,7 @@ import {
   BellOff,
   Clock,
   Ellipsis,
+  GitBranch,
   Globe,
   Mail,
   Monitor,
@@ -29,17 +34,20 @@ import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signal
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import {
   openThreadComputers$,
+  closeWorkspacePanel$,
+  threadToolLocation$,
+  openProjectGit$,
   openThreadAutomations$,
   openThreadBrowserSession$,
   openThreadMailList$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+} from "../../signals/chat-page/panel-coordinator.ts";
 import { useChatHeaderTransitioning } from "./chat-header-actions.ts";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { setChatThreadArchivedWithFeedback$ } from "../../signals/chat-page/chat-thread-archive.ts";
 import { setChatThreadMutedWithFeedback$ } from "../../signals/chat-page/chat-thread-mute.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
-import { ThreadMailButton } from "./thread-mail.tsx";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+
 import { rootSignal$ } from "../../signals/root-signal.ts";
 
 // Keep muted status visible without opening the menu.
@@ -49,7 +57,7 @@ export function ChatThreadMutedButton({
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const muted = useGet(thread.threadMeta$)?.muted === true;
   const setMuted = useSet(setChatThreadMutedWithFeedback$);
   if (!muted) {
@@ -69,7 +77,7 @@ export function ChatThreadMutedButton({
       })}
       onClick={() => {
         detach(
-          setMuted({ threadId: thread.threadId, muted: false }, pageSignal),
+          setMuted({ threadId: thread.threadId, muted: false }, viewSignal),
           Reason.DomCallback,
         );
       }}
@@ -81,7 +89,7 @@ export function ChatThreadMutedButton({
 
 function MobileMuteMenuItem({ thread }: { readonly thread: ChatPanelSignals }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const muted = useGet(thread.threadMeta$)?.muted === true;
   const setMuted = useSet(setChatThreadMutedWithFeedback$);
   return (
@@ -89,7 +97,7 @@ function MobileMuteMenuItem({ thread }: { readonly thread: ChatPanelSignals }) {
       className="min-h-11"
       onClick={() => {
         detach(
-          setMuted({ threadId: thread.threadId, muted: !muted }, pageSignal),
+          setMuted({ threadId: thread.threadId, muted: !muted }, viewSignal),
           Reason.DomCallback,
         );
       }}
@@ -130,6 +138,51 @@ function MobileBrowserMenuItem({
   );
 }
 
+export function ProjectGitAction({
+  thread,
+  mobile = false,
+}: {
+  readonly thread: ChatPanelSignals;
+  readonly mobile?: boolean;
+}) {
+  const { t } = useTranslation();
+  const features = useLastResolved(featureSwitches$);
+  const project = useGet(threadProjects$).get(thread.threadId);
+  const git = useGet(gitProjectId$);
+  const open = useSet(openProjectGit$);
+  const close = useSet(closeWorkspacePanel$);
+  if (!features?.[FeatureSwitchKey.ProjectGitStatus] || !project) {
+    return null;
+  }
+  const label = t(
+    ($) => {
+      return $.projectGit.title;
+    },
+    { name: project.name },
+  );
+  const pressed = git === project.id;
+  function select() {
+    if (pressed && !mobile) {
+      close();
+    } else if (project) {
+      open(project.id);
+    }
+  }
+  return mobile ? (
+    <DropdownMenuItem className="min-h-11" onClick={select}>
+      <GitBranch size={16} />
+      {label}
+    </DropdownMenuItem>
+  ) : (
+    <ChatHeaderIconButton
+      thread={thread}
+      icon={<GitBranch size={18} />}
+      label={label}
+      usage={{ kind: "sidebar", pressed, onClick: select }}
+    />
+  );
+}
+
 export function ChatComputersAction({
   thread,
   mobile = false,
@@ -139,19 +192,20 @@ export function ChatComputersAction({
 }) {
   const { t } = useTranslation();
   const open = useSet(openThreadComputers$);
-  const close = useSet(thread.sidebar.close$);
-  const target = useGet(thread.sidebar.target$);
+  const close = useSet(closeWorkspacePanel$);
+  const tool = useGet(threadToolLocation$);
+  const target = tool.threadId === thread.threadId ? tool : null;
   const transitioning = useChatHeaderTransitioning(thread);
 
   const label = t(($) => {
     return $.remoteDevices.title;
   });
-  const pressed = target?.type === "remote-access";
+  const pressed = target?.type === "computers";
   function select() {
     if (pressed && !mobile) {
       close();
     } else {
-      open(thread);
+      open(thread.threadId);
     }
   }
   return mobile ? (
@@ -179,7 +233,7 @@ export function MobileChatThreadMoreMenu({
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
   const pinned = useGet(thread.pin.pinned$);
   const setPinned = useSet(thread.pin.setPinned$);
@@ -207,7 +261,7 @@ export function MobileChatThreadMoreMenu({
         <DropdownMenuItem
           className="min-h-11"
           onClick={() => {
-            detach(setPinned(!pinned, pageSignal), Reason.DomCallback);
+            detach(setPinned(!pinned, viewSignal), Reason.DomCallback);
           }}
         >
           {pinned ? <PinOff size={16} /> : <Pin size={16} />}
@@ -222,7 +276,7 @@ export function MobileChatThreadMoreMenu({
         <DropdownMenuItem
           className="min-h-11"
           onClick={() => {
-            detach(openRename(thread.threadId, pageSignal), Reason.DomCallback);
+            detach(openRename(thread.threadId, viewSignal), Reason.DomCallback);
           }}
         >
           <Pencil size={16} />
@@ -263,7 +317,7 @@ export function MobileChatThreadMoreMenu({
           className="min-h-11"
           disabled={transitioning}
           onClick={() => {
-            openAutomations(thread);
+            openAutomations(thread.threadId);
           }}
         >
           <Clock size={16} />
@@ -272,6 +326,7 @@ export function MobileChatThreadMoreMenu({
           })}
         </DropdownMenuItem>
         <MobileBrowserMenuItem thread={thread} />
+        <ProjectGitAction thread={thread} mobile />
         <ChatComputersAction thread={thread} mobile />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -284,19 +339,18 @@ export function DesktopChatThreadMoreMenu({
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const anchor = useGet(thread.mail.menuAnchor$);
-  const anchorRef = useSet(thread.mail.menuAnchorRef$);
   const transitioning = useChatHeaderTransitioning(thread);
   const openAutomations = useSet(openThreadAutomations$);
   const openBrowser = useSet(openThreadBrowserSession$);
   const openMail = useSet(openThreadMailList$);
-  const mailOpen = useGet(thread.mail.open$);
-  const target = useGet(thread.sidebar.target$);
+
+  const tool = useGet(threadToolLocation$);
+  const target = tool.threadId === thread.threadId ? tool : null;
   return (
     <>
       <DropdownMenu>
         <ChatHeaderIconButton
-          ref={anchorRef}
+          id={`mail-trigger-${thread.threadId}`}
           thread={thread}
           icon={<Ellipsis size={18} />}
           label={t(($) => {
@@ -304,12 +358,7 @@ export function DesktopChatThreadMoreMenu({
           })}
           usage={{ kind: "popup", popup: "menu" }}
         />
-        <DropdownMenuContent
-          align="end"
-          className="min-w-48"
-          // The email popover takes focus when selected; dismissal returns here.
-          finalFocus={mailOpen ? false : undefined}
-        >
+        <DropdownMenuContent align="end" className="min-w-48">
           <DropdownMenuRadioGroup
             value={
               target?.type === "automations" || target?.type === "browser"
@@ -322,7 +371,7 @@ export function DesktopChatThreadMoreMenu({
               closeOnClick
               disabled={transitioning}
               onClick={() => {
-                openAutomations(thread);
+                openAutomations(thread.threadId);
               }}
             >
               <Clock size={16} />
@@ -334,7 +383,7 @@ export function DesktopChatThreadMoreMenu({
             <DropdownMenuItem
               disabled={transitioning}
               onClick={() => {
-                return openMail(thread);
+                return openMail(thread.threadId);
               }}
             >
               <Mail size={16} />
@@ -359,7 +408,6 @@ export function DesktopChatThreadMoreMenu({
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ThreadMailButton thread={thread} menuAnchor={anchor} />
     </>
   );
 }

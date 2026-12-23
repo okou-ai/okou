@@ -317,7 +317,7 @@ internal fun ForYouScreen(
             ?.let { notice ->
                 PaneFeedbackError(notice.order) { ForYouFeedbackMessage(model, snackbar, notice) }
             }
-    PaneFeedback(errors = listOf(readError, actionError)) {
+    PaneFeedback(errors = listOf(readError, actionError), snackbar = snackbar) {
         ForYouFeedbackMessage(model, snackbar, cardNotice)
     }
     val dockFocus = remember { ForYouDockFocus() }
@@ -1421,8 +1421,11 @@ private fun ForYouFeedbackMessage(
     if (receipt == null || !active) return
     val message = stringResource(receipt.value.message)
     LaunchedEffect(host, receipt, message) {
-        if (receipt.value.isFailure) host.showFeedbackFailure(message)
-        else host.showFeedbackResult(message)
-        model.dismissNotice(receipt)
+        try {
+            if (receipt.value.isFailure) host.showFeedbackFailure(message)
+            else host.showFeedbackResult(message)
+        } finally {
+            model.dismissNotice(receipt)
+        }
     }
 }

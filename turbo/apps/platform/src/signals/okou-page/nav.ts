@@ -1,9 +1,14 @@
 import { command, computed, state } from "ccstate";
+import { keepPanelOnNavigation$ } from "../external/feature-switch.ts";
 import { activeRoute$ } from "../active-route.ts";
 import { pageLayout$ } from "../react-router.ts";
-import { detachedNavigateTo$, pathParams$, searchParams$ } from "../route.ts";
+import {
+  detachedNavigateTo$,
+  pathParams$,
+  panelSearchParams$,
+} from "../route.ts";
 import { ROUTES, type RouteKey } from "../route-paths.ts";
-import { SIDEBAR_PARAM } from "../chat-page/chat-thread-pane-navigation.ts";
+
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
 import {
   setStoredChatListHidden$,
@@ -60,19 +65,20 @@ export function isChatRoute(key: RouteKey | null): boolean {
 type ChatRailDestination =
   | {
       readonly pathname: typeof ROUTES.home | typeof ROUTES.forYou;
-      readonly options?: undefined;
+      readonly options?: { readonly panel: URLSearchParams };
     }
   | {
       readonly pathname: typeof ROUTES.chat;
       readonly options: {
         readonly pathParams: { readonly threadId: string };
-        readonly searchParams?: URLSearchParams;
+        readonly panel: URLSearchParams;
       };
     }
   | {
       readonly pathname: typeof ROUTES.project;
       readonly options: {
         readonly pathParams: { readonly projectId: string };
+        readonly panel: URLSearchParams;
       };
     };
 
@@ -83,11 +89,17 @@ const internalLastVisitedChatPage$ = state<ChatRailDestination>({
 export const recordLastVisitedChatPage$ = command(({ get, set }) => {
   const route = get(activeRoute$);
   if (route === "home") {
-    set(internalLastVisitedChatPage$, { pathname: ROUTES.home });
+    set(internalLastVisitedChatPage$, {
+      pathname: ROUTES.home,
+      options: { panel: get(panelSearchParams$) },
+    });
     return;
   }
   if (route === "forYou") {
-    set(internalLastVisitedChatPage$, { pathname: ROUTES.forYou });
+    set(internalLastVisitedChatPage$, {
+      pathname: ROUTES.forYou,
+      options: { panel: get(panelSearchParams$) },
+    });
     return;
   }
   if (route === "project") {
@@ -95,7 +107,10 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
     if (typeof projectId === "string" && projectId.length > 0) {
       set(internalLastVisitedChatPage$, {
         pathname: ROUTES.project,
-        options: { pathParams: { projectId } },
+        options: {
+          pathParams: { projectId },
+          panel: get(panelSearchParams$),
+        },
       });
     }
     return;
@@ -103,16 +118,11 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
   if (route === "chat") {
     const threadId = get(pathParams$)?.threadId;
     if (typeof threadId === "string" && threadId.length > 0) {
-      const sidebarThreadId = get(searchParams$).get(SIDEBAR_PARAM);
-      const searchParams =
-        sidebarThreadId && sidebarThreadId !== threadId
-          ? new URLSearchParams({ [SIDEBAR_PARAM]: sidebarThreadId })
-          : undefined;
       set(internalLastVisitedChatPage$, {
         pathname: ROUTES.chat,
         options: {
           pathParams: { threadId },
-          ...(searchParams ? { searchParams } : {}),
+          panel: get(panelSearchParams$),
         },
       });
     }
@@ -122,8 +132,17 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
 export const chatRailNavigation$ = computed((get) => {
   const active = isChatRoute(get(activeRoute$));
   const destination: ChatRailDestination = active
-    ? { pathname: ROUTES.home }
+    ? { pathname: ROUTES.home, options: { panel: new URLSearchParams() } }
     : get(internalLastVisitedChatPage$);
+  if (!active && !get(keepPanelOnNavigation$)) {
+    return {
+      active,
+      destination: {
+        ...destination,
+        options: { ...destination.options, panel: new URLSearchParams() },
+      },
+    };
+  }
   return { active, destination };
 });
 

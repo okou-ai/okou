@@ -94,7 +94,12 @@ function mailbox() {
   });
   return { drafts, removed, detail };
 }
-async function mount(split = false, mobile = false, review = false) {
+async function mount({
+  split = false,
+  mobile = false,
+  review = false,
+  keepPanel = false,
+} = {}) {
   if (mobile) {
     context.mocks.browser.matchMedia(false);
   }
@@ -145,8 +150,12 @@ async function mount(split = false, mobile = false, review = false) {
   }
   await setupPage({
     context,
-    path: "/chats/" + left + (split ? "?sidebar=" + right : ""),
-    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: review },
+    path:
+      "/chats/" + left + (split ? "?pnl_type=chat&pnl_threadId=" + right : ""),
+    featureSwitches: {
+      [FeatureSwitchKey.GoogleOAuthRemediation]: review,
+      [FeatureSwitchKey.KeepPanelOnNavigation]: keepPanel,
+    },
   });
   return mail;
 }
@@ -154,7 +163,7 @@ const press = async (name: string | RegExp, box?: HTMLElement) => {
   return click(await findFastControl("button", name, box));
 };
 function list() {
-  return screen.getByRole("dialog", { name: "Emails" });
+  return screen.getByRole("complementary", { name: "Emails" });
 }
 async function manage(pane: "left" | "right" = "left") {
   const actions = await waitFor(() => {
@@ -172,7 +181,7 @@ async function manage(pane: "left" | "right" = "left") {
   await userEvent
     .setup({ delay: null })
     .click(await within(menu).findByText("Manage emails"));
-  await screen.findByRole("dialog", { name: "Emails" });
+  await screen.findByRole("complementary", { name: "Emails" });
 }
 async function openMail(n: number) {
   const link = await findFastControl(
@@ -193,25 +202,47 @@ function params() {
   return new URLSearchParams(location.search);
 }
 test("thread-mail-009 The left chat opens its own unfiltered email manager after navigating the right chat's filtered list", async () => {
-  await mount(true);
+  await mount({ split: true });
   await manage("right");
   await fill(query(), "Proposal 12");
   await press("Sent", list());
   await openMail(12);
   click(await findFastControl("link", "Back to emails"));
-  await screen.findByRole("dialog", { name: "Emails" });
+  await screen.findByRole("complementary", { name: "Emails" });
   expect(query()).toHaveValue("Proposal 12");
   await manage("left");
   await waitFor(() => {
-    return expect(params().get("mailThread")).toBe(left);
+    return expect(params().get("pnl_threadId")).toBe(left);
   });
   expect(query()).toHaveValue("");
   await expect(
     findFastControl("button", "All", list()),
   ).resolves.toHaveAttribute("aria-pressed", "true");
-  expect(params().get("sidebar")).toBe(right);
-  expect(params().get("mailFilter")).toBeNull();
-  expect(params().get("mailQuery")).toBeNull();
+  expect(params().get("pnl_type")).toBe("mails");
+  expect(params().get("pnl_mailFilter")).toBeNull();
+  expect(params().get("pnl_mailQuery")).toBeNull();
+});
+test("A transcript link opens a standalone email over a filtered mail list", async () => {
+  await mount();
+  await manage();
+  await fill(query(), "Proposal 12");
+  await press("Sent", list());
+  await findFastControl("link", "Open email: Proposal 12", list());
+
+  click(await findFastControl("link", "email proposal"));
+  await screen.findByText("Message contents 1");
+  expect(Object.fromEntries(params())).toStrictEqual({
+    pnl_type: "mail",
+    pnl_threadId: left,
+    pnl_mailId: id(1),
+  });
+
+  window.history.back();
+  await screen.findByRole("complementary", { name: "Emails" });
+  expect(query()).toHaveValue("Proposal 12");
+  await expect(
+    findFastControl("button", "Sent", list()),
+  ).resolves.toHaveAttribute("aria-pressed", "true");
 });
 test("thread-mail-004 Opening a sent proposal keeps the list scroll and search, while returning to a transcript email has no list backlink", async () => {
   await mount();
@@ -237,17 +268,17 @@ test("thread-mail-004 Opening a sent proposal keeps the list scroll and search, 
   const url = new URL(link.getAttribute("href")!, location.href);
   expect(url.pathname).toBe("/chats/" + left);
   expect(Object.fromEntries(url.searchParams)).toMatchObject({
-    mailThread: left,
-    mailView: "detail",
-    mailId: id(12),
-    mailFilter: "sent",
-    mailQuery: "Proposal",
-    mailFrom: "list",
+    pnl_threadId: left,
+    pnl_type: "mail",
+    pnl_mailId: id(12),
+    pnl_mailFilter: "sent",
+    pnl_mailQuery: "Proposal",
+    pnl_mailFrom: "list",
   });
   click(link);
   await screen.findByText("Message contents 12");
   click(await findFastControl("link", "Back to emails"));
-  await screen.findByRole("dialog", { name: "Emails" });
+  await screen.findByRole("complementary", { name: "Emails" });
   expect(query()).toHaveValue("Proposal");
   await expect(
     findFastControl("button", "Sent", list()),
@@ -268,7 +299,7 @@ test("thread-mail-004 Opening a sent proposal keeps the list scroll and search, 
   ).resolves.toBeVisible();
 });
 test("a dismissed Gmail review in Manage emails can be reopened without another send", async () => {
-  await mount(false, false, true);
+  await mount({ review: true });
   const requests: unknown[] = [];
   context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
     requests.push(body);
@@ -318,7 +349,7 @@ test("a dismissed Gmail review in Manage emails can be reopened without another 
   });
   await press("Deny", second);
   await within(
-    await screen.findByRole("dialog", { name: "Emails" }),
+    await screen.findByRole("complementary", { name: "Emails" }),
   ).findByText("0 selected");
   expect(requests).toStrictEqual([
     { messageId: "message-1" },
@@ -327,6 +358,126 @@ test("a dismissed Gmail review in Manage emails can be reopened without another 
       answer: { requestId: id(72), choice: "DENY_ONCE" },
     },
   ]);
+});
+
+test("an unfinished mail list read belongs to the panel across page navigation and ends on close", async () => {
+  await mount({ keepPanel: true });
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  let reads = 0;
+  context.mocks.api(
+    mailContract.listThreadMail,
+    async ({ request, respond }) => {
+      reads++;
+      if (!started.settled()) {
+        started.resolve(request.signal);
+      }
+      await release.promise;
+      return respond(200, { mails: [] });
+    },
+  );
+  try {
+    await manage();
+    const signal = await started.promise;
+    const emails = list();
+    click(await findFastControl("link", "Workflows"));
+    await screen.findByRole("heading", { name: "Workflows" });
+    expect(emails).toBeInTheDocument();
+    expect(reads).toBe(1);
+    expect(signal.aborted).toBeFalsy();
+    click(await findFastControl("button", "Close emails", emails));
+    await waitFor(() => {
+      expect(signal.aborted).toBeTruthy();
+    });
+    expect(location.pathname).toBe("/workflows");
+    expect(location.search).toBe("");
+  } finally {
+    release.resolve();
+  }
+});
+
+test("changing workspace retires a pending panel read before the new document loads", async () => {
+  const sdk = context.mocks.clerk();
+  await mount();
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    mailContract.listThreadMail,
+    async ({ request, respond }) => {
+      if (!started.settled()) {
+        started.resolve(request.signal);
+      }
+      await release.promise;
+      return respond(200, { mails: [] });
+    },
+  );
+  try {
+    await manage();
+    const signal = await started.promise;
+    const emails = list();
+    sdk.organization({
+      activeOrg: { id: "org_next", name: "Next" },
+      memberships: [{ id: "org_next" }],
+    });
+    sdk.stateChanged();
+    await waitFor(() => {
+      expect(signal.aborted).toBeTruthy();
+      expect(emails).not.toBeInTheDocument();
+    });
+  } finally {
+    release.resolve();
+  }
+});
+
+test("a confirmed multi-draft deletion finishes in order after closing the list", async () => {
+  const mail = await mount();
+  const release = context.mocks.deferred<void>();
+  const started = context.mocks.deferred<AbortSignal>();
+  const deleted: string[] = [];
+  context.mocks.api(
+    mailContract.deleteDraft,
+    async ({ request, params, respond }) => {
+      if (!started.settled()) {
+        started.resolve(request.signal);
+        await release.promise;
+      }
+      deleted.push(params.mailDraftId);
+      mail.drafts.delete(params.mailDraftId);
+      mail.removed.add(params.mailDraftId);
+      return respond(204);
+    },
+  );
+  await manage();
+  for (const n of [1, 2]) {
+    click(
+      await within(list()).findByRole("checkbox", {
+        name: "Select email: Proposal " + n,
+      }),
+    );
+  }
+  await press("Delete", list());
+  const dialog = await screen.findByRole("dialog", {
+    name: "Delete selected drafts?",
+  });
+  await press("Delete", dialog);
+  const signal = await started.promise;
+  try {
+    window.history.back();
+    await waitFor(() => {
+      expect(params().get("pnl_type")).toBeNull();
+      expect(dialog).not.toBeInTheDocument();
+    });
+    expect(signal.aborted).toBeFalsy();
+  } finally {
+    release.resolve();
+  }
+  await waitFor(() => {
+    expect(deleted).toStrictEqual([id(1), id(2)]);
+  });
+  window.history.forward();
+  await screen.findByRole("complementary", { name: "Emails" });
+  await within(list()).findByText("Proposal 3");
+  expect(within(list()).queryByText("Proposal 2")).toBeNull();
 });
 
 test("thread-mail-013 A pending send survives navigation and retry sends only the previously rejected proposal", async () => {
@@ -388,14 +539,16 @@ test("thread-mail-013 A pending send survives navigation and retry sends only th
     expect(dialog).toBeVisible();
     window.history.back();
     await waitFor(() => {
-      return expect(params().get("mailView")).toBeNull();
+      return expect(params().get("pnl_type")).toBeNull();
     });
     window.history.forward();
-    await screen.findByRole("dialog", { name: "Emails" });
-    const pendingSend = queryFastControl("button", "Send", list());
-    expect(
-      pendingSend === null || pendingSend.hasAttribute("disabled"),
-    ).toBeTruthy();
+    // The in-flight confirmation is modal and hides the panel behind it.
+    dialog = await screen.findByRole("dialog", {
+      name: "Send selected drafts?",
+    });
+    await expect(
+      findFastControl("button", /Send/, dialog),
+    ).resolves.toBeDisabled();
     gate.resolve();
     await screen.findByText("1 completed · 1 failed");
     expect([...sent]).toStrictEqual([id(1)]);
@@ -594,7 +747,7 @@ test("Opening Manage emails with a batch card lists thread mails without fetchin
 });
 
 test("thread-mail-010 Two browser Back operations restore right email detail then list after opening an unavailable left artifact", async () => {
-  await mount(true);
+  await mount({ split: true });
   await manage("right");
   await openMail(12);
   await press("Artifacts and chats");
@@ -603,18 +756,18 @@ test("thread-mail-010 Two browser Back operations restore right email detail the
   await screen.findByTestId("thread-sidebar-artifact-unavailable");
   window.history.back();
   await screen.findByText("Message contents 12");
-  expect(params().get("mailThread")).toBe(right);
+  expect(params().get("pnl_threadId")).toBe(right);
   window.history.back();
-  await screen.findByRole("dialog", { name: "Emails" });
+  await screen.findByRole("complementary", { name: "Emails" });
   await findFastControl("link", "Open email: Proposal 12", list());
   expect(
     screen.queryByTestId("thread-sidebar-artifact-unavailable"),
   ).toBeNull();
-  expect(params().get("mailThread")).toBe(right);
+  expect(params().get("pnl_threadId")).toBe(right);
 });
 
-test("thread-mail-007 Back from narrow email detail restores the visible message at the second paint on both trips", async () => {
-  await mount(false, true);
+test("thread-mail-007 Back through narrow detail and list restores the visible message at the second paint on both trips", async () => {
+  await mount({ mobile: true });
   await findFastControl("link", /email proposal/i);
   const anchor = document.querySelector<HTMLElement>(
     "[data-chat-scroll-anchor-event-id]",
@@ -672,7 +825,7 @@ test("thread-mail-007 Back from narrow email detail restores the visible message
   };
   place(275);
   await press("Manage emails");
-  await screen.findByRole("dialog", { name: "Emails" });
+  await screen.findByRole("complementary", { name: "Emails" });
   await openMail(2);
   let frames = new Map<number, FrameRequestCallback>();
   let seq = 0;
@@ -702,8 +855,12 @@ test("thread-mail-007 Back from narrow email detail restores the visible message
       top = 0;
       writes.length = 0;
       window.history.back();
-      await screen.findByRole("dialog", { name: "Emails" });
-      expect(viewport.clientWidth).toBe(390);
+      await screen.findByRole("complementary", { name: "Emails" });
+      expect(viewport.clientWidth).toBe(0);
+      window.history.back();
+      await waitFor(() => {
+        expect(viewport.clientWidth).toBe(390);
+      });
       expect(viewport.scrollTop).toBe(0);
       await paint();
       expect(viewport.scrollTop).toBe(0);
@@ -715,6 +872,8 @@ test("thread-mail-007 Back from narrow email detail restores the visible message
       expect(writes).toStrictEqual([y]);
       if (y === 275) {
         place(475);
+        window.history.forward();
+        await screen.findByRole("complementary", { name: "Emails" });
         window.history.forward();
         await screen.findByText("Message contents 2");
       }
@@ -760,7 +919,7 @@ async function launch(forbidden = false) {
     return found!;
   });
   await user.click(item);
-  return screen.findByRole("dialog", { name: "Emails" });
+  return screen.findByRole("complementary", { name: "Emails" });
 }
 test("thread-mail-003 Draft selection shows mixed and complete bulk actions, clears on a second selection and excludes sent mail", async () => {
   const box = await launch(),
@@ -797,10 +956,10 @@ test("thread-mail-008 Ctrl activation leaves the thread email list open and pres
   const dest = new URL(link.getAttribute("href")!, location.origin);
   expect(dest.pathname).toBe(threadPath);
   expect(Object.fromEntries(dest.searchParams)).toMatchObject({
-    mailThread: ATTACHMENT_THREAD_ID,
-    mailView: "detail",
-    mailFrom: "list",
-    mailId: mailId(2),
+    pnl_threadId: ATTACHMENT_THREAD_ID,
+    pnl_type: "mail",
+    pnl_mailFrom: "list",
+    pnl_mailId: mailId(2),
   });
   const activation = new MouseEvent("click", {
     bubbles: true,
@@ -819,7 +978,7 @@ test("thread-mail-008 Ctrl activation leaves the thread email list open and pres
   link.dispatchEvent(activation);
   expect(intercepted).toBeFalsy();
   expect(box).toBeVisible();
-  expect(new URL(location.href).searchParams.get("mailView")).toBe("list");
+  expect(new URL(location.href).searchParams.get("pnl_type")).toBe("mails");
   expect(link).toHaveAttribute("href", dest.pathname + dest.search);
 });
 test("thread-mail-011 A forbidden conversation email list stays open and announces the load failure", async () => {

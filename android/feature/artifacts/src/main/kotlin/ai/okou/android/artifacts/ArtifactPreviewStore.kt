@@ -231,6 +231,10 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         return true
     }
 
+    internal fun retryImage(id: String) {
+        if (isSelected(id)) readPreview(id, refresh = true)
+    }
+
     fun refreshActivePreviews() {
         if (!catalog.workspaceCatalogDenied) {
             for (slot in slots) {
@@ -2067,6 +2071,16 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
         activePreviews[id] = record.copy(state = next)
         previewObservers.sync(id)
+        // Animated drawables and SVGs can open without retaining a decoded bitmap.
+        if (
+            next.content !== preview.content &&
+                next.access != null &&
+                (next.content is ArtifactContent.OriginalImage ||
+                    next.content is ArtifactContent.Image) &&
+                isSelected(id)
+        ) {
+            inlineImages.retryFailedThumbnails(id)
+        }
     }
 
     private fun problem(error: Exception): ArtifactProblem {

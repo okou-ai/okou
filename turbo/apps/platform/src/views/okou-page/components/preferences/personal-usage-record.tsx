@@ -1,4 +1,3 @@
-import type { MouseEvent } from "react";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { ChevronDown, MessageCircle } from "lucide-react";
@@ -20,6 +19,7 @@ import {
 import { TooltipProvider } from "@okouai/ui/components/ui/tooltip";
 import {
   loadMoreUsageRecord$,
+  mountPersonalUsage$,
   myUsageRecordAsync$,
   teamMemberUsageAsync$,
 } from "../../../../signals/okou-page/settings/personal-usage-record.ts";
@@ -35,7 +35,6 @@ import { orgMembers$ } from "../../../../signals/external/org-members.ts";
 import { closeSettingsModal$ } from "../../../../signals/okou-page/settings/settings-dialog.ts";
 import { nowDate } from "../../../../lib/time.ts";
 import { Link } from "../../../router/link.tsx";
-import { shouldHandleLinkClick } from "../../../router/link-click.ts";
 import { MemberUsageTable } from "../org-manage/org-usage-tab.tsx";
 import { emptyUsageImg } from "../../platform-assets.ts";
 import { useTranslation } from "react-i18next";
@@ -187,12 +186,6 @@ function UsageRow({ row, max }: { row: UsageRecordRow; max: number }) {
         return $.usage.records.unavailableThread;
       });
 
-  const closeOnNavigate = (e: MouseEvent<HTMLAnchorElement>) => {
-    if (!shouldHandleLinkClick(e)) {
-      return;
-    }
-    closeSettings();
-  };
   const credits = compactNumberFormat.format(row.credits);
 
   // Only a recoverable thread title is a navigation target. Historical usage
@@ -215,7 +208,7 @@ function UsageRow({ row, max }: { row: UsageRecordRow; max: number }) {
         pathname={titleLink.pathname}
         options={titleLink.options}
         className={TITLE_LINK_CLASS}
-        onClick={closeOnNavigate}
+        beforeNavigate={closeSettings}
       >
         {title}
       </Link>
@@ -445,8 +438,9 @@ function UsageRecordContent({
   range: UsageRecordRange;
 }) {
   const { t } = useTranslation();
+  const mount = useSet(mountPersonalUsage$);
   return (
-    <section className="flex flex-col gap-4">
+    <section ref={mount} className="flex flex-col gap-4">
       {loadable.state === "loading" && <UsageRecordSkeleton />}
       {loadable.state === "hasError" && (
         <p className="text-sm text-muted-foreground" role="alert">

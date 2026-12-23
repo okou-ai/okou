@@ -186,7 +186,6 @@ import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import type { ImageModel } from "@okouai/core/image-model-catalog";
-import { isStaffOrg } from "@okouai/core/staff-org";
 import type {
   AgentRunFullLaunchSnapshot,
   AgentRunLaunchSnapshot,
@@ -511,7 +510,7 @@ function unreadyQueueHeadRejection(
 function claimAssemblyRejection(
   assembly: ChatQueueRunAssembly,
   head: ChatQueueHeadContext,
-  error: { readonly code: string; readonly message: string },
+  error: ChatQueueHeadRejection["error"],
 ): ChatQueueHeadRejection {
   if (assembly.kind === "rejected") {
     return assembly.rejection;
@@ -877,7 +876,6 @@ export function createThreadClaimRunObjects(
       contextId: event.contextId,
       autonomyBudget: event.autonomyBudget,
       userId: bootstrap.userId,
-      captureNetworkBodies: event.preparation.captureNetworkBodies,
     };
   });
   const queuedInput$ = computed(async (get) => {
@@ -1103,7 +1101,7 @@ export function createThreadClaimRunObjects(
         return reject(templates.error);
       }
       const runPrompt = await get(preparedRunPrompt$);
-      if (isRouteError(runPrompt)) {
+      if ("status" in runPrompt) {
         return reject(runPrompt.body.error);
       }
       if (!session) {
@@ -1129,7 +1127,6 @@ export function createThreadClaimRunObjects(
           ...(isFeatureEnabled(FeatureSwitchKey.RealAgentInPreview, features)
             ? { realAgentInPreview: true }
             : {}),
-          ...(head.captureNetworkBodies ? { captureNetworkBodies: true } : {}),
         },
         promptContinuation: session,
         runPrompt,
@@ -1379,7 +1376,7 @@ export function createThreadClaimRunObjects(
         return reject(model.body.error);
       }
       const runPrompt = await get(preparedRunPrompt$);
-      if (isRouteError(runPrompt)) {
+      if ("status" in runPrompt) {
         return reject(runPrompt.body.error);
       }
       return {
@@ -1441,13 +1438,6 @@ export function createThreadClaimRunObjects(
     }
     return null;
   });
-  const captureNetworkBodiesGate$ = computed(async (get) => {
-    const head = await get(head$);
-    return enforceCaptureNetworkBodiesGate(
-      head.orgId,
-      head.captureNetworkBodies,
-    );
-  });
   const preparedRunInput$ = computed(async (get) => {
     if (!(await get(selectionReady$))) {
       return null;
@@ -1482,15 +1472,12 @@ export function createThreadClaimRunObjects(
       },
       assembly.runPrompt,
     );
-    const gate = await get(captureNetworkBodiesGate$);
-    return (
-      gate ?? {
-        args,
-        runPrompt: assembly.runPrompt,
-        pricedBuiltInRoute: model.pricedBuiltInRoute,
-        creditSteerThreshold: model.creditSteerThreshold,
-      }
-    );
+    return {
+      args,
+      runPrompt: assembly.runPrompt,
+      pricedBuiltInRoute: model.pricedBuiltInRoute,
+      creditSteerThreshold: model.creditSteerThreshold,
+    };
   });
   const promptResources = createPromptAndPackageSignals(
     bootstrap,
@@ -1498,10 +1485,10 @@ export function createThreadClaimRunObjects(
     threadContext,
   );
   const preparedRunPrompt$ = computed(
-    async (get): Promise<PreparedRunPrompt | CreateRunErrorResult> => {
+    async (get): Promise<PreparedRunPrompt | ThreadModelError> => {
       const route = await get(threadContext.modelRoute$);
 
-      if (isRouteError(route)) {
+      if ("status" in route) {
         return route;
       }
       const result = await settle(get(promptResources.prompt$));
@@ -1541,7 +1528,7 @@ export function createThreadClaimRunObjects(
   const memoryHeadAfterInitialization$ = createMemberMemoryHead(memoryOwner);
   const authorizedRunRoute$ = computed(async (get) => {
     const modelProvider = await get(threadContext.modelRoute$);
-    if (isRouteError(modelProvider)) {
+    if ("status" in modelProvider) {
       return modelProvider;
     }
     return {
@@ -1558,7 +1545,7 @@ export function createThreadClaimRunObjects(
       get(bootstrap.runVariables$),
       get(bootstrap.featureSwitches$),
     ]);
-    if (isRouteError(route)) {
+    if ("status" in route) {
       return route;
     }
     const providerPermissions = safeSync(() => {
@@ -1604,16 +1591,16 @@ export function createThreadClaimRunObjects(
     }
   });
   const runPlan$ = computed(
-    async (get): Promise<RunPlan | CreateRunErrorResult | null> => {
+    async (get): Promise<RunPlan | ThreadModelError | null> => {
       const input = await get(preparedRunInput$);
-      if (!input || isRouteError(input)) {
+      if (!input || "status" in input) {
         return input;
       }
       const { args, runPrompt } = input;
       const usage = (async () => {
         const runtime = await get(runModelInputs$);
         if (
-          isRouteError(runtime) ||
+          "status" in runtime ||
           !isBuiltInModelProviderType(runtime.modelProvider.type)
         ) {
           return runtime;
@@ -1643,17 +1630,17 @@ export function createThreadClaimRunObjects(
         settle(usage),
       ]);
       // Preserve the existing rejection order when both branches reject admission.
-      if (isRouteError(route)) {
+      if ("status" in route) {
         return route;
       }
-      if (isRouteError(connector)) {
+      if ("status" in connector) {
         return connector;
       }
       if (!runtimeResult.ok) {
         throw runtimeResult.error;
       }
       const runtime = runtimeResult.value;
-      if (isRouteError(runtime)) {
+      if ("status" in runtime) {
         return runtime;
       }
       const { vars, featureSwitchContext, modelProvider } = runtime;
@@ -1694,7 +1681,6 @@ export function createThreadClaimRunObjects(
           featureSwitchContext,
           facts: {
             integration,
-            captureNetworkBodies: args.captureNetworkBodies === true,
             integrationHeartbeat: args.integrationHeartbeat,
             modelProvider,
             modelProviderPermissions: runtime.providerPermissions,
@@ -1942,7 +1928,7 @@ export function createThreadClaimRunObjects(
       return null;
     }
     const plan = await get(runPlan$);
-    if (!plan || isRouteError(plan)) {
+    if (!plan || "status" in plan) {
       return plan;
     }
     return {
@@ -1954,7 +1940,7 @@ export function createThreadClaimRunObjects(
       get(authorizedRunRoute$),
       get(isAutomation$),
     ]);
-    if (isRouteError(route)) {
+    if ("status" in route) {
       return route;
     }
     const [packageSources, ordinaryAutomation] = await Promise.all([
@@ -1971,14 +1957,7 @@ export function createThreadClaimRunObjects(
     return selectExecutionContentBundles(selected);
   });
   const executionBundles$ = computed(async (get) => {
-    const [automation, captureNetworkBodies] = await Promise.all([
-      get(isAutomation$),
-      get(captureNetworkBodiesGate$),
-    ]);
-    if (captureNetworkBodies) {
-      return null;
-    }
-    if (automation) {
+    if (await get(isAutomation$)) {
       if (
         !(await get(resourceAllowed$)) ||
         (await get(automationLaunch$)).kind !== "launch"
@@ -1997,7 +1976,7 @@ export function createThreadClaimRunObjects(
       }
     }
     const packagePlan = await get(runnerPackages$);
-    return isRouteError(packagePlan) ? null : packagePlan;
+    return "status" in packagePlan ? null : packagePlan;
   });
   /** The run token makes runner input a command; its result is passed on. */
   const prepareRunnerInput$ = command(
@@ -2017,7 +1996,7 @@ export function createThreadClaimRunObjects(
         get(bootstrap.memberMetadata$),
       ]);
       signal.throwIfAborted();
-      if (isRouteError(packagePlan)) {
+      if ("status" in packagePlan) {
         return packagePlan;
       }
       const okouToken = set(prepareOkouToken$, tokenInput, signal);
@@ -2039,10 +2018,10 @@ export function createThreadClaimRunObjects(
         get(preparedMemory$),
       ]);
       signal.throwIfAborted();
-      if (!input || isRouteError(input)) {
+      if (!input || "status" in input) {
         return input;
       }
-      if (!memory || isRouteError(memory)) {
+      if (!memory || "status" in memory) {
         return memory;
       }
       // The initializer returns its own revision. An empty receipt means
@@ -2119,7 +2098,7 @@ export function createThreadClaimRunObjects(
       const plan = await get(runPlan$);
       signal.throwIfAborted();
       const runnerLaunch =
-        !plan || isRouteError(plan)
+        !plan || "status" in plan
           ? null
           : await set(prepareRunnerStorage$, plan.runner, signal);
       return { plan, runnerLaunch };
@@ -2145,17 +2124,17 @@ export function createThreadClaimRunObjects(
       if (assembly.kind !== "assembled") {
         return assembly;
       }
-      const rejectResource = (failure: CreateRunErrorResult) => {
+      const rejectResource = (error: ChatQueueHeadRejection["error"]) => {
         return {
           kind: "rejected" as const,
-          rejection: claimAssemblyRejection(assembly, head, failure.body.error),
+          rejection: claimAssemblyRejection(assembly, head, error),
         };
       };
-      if (isRouteError(input)) {
-        return rejectResource(input);
+      if (input && "status" in input) {
+        return rejectResource(input.body.error);
       }
-      if (isRouteError(runnerLaunch)) {
-        return rejectResource(runnerLaunch);
+      if (runnerLaunch && "status" in runnerLaunch) {
+        return rejectResource(runnerLaunch.body.error);
       }
       if (!input || !runnerLaunch) {
         return { kind: "missing-resources" as const };
@@ -3046,7 +3025,6 @@ interface ThreadRunOwner {
 interface ThreadRunCommand {
   readonly owner: ThreadRunOwner;
   readonly realAgentInPreview?: boolean;
-  readonly captureNetworkBodies?: boolean;
   readonly apiStartTime: number;
   readonly triggerSource: TriggerSource;
   readonly integrationHeartbeat?: IntegrationHeartbeatConfig | null;
@@ -3063,7 +3041,6 @@ interface ThreadRunnerFacts {
   readonly facts: Pick<
     AdmittedExecutionFacts,
     | "integration"
-    | "captureNetworkBodies"
     | "integrationHeartbeat"
     | "modelProvider"
     | "modelProviderPermissions"
@@ -3131,37 +3108,6 @@ function prepareRunnerLaunch(input: {
   };
 }
 
-function forbidden(message: string): ApiErrorResponse<403, "FORBIDDEN"> {
-  return {
-    status: 403,
-    body: { error: { message, code: "FORBIDDEN" } },
-  };
-}
-
-function isRouteError(value: unknown): value is CreateRunErrorResult {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "status" in value &&
-    typeof value.status === "number" &&
-    value.status !== 201
-  );
-}
-
-function enforceCaptureNetworkBodiesGate(
-  orgId: string,
-  captureNetworkBodies: boolean | undefined,
-): CreateRunErrorResult | null {
-  if (!captureNetworkBodies || env("ENV") !== "production") {
-    return null;
-  }
-
-  if (!isStaffOrg(orgId)) {
-    return forbidden("captureNetworkBodies is restricted to internal accounts");
-  }
-  return null;
-}
-
 interface ThreadRunArgsInput {
   readonly contextType: string | null;
   readonly command: ThreadRunCommand;
@@ -3185,7 +3131,6 @@ interface ThreadRunArgs {
   readonly prompt: string;
   readonly appendSystemPrompt: string;
   readonly realAgentInPreview?: boolean;
-  readonly captureNetworkBodies?: boolean;
   readonly triggerSource: TriggerSource;
   readonly integrationHeartbeat: IntegrationHeartbeatConfig | null;
   readonly apiStartTime: number;
@@ -3213,7 +3158,6 @@ function buildThreadRunArgs(
       ? `${NATIVE_CONTEXT_RECOVERY_PROMPT}\n\n${prompt.userPrompt}`
       : prompt.userPrompt,
     realAgentInPreview: command.realAgentInPreview,
-    captureNetworkBodies: command.captureNetworkBodies,
     triggerSource: command.triggerSource,
     integrationHeartbeat: command.integrationHeartbeat ?? null,
     appendSystemPrompt: prompt.appendedSystemPrompt,
@@ -3285,29 +3229,6 @@ interface AgentRunMetadata {
   readonly codexServiceTier?: CodexServiceTier;
   readonly reasoningEffort?: ReasoningEffort | null;
 }
-
-type ApiErrorResponse<Status extends number, Code extends string> = {
-  readonly status: Status;
-  readonly body: {
-    readonly error: {
-      readonly message: string;
-      readonly code: Code;
-    };
-  };
-};
-
-type CreateRunErrorResult =
-  | ThreadModelError
-  | ApiErrorResponse<400, "BAD_REQUEST">
-  | ApiErrorResponse<403, "FORBIDDEN">
-  | ApiErrorResponse<404, "NOT_FOUND">
-  | ApiErrorResponse<409, "CONFLICT">
-  | ApiErrorResponse<402, "INSUFFICIENT_CREDITS">
-  | ApiErrorResponse<402, "PRO_REQUIRED">
-  | ApiErrorResponse<
-      503,
-      "PROVIDER_UNAVAILABLE" | "MODEL_PROVIDER_UNAVAILABLE"
-    >;
 
 /** Return the durable identity before the caller observes cancellation. */
 async function pendingLaunchCommitResult(

@@ -9,6 +9,7 @@ import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.OpeningWorkspace
@@ -69,7 +70,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -89,10 +89,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -155,7 +152,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                 override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
 
                 override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-                    throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+                    throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
 
                 override suspend fun historyRows(
                     threadId: String,
@@ -218,10 +215,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
             if (selectedAccess != null) {
                 memberPreferencesCache.save(
                     identity,
-                    CachedMemberPreferences(
-                        MemberTheme.DARK,
-                        MemberColorTheme.DAYDREAM,
-                    ),
+                    CachedMemberPreferences(MemberTheme.DARK, MemberColorTheme.DAYDREAM),
                 )
             }
         }
@@ -352,9 +346,7 @@ class CachedConversationStartupApplication : HeldConversationStartupApplication(
         }
 }
 
-internal abstract class PendingWorkspaceStartupFixture : MainActivityComposeFixture {
-    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
-
+internal abstract class PendingWorkspaceStartupFixture : MainActivityFixture() {
     protected open val app: PendingWorkspaceApplication
         get() = compose.activity.application as PendingWorkspaceApplication
 
@@ -378,7 +370,6 @@ internal abstract class PendingWorkspaceStartupFixture : MainActivityComposeFixt
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
@@ -445,7 +436,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
 
     private fun openStartupDraft() {
         await { sessionState().opening is OpeningWorkspace.Cached }
-        compose.onNode(hasText("New Message") and hasClickAction()).assertIsEnabled().performClick()
+        node(hasText("New Message") and hasClickAction()).assertIsEnabled().performClick()
         tag("message_input").assertIsDisplayed()
         assertNotEnabled(
             tag("chat-options-button").assertIsDisplayed(),
@@ -537,7 +528,6 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         assertEquals(0, source.opened.get())
         complete(prefs = true, waitReady = true)
         await { source.opened.get() == 1 }
-
         fun changeLimit(limit: Long) {
             onIdle {
                 app.workspaceComputerLimit = limit
@@ -545,13 +535,11 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             }
             await { sessionState().ready?.organization?.computerLimit == limit }
         }
-
         compose.openChatListSettings()
-        text("Display mode").assertIsEnabled()
+        text("Appearance").assertIsEnabled()
         changeLimit(11)
         assertEquals(1, source.opened.get())
         assertEquals(0, source.closed.get())
-
         val scenario = compose.activityRule.scenario
         scenario.moveToState(Lifecycle.State.CREATED)
         await {
@@ -560,7 +548,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         }
         scenario.moveToState(Lifecycle.State.RESUMED)
         await { source.opened.get() == 2 }
-        text("Display mode").assertIsEnabled()
+        text("Appearance").assertIsEnabled()
         changeLimit(12)
         clickBack()
         desc("Settings").assertIsEnabled()
@@ -615,13 +603,13 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     fun cacheMissWaitsForChatsInTheIdentifiedWorkspaceShell() {
         val skeleton = text("Loading chats…")
         await { sessionState().opening is OpeningWorkspace.Cached }
-        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+        advance(ContentReadFeedbackDelayMillis + 48)
         skeleton.assertIsDisplayed()
         compose.runWithManualClock {
             complete(auth = true)
             await { app.listRequested.isCompleted }
             // Sample the handoff within the new read's delay.
-            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            repeat(3) { advanceFrame() }
             skeleton.assertIsDisplayed()
         }
         val empty = str(R.string.chat_empty)
@@ -641,10 +629,10 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             // Start the measurement at the list's first frame.
             val list = compose.onAllNodes(hasTestTag("chat_list"))
             await {
-                compose.mainClock.advanceTimeByFrame()
+                advanceFrame()
                 list.fetchSemanticsNodes().isNotEmpty()
             }
-            compose.mainClock.advanceTimeBy(160)
+            advance(160)
             skeleton.assertDoesNotExist()
             complete(list = true, auth = true)
             await {
@@ -654,11 +642,11 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             }
             val empty = str(R.string.chat_empty)
             await {
-                compose.mainClock.advanceTimeByFrame()
+                advanceFrame()
                 skeleton.assertDoesNotExist()
                 compose.onAllNodes(hasText(empty)).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.mainClock.advanceTimeBy(160)
+            advance(160)
             text(empty).assertIsDisplayed()
             skeleton.assertDoesNotExist()
         }
@@ -732,8 +720,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         tag("chat-options-files").assertIsEnabled()
         complete(prefs = true, waitReady = true)
         assertEnabled(tag("chat-options-files"))
-        compose
-            .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+        node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
             .performSemanticsAction(SemanticsActions.Dismiss)
         send.assertIsEnabled()
         waitExists(hasTestTag("composer-model") and isEnabled())
@@ -746,7 +733,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     fun uncachedConversationKeepsItsEditorWhileHistoryWaitsAndClosesOnDenial() {
         awaitCachedRow()
         tag("chat_$CHAT_PERSONAL").performClick()
-        compose.mainClock.advanceTimeBy(304)
+        advance(304)
         desc(str(R.string.history_loading)).assertExists()
         assertActive(tag("message_input"))
         assertNotEnabled(tag("chat-options-button"), desc("Send"))
@@ -760,7 +747,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         complete(auth = true)
         awaitCachedRow()
         onIdle {
-            app.organizationResponse.completeExceptionally(ApiFailure.Http(403, null, null, null))
+            app.organizationResponse.completeExceptionally(httpError(403))
         }
         text(str(R.string.auth_access_removed)).assertIsDisplayed()
         assertMissing(tag("chat_list"), text(CACHED_CHAT), desc("Settings"))
@@ -769,7 +756,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     @Test
     fun authorizedCacheOpensChatAndSearchWhilePreferencesAndLiveChatsWait() {
         tag("chat_list").assertExists()
-        compose.mainClock.advanceTimeBy(304)
+        advance(304)
         text("Loading chats…").assertExists()
         text(CACHED_CHAT).assertDoesNotExist()
         desc("Search").assertIsEnabled()
@@ -813,11 +800,11 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
                 ?.rows
                 ?.isEmpty() == true
         }
-        compose.mainClock.advanceTimeBy(280)
+        advance(280)
         text("No results").assertDoesNotExist()
         text("Searching…").assertExists()
         tag("search_type_Workflows").performScrollTo().performClick()
-        compose.mainClock.advanceTimeBy(280)
+        advance(280)
         tag("workflow_directory").assertIsDisplayed()
         tag("workflow_loading").assertExists()
         tag("search_type_All").performScrollTo().performClick()
@@ -849,9 +836,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     fun terminalPreparationFailureShowsStatusWithoutAnActionInSettings() {
         openAuthorizedCache()
         onIdle {
-            app.preferencesResponse.completeExceptionally(
-                ApiFailure.Http(400, "BAD_REQUEST", null, null),
-            )
+            app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST"))
         }
         await { sessionState().let { it.stage == SessionStage.Unavailable && !it.working } }
         compose.openChatListSettings()
@@ -869,7 +854,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         onIdle {
             val failed = app.preferencesResponse
             app.preferencesResponse = CompletableDeferred()
-            failed.completeExceptionally(ApiFailure.Http(503, null, null, null))
+            failed.completeExceptionally(httpError(503))
         }
         await { sessionState().stage == SessionStage.Unavailable }
         text("Try again").assertDoesNotExist()
@@ -913,7 +898,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         await { listState()?.listPhase == ChatReadPhase.Loading }
         text("Refreshing chats…").assertDoesNotExist()
         val row = hasTestTag("chat_$CHAT_PERSONAL")
-        compose.onNode(row).performSemanticsAction(SemanticsActions.OnLongClick)
+        node(row).performSemanticsAction(SemanticsActions.OnLongClick)
         text("Pin chat").performClick()
         waitAny(row and hasState("Pinned, Updating chat…"))
         text("Refreshing chats…").assertDoesNotExist()
@@ -970,16 +955,10 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         it.assertIsNotEnabled()
     }
 
-    private fun assertExists(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-        it.assertExists()
-    }
-
     private fun hasState(value: String) =
         SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
 
     private fun await(predicate: () -> Boolean) = compose.waitUntil(10_000, predicate)
-
-    private fun clickBack() = desc("Back").performClick()
 
     private fun openFilter(label: String) {
         desc("Filter").performClick()

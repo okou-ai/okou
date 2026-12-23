@@ -12,15 +12,13 @@ import {
   DialogTrigger,
 } from "@okouai/ui";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import { onboardingRecommendationLocaleSchema } from "@okouai/api-contracts/validators/onboarding";
 import type { OnboardingIndustry } from "@okouai/core/onboarding-industry";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import { captureSourceOnboardingConnectStarted$ } from "../../signals/bootstrap/source-onboarding-telemetry.ts";
 import type { PlatformConnectorCatalogConnectItem } from "../../signals/connector-domain.ts";
 import { onboardingSourceConnectors$ } from "../../signals/onboarding/onboarding-sources-first-catalog.ts";
-import { startOnboardingRecommendation$ } from "../../signals/onboarding/onboarding-recommendation.ts";
+import { advanceWithRecommendations$ } from "../../signals/onboarding/onboarding-recommendation.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
-import { detach, Reason } from "../../signals/utils.ts";
 import { OnboardingConnectorSetup } from "../onboarding/onboarding-connectors.tsx";
 import { publicSiteUrl } from "../../lib/public-site-url.ts";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
@@ -144,7 +142,7 @@ export function OnboardingSourcesPage() {
   const captureConnectStarted = useSet(captureSourceOnboardingConnectStarted$);
   const flow = useSourcesFirstFlow("sources");
   const rootSignal = useGet(rootSignal$);
-  const startRecommendation = useSet(startOnboardingRecommendation$);
+  const advance = useSet(advanceWithRecommendations$);
   const catalogLoadable = useLastLoadable(onboardingSourceConnectors$);
   const explanation = useSourceExplanation(
     flow.draft.industry,
@@ -208,24 +206,10 @@ export function OnboardingSourcesPage() {
           return $.onboarding.sourcesFirst.common.continue;
         })}
         onPrimary={() => {
-          const industry = flow.draft.industry;
-          if (industry) {
-            const generation = startRecommendation(
-              {
-                industry,
-                locale: onboardingRecommendationLocaleSchema.parse(
-                  i18n.resolvedLanguage || i18n.language || "en-US",
-                ),
-              },
-              rootSignal,
-            );
-            detach(
-              generation,
-              Reason.DomCallback,
-              "onboarding context recommendation",
-            );
-          }
-          flow.goNext();
+          advance(
+            i18n.resolvedLanguage || i18n.language || "en-US",
+            rootSignal,
+          );
         }}
         primaryDisabled={connectedSlugs.length === 0}
         secondaryAction={

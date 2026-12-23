@@ -28,15 +28,17 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
+    FeatureSwitchKey.ProjectGitStatus,
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
     FeatureSwitchKey.ForYouReflection,
+    FeatureSwitchKey.KeepPanelOnNavigation,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
-    FeatureSwitchKey.TemplateUsage,
     FeatureSwitchKey.ImageModelGuidance,
+    FeatureSwitchKey.HolidayTemplates,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.DesktopComputers,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
@@ -55,16 +57,6 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("requires opt-in for holiday templates even for staff", () => {
-    const key = FeatureSwitchKey.HolidayTemplates;
-    const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-    expect(key).toBe("holidayTemplates");
-    expect(isFeatureEnabled(key, {})).toBe(false);
-    expect(isFeatureEnabled(key, { orgId })).toBe(false);
-    const overrides = filterFeatureSwitchOverrides({ [key]: true });
-    expect(isFeatureEnabled(key, { orgId, overrides })).toBe(true);
-  });
-
   it.each([
     FeatureSwitchKey.SessionRestore,
     FeatureSwitchKey.ChatReplyModelAvatar,
@@ -78,8 +70,10 @@ describe("isFeatureEnabled", () => {
     );
   });
 
-  it("enables artifact timing for everyone and honors overrides", () => {
-    const key = FeatureSwitchKey.ArtifactThreePointTiming;
+  it.each([
+    FeatureSwitchKey.ArtifactThreePointTiming,
+    FeatureSwitchKey.TemplateUsage,
+  ])("enables %s for everyone and honors overrides", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
     for (const identity of [
       {},
@@ -304,6 +298,9 @@ describe("getFeatureSwitchMetadata", () => {
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
+      "beta",
+    );
+    expect(metadata[FeatureSwitchKey.ProjectGitStatus].rolloutStage).toBe(
       "beta",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");

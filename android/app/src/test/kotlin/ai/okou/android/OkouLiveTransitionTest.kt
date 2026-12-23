@@ -15,8 +15,6 @@ import ai.okou.android.updates.AppUpdateSettings
 import ai.okou.android.updates.UpdateUiState
 import ai.okou.android.workflows.WorkflowCatalogBody
 import ai.okou.android.workflows.WorkflowState
-import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.updateTransition
@@ -43,7 +41,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleOwner
@@ -56,17 +53,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     private val keyboardMode = testInputModeManager({ InputMode.Keyboard }) { true }
@@ -100,9 +89,8 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             }
         }
         assertWindows(present = false)
-        compose.onNodeWithTag("expanded_inline_body").assertExists()
-        compose.onNodeWithTag("draft_modal_body").assertDoesNotExist()
-        compose.onNodeWithTag("suggestion_popup").assertDoesNotExist()
+        tag("expanded_inline_body").assertExists()
+        assertMissing(tag("draft_modal_body"), tag("suggestion_popup"))
     }
 
     @Test
@@ -162,7 +150,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
         compose.runOnIdle { assertTrue(search.typeFocusRequested) }
         commitBack()
         compose.runOnIdle { assertFalse(search.typeFocusRequested) }
-        compose.onNodeWithTag("search_type_All").assertIsFocused()
+        tag("search_type_All").assertIsFocused()
     }
 
     @Test
@@ -215,13 +203,10 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 )
             }
         }
-        compose
-            .onNodeWithText(compose.activity.getString(BrowserR.string.browser_input_choose_date))
-            .performClick()
+        text(compose.activity.getString(BrowserR.string.browser_input_choose_date)).performClick()
         compose.runOnIdle { scope.launch { snackbar.showSnackbar("Saved") } }
         compose.waitForIdle()
         assertWindows(present = true)
-
         pushAndPopDetail {
             compose.runOnIdle { assertEquals(setOf(false, true), owners.keys) }
             assertWindows(present = false)
@@ -252,16 +237,11 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                     }
                 }
                 compose.waitUntil(5_000) { keyboardShows == 1 }
-                val message =
-                    compose.onNodeWithContentDescription(
-                        compose.activity.getString(R.string.composer_message),
-                    )
+                val message = desc(compose.activity.getString(R.string.composer_message))
                 message.assertIsFocused()
-
                 compose.runOnIdle { assertTrue(otherFocus.requestFocus()) }
-                compose.onNodeWithTag("other_control").assertIsFocused()
+                tag("other_control").assertIsFocused()
                 message.assertIsNotFocused()
-
                 pushAndPopDetail()
                 compose.runOnIdle { assertEquals(1, keyboardShows) }
                 message.assertIsNotFocused()
@@ -293,28 +273,24 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             }
         }
         compose.runOnIdle { assertTrue(triggerFocus.requestFocus()) }
-        compose.onNodeWithTag("settings_trigger").assertIsFocused().performClick()
+        tag("settings_trigger").assertIsFocused().performClick()
         compose.runOnIdle { assertNotNull(dismissTrigger) }
-
         pushAndPopDetail {
             compose.runOnIdle { checkNotNull(dismissTrigger)() }
             advanceFrameAndIdle()
         }
-        compose.onNodeWithTag("settings_trigger").assertIsFocused()
-
+        tag("settings_trigger").assertIsFocused()
         val updatesTitle = compose.activity.getString(UiR.string.updates_title)
-        compose
-            .onNodeWithText(updatesTitle)
+        text(updatesTitle)
             .performSemanticsAction(SemanticsActions.RequestFocus)
             .assertIsFocused()
             .performClick()
         compose.runOnIdle { assertTrue(updateDetailsOpen) }
-
         pushAndPopDetail {
             compose.runOnIdle { updateDetailsOpen = false }
             advanceFrameAndIdle()
         }
-        compose.onNodeWithText(updatesTitle).assertIsFocused()
+        text(updatesTitle).assertIsFocused()
     }
 
     @Test
@@ -337,27 +313,9 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             historyService(
                 events = { threadId ->
                     listOf(
-                            historyEventWire(
-                                promptId,
-                                1,
-                                threadId,
-                                type = "input.prompt",
-                                payload =
-                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Send the update"}]}}""",
-                            ),
-                            historyEventWire(
-                                replyId,
-                                2,
-                                threadId,
-                                payload = """{"content":"/mail/drafts/$draftId"}""",
-                            ),
-                            historyEventWire(
-                                completedId,
-                                3,
-                                threadId,
-                                type = "run.completed",
-                                payload = "null",
-                            ),
+                            promptEventWire(promptId, 1, "Send the update", thread = threadId),
+                            replyEventWire(replyId, 2, "/mail/drafts/$draftId", thread = threadId),
+                            completedEventWire(completedId, 3, thread = threadId),
                         )
                         .map(HistoryEvent::decode)
                 },
@@ -386,9 +344,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                             onFollowup = {},
                         )
                     }
-                    compose.waitUntil(5_000) {
-                        compose.runOnIdle { history.uiState.value.phase == HistoryPhase.Ready }
-                    }
+                    waitIdle(5_000) { history.uiState.value.phase == HistoryPhase.Ready }
                     compose.runOnIdle {
                         readVisit.value =
                             history.beginVisit(CHAT_PERSONAL, history.uiState.value.generation)
@@ -406,12 +362,10 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         },
                         afterCommit = {
                             waitForText("Quarterly update")
-                            compose.waitUntil(5_000) {
-                                compose.runOnIdle {
-                                    markReads.get() >= 1 &&
-                                        followups.get() >= 1 &&
-                                        findTarget.positioned
-                                }
+                            waitIdle(5_000) {
+                                markReads.get() >= 1 &&
+                                    followups.get() >= 1 &&
+                                    findTarget.positioned
                             }
                             compose.runOnIdle { assertEquals(listOf(draftId), mailReads) }
                         },
@@ -520,13 +474,11 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 }
             }
             compose.waitForIdle()
-            val title = compose.onNodeWithTag("for_you_card_title")
+            val title = tag("for_you_card_title")
             title.assertIsFocused()
-
             compose.runOnIdle { assertTrue(otherFocus.requestFocus()) }
-            compose.onNodeWithTag("other_control").assertIsFocused()
+            tag("other_control").assertIsFocused()
             title.assertIsNotFocused()
-
             pushAndPopDetail()
             title.assertIsNotFocused()
         }
@@ -639,24 +591,19 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 }
             }
             val unavailable =
-                compose.onNodeWithContentDescription(
-                    compose.activity.getString(MediaR.string.artifact_image_unavailable),
-                )
-            val photo = compose.onNodeWithContentDescription("Photo")
-            val sibling = compose.onNodeWithTag("sibling")
+                desc(compose.activity.getString(MediaR.string.artifact_image_unavailable))
+            val photo = desc("Photo")
+            val sibling = tag("sibling")
             fun focusSibling() {
                 sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
                 sibling.assertIsFocused()
             }
-
             photo.assertIsFocused()
             focusSibling()
             photo.assertIsNotFocused()
-
             // Cancelling a transition must not re-run initial entry focus.
             cycleInactive { interactive = it }
             photo.assertIsNotFocused()
-
             // Returning from source onto an already-mounted failed page must still restore focus.
             compose.runOnIdle {
                 interactive = false
@@ -668,13 +615,11 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             compose.waitForIdle()
             compose.runOnIdle { assertEquals(1, restored) }
             photo.assertIsFocused()
-
             // Becoming unavailable later moves focus once without re-stealing on later cycles.
             focusSibling()
             compose.runOnIdle { localFile = LocalFileState.Unavailable }
             compose.waitForIdle()
             unavailable.assertIsFocused()
-
             focusSibling()
             cycleInactive { interactive = it }
             val _ = unavailable.assertIsNotFocused()
@@ -742,17 +687,14 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                             actions = rememberArtifactPreviewActions(onSource = {}),
                         )
                     }
-                    compose.waitUntil(5_000) {
-                        shadowOf(Looper.getMainLooper()).idle()
+                    waitMainIdle(5_000) {
                         model.observePreview(fixture.summary.id).value?.info != null
                     }
-                    val summaryNode = compose.onNodeWithContentDescription(fixture.summary.title)
+                    val summaryNode = desc(fixture.summary.title)
                     summaryNode.assertIsFocused()
-
                     // Clearing focus while inactive must not re-trigger entry focus on return.
                     cycleInactive { interactive = it }
                     summaryNode.assertIsNotFocused()
-
                     // Source return with a missing source still restores viewport focus and
                     // finishes.
                     compose.runOnIdle {
@@ -843,6 +785,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 Column(Modifier.fillMaxSize()) {
                     FocusProbeBox(fallbackFocus, "workflow-fallback")
                     WorkflowCatalogBody(
+                        model = null,
                         state = WorkflowState(catalog = emptyList()),
                         scope = WorkflowScope.All,
                         selectedId = null,
@@ -875,7 +818,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             }
             dragCancelThenCommit({ assertEquals(0, restored) }) {
                 compose.runOnIdle { assertEquals(1, restored) }
-                compose.onNodeWithTag("workflow-fallback").assertIsFocused()
+                tag("workflow-fallback").assertIsFocused()
             }
         }
     }
@@ -925,7 +868,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
         compose.runWithManualClock {
             setDetailAndAdvance(true, 80)
             compose.runOnIdle(midTransition)
-            compose.mainClock.advanceTimeBy(480)
+            advance(480)
             compose.waitForIdle()
             compose.runOnIdle(afterDispose)
         }
@@ -940,11 +883,10 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
         assertEquals(present, compose.onAllNodes(isPopup()).fetchSemanticsNodes().isNotEmpty())
     }
 
-    private fun waitForText(text: String) {
+    private fun waitForText(text: String) =
         compose.waitUntil(5_000) {
             compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
         }
-    }
 
     private fun dragCancelThenCommit(onInactive: () -> Unit, afterCommit: () -> Unit) {
         drag()
@@ -958,17 +900,15 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     }
 }
 
-internal abstract class OkouLiveTransitionFixture {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
+internal abstract class OkouLiveTransitionFixture : ActivityFileFixture() {
     protected val input = DirectNavigationEventInput()
     protected val owners = mutableMapOf<Boolean, LifecycleOwner>()
     protected val testIdentity =
         WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
     protected var showingDetail by mutableStateOf(true)
 
-    protected fun attachBackInput() {
-        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
+    protected fun attachBackInput(): Unit = compose.runOnUiThread {
+        compose.activity.navigationEventDispatcher.addInput(input)
     }
 
     protected fun setAndWait(update: () -> Unit) {
@@ -977,10 +917,10 @@ internal abstract class OkouLiveTransitionFixture {
     }
 
     protected fun advanceFrameAndIdle(extraMillis: Long = 0L) {
-        compose.mainClock.advanceTimeByFrame()
+        advanceFrame()
         compose.waitForIdle()
         if (extraMillis > 0L) {
-            compose.mainClock.advanceTimeBy(extraMillis)
+            advance(extraMillis)
             compose.waitForIdle()
         }
     }
@@ -1004,23 +944,21 @@ internal abstract class OkouLiveTransitionFixture {
         interactive: () -> Boolean,
         useOkouTheme: Boolean = false,
         content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            val layer: @Composable () -> Unit = {
-                LiveTransitionContent(
-                    updateTransition(true, label = label),
-                    enterMillis = 0,
-                    enterDelayMillis = 0,
-                    exitMillis = 0,
-                    modifier = Modifier.size(360.dp, 640.dp),
-                    liveState = interactive(),
-                    enabled = false,
-                ) {
-                    content()
-                }
+    ) = compose.setContent {
+        val layer: @Composable () -> Unit = {
+            LiveTransitionContent(
+                updateTransition(true, label = label),
+                enterMillis = 0,
+                enterDelayMillis = 0,
+                exitMillis = 0,
+                modifier = Modifier.size(360.dp, 640.dp),
+                liveState = interactive(),
+                enabled = false,
+            ) {
+                content()
             }
-            if (useOkouTheme) OkouTheme(false, content = layer) else MaterialTheme(content = layer)
         }
+        if (useOkouTheme) OkouTheme(false, content = layer) else MaterialTheme(content = layer)
     }
 
     protected fun renderNav(
@@ -1069,16 +1007,7 @@ internal abstract class OkouLiveTransitionFixture {
     ) = renderNav(detailModifier = detailModifier, home = underlay)
 
     protected fun confirmedChat(id: String, title: String, date: String) =
-        ConfirmedChat(
-            id = id,
-            title = title,
-            sortAt = date,
-            createdAt = date,
-            updatedAt = date,
-            pinnedAt = null,
-            archived = false,
-            renamedAt = null,
-        )
+        testConfirmedChat(id, title, sortAt = date, muted = null)
 
     protected fun withViewModels(block: (ViewModelStore) -> Unit) =
         compose.withViewModelStore(block)
@@ -1095,10 +1024,7 @@ internal abstract class OkouLiveTransitionFixture {
             override suspend fun historyArchive(url: String): List<HistoryEvent> =
                 error("No archive")
 
-            override suspend fun historyRows(
-                threadId: String,
-                cursor: HistoryCursor,
-            ): HistoryPage {
+            override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
                 val decoded = events(threadId)
                 val last = decoded.last()
                 if (cursor.seqId >= last.seqId) return HistoryPage(emptyList(), cursor, false)
@@ -1107,10 +1033,7 @@ internal abstract class OkouLiveTransitionFixture {
 
             override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
 
-            override suspend fun markRead(
-                threadId: String,
-                throughEventId: String?,
-            ): ReadState {
+            override suspend fun markRead(threadId: String, throughEventId: String?): ReadState {
                 onMarkRead()
                 return ReadState(CHAT_DATE)
             }
@@ -1121,12 +1044,10 @@ internal abstract class OkouLiveTransitionFixture {
             ): ConversationFollowup? = onFollowup?.invoke()
         }
 
-    protected fun awaitJobs(jobs: List<Job>) {
-        compose.waitUntil(5_000) {
-            shadowOf(Looper.getMainLooper()).idle()
+    protected fun awaitJobs(jobs: List<Job>) =
+        waitMainIdle(5_000) {
             jobs.all(Job::isCompleted)
         }
-    }
 
     protected fun withChatCache(block: (ChatCacheStore.Lease) -> Unit) {
         val storage =
@@ -1188,42 +1109,3 @@ internal fun ViewModelStore.testMailCards(
         )
     return cards to checkNotNull(cards.mailDrafts)
 }
-
-internal fun testMailDraftService(
-    get: suspend (String) -> MailDraft = { error("Unexpected draft read") },
-    getBatch: suspend (String) -> MailDraftBatch = { error("Unexpected batch read") },
-    onPart: suspend (String, String) -> ByteArray = { _, _ -> error("Unexpected part read") },
-    onDownloadPart: suspend (String, String, File) -> Unit = { _, _, _ ->
-        error("Unexpected download")
-    },
-): MailDraftService =
-    object : MailDraftService {
-        override suspend fun get(id: String) = get(id)
-
-        override suspend fun getBatch(id: String) = getBatch(id)
-
-        override fun reviewBatch(id: String) = error("Unexpected batch review")
-
-        override suspend fun reviewGmail(
-            id: String,
-            messageId: String,
-            answer: GmailAnswer?,
-            action: GmailAction,
-        ): Nothing = error("Unexpected Gmail review")
-
-        override suspend fun send(id: String): MailDraft = error("Unexpected send")
-
-        override suspend fun sendBatch(ids: List<String>) = error("Unexpected batch send")
-
-        override suspend fun delete(id: String) = error("Unexpected delete")
-
-        override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
-            onPart(id, partId)
-
-        override suspend fun downloadPart(
-            id: String,
-            partId: String,
-            file: File,
-            maxBytes: Long,
-        ) = onDownloadPart(id, partId, file)
-    }

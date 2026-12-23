@@ -1,9 +1,8 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
@@ -13,20 +12,15 @@ import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonBody
 import ai.okou.android.jsonResponse
-import ai.okou.android.node
+import ai.okou.android.politeLiveRegion
 import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitAny
-import ai.okou.android.waitIdle
+import ai.okou.android.setOkouContent
+import ai.okou.android.waitMainIdle
 import ai.okou.android.withKeyboardInput
-import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -44,7 +38,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isNotFocusable
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -70,17 +63,11 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-internal class RecoveryResetOverlayTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
 
     private fun button(label: String) = hasText(label) and hasClickAction()
 
@@ -111,29 +98,26 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
             setup = setup,
             wrapApi = wrapApi,
         ) { harness ->
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    CompositionLocalProvider(LocalConversationActionCards provides harness.cards) {
-                        if (includeOverlay) ConversationCardOverlayHost(harness.cards)
-                        if (showPanel.value) {
-                            AssistantRecoveryPanel(
-                                harness.recovery,
-                                harness.composer,
-                                harness.target,
-                                harness.failure,
-                                onOpenModelAccounts = onOpenModelAccounts,
-                                onOpenCredits = onOpenCredits,
-                            )
-                        }
+            compose.setOkouContent {
+                CompositionLocalProvider(LocalConversationActionCards provides harness.cards) {
+                    if (includeOverlay) ConversationCardOverlayHost(harness.cards)
+                    if (showPanel.value) {
+                        AssistantRecoveryPanel(
+                            harness.recovery,
+                            harness.composer,
+                            harness.target,
+                            harness.failure,
+                            onOpenModelAccounts = onOpenModelAccounts,
+                            onOpenCredits = onOpenCredits,
+                        )
                     }
                 }
             }
             block(harness)
         }
 
-    private fun awaitNode(matcher: SemanticsMatcher) {
+    private fun awaitNode(matcher: SemanticsMatcher) =
         compose.waitUntilAtLeastOneExists(matcher, 10_000)
-    }
 
     private fun awaitTexts(vararg labels: String) = labels.forEach(compose::waitForCardText)
 
@@ -232,7 +216,7 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
     }
 
     @Test
-    fun recoveryResetDialogAutoClosesWhenRecoveryBecomesIneligible() {
+    fun recoveryResetDialogAutoClosesWhenRecoveryBecomesIneligible() =
         withMountedHarness { harness ->
             openResetDialog()
             compose.waitForCardText(confirmationCopy)
@@ -241,10 +225,9 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
             waitIdle("Recovery reset overlay auto-closed") { harness.cards.activeOverlay == null }
             text(confirmationCopy).assertDoesNotExist()
         }
-    }
 
     @Test
-    fun confirmedResetWithQueuedMessageShowsNewerMessageNoteAndHidesActions() {
+    fun confirmedResetWithQueuedMessageShowsNewerMessageNoteAndHidesActions() =
         withMountedHarness(
             setup = { remote ->
                 remote.set(
@@ -272,7 +255,6 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
             assertEquals(1, harness.remote.resets.size)
             assertEquals(0, harness.remote.inputs.size)
         }
-    }
 
     @Test
     fun recoveryCheckOriginalResetRetainsKeyboardFocusWhileChecking() = compose.withKeyboardInput {
@@ -365,14 +347,7 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
             setup = { it.readStatus = 503 },
         ) {
             compose.waitForCardText("Recovery options are unavailable.")
-            text("Recovery options are unavailable.")
-                .assertIsDisplayed()
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.LiveRegion,
-                        LiveRegionMode.Polite,
-                    ),
-                )
+            text("Recovery options are unavailable.").assertIsDisplayed().assert(politeLiveRegion)
             text("Open Credit balance").assertIsDisplayed().assertIsEnabled()
         }
     }
@@ -524,7 +499,7 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
     }
 
     @Test
-    fun resetKeepsAccountVisibleThroughReadFailureAndRecoversOnForeground() {
+    fun resetKeepsAccountVisibleThroughReadFailureAndRecoversOnForeground() =
         withGatedResetFixture { fixture, _, releaseRefresh ->
             val reads = AtomicInteger()
             val replacement = "updated@example.test"
@@ -568,10 +543,9 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
             account.assertDoesNotExist()
             reset.assertIsEnabled()
         }
-    }
 
     @Test
-    fun resetAsksForConfirmationAgainWhenTheLiveAccountLabelChanges() {
+    fun resetAsksForConfirmationAgainWhenTheLiveAccountLabelChanges() =
         withResetFixture { fixture ->
             val email = AtomicReference(resetIdentity)
             val writes = AtomicInteger()
@@ -607,10 +581,9 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
             compose.onApprovalText(replacement).assertIsDisplayed()
             assertEquals(1, writes.get())
         }
-    }
 
     @Test
-    fun visibleResetRefreshesCreditsWhenAnotherClientUsesTheAccount() {
+    fun visibleResetRefreshesCreditsWhenAnotherClientUsesTheAccount() =
         withResetFixture { fixture ->
             val credits = AtomicInteger(1)
             val changes = changeFlow()
@@ -626,10 +599,9 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
             compose.waitForCardText("No reset credits remaining.")
             compose.onNode(reset).assertDoesNotExist()
         }
-    }
 
     @Test
-    fun completedResetRefreshesQuotaAndCreditsWithoutLosingTheOutcome() {
+    fun completedResetRefreshesQuotaAndCreditsWithoutLosingTheOutcome() =
         withResetFixture { fixture ->
             val writes = AtomicInteger()
             val credits = AtomicInteger(1)
@@ -666,10 +638,9 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
                 .assertDoesNotExist()
             assertEquals(1, writes.get())
         }
-    }
 
     @Test
-    fun nonCodexResetLinkShowsUnsupportedEvenWhenTheAccountReportsCredits() {
+    fun nonCodexResetLinkShowsUnsupportedEvenWhenTheAccountReportsCredits() =
         withResetFixture { fixture ->
             fixture.stubResetApi(
                 onRead = {
@@ -688,10 +659,9 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
                 .onNode(hasText("Reset usage") and hasClickAction() and inApprovalSheet)
                 .assertDoesNotExist()
         }
-    }
 
     @Test
-    fun refreshPreservesWarningNoticesAndApplyingKeepsDisabledButton() {
+    fun refreshPreservesWarningNoticesAndApplyingKeepsDisabledButton() =
         withGatedResetFixture { fixture, refreshEntered, releaseRefresh ->
             withLatchGate { applyEntered, releaseApply ->
                 val credits = AtomicInteger(0)
@@ -736,7 +706,6 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
                     .assertIsNotEnabled()
             }
         }
-    }
 
     @Test
     fun retryResetRetainsKeyboardFocusWhileApplying() = compose.withKeyboardInput {
@@ -774,7 +743,7 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
     }
 
     @Test
-    fun resetCardOmitsAccountFactAndUuidWhenAccountIdentityIsHidden() {
+    fun resetCardOmitsAccountFactAndUuidWhenAccountIdentityIsHidden() =
         withResetFixture { fixture ->
             fixture.stubResetApi(onRead = { subscriptionResponse(1, email = null) })
             renderResetCard(fixture, "[Reset usage]($resetLink)")
@@ -786,7 +755,6 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
             compose.waitForCardText("This uses one reset credit for Model account.")
             compose.onNodeWithText(resetAccountId, substring = true).assertDoesNotExist()
         }
-    }
 
     private fun openReset() = compose.openApproval("conversation_codex_reset")
 
@@ -812,7 +780,7 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
         }
     }
 
-    private fun withResetFixture(block: (ChatListApiFixture) -> Unit) {
+    private fun withResetFixture(block: (ChatListApiFixture) -> Unit): Unit =
         ChatListApiFixture().use { fixture ->
             activeCardsJob.set(null)
             try {
@@ -823,15 +791,13 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
                 } finally {
                     activeCardsJob.getAndSet(null)?.let { job ->
                         compose.runOnUiThread { job.cancel() }
-                        compose.waitUntil("codex reset cards cancellation to complete", 10_000) {
-                            shadowOf(Looper.getMainLooper()).idle()
+                        waitMainIdle("codex reset cards cancellation to complete") {
                             job.isCompleted
                         }
                     }
                 }
             }
         }
-    }
 
     private fun renderResetCard(
         fixture: ChatListApiFixture,

@@ -1,12 +1,12 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.CHAT_EVENT
-import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.assertDisplayed
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.bounds
@@ -14,17 +14,14 @@ import ai.okou.android.clipboardManager
 import ai.okou.android.containsColor
 import ai.okou.android.copyTable
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.focus
-import ai.okou.android.hasAny
 import ai.okou.android.hasTableCopy
-import ai.okou.android.node
 import ai.okou.android.resolvePalette
 import ai.okou.android.setOkouContent
-import ai.okou.android.tag
 import ai.okou.android.testInputModeManager
-import ai.okou.android.text
+import ai.okou.android.textLayoutResult
+import ai.okou.android.waitMainIdle
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
@@ -33,7 +30,6 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.os.Looper
 import android.widget.Magnifier
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.contextmenu.data.ProcessTextKey
@@ -64,39 +60,28 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    application = TestOkouApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
-    shadows = [NoOpMagnifierShadow::class],
-)
+@Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi", shadows = [NoOpMagnifierShadow::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ComposerFeedbackUiTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
-    private class CapturingToolbarProvider : TextContextMenuProvider {
+internal abstract class TextSelectionFixture : ActivityFileFixture() {
+    protected class CapturingToolbarProvider : TextContextMenuProvider {
         var dataProvider: TextContextMenuDataProvider? = null
             private set
 
@@ -114,10 +99,12 @@ internal class ComposerFeedbackUiTest : ComposeRuleFixture {
             }
         }
 
-        fun dismiss() = activeSession?.complete(Unit)
+        fun dismiss() {
+            activeSession?.complete(Unit)
+        }
     }
 
-    private class FakeSession : TextContextMenuSession {
+    protected class FakeSession : TextContextMenuSession {
         var closed: Boolean = false
             private set
 
@@ -126,16 +113,7 @@ internal class ComposerFeedbackUiTest : ComposeRuleFixture {
         }
     }
 
-    private fun await(condition: () -> Boolean) {
-        compose.waitUntil(5_000) {
-            shadowOf(Looper.getMainLooper()).idle()
-            condition()
-        }
-    }
-
-    private fun awaitText(label: String) = await { hasAny(hasText(label)) }
-
-    private fun readMenuItems(provider: CapturingToolbarProvider): List<TextContextMenuItem> =
+    protected fun readMenuItems(provider: CapturingToolbarProvider): List<TextContextMenuItem> =
         compose.runOnIdle {
             checkNotNull(provider.dataProvider)
                 .data()
@@ -143,23 +121,7 @@ internal class ComposerFeedbackUiTest : ComposeRuleFixture {
                 .filterIsInstance<TextContextMenuItem>()
         }
 
-    private fun renderWithContextMenu(
-        inputMode: InputModeManager? = null,
-        content: @Composable () -> Unit,
-    ): CapturingToolbarProvider {
-        val provider = CapturingToolbarProvider()
-        compose.setOkouContent {
-            val providers = buildList {
-                add(LocalTextContextMenuToolbarProvider provides provider)
-                if (inputMode != null) add(LocalInputModeManager provides inputMode)
-            }
-            CompositionLocalProvider(*providers.toTypedArray(), content = content)
-        }
-        compose.waitForIdle()
-        return provider
-    }
-
-    private fun registerProcessTextActivity(
+    protected fun registerProcessTextActivity(
         packageName: String = "com.example.translate",
         className: String = "$packageName.TranslateActivity",
         label: String = "Translate",
@@ -190,7 +152,7 @@ internal class ComposerFeedbackUiTest : ComposeRuleFixture {
         packageManager.addIntentFilterForActivity(component, filter)
     }
 
-    private fun longClickMenu(
+    protected fun longClickMenu(
         provider: CapturingToolbarProvider,
         label: String,
         scroll: Boolean = false,
@@ -198,8 +160,74 @@ internal class ComposerFeedbackUiTest : ComposeRuleFixture {
         text(label, substring = true)
             .let { if (scroll) it.performScrollTo() else it }
             .performTouchInput { longClick() }
-        await { provider.dataProvider != null }
+        waitMainIdle(5_000) { provider.dataProvider != null }
         return readMenuItems(provider)
+    }
+
+    protected fun invokeMenuItem(provider: CapturingToolbarProvider, item: TextContextMenuItem) {
+        val session = FakeSession()
+        compose.runOnIdle { item.onClick.invoke(session) }
+        waitMainIdle(5_000) { provider.dataProvider == null }
+        assertTrue(session.closed)
+    }
+
+    protected fun resetClipboard(): Unit = compose.runOnIdle {
+        compose.activity
+            .clipboardManager()
+            .setPrimaryClip(ClipData.newPlainText("test", "__clipboard_sentinel__"))
+    }
+
+    private fun clipboardText(): String? = compose.runOnIdle {
+        compose.activity.clipboardManager().primaryClip?.getItemAt(0)?.text?.toString()
+    }
+
+    protected fun awaitClipboardUpdate(): String {
+        var copied: String? = null
+        waitMainIdle(5_000) {
+            copied = clipboardText()?.takeUnless { it == "__clipboard_sentinel__" }
+            copied != null
+        }
+        return checkNotNull(copied)
+    }
+
+    protected fun copySelectedCode(provider: CapturingToolbarProvider, substring: String): String {
+        resetClipboard()
+        node(hasTestTag("conversation_code_source") and hasText(substring, substring = true))
+            .performScrollTo()
+            .performTouchInput { longClick(Offset(16.dp.toPx(), 10.dp.toPx())) }
+        waitMainIdle(5_000) { provider.dataProvider != null }
+        val session = FakeSession()
+        compose.runOnIdle {
+            readMenuItems(provider)
+                .single { it.key == TextContextMenuKeys.CopyKey }
+                .onClick
+                .invoke(session)
+        }
+        assertTrue(session.closed)
+        val copied = awaitClipboardUpdate()
+        provider.dismiss()
+        waitMainIdle(5_000) { provider.dataProvider == null }
+        return copied
+    }
+}
+
+internal class ComposerFeedbackUiTest : TextSelectionFixture() {
+    private fun awaitText(label: String) = waitMainIdle(5_000) { hasAny(hasText(label)) }
+
+    private fun renderWithContextMenu(
+        inputMode: InputModeManager? = null,
+        content: @Composable () -> Unit,
+    ): CapturingToolbarProvider {
+        val provider = CapturingToolbarProvider()
+        compose.setOkouContent {
+            val providers = buildList {
+                add(LocalTextContextMenuToolbarProvider provides provider)
+                if (inputMode != null) add(LocalInputModeManager provides inputMode)
+            }
+            CompositionLocalProvider(*providers.toTypedArray(), content = content)
+        }
+        compose.waitForIdle()
+        return provider
     }
 
     private fun openReplyMenu(
@@ -256,13 +284,6 @@ internal class ComposerFeedbackUiTest : ComposeRuleFixture {
 
     private fun List<TextContextMenuItem>.item(key: Any) = single { it.key == key }
 
-    private fun invokeMenuItem(provider: CapturingToolbarProvider, item: TextContextMenuItem) {
-        val session = FakeSession()
-        compose.runOnIdle { item.onClick.invoke(session) }
-        await { provider.dataProvider == null }
-        assertTrue(session.closed)
-    }
-
     private fun assertNativeOnlyMenu(
         items: List<TextContextMenuItem>,
         processTextLabel: String? = null,
@@ -289,27 +310,6 @@ internal class ComposerFeedbackUiTest : ComposeRuleFixture {
         assertTrue(indices.first() >= 0)
         indices.zipWithNext().forEach { (prev, next) -> assertTrue(next > prev) }
         return indices.map(items::get)
-    }
-
-    private fun resetClipboard() {
-        compose.runOnIdle {
-            compose.activity
-                .clipboardManager()
-                .setPrimaryClip(ClipData.newPlainText("test", "__clipboard_sentinel__"))
-        }
-    }
-
-    private fun clipboardText(): String? = compose.runOnIdle {
-        compose.activity.clipboardManager().primaryClip?.getItemAt(0)?.text?.toString()
-    }
-
-    private fun awaitClipboardUpdate(): String {
-        var copied: String? = null
-        await {
-            copied = clipboardText()?.takeUnless { it == "__clipboard_sentinel__" }
-            copied != null
-        }
-        return checkNotNull(copied)
     }
 
     private fun selectAll(
@@ -402,7 +402,7 @@ internal class ComposerFeedbackUiTest : ComposeRuleFixture {
                     if (boxSize != null) Box(Modifier.size(boxSize)) { field() } else field()
                 }
             }
-            await { model.uiState.value.journal != null }
+            waitMainIdle(5_000) { model.uiState.value.journal != null }
             compose.waitForIdle()
             test(model, target)
         }
@@ -461,26 +461,103 @@ internal class ComposerFeedbackUiTest : ComposeRuleFixture {
             tag("composer_quote_count").assertDoesNotExist()
             desc(compose.activity.getString(UiR.string.composer_send)).assertIsEnabled()
             tag("composer_quote_note_q-1").performTextInput("Tighten phrasing")
-            await {
+            waitMainIdle(5_000) {
                 model.uiState.value.draft(target)?.feedbackBlocks?.single()?.noteText ==
                     "Tighten phrasing"
             }
             compose.runOnIdle {
                 assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Second excerpt")))
             }
-            await { model.uiState.value.draft(target)?.feedbackBlocks?.size == 2 }
+            waitMainIdle(5_000) { model.uiState.value.draft(target)?.feedbackBlocks?.size == 2 }
             compose.waitForIdle()
             assertDisplayed(tag("composer_quote_count"), text("2 quotes"))
             val secondId = model.uiState.value.draft(target)!!.feedbackBlocks[1].id
             tag("composer_quote_remove_q-1").performClick()
-            await { model.uiState.value.draft(target)?.feedbackBlocks?.size == 1 }
+            waitMainIdle(5_000) { model.uiState.value.draft(target)?.feedbackBlocks?.size == 1 }
             compose.waitForIdle()
             tag("composer_quote_count").assertDoesNotExist()
             tag("composer_quote_remove_$secondId").performClick()
-            await { !model.uiState.value.hasFeedback(target) }
+            waitMainIdle(5_000) { !model.uiState.value.hasFeedback(target) }
             compose.waitForIdle()
             tag("composer_feedback_blocks").assertDoesNotExist()
             tag("message_input").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun selectedUserParagraphCopiesOnlyLiteralProseAndReferenceNames() {
+        val message =
+            HistoryMessage(
+                CHAT_EVENT,
+                HISTORY_RUN,
+                HistoryRole.User,
+                listOf(
+                    HistoryBlock(HistoryBlockKind.Text, "Check "),
+                    HistoryBlock(
+                        HistoryBlockKind.Reference,
+                        "{}",
+                        "Weekly 周报",
+                        inlineReference = HistoryInlineReference.Chat(CHAT_PERSONAL),
+                    ),
+                    HistoryBlock(HistoryBlockKind.Text, " before launch."),
+                ),
+            )
+        val (provider, items) = openReplyMenu(message, "Check Chat Weekly 周报 before launch.")
+        assertNativeOnlyMenu(items)
+        val (_, expanded) = selectAll(provider, items, TextContextMenuKeys.SelectAllKey)
+        resetClipboard()
+        invokeMenuItem(provider, expanded.item(TextContextMenuKeys.CopyKey))
+        assertEquals("Check Weekly 周报 before launch.", awaitClipboardUpdate())
+    }
+
+    @Test
+    fun gapAndNoteUseBodyTextAndCopyTheOriginalToken() {
+        val name = "Weekly 周报"
+        val raw = "@$name"
+        val chat =
+            ComposerInlineMention(0, raw.length, ComposerMentionTarget.Chat(CHAT_PERSONAL, name))
+        val project = chat.copy(target = ComposerMentionTarget.Project(CHAT_PERSONAL, name))
+        val draft =
+            feedbackDraft(ComposerFeedbackBlock("q", "Quote", raw, listOf(project)))
+                .copy(
+                    textGaps =
+                        listOf(
+                            ComposerTextGap("before", raw, listOf(chat)),
+                            ComposerTextGap("after"),
+                        ),
+                )
+        withComposerField(draft) { model, target ->
+            val gap = tag("composer_gap_before")
+            val note = tag("composer_quote_note_q")
+            for ((editor, type) in listOf(gap to "Chat", note to "Project")) {
+                val layout = editor.textLayoutResult()
+                assertEquals(16.sp, layout.layoutInput.style.fontSize)
+                assertEquals(24.sp, layout.layoutInput.style.lineHeight)
+                assertEquals(
+                    raw,
+                    editor.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
+                )
+                editor.assertTextContains(type, substring = true)
+            }
+            resetClipboard()
+            note.performClick().performTextInputSelection(TextRange(0, raw.length))
+            note.performSemanticsAction(SemanticsActions.CopyText)
+            assertEquals(raw, awaitClipboardUpdate())
+            compose.runOnIdle {
+                val saved = checkNotNull(model.uiState.value.draft(target))
+                assertEquals(listOf(project), saved.feedbackBlocks.single().noteMentions)
+                assertEquals(listOf(chat), saved.textGaps.first().mentions)
+            }
+            resetClipboard()
+            note.performTextInputSelection(TextRange(0, raw.length))
+            note.performSemanticsAction(SemanticsActions.CutText)
+            assertEquals(raw, awaitClipboardUpdate())
+            compose.runOnIdle {
+                val saved = checkNotNull(model.uiState.value.draft(target))
+                assertTrue(saved.feedbackBlocks.single().noteText.isEmpty())
+                assertTrue(saved.feedbackBlocks.single().noteMentions.isEmpty())
+                assertEquals(listOf(chat), saved.textGaps.first().mentions)
+            }
         }
     }
 
@@ -814,7 +891,7 @@ internal class ComposerFeedbackUiTest : ComposeRuleFixture {
             }
         }
         compose.runOnIdle { selectionState.select(TextRange(5, 8)) }
-        await { provider.dataProvider != null }
+        waitMainIdle(5_000) { provider.dataProvider != null }
         assertNativeOnlyMenu(readMenuItems(provider), processTextLabel = "Translate")
     }
 
@@ -879,12 +956,7 @@ internal class ComposerFeedbackUiTest : ComposeRuleFixture {
         }
         // Control labels themselves cannot start a text selection toolbar.
         for (controlText in
-            listOf(
-                "Kotlin",
-                "Diagram",
-                "Couldn’t render this diagram",
-                "Showing 12 / 16 lines",
-            )) {
+            listOf("Kotlin", "Diagram", "Couldn’t render this diagram", "Showing 12 / 16 lines")) {
             compose.onAllNodesWithText(controlText)[0].performScrollTo().performTouchInput {
                 longClick()
             }
@@ -911,31 +983,15 @@ internal class ComposerFeedbackUiTest : ComposeRuleFixture {
         val mermaidSource =
             hasTestTag("conversation_code_source") and hasText("flowchart LR", substring = true)
         text("Diagram source").performScrollTo().performClick()
-        await { hasAny(mermaidSource) }
+        waitMainIdle(5_000) { hasAny(mermaidSource) }
         assertCopyAndQuoteClean()
         // Direct selection inside expanded Mermaid source and Kotlin code card stays copyable.
-        fun copySelectedCode(substring: String): String {
-            resetClipboard()
-            node(hasTestTag("conversation_code_source") and hasText(substring, substring = true))
-                .performScrollTo()
-                .performTouchInput { longClick(Offset(16.dp.toPx(), 10.dp.toPx())) }
-            await { provider.dataProvider != null }
-            val session = FakeSession()
-            compose.runOnIdle {
-                readMenuItems(provider).item(TextContextMenuKeys.CopyKey).onClick.invoke(session)
-            }
-            assertTrue(session.closed)
-            val copied = awaitClipboardUpdate()
-            provider.dismiss()
-            await { provider.dataProvider == null }
-            return copied
-        }
         for ((needle, source, label) in
             listOf(
                 Triple("flowchart LR", validMermaid, "expanded Mermaid source"),
                 Triple("const val checkpoint1", kotlinSource, "Kotlin code"),
             )) {
-            val token = copySelectedCode(needle)
+            val token = copySelectedCode(provider, needle)
             assertTrue(
                 "Expected $label token, got '$token'",
                 token.isNotBlank() && source.contains(token),
@@ -953,7 +1009,7 @@ internal class ComposerFeedbackUiTest : ComposeRuleFixture {
         compose.waitForIdle()
         assertEquals(1, openedFullCode.size)
         text("Diagram source").performScrollTo().performClick()
-        await { !hasAny(mermaidSource) }
+        waitMainIdle(5_000) { !hasAny(mermaidSource) }
     }
 
     @Test

@@ -61,16 +61,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-
-private sealed interface ChatOptionsSheetPage {
-    data object Options : ChatOptionsSheetPage
-
-    data object Model : ChatOptionsSheetPage
-
-    data object ModelList : ChatOptionsSheetPage
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -82,6 +75,10 @@ internal fun ChatConnectorOptionsButton(
     editorBlockId: String?,
     editorFocused: Boolean,
     editorFocus: FocusRequester,
+    visualization: VisualizationSelection?,
+    visualizationEnabled: Boolean,
+    openVisualizationDirectly: Boolean,
+    onDirectVisualizationOpened: () -> Unit,
     defaultModel: DefaultModelSettings? = null,
     modelPicker: ChatModelPickerState? = null,
     conversationSnackbar: SnackbarHostState? = null,
@@ -171,36 +168,49 @@ internal fun ChatConnectorOptionsButton(
     val showModel = showModelRow && (workspacePreparing || modelPicker?.visible == true)
     val modelEnabled = modelPicker?.enabled == true
     val canPickAttachments = pickAttachment != null && hasDraft
-    fun openOptions(directModel: Boolean) {
+    fun openOptions(initial: ComposerOptionsPage) {
         onOpen()
         presentation =
             ComposerOptionsPresentation(
-                if (directModel) ComposerOptionsPage.Model else ComposerOptionsPage.Options,
+                initial,
                 editorFocused,
                 imeVisible,
-                directModel = directModel,
+                direct = initial != ComposerOptionsPage.Options,
                 blockId = editorBlockId,
             )
         // The modal has its own window. Keep keyboard focus on the direct opener underneath.
-        if (!directModel || editorFocused) focus.clearFocus()
+        if (initial == ComposerOptionsPage.Options || editorFocused) focus.clearFocus()
         keyboard?.hide()
     }
     LaunchedWhenInteractive(openModelDirectly) {
         if (openModelDirectly) {
-            if (editAvailable && modelPicker != null) openOptions(directModel = true)
+            if (editAvailable && modelPicker != null) openOptions(ComposerOptionsPage.Model)
             onDirectModelOpened()
         }
     }
+    LaunchedWhenInteractive(openVisualizationDirectly) {
+        if (openVisualizationDirectly) {
+            if (editAvailable && visualizationEnabled)
+                openOptions(ComposerOptionsPage.Visualization)
+            onDirectVisualizationOpened()
+        }
+    }
+    val summary = visualization?.summary()
     IconButton(
-        onClick = { openOptions(directModel = false) },
+        onClick = { openOptions(ComposerOptionsPage.Options) },
         enabled =
             editAvailable &&
                 (canPickAttachments ||
                     clearDraft != null && !workspacePreparing ||
-                    showModel && modelEnabled),
+                    showModel && modelEnabled ||
+                    visualizationEnabled),
         colors =
             IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-        modifier = Modifier.focusRequester(buttonFocus).size(48.dp).testTag("chat-options-button"),
+        modifier =
+            Modifier.focusRequester(buttonFocus)
+                .size(48.dp)
+                .testTag("chat-options-button")
+                .semantics { if (summary != null) stateDescription = summary },
     ) {
         // iOS OkouToolbarIcon("plus"): the 20 dp toolbar glyph in the label colour.
         Icon(
@@ -214,25 +224,31 @@ internal fun ChatConnectorOptionsButton(
     val focusedModel = rememberSettingsChoiceFocus()
     val showingModels = page == ComposerOptionsPage.ModelList && modelPicker != null
     val showingModel = showingModels || page == ComposerOptionsPage.Model && modelPicker != null
+    val showingVisualization =
+        page == ComposerOptionsPage.Visualization && target.suggestionId == null
+    val showingSubpage = showingModel || showingVisualization
     fun close() {
         restoreEntry = null
-        restoreTrigger = !presentation.directModel || !modelEnabled
+        restoreTrigger =
+            !presentation.direct ||
+                (if (showingVisualization) visualization == null else !modelEnabled)
         presentation =
             if (presentation.restoreEditor)
-                presentation.copy(page = ComposerOptionsPage.Closed, directModel = false)
+                presentation.copy(page = ComposerOptionsPage.Closed, direct = false)
             else ComposerOptionsPresentation()
     }
     fun back() {
         val current = presentation
         // A release can arrive after the page changes and before the modal recomposes.
         if (current.page != page) return
-        if (current.directModel && page == ComposerOptionsPage.Model) {
+        if (current.direct) {
             close()
             return
         }
         when (page) {
             ComposerOptionsPage.ModelList ->
                 presentation = current.copy(page = ComposerOptionsPage.Model)
+            ComposerOptionsPage.Visualization,
             ComposerOptionsPage.Model -> {
                 restoreEntry = page
                 presentation = current.copy(page = ComposerOptionsPage.Options)
@@ -251,21 +267,22 @@ internal fun ChatConnectorOptionsButton(
         when {
             showingModels -> stringResource(SettingsR.string.settings_model_list)
             showingModel -> stringResource(R.string.composer_model_settings)
+            showingVisualization -> stringResource(R.string.visualization_title)
             else -> stringResource(R.string.chat_options_title)
         }
-    val currentSheetPage =
-        when {
-            showingModels -> ChatOptionsSheetPage.ModelList
-            showingModel -> ChatOptionsSheetPage.Model
-            else -> ChatOptionsSheetPage.Options
-        }
-    val pageContent: @Composable ColumnScope.(ChatOptionsSheetPage) -> Unit = { entryPage ->
+    val currentSheetPage = if (showingSubpage) page else ComposerOptionsPage.Options
+    val pageContent: @Composable ColumnScope.(ComposerOptionsPage) -> Unit = { entryPage ->
         when (entryPage) {
-            ChatOptionsSheetPage.Model,
-            ChatOptionsSheetPage.ModelList ->
+            ComposerOptionsPage.Closed -> Unit
+            ComposerOptionsPage.Visualization ->
+                VisualizationOptions(visualization, visualizationEnabled) { change ->
+                    composer.editVisualization(target, change)
+                }
+            ComposerOptionsPage.Model,
+            ComposerOptionsPage.ModelList ->
                 ChatOptionsModelPage(
                     page =
-                        if (entryPage == ChatOptionsSheetPage.ModelList) ModelPickerPage.Models
+                        if (entryPage == ComposerOptionsPage.ModelList) ModelPickerPage.Models
                         else ModelPickerPage.Settings,
                     openPage = {
                         presentation =
@@ -281,7 +298,7 @@ internal fun ChatConnectorOptionsButton(
                     picker = modelPicker,
                     backFocus = modelBackFocus,
                 )
-            ChatOptionsSheetPage.Options ->
+            ComposerOptionsPage.Options ->
                 ComposerAddPage(
                     takePhoto =
                         takePhoto?.let {
@@ -312,14 +329,45 @@ internal fun ChatConnectorOptionsButton(
                                 close()
                             }
                         },
+                    visualization =
+                        if (target.suggestionId != null) null
+                        else
+                            { ->
+                                ComposerPageRow(
+                                    stringResource(R.string.visualization_title),
+                                    summary.orEmpty(),
+                                    Modifier,
+                                    enabled = visualizationEnabled,
+                                    restoreFocus =
+                                        restoreEntry == ComposerOptionsPage.Visualization,
+                                    onFocusRestored = { restoreEntry = null },
+                                    onOpen = {
+                                        presentation =
+                                            presentation.copy(
+                                                page = ComposerOptionsPage.Visualization,
+                                            )
+                                    },
+                                )
+                            },
                     model =
                         if (!showModel) null
                         else
                             { ->
-                                ComposerModelRow(
-                                    modelPicker,
+                                // The model's way in while the window is too short for the
+                                // composer's own control.
+                                ComposerPageRow(
+                                    stringResource(R.string.chat_options_model),
+                                    if (catalogUnavailable)
+                                        stringResource(UiR.string.chat_list_first_load_failed)
+                                    else
+                                        modelPicker
+                                            ?.takeIf { it.selectionKnown }
+                                            ?.label()
+                                            .orEmpty(),
+                                    Modifier.testTag("chat-options-model").semantics {
+                                        if (catalogUnavailable) liveRegion = LiveRegionMode.Polite
+                                    },
                                     enabled = modelEnabled,
-                                    unavailable = catalogUnavailable,
                                     restoreFocus = restoreEntry == ComposerOptionsPage.Model,
                                     onFocusRestored = { restoreEntry = null },
                                     onOpen = {
@@ -333,37 +381,29 @@ internal fun ChatConnectorOptionsButton(
     }
     // iOS `ComposerAddSheet` stands on the page's white; the model pages are grouped cards on gray.
     val sheetGround =
-        if (currentSheetPage == ChatOptionsSheetPage.Options) MaterialTheme.colorScheme.background
+        if (currentSheetPage == ComposerOptionsPage.Options) MaterialTheme.colorScheme.background
         else OkouSheetDefaults.containerColor
     SettingsSheet(
         page = currentSheetPage,
-        pageKey = { entryPage ->
-            when (entryPage) {
-                ChatOptionsSheetPage.Options -> ComposerOptionsPage.Options.name
-                ChatOptionsSheetPage.Model -> ComposerOptionsPage.Model.name
-                ChatOptionsSheetPage.ModelList -> ComposerOptionsPage.ModelList.name
-            }
-        },
+        pageKey = { it.name },
         pageDepth = { entryPage ->
             when (entryPage) {
-                ChatOptionsSheetPage.Options -> 0
-                ChatOptionsSheetPage.Model -> 1
-                ChatOptionsSheetPage.ModelList -> 2
+                ComposerOptionsPage.Closed,
+                ComposerOptionsPage.Options -> 0
+                ComposerOptionsPage.Model,
+                ComposerOptionsPage.Visualization -> 1
+                ComposerOptionsPage.ModelList -> 2
             }
         },
         title = title,
         onDismiss = { close() },
         modifier = Modifier.testTag(if (showingModel) "model-picker" else "connector-sheet"),
         pageRetainedScroll = { entryPage ->
-            when (entryPage) {
-                ChatOptionsSheetPage.Options -> optionsScroll
-                ChatOptionsSheetPage.Model,
-                ChatOptionsSheetPage.ModelList -> null
-            }
+            optionsScroll.takeIf { entryPage == ComposerOptionsPage.Options }
         },
         animateSize = true,
         fullScreenInShortWindow = true,
-        onBack = if (showingModel) ({ back() }) else null,
+        onBack = if (showingSubpage) ({ back() }) else null,
         backFocus = modelBackFocus.takeIf { showingModel },
         feedback = conversationSnackbar?.let { SettingsSheetFeedback(it, manageTimeout = false) },
         containerColor = sheetGround,
@@ -476,6 +516,7 @@ internal fun ComposerAddPage(
     pickFiles: (() -> Unit)?,
     clearDraft: (() -> Unit)?,
     canAttach: Boolean = true,
+    visualization: (@Composable () -> Unit)? = null,
     model: (@Composable () -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OkouSpace.lg)) {
@@ -503,12 +544,17 @@ internal fun ComposerAddPage(
                     Modifier.testTag("chat-options-files"),
                     enabled = canAttach,
                 )
-            if (model != null) {
+            if (model != null || visualization != null)
                 ComposerAddDivider(pickPhotos != null || pickFiles != null)
-                model()
-            }
+            model?.invoke()
+            visualization?.invoke()
             if (clearDraft != null) {
-                ComposerAddDivider(pickPhotos != null || pickFiles != null || model != null)
+                ComposerAddDivider(
+                    pickPhotos != null ||
+                        pickFiles != null ||
+                        model != null ||
+                        visualization != null,
+                )
                 OkouActionRow(
                     stringResource(R.string.chat_options_clear_draft),
                     UiR.drawable.okou_ic_delete,
@@ -531,12 +577,13 @@ private fun ComposerAddDivider(visible: Boolean) {
         )
 }
 
-/** The way to the model while the window is too short for the composer's own control. */
+/** The way to a page of its own, from the value it holds. */
 @Composable
-private fun ComposerModelRow(
-    picker: ChatModelPickerState?,
+private fun ComposerPageRow(
+    title: String,
+    value: String,
+    modifier: Modifier,
     enabled: Boolean,
-    unavailable: Boolean,
     restoreFocus: Boolean,
     onFocusRestored: () -> Unit,
     onOpen: () -> Unit,
@@ -550,15 +597,9 @@ private fun ComposerModelRow(
         }
     }
     OkouValueRow(
-        title = stringResource(R.string.chat_options_model),
-        value =
-            if (unavailable) stringResource(UiR.string.chat_list_first_load_failed)
-            else picker?.takeIf { it.selectionKnown }?.label().orEmpty(),
-        modifier =
-            Modifier.onGloballyPositioned { positioned = true }
-                .focusRequester(focus)
-                .testTag("chat-options-model")
-                .semantics { if (unavailable) liveRegion = LiveRegionMode.Polite },
+        title = title,
+        value = value,
+        modifier = modifier.onGloballyPositioned { positioned = true }.focusRequester(focus),
         onClick = onOpen,
         enabled = enabled,
     )

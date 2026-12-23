@@ -1,11 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactItem
@@ -31,22 +30,14 @@ import ai.okou.android.assertMissing
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.jsonResponse
-import ai.okou.android.node
 import ai.okou.android.setOkouContent
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitExists
-import ai.okou.android.waitIdle
-import ai.okou.android.waitTag
 import ai.okou.android.withViewModel
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
 import android.text.format.Formatter
-import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,7 +58,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,24 +73,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    application = TestOkouApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
-)
-internal class PackageOpenConfirmationTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
+@Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+internal class PackageOpenConfirmationTest : ActivityFileFixture() {
     private val openWithLabel
         get() = str(MediaR.string.artifact_open_with)
 
@@ -720,9 +699,7 @@ internal class PackageOpenConfirmationTest : ComposeRuleFixture {
         return checkNotNull(launched)
     }
 
-    private fun assertNoLaunch() {
-        assertNull(shadowOf(compose.activity).nextStartedActivity)
-    }
+    private fun assertNoLaunch() = assertNull(shadowOf(compose.activity).nextStartedActivity)
 
     private fun assertReadOnlyViewIntent(
         view: Intent,
@@ -778,7 +755,7 @@ internal class PackageOpenConfirmationTest : ComposeRuleFixture {
     private fun withArtifactCatalog(
         onPath: (ChatListApiFixture, String?) -> MockResponse?,
         block: (ArtifactApiFixture, ArtifactCatalogModel) -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api)
             fixture.install()
@@ -791,7 +768,6 @@ internal class PackageOpenConfirmationTest : ComposeRuleFixture {
                 block(fixture, model)
             }
         }
-    }
 
     private fun mountArtifactSequence(
         model: ArtifactCatalogModel,

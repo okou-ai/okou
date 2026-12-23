@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -57,6 +58,7 @@ internal fun WorkspaceToolbarActions(
     filterFocus: FocusRequester,
     openProjectCreation: ((restoreFocus: Boolean) -> Unit)?,
 ) {
+    val inputMode = LocalInputModeManager.current
     val canOpenFilter = selectFilter != null || openProjectCreation != null
     var menu by remember { mutableStateOf(false) }
     var restoreMenuFocus by remember { mutableStateOf(false) }
@@ -71,7 +73,6 @@ internal fun WorkspaceToolbarActions(
         remember(listState) {
             derivedStateOf(structuralEqualityPolicy()) { listState.value.canMarkAllRead() }
         }
-
     fun closeMenu() {
         restoreMenuFocus = true
         menu = false
@@ -83,7 +84,7 @@ internal fun WorkspaceToolbarActions(
     }
     LaunchedWhenInteractive(menu, showFilter, restoreMenuFocus) {
         if (!menu && restoreMenuFocus) {
-            if (showFilter) filterFocus.requestFocus()
+            if (showFilter) filterFocus.restoreFocusIfKeyboard(inputMode)
             restoreMenuFocus = false
         }
     }
@@ -169,8 +170,8 @@ internal fun WorkspaceToolbarActions(
         WorkspaceMenu(
             expanded = menu && canOpenFilter,
             items = items,
-            close = ::closeMenu,
-            // As iOS orders it: the filters, then Mark all as read, then New project.
+            close = ::closeMenu, // As iOS orders it: the filters, then Mark all as read, then New
+            // project.
             separatorsBefore = setOf(ChatListFilter.entries.size, ChatListFilter.entries.size + 1),
         )
     }

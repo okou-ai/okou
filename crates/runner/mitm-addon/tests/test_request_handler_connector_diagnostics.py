@@ -120,7 +120,6 @@ async def test_shared_base_head_diagnostic_is_bodyless(
     )
     reg_path = _write_shared_base_active_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -150,7 +149,6 @@ async def test_shared_base_head_diagnostic_is_bodyless(
     assert flow.metadata[metadata_keys.CONNECTOR_DIAGNOSTIC_SLUG] == "inactive-shared"
     [network_entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert network_entry["response_size"] == 0
-    assert "response_body" not in network_entry
     [connector_entry, http_error_entry] = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
     assert connector_entry["type"] == "connector_diagnostic"
     assert http_error_entry["type"] == "http_error"
@@ -429,7 +427,6 @@ async def test_shared_base_requestheaders_diagnoses_before_stream_safe_auth(
     )
     reg_path = _write_shared_base_active_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -457,7 +454,6 @@ async def test_shared_base_requestheaders_diagnoses_before_stream_safe_auth(
     assert flow.request.stream is False
     assert "Authorization" not in flow.request.headers
     assert "X-Okou-Connector-Intent" not in flow.request.headers
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
 
 
@@ -496,9 +492,7 @@ async def test_streamed_inactive_builtin_connector_request_waits_for_response_fa
     write_connector_diagnostic_catalog_cache(tmp_path)
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,

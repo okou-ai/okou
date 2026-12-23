@@ -4,7 +4,7 @@ import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { paidToolDisabledMessage } from "../../signals/okou-page/paid-tools.ts";
 import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ComposerNoticeTray } from "./composer-notice-tray.tsx";
 
@@ -13,7 +13,7 @@ export function useComposerPaidToolNotice(signals: ComposerSignals) {
   const { t } = useTranslation();
   const blocked = useLoadable(signals.blockedPaidTools$);
   const openSettings = useSet(openSettingsDialogAt$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const imageMode = useGet(signals.create.mode$) === "image";
   if (
     blocked.state === "loading" ||

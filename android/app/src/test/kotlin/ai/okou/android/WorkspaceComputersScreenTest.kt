@@ -1,8 +1,8 @@
 package ai.okou.android
 
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.RemoteDeviceAccessTarget
@@ -27,7 +27,6 @@ import ai.okou.android.remotedevices.RemoteDeviceSoftwareInfo
 import ai.okou.android.remotedevices.RemoteDeviceSoftwareProduct
 import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.remotedevices.computerRowKey
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -45,7 +44,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -67,7 +65,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -183,12 +180,9 @@ class RemoteDeviceDurationTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class WorkspaceComputersScreenTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-
+internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
     private class StubDirectoryService(
         private val devices: List<RemoteDeviceItem> = emptyList(),
         private val listHandler: (suspend () -> List<RemoteDeviceItem>)? = null,
@@ -722,7 +716,7 @@ internal class WorkspaceComputersScreenTest : ComposeRuleFixture {
                 buildModel(
                     StubDirectoryService(
                         listHandler = {
-                            throw ApiFailure.Http(403, "FORBIDDEN", "Access denied", null)
+                            throw httpError(403, "FORBIDDEN", message = "Access denied")
                         },
                     ),
                 ),
@@ -819,60 +813,31 @@ internal class WorkspaceComputersScreenTest : ComposeRuleFixture {
 
     @Test
     fun cloudPartialFailureKeepsActiveChatsVisible() {
-        val activeChat =
-            ConfirmedChat(
-                id = "chat-partial",
-                title = "Running deploy",
-                sortAt = "2026-12-18T12:00:00Z",
-                createdAt = "2026-12-18T11:00:00Z",
-                updatedAt = "2026-12-18T12:00:00Z",
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-            )
         val chatsState =
-            ChatListUiState(
-                confirmedAt = 1,
-                threads = listOf(activeChat),
-                threadsByRecency = listOf(activeChat),
-                indicators =
-                    Indicators(
-                        threads = mapOf("chat-partial" to IndicatorsThreadsValue.ACTIVE),
-                        unreadAt = emptyMap(),
-                    ),
+            activeChatsState(
+                testConfirmedChat(
+                    id = "chat-partial",
+                    title = "Running deploy",
+                    sortAt = "2026-12-18T12:00:00Z",
+                    createdAt = "2026-12-18T11:00:00Z",
+                ),
             )
         val model =
             buildModel(
                 StubDirectoryService(
                     devices = listOf(ownedDevice()),
-                    usageHandler = { throw ApiFailure.Http(403, "FORBIDDEN", "denied", null) },
+                    usageHandler = { throw httpError(403, "FORBIDDEN", message = "denied") },
                 ),
             )
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceHubStandalone(
-                    initialType = WorkspaceSearchType.Computers,
-                    chatsState = chatsState,
-                    computers = model,
-                    currentUserId = "user-1",
-                    isWorkspaceAdmin = true,
-                )
-            }
-        }
-        compose.waitForIdle()
-        compose.onNodeWithTag("cloud-load-failed").assertIsDisplayed()
-        compose.onNodeWithText("My active chats").assertIsDisplayed()
-        compose
-            .onNodeWithTag("cloud-active-chat-chat-partial")
+        mountHub(computers = model, chatsState = chatsState, isWorkspaceAdmin = true)
+        assertDisplayed(tag("cloud-load-failed"), text("My active chats"))
+        tag("cloud-active-chat-chat-partial")
             .assertIsDisplayed()
             .assertTextContains("Running deploy")
-        compose.onNodeWithText("\uFFFD", substring = true).assertDoesNotExist()
-        compose
-            .onNodeWithTag("computers-directory")
-            .performScrollToNode(hasTestTag(computerRowKey("dev-owned")))
-        compose.onNodeWithTag(computerRowKey("dev-owned")).assertIsDisplayed().performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("\uFFFD", substring = true).assertDoesNotExist()
+        assertMissing(text("\uFFFD", substring = true))
+        scrollDirectory(hasTestTag(computerRowKey("dev-owned")))
+        tag(computerRowKey("dev-owned")).assertIsDisplayed().performClick()
+        assertMissing(text("\uFFFD", substring = true))
     }
 
     @Test
@@ -897,7 +862,10 @@ internal class WorkspaceComputersScreenTest : ComposeRuleFixture {
             mountHub(
                 computers =
                     buildModel(
-                        StubDirectoryService(hostPresenceHandler = { presenceGate.await() }),
+                        StubDirectoryService(
+                            devices = listOf(ownedDevice()),
+                            hostPresenceHandler = { presenceGate.await() },
+                        ),
                     ),
                 initialComputerId = "dev-owned",
             )
@@ -906,7 +874,7 @@ internal class WorkspaceComputersScreenTest : ComposeRuleFixture {
             tag("computer-update-button").assertIsDisplayed().assertIsNotEnabled()
             // Unconfirmed presence (503) uses the single-action informational dialog with
             // non-question title instead of claiming the computer is online for remote update.
-            presenceGate.completeExceptionally(ApiFailure.Http(503, null, "Unavailable", null))
+            presenceGate.completeExceptionally(httpError(503, message = "Unavailable"))
             tag("computer-update-button").assertIsEnabled().performClick()
             assertDisplayed(
                 text("Update Mac Studio"),
@@ -922,7 +890,11 @@ internal class WorkspaceComputersScreenTest : ComposeRuleFixture {
     fun onlineUpdateUsesConfirmationDialogDisablesOnActionLossAndRestoresFocusOnCancel() =
         compose.withKeyboardInput {
             val actionsEnabled = mutableStateOf(true)
-            mountHub(initialComputerId = "dev-owned", actionsEnabled = { actionsEnabled.value })
+            mountHub(
+                computers = buildModel(StubDirectoryService(devices = listOf(ownedDevice()))),
+                initialComputerId = "dev-owned",
+                actionsEnabled = { actionsEnabled.value },
+            )
             tag("computer-update-button").assertIsEnabled().performClick()
             assertDisplayed(
                 text("Update Mac Studio?"),
@@ -1018,7 +990,7 @@ internal class WorkspaceComputersScreenTest : ComposeRuleFixture {
         desc("Back").performClick()
         compose.waitForIdle()
         assertEquals(2, cloudCalls)
-        updateGate.completeExceptionally(ApiFailure.Http(409, null, "Offline", null))
+        updateGate.completeExceptionally(httpError(409, message = "Offline"))
         scrollDirectory(hasTestTag(computerRowKey(devB.id)))
         tag(computerRowKey(devB.id)).performClick()
         assertDisplayed(

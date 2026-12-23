@@ -5,6 +5,8 @@ import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPagerSettled
 import ai.okou.android.LocalWideDetailExpandHost
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspacePageDirection
@@ -125,10 +127,7 @@ fun artifactPreviewTransition(direction: WorkspacePageDirection, inside: Boolean
     )
 
 // Only the active reader contributes to this surface's menu, including in nested archives.
-private class ViewerPageAction(
-    val item: WorkspaceMenuItem,
-    val panelOpen: State<Boolean>?,
-)
+private class ViewerPageAction(val item: WorkspaceMenuItem, val panelOpen: State<Boolean>?)
 
 private val LocalViewerActions = compositionLocalOf<SnapshotStateList<ViewerPageAction>?> { null }
 
@@ -369,8 +368,9 @@ fun ImageViewerPage(
                 if (unavailable) stringResource(R.string.artifact_image_unavailable)
                 else description,
             pagingActions = pagingFocus.actions,
-            focusOnEntry = focusOnEntry,
-            // Let a pending source return reach the image once it replaces the loading state.
+            focusOnEntry =
+                focusOnEntry, // Let a pending source return reach the image once it replaces the
+            // loading state.
             onFocusRestored = pagingFocus.onViewportFocusRestored.takeIf { problem != null },
             focusOnCondition = unavailable,
         )
@@ -391,6 +391,7 @@ fun ImageViewerPage(
     ImageViewport(
         hasImage = image != null,
         problem = problem,
+        retry = chrome.onRetryImage.takeIf { problem != null },
         skeleton = skeleton,
         skeletonRatio = ratio,
         skeletonAnimationScale = if (adjacent) 0f else animationScale,
@@ -530,8 +531,7 @@ fun ImageViewerToolbar(
                         .testTag("artifact_preview_title"),
                     style = OkouTopAppBarDefaults.titleStyle,
                     color = colors.onSurface,
-                    maxLines = 1,
-                    // The extension at the end tells files of one name apart.
+                    maxLines = 1, // The extension at the end tells files of one name apart.
                     overflow = TextOverflow.MiddleEllipsis,
                 )
             }
@@ -699,11 +699,7 @@ private fun ImageViewerButton(
         enabled = enabled,
         colors = IconButtonDefaults.iconButtonColors(contentColor = tint),
     ) {
-        Icon(
-            painterResource(icon),
-            stringResource(label),
-            Modifier.size(24.dp),
-        )
+        Icon(painterResource(icon), stringResource(label), Modifier.size(24.dp))
     }
 }
 
@@ -864,6 +860,7 @@ private class ZoomableTransformSession {
 private fun ImageViewport(
     hasImage: Boolean,
     @StringRes problem: Int?,
+    retry: (() -> Unit)?,
     skeleton: Boolean,
     skeletonRatio: Float,
     skeletonAnimationScale: Float,
@@ -886,8 +883,23 @@ private fun ImageViewport(
         contentAlignment = Alignment.Center,
     ) {
         content()
+        val retryAction: (@Composable () -> Unit)? =
+            if (retry == null) null
+            else {
+                {
+                    OkouActionButton(
+                        stringResource(UiR.string.okou_retry),
+                        retry,
+                        treatment = OkouActionTreatment.Text,
+                    )
+                }
+            }
         if (!hasImage && problem != null) {
-            ViewerReadFailure(problem, recovery, Modifier.fillMaxSize())
+            ViewerReadFailure(
+                problem,
+                if (retry == null) recovery else recovery.copy(retry = retry),
+                Modifier.fillMaxSize(),
+            )
         } else if (!hasImage && skeleton) {
             ViewerLoadingSkeleton(skeletonRatio, skeletonAnimationScale, loadingLabel)
         }
@@ -905,6 +917,7 @@ private fun ImageViewport(
             feedback = feedback,
             snackbar = shareSnackbar,
             modifier = Modifier.align(Alignment.BottomCenter),
+            action = retryAction.takeIf { hasImage && feedback == problem },
         )
     }
 }
@@ -923,8 +936,9 @@ fun BoxWithConstraintsScope.ViewerLoadingSkeleton(
         if (announce && LocalDestinationInteractive.current) stringResource(loadingLabel) else null
     Box(
         Modifier.sizeIn(minWidth = width, minHeight = width / ratio, maxWidth = 260.dp)
-            .clip(RoundedCornerShape(OkouRadius.small))
-            // A neighbor waits still; the page in view carries the shared shimmer.
+            .clip(
+                RoundedCornerShape(OkouRadius.small),
+            ) // A neighbor waits still; the page in view carries the shared shimmer.
             .then(
                 if (animationScale == 0f) Modifier
                 else Modifier.okouShimmer(okou.tokens.background),

@@ -460,35 +460,66 @@ test("Keep authored Markdown from restoring fullscreen or narrow actions", async
   ).toBeInTheDocument();
 });
 
-test("Ignore authored destination markers and quote into the viewing chat", async () => {
+test("Quote a side chat file into the left composer without replacing the preview", async () => {
   context.mocks.browser.matchMedia((query) => {
     return query === SPLIT_QUERY;
   });
   mockMarkdown();
+  const sends: CapturedChatSend[] = [];
   mockSplitAttachmentChats(
     context,
     {
       threadId: ATTACHMENT_THREAD_ID,
-      title: "Producing chat",
-      events: [{ ...markdownEvents()[0]!, content: "The source chat." }],
+      title: "Left chat",
+      events: [
+        {
+          ...markdownEvents()[0]!,
+          id: "source-message",
+          runId: crypto.randomUUID(),
+          runEventId: "source-event",
+          content: "The source chat.",
+        },
+      ],
       artifacts: [markdownFile("plan.md", FILE_ID)],
     },
     {
       threadId: SECOND_ATTACHMENT_THREAD_ID,
-      title: "Viewing chat",
+      title: "Side chat",
       events: markdownEvents(),
       artifacts: [markdownFile("plan.md", FILE_ID)],
+    },
+    (body) => {
+      sends.push(body);
     },
   );
   await setupPage({
     context,
-    path: `/chats/${ATTACHMENT_THREAD_ID}?sidebar=${SECOND_ATTACHMENT_THREAD_ID}`,
+    path: `/chats/${ATTACHMENT_THREAD_ID}?pnl_type=chat&pnl_threadId=${SECOND_ATTACHMENT_THREAD_ID}`,
   });
-  await openMarkdown();
+  const preview = await openMarkdown();
+  const url = location.href;
   await selectPassage(PASSAGE);
   const note = await quoteSelectedPassage();
   expect(note.closest("[data-chat-thread-container-id]")).toHaveAttribute(
     "data-chat-thread-container-id",
-    SECOND_ATTACHMENT_THREAD_ID,
+    ATTACHMENT_THREAD_ID,
   );
+  expect(location.href).toBe(url);
+  expect(preview).toBeVisible();
+  expect(screen.getAllByRole("textbox", { name: "Message" })).toHaveLength(1);
+  expect(sends).toHaveLength(0);
+  click(await findButton("Send"));
+  const send = await waitForSend(sends, 1);
+  expect(send.threadId).toBe(ATTACHMENT_THREAD_ID);
+  expect(send.userMessage?.parts).toContainEqual({
+    type: "feedback",
+    quote: PASSAGE,
+    note: [],
+    source: {
+      type: "artifact",
+      fileId: FILE_ID,
+      filenameSnapshot: "plan.md",
+      artifactId: ARTIFACT_ID,
+    },
+  });
 });

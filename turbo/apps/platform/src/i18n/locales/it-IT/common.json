@@ -186,28 +186,6 @@
       "zoomIn": "Ingrandisci",
       "zoomOut": "Rimpicciolisci"
     },
-    "annotation": {
-      "attach": "Allega segni",
-      "draftOnly": "I segni restano nella bozza — puoi modificarli fino all'invio",
-      "inkLabel": "Colore {{color}}",
-      "notePlaceholder": "Cosa va cambiato?",
-      "open": "Annota",
-      "preparingCopy": "Preparazione della copia con segni di {{filename}}",
-      "redo": "Ripeti",
-      "removeMark": "Rimuovi segno",
-      "retryCopy": "Riprova la copia con segni di {{filename}}",
-      "subtitle_one": "{{count}} segno",
-      "subtitle_many": "{{count}} segni",
-      "subtitle_other": "{{count}} segni",
-      "textPlaceholder": "Scrivi qui",
-      "tools": {
-        "arrow": "Freccia",
-        "box": "Rettangolo",
-        "pen": "Disegna",
-        "text": "Testo"
-      },
-      "undo": "Annulla"
-    },
     "attachments": {
       "cancelUpload": "Annulla caricamento {{filename}}",
       "download": "Scarica {{filename}}",
@@ -1210,12 +1188,10 @@
       "starting": "Avvio…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} sta lavorando",
       "handBack": "Restituisci",
       "handBackMessage": "Ho finito nel browser. Continua pure.",
       "memberInControl": "Hai il controllo",
-      "takeOver": "Prendi il controllo",
-      "takeOverMessage": "Ho preso il controllo del browser. Non usarlo finché non te lo restituisco."
+      "takeOver": "Prendi il controllo"
     },
     "reclaimHint_one": "Mantenuto con il pannello aperto; rilasciato dopo {{formattedCount}} minuto di inattività.",
     "reclaimHint_many": "Mantenuto con il pannello aperto; rilasciato dopo {{formattedCount}} minuti di inattività.",
@@ -2018,6 +1994,7 @@
         "sample": "Crea una cabina per le nozze dove lasciare messaggi agli sposi e scaricare foto con la data del matrimonio.",
         "title": "Cabina fotografica di Natale"
       },
+      "cardPrompt": "Aiutami a personalizzare questo modello natalizio. Prima chiedimi cosa voglio cambiare. {{url}}",
       "cards": "Crea un biglietto",
       "fill": "Usa esempio",
       "fireworks": {
@@ -5283,6 +5260,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "Nessuna modifica",
+    "cleanHint": "Le modifiche in questa cartella appariranno qui.",
+    "closePreview": "Chiudi anteprima",
+    "count": "File · {{n}}",
+    "diff": "Diff",
+    "empty": "Nessuna modifica al testo",
+    "emptyFile": "File vuoto",
+    "failed": "Lettura non riuscita",
+    "failedHint": "Chiudi e riapri questo pannello per riprovare.",
+    "file": "File",
+    "folderHint": "Nessuna cartella collegata disponibile per questo progetto.",
+    "largeHint": "Controlla le modifiche sul computer.",
+    "noCommits": "Nessun commit",
+    "noPreview": "Anteprima non disponibile",
+    "notRepository": "Nessun repository Git",
+    "offline": "Computer non disponibile",
+    "offlineHint": "Ricollega il computer o verifica l’accesso alla cartella.",
+    "repositoryHint": "Scegli una cartella in un repository Git.",
+    "resize": "Regola altezza dell’elenco dei file",
+    "review": "Vedi modifiche in {{name}}",
+    "staged": "In stage",
+    "title": "Modifiche in {{name}}",
+    "tooLarge": "Troppe modifiche",
+    "unstaged": "Non in stage",
+    "unsupported": "Aggiorna Okou Node",
+    "untracked": "Non tracciati"
+  },
   "projects": {
     "back": "Indietro",
     "clearLocalFolder": "Rimuovi cartella",
@@ -5988,13 +5993,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Disabilitato",
-          "enabled_one": "Abilitato per la prossima esecuzione {{count}}",
-          "enabled_many": "Abilitato per le prossime {{count}} esecuzioni",
-          "enabled_other": "Abilitato per le prossime {{count}} esecuzioni",
-          "title": "Acquisisci i contenuti di rete"
-        },
         "indexedDb": {
           "countExplanation": "Il conteggio usa transazioni di sola lettura e non legge il contenuto dei record.",
           "description": "Controlla il numero di record nella cache chat locale IndexedDB.",

@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.RemoteDevicePolicyAction.ALLOW
 import ai.okou.android.chat.RemoteDevicePolicyAction.ASK
 import ai.okou.android.chat.RemoteDevicePolicyAction.DENY
@@ -30,7 +31,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
     fun freshMemoryCacheSurvivesCloseAndReopenWhileStaleSnapshotExpires() = runHarness { h ->
         val device = ownedDevice()
         openCatalog(h, listOf(device))
-        assertEquals(listOf(device), h.model.uiState.value.devices)
+        assertEquals(listOf(device), h.ui.devices)
         assertEquals(1, h.service.listCalls)
         assertEquals(listOf("host-1"), h.service.hostCalls)
 
@@ -39,11 +40,10 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         val gate = CompletableDeferred<List<RemoteDeviceItem>>()
         h.service.listDevicesHandler = { gate.await() }
         openCatalog(h)
-        assertEquals(listOf(device), h.model.uiState.value.devices)
-        assertTrue(h.model.uiState.value.directoryRefreshing)
+        assertEquals(listOf(device), h.ui.devices)
+        assertTrue(h.ui.directoryRefreshing)
         assertEquals(listOf("host-1"), h.service.hostCalls)
-        gate.complete(listOf(device))
-        runCurrent()
+        runStep { gate.complete(listOf(device)) }
         assertEquals(listOf("host-1", "host-1"), h.service.hostCalls)
 
         h.model.setOpen(open = false)
@@ -51,11 +51,10 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         val staleGate = CompletableDeferred<List<RemoteDeviceItem>>()
         h.service.listDevicesHandler = { staleGate.await() }
         openCatalog(h)
-        assertNull(h.model.uiState.value.devices)
-        assertTrue(h.model.uiState.value.directoryRefreshing)
-        staleGate.complete(listOf(device))
-        runCurrent()
-        assertEquals(listOf(device), h.model.uiState.value.devices)
+        assertNull(h.ui.devices)
+        assertTrue(h.ui.directoryRefreshing)
+        runStep { staleGate.complete(listOf(device)) }
+        assertEquals(listOf(device), h.ui.devices)
     }
 
     @Test
@@ -63,10 +62,9 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         val device = ownedDevice()
         h.service.listDevicesHandler = { listOf(device) }
         h.model.setOpen(open = true, catalogOpen = true)
-        h.model.foregroundChanged(true)
-        runCurrent()
-        assertEquals(listOf(device), h.model.uiState.value.devices)
-        assertNotNull(h.model.uiState.value.cloudUsage)
+        runStep { h.model.foregroundChanged(true) }
+        assertEquals(listOf(device), h.ui.devices)
+        assertNotNull(h.ui.cloudUsage)
 
         // Mirrors ComputersVisibilityLifecycle disposing on exit before setOpen(false).
         h.model.foregroundChanged(false)
@@ -81,21 +79,20 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         // Mirrors WorkspaceRoutingEffects calling setOpen(true) before LifecycleResumeEffect
         // resumes.
         h.model.setOpen(open = true, catalogOpen = true)
-        assertNull(h.model.uiState.value.devices)
-        assertNull(h.model.uiState.value.cloudUsage)
+        assertNull(h.ui.devices)
+        assertNull(h.ui.cloudUsage)
 
-        h.model.foregroundChanged(true)
-        runCurrent()
-        assertNull(h.model.uiState.value.devices)
-        assertNull(h.model.uiState.value.cloudUsage)
-        assertTrue(h.model.uiState.value.directoryRefreshing)
-        assertTrue(h.model.uiState.value.cloudRefreshing)
+        runStep { h.model.foregroundChanged(true) }
+        assertNull(h.ui.devices)
+        assertNull(h.ui.cloudUsage)
+        assertTrue(h.ui.directoryRefreshing)
+        assertTrue(h.ui.cloudRefreshing)
 
         devicesGate.complete(listOf(device))
         cloudGate.complete(CloudComputersUsage(limit = 4, active = 0, available = 4))
         runCurrent()
-        assertEquals(listOf(device), h.model.uiState.value.devices)
-        assertNotNull(h.model.uiState.value.cloudUsage)
+        assertEquals(listOf(device), h.ui.devices)
+        assertNotNull(h.ui.cloudUsage)
     }
 
     @Test
@@ -108,20 +105,18 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         h.service.listDevicesHandler = { gate.await() }
         bounceForeground(h)
         assertEquals(2, h.service.listCalls)
-        assertTrue(h.model.uiState.value.directoryRefreshing)
+        assertTrue(h.ui.directoryRefreshing)
 
-        gate.complete(listOf(device))
-        runCurrent()
+        runStep { gate.complete(listOf(device)) }
         assertEquals(listOf("host-1", "host-1"), h.service.hostCalls)
 
         val pauseGate = CompletableDeferred<List<RemoteDeviceItem>>()
         h.service.listDevicesHandler = { pauseGate.await() }
         bounceForeground(h)
-        assertTrue(h.model.uiState.value.directoryRefreshing)
+        assertTrue(h.ui.directoryRefreshing)
 
-        h.model.foregroundChanged(false)
-        runCurrent()
-        assertFalse(h.model.uiState.value.directoryRefreshing)
+        runStep { h.model.foregroundChanged(false) }
+        assertFalse(h.ui.directoryRefreshing)
     }
 
     @Test
@@ -132,20 +127,17 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         assertEquals(1, h.service.cloudUsageCalls)
         assertEquals(1, h.service.hostCalls.size)
 
-        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(cloudUsage = true))
-        runCurrent()
+        runStep { h.invalidations.emit(RemoteDeviceRealtimeInvalidation(cloudUsage = true)) }
         assertEquals(1, h.service.listCalls)
         assertEquals(2, h.service.cloudUsageCalls)
         assertEquals(1, h.service.hostCalls.size)
 
-        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(remoteDevices = true))
-        runCurrent()
+        invalidateDevices(h)
         assertEquals(2, h.service.listCalls)
         assertEquals(2, h.service.hostCalls.size)
         assertEquals(2, h.service.cloudUsageCalls)
 
-        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true))
-        runCurrent()
+        runStep { h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true)) }
         assertEquals(3, h.service.listCalls)
         assertEquals(3, h.service.cloudUsageCalls)
         assertEquals(3, h.service.hostCalls.size)
@@ -156,15 +148,14 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         h.model.setOpen(open = false)
         h.invalidations.emit(RemoteDeviceRealtimeInvalidation(cloudUsage = true, resync = true))
         runCurrent()
-        assertNotNull(h.model.uiState.value.directoryConfirmedAt)
-        assertNotNull(h.model.uiState.value.cloudConfirmedAt)
+        assertNotNull(h.ui.directoryConfirmedAt)
+        assertNotNull(h.ui.cloudConfirmedAt)
         assertEquals(3, h.service.listCalls)
         assertEquals(3, h.service.cloudUsageCalls)
 
-        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(remoteDevices = true))
-        runCurrent()
-        assertNull(h.model.uiState.value.directoryConfirmedAt)
-        assertNotNull(h.model.uiState.value.cloudConfirmedAt)
+        invalidateDevices(h)
+        assertNull(h.ui.directoryConfirmedAt)
+        assertNotNull(h.ui.cloudConfirmedAt)
         assertEquals(3, h.service.listCalls)
         assertEquals(3, h.service.cloudUsageCalls)
     }
@@ -176,7 +167,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         h.service.releasesHandler = { RemoteDeviceReleasesInfo(desktop = releaseVersion) }
 
         openCatalog(h, listOf(device))
-        assertEquals("1.5.0", h.model.uiState.value.releases?.desktop)
+        assertEquals("1.5.0", h.ui.releases?.desktop)
         assertEquals(1, h.service.releaseCalls)
 
         // Fresh reentry within 10m reuses cached releases without refetching.
@@ -184,14 +175,14 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         h.clock += 5.minutes
         releaseVersion = "2.0.0"
         openCatalog(h)
-        assertEquals("1.5.0", h.model.uiState.value.releases?.desktop)
+        assertEquals("1.5.0", h.ui.releases?.desktop)
         assertEquals(1, h.service.releaseCalls)
 
         // After 10m expiry, releases clears and refetches on reentry.
         h.model.setOpen(open = false)
         h.clock += 11.minutes
         openCatalog(h)
-        assertEquals("2.0.0", h.model.uiState.value.releases?.desktop)
+        assertEquals("2.0.0", h.ui.releases?.desktop)
         assertEquals(2, h.service.releaseCalls)
     }
 
@@ -207,22 +198,19 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         h.service.orgMembersHandler = {
             if (++memberAttempts == 1) holdUntilCancelledThrowStale() else secondMembers.await()
         }
-        h.model.loadOrgMembers(force = true)
-        runCurrent()
-        h.model.loadOrgMembers(force = true)
-        runCurrent()
+        runStep { h.model.loadOrgMembers(force = true) }
+        runStep { h.model.loadOrgMembers(force = true) }
 
-        assertTrue(h.model.uiState.value.orgMembersLoading)
-        assertNotNull(h.model.uiState.value.orgMembersStartedAt)
-        assertFalse(h.model.uiState.value.orgMembersFailed)
+        assertTrue(h.ui.orgMembersLoading)
+        assertNotNull(h.ui.orgMembersStartedAt)
+        assertFalse(h.ui.orgMembersFailed)
 
         val freshMembers =
             listOf(WorkspaceMemberSummary("u2", "bob@example.com", "Bob", null, "", false))
-        secondMembers.complete(freshMembers)
-        runCurrent()
-        assertEquals(freshMembers, h.model.uiState.value.orgMembers)
-        assertFalse(h.model.uiState.value.orgMembersLoading)
-        assertNull(h.model.uiState.value.orgMembersStartedAt)
+        runStep { secondMembers.complete(freshMembers) }
+        assertEquals(freshMembers, h.ui.orgMembers)
+        assertFalse(h.ui.orgMembersLoading)
+        assertNull(h.ui.orgMembersStartedAt)
 
         // Deleting a device cancels an in-flight directory read; even if that stale read
         // finishes with the pre-delete snapshot, it must not resurrect the deleted device.
@@ -238,34 +226,32 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         h.model.deleteDevice(device.id) { deleteResult = it }
         runCurrent()
         assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
-        assertEquals(emptyList<RemoteDeviceItem>(), h.model.uiState.value.devices)
-        assertNotNull(h.model.uiState.value.directoryConfirmedAt)
+        assertEquals(emptyList<RemoteDeviceItem>(), h.ui.devices)
+        assertNotNull(h.ui.directoryConfirmedAt)
 
         // Closing cancels an in-flight directory and cloud read; late non-cancellation failures
         // must not publish stale directoryFailure or cloudFailed state.
         h.service.listDevicesHandler = { holdUntilCancelledThrowStale() }
         h.service.cloudUsageHandler = { holdUntilCancelledThrowStale() }
         bounceForeground(h)
-        h.model.setOpen(open = false)
-        runCurrent()
+        runStep { h.model.setOpen(open = false) }
 
-        assertNull(h.model.uiState.value.directoryFailure)
-        assertFalse(h.model.uiState.value.cloudFailed)
+        assertNull(h.ui.directoryFailure)
+        assertFalse(h.ui.cloudFailed)
     }
 
     @Test
     fun externalChangeInvalidatesCacheAndRefreshesWhenOpen() = runHarness { h ->
         val device = ownedDevice()
         openCatalog(h, listOf(device))
-        assertNotNull(h.model.uiState.value.directoryConfirmedAt)
+        assertNotNull(h.ui.directoryConfirmedAt)
 
-        h.model.onExternalChange()
-        runCurrent()
+        runStep { h.model.onExternalChange() }
         assertEquals(2, h.service.listCalls)
 
         h.model.setOpen(open = false)
         h.model.onExternalChange()
-        assertNull(h.model.uiState.value.directoryConfirmedAt)
+        assertNull(h.ui.directoryConfirmedAt)
         assertEquals(2, h.service.listCalls)
     }
 
@@ -378,12 +364,11 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         )
         runCurrent()
 
-        val forbidden = ApiFailure.Http(403, "FORBIDDEN", "Denied", null)
+        val forbidden = httpError(403, "FORBIDDEN", message = "Denied")
         directoryGate.completeExceptionally(forbidden)
-        cloudGate.completeExceptionally(forbidden)
-        runCurrent()
+        runStep { cloudGate.completeExceptionally(forbidden) }
 
-        val state = h.model.uiState.value
+        val state = h.ui
         assertEquals(2, h.service.listCalls)
         assertEquals(2, h.service.cloudUsageCalls)
         assertNull(state.devices)
@@ -403,17 +388,15 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         h.service.orgMembersHandler = { listOf(member) }
         openCatalog(h, listOf(device))
         h.model.loadOrgMembers()
-        h.model.openComputerSetup()
-        runCurrent()
+        openComputerSetup(h)
 
         // Populate transient cloud failure and detail feedback before 401 arrives.
-        h.service.cloudUsageHandler = { throw ApiFailure.Http(400, null, "Bad request", null) }
+        h.service.cloudUsageHandler = { throw httpError(400, message = "Bad request") }
         h.invalidations.emit(RemoteDeviceRealtimeInvalidation(cloudUsage = true))
-        h.service.updateHandler = { _, _ -> throw ApiFailure.Http(409, null, "Offline", null) }
-        h.model.requestRemoteUpdate(device.id)
-        runCurrent()
+        h.service.updateHandler = { _, _ -> throw httpError(409, message = "Offline") }
+        runStep { h.model.requestRemoteUpdate(device.id) }
 
-        val before = h.model.uiState.value
+        val before = h.ui
         assertNotNull(before.devices)
         assertNotNull(before.setup)
         assertNotNull(before.releases)
@@ -425,7 +408,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         // Hold a sibling cloud read in flight while directory read fails with 401.
         val siblingCloudGate = CompletableDeferred<CloudComputersUsage>()
         h.service.cloudUsageHandler = { siblingCloudGate.await() }
-        h.service.listDevicesHandler = { throw ApiFailure.Http(401, null, "Unauthorized", null) }
+        h.service.listDevicesHandler = { throw httpError(401, message = "Unauthorized") }
         h.invalidations.emit(
             RemoteDeviceRealtimeInvalidation(remoteDevices = true, cloudUsage = true),
         )
@@ -436,7 +419,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
 
         assertEquals(1, h.sessionFailures.size)
         assertEquals(401, (h.sessionFailures.single() as? ApiFailure.Http)?.status)
-        assertEquals(RemoteDeviceDirectoryUiState(), h.model.uiState.value)
+        assertEquals(RemoteDeviceDirectoryUiState(), h.ui)
     }
 
     @Test
@@ -451,16 +434,14 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             h.service.orgMembersHandler = { listOf(firstMember) }
 
             h.model.setOpen(open = true, catalogOpen = true)
-            h.model.loadOrgMembers()
-            runCurrent()
+            loadMembers(h)
             assertEquals(1, h.service.orgMemberCalls)
-            assertEquals(listOf(firstMember), h.model.uiState.value.orgMembers)
-            assertNotNull(h.model.uiState.value.orgMembersConfirmedAt)
+            assertEquals(listOf(firstMember), h.ui.orgMembers)
+            assertNotNull(h.ui.orgMembersConfirmedAt)
 
             // Refresh directory at +5m (directory confirmedAt = 5m, orgMembers confirmedAt = 0m).
             h.clock += 5.minutes
-            h.model.onExternalChange()
-            runCurrent()
+            runStep { h.model.onExternalChange() }
 
             // Reopen at +11m: directory is 6m old (fresh), orgMembers is 11m old (stale).
             h.model.setOpen(open = false)
@@ -468,26 +449,24 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             val listGate = CompletableDeferred<List<RemoteDeviceItem>>()
             h.service.listDevicesHandler = { listGate.await() }
             openCatalog(h)
-            assertEquals(listOf(device), h.model.uiState.value.devices)
-            assertNull(h.model.uiState.value.orgMembers)
-            assertNull(h.model.uiState.value.orgMembersConfirmedAt)
+            assertEquals(listOf(device), h.ui.devices)
+            assertNull(h.ui.orgMembers)
+            assertNull(h.ui.orgMembersConfirmedAt)
 
             // Reload orgMembers at +11m while directory stays at +5m, then reopen at +16m:
             // directory is 11m old (stale), orgMembers is 5m old (fresh).
-            h.model.loadOrgMembers()
-            runCurrent()
+            loadMembers(h)
             assertEquals(2, h.service.orgMemberCalls)
-            assertEquals(listOf(firstMember), h.model.uiState.value.orgMembers)
+            assertEquals(listOf(firstMember), h.ui.orgMembers)
             h.model.setOpen(open = false)
             h.clock += 5.minutes
             val staleDirectoryGate = CompletableDeferred<List<RemoteDeviceItem>>()
             h.service.listDevicesHandler = { staleDirectoryGate.await() }
             openCatalog(h)
-            assertNull(h.model.uiState.value.devices)
-            assertEquals(listOf(firstMember), h.model.uiState.value.orgMembers)
-            assertNotNull(h.model.uiState.value.orgMembersConfirmedAt)
-            staleDirectoryGate.complete(listOf(device))
-            runCurrent()
+            assertNull(h.ui.devices)
+            assertEquals(listOf(firstMember), h.ui.orgMembers)
+            assertNotNull(h.ui.orgMembersConfirmedAt)
+            runStep { staleDirectoryGate.complete(listOf(device)) }
 
             // After orgMembers ages past 10m while open, non-forced loadOrgMembers refreshes and
             // overlapping calls join without queueing a duplicate read.
@@ -495,35 +474,31 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             val membersGate = CompletableDeferred<List<WorkspaceMemberSummary>>()
             h.service.orgMembersHandler = { membersGate.await() }
             h.model.loadOrgMembers()
-            h.model.loadOrgMembers()
-            runCurrent()
+            loadMembers(h)
             assertEquals(3, h.service.orgMemberCalls)
-            assertTrue(h.model.uiState.value.orgMembersLoading)
+            assertTrue(h.ui.orgMembersLoading)
 
-            membersGate.complete(listOf(refreshedMember))
-            runCurrent()
+            runStep { membersGate.complete(listOf(refreshedMember)) }
             assertEquals(3, h.service.orgMemberCalls)
-            assertEquals(listOf(refreshedMember), h.model.uiState.value.orgMembers)
-            assertFalse(h.model.uiState.value.orgMembersLoading)
+            assertEquals(listOf(refreshedMember), h.ui.orgMembers)
+            assertFalse(h.ui.orgMembersLoading)
         }
 
     private suspend fun holdUntilCancelledThrowStale(): Nothing {
         try {
             awaitCancellation()
         } catch (_: CancellationException) {
-            throw ApiFailure.Http(400, "BAD", "Stale", null)
+            throw httpError(400, "BAD", message = "Stale")
         }
     }
 
     private fun TestScope.openCatalog(h: Harness, devices: List<RemoteDeviceItem>? = null) {
         if (devices != null) h.service.listDevicesHandler = { devices }
-        h.model.setOpen(open = true, catalogOpen = true)
-        runCurrent()
+        runStep { h.model.setOpen(open = true, catalogOpen = true) }
     }
 
     private fun TestScope.bounceForeground(h: Harness) {
         h.model.foregroundChanged(false)
-        h.model.foregroundChanged(true)
-        runCurrent()
+        runStep { h.model.foregroundChanged(true) }
     }
 }

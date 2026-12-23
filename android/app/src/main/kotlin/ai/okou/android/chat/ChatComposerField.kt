@@ -39,7 +39,6 @@ import ai.okou.android.workflows.WorkflowDirectoryState
 import ai.okou.android.workspaceListPaneWidth
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.content.ReceiveContentListener
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -62,9 +61,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -95,7 +92,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -118,10 +114,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -223,9 +217,21 @@ internal class ComposerTextController(
         if (spans.isEmpty()) return false
         val selection = editor.selection
         val layout = textLayout() ?: return false
-        if (selection.end > layout.layoutInput.text.length) return false
+        // Display prefixes change UTF-16 offsets but never add a paragraph. Resolve the
+        // direction at the corresponding visual paragraph, even after earlier mentions.
+        val visual = layout.layoutInput.text.text
+        var paragraph = 0
+        if (!currentShortWindow) {
+            val raw = editor.text
+            for (i in 0 until selection.end) {
+                if (raw[i] == '\n') {
+                    paragraph = visual.indexOf('\n', paragraph) + 1
+                    if (paragraph == 0) return false
+                }
+            }
+        }
         val backwardKey =
-            if (layout.getParagraphDirection(selection.end) == ResolvedTextDirection.Rtl)
+            if (layout.getParagraphDirection(paragraph) == ResolvedTextDirection.Rtl)
                 Key.DirectionRight
             else Key.DirectionLeft
         val next =
@@ -294,43 +300,6 @@ internal class ComposerTextController(
         model.edit(target, content, blockId)
         if (content.mentions != current.mentions || content.mentions != edit.content.mentions)
             liveMentionsRevision++
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun rememberComposerDisplay(
-    editorKey: Any,
-    controller: ComposerTextController,
-    mentions: State<List<ComposerInlineMention>>,
-    shortWindow: Boolean = false,
-): OutputTransformation {
-    val latestController by rememberUpdatedState(controller)
-    val singleLine by rememberUpdatedState(shortWindow)
-    val colors by rememberUpdatedState(MaterialTheme.colorScheme)
-    // A new transformation identity restarts Compose's active platform input session.
-    return remember(editorKey) {
-        OutputTransformation {
-            val spans = latestController.liveMentions(mentions.value)
-            val original = if (spans.isEmpty()) null else asCharSequence().toString()
-            if (singleLine) {
-                for (index in 0 until length) {
-                    val ch = charAt(index)
-                    if (ch == '\n' || ch == '\r') replace(index, index + 1, " ")
-                }
-            }
-            if (original != null) {
-                val style =
-                    SpanStyle(
-                        color = colors.onSecondaryContainer,
-                        background = colors.secondaryContainer,
-                        fontWeight = FontWeight.Medium,
-                    )
-                for (mention in normalizeMentions(original, spans)) {
-                    addStyle(style, mention.start, mention.end)
-                }
-            }
-        }
     }
 }
 
@@ -572,8 +541,6 @@ internal fun ChatComposerField(
     val textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
     val activeEffectiveMentions = activeController.liveMentions(activeMentions)
     val committedMentionsState = rememberUpdatedState(mentions)
-    val draftDisplay =
-        rememberComposerDisplay(editorKey, controller, committedMentionsState, shortWindow)
     val lineHeight = with(LocalDensity.current) { textStyle.lineHeight.toDp() }
     val textPadding =
         when {
@@ -584,6 +551,7 @@ internal fun ChatComposerField(
     val restoreFocusOnResize = remember(shortWindow) { anyEditorFocused }
     val sendFocus = remember(editorKey) { FocusRequester() }
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
+    var openVisualization by remember(editorKey) { mutableStateOf(false) }
     var inputBeforeOptions by
         remember(activeController) { mutableStateOf<ComposerDraftPosition?>(null) }
     val hasDraft = state.hasDraft
@@ -1178,7 +1146,7 @@ internal fun ChatComposerField(
         LifecycleResumeEffect(model, target, submitInPlace == null) {
             model.open(target)
             if (submitInPlace == null) model.observe(target)
-            onPauseOrDispose {}
+            onPauseOrDispose { model.pause(target) }
         }
     }
     val tray = voice?.input?.tray()
@@ -1262,7 +1230,20 @@ internal fun ChatComposerField(
             (if (noticeShown) NoticeRowHeight else 0.dp) +
                 (if (clips.isNotEmpty()) VoiceRowHeight else 0.dp) +
                 (if (attachments.isNotEmpty()) AttachmentRowHeight else 0.dp)
-        val textSpace = viewport - surfaceChrome
+        val contentSpace = viewport - surfaceChrome
+        val visualization = state.visualization
+        val visualizationEnabled =
+            editingEnabled && !workspacePreparing && state.canEditVisualization
+        // Without room for its row the choice stays in Chat options, which + announces.
+        val showVisualization =
+            visualization != null &&
+                contentSpace >=
+                    minimumTextHeight +
+                        VisualizationRowHeight +
+                        (if (state.hasFeedback) FeedbackToolbarHeight else 0.dp) +
+                        (if (noticeShown) NoticeRowHeight else 0.dp)
+        val textSpace =
+            if (showVisualization) contentSpace - VisualizationRowHeight else contentSpace
         // For You and fork editors already have a dedicated compact mode. In regular height
         // their pictures must remain directly accessible above the IME.
         val dedicatedEditor = target.fork != null || target.suggestionId != null
@@ -1347,6 +1328,14 @@ internal fun ChatComposerField(
                 ComposerSlot(Unit.takeIf { inline && attachments.isNotEmpty() }) {
                     attachmentContent()
                 }
+                ComposerSlot(visualization.takeIf { showVisualization }) { shown ->
+                    VisualizationSummary(
+                        selection = shown,
+                        enabled = visualizationEnabled,
+                        edit = { openVisualization = true },
+                        clear = { model.editVisualization(target) { VisualizationSelection() } },
+                    )
+                }
                 if (sheetOpen)
                     ChatDraftAttachmentsSheet(dismiss = { attachmentsOpen.value = false }) {
                         VoiceDrafts(voice?.input, model, clips, editingEnabled, target.key) {
@@ -1426,8 +1415,12 @@ internal fun ChatComposerField(
                         activeBlock?.id,
                         anyEditorFocused,
                         activeFocus,
-                        defaultModel,
-                        modelPicker,
+                        visualization = visualization,
+                        visualizationEnabled = visualizationEnabled,
+                        openVisualizationDirectly = openVisualization,
+                        onDirectVisualizationOpened = { openVisualization = false },
+                        defaultModel = defaultModel,
+                        modelPicker = modelPicker,
                         conversationSnackbar = conversationSnackbar,
                         onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
                         buttonFocus = attachmentOptionsFocus,
@@ -1713,12 +1706,12 @@ internal fun ChatComposerField(
                         ) {
                             // Scroll state saved by Compose belongs to this orientation.
                             key(shortWindow) {
-                                val branchInputTransformation =
-                                    remember(controller, shortWindow) {
-                                        controller.inputTransformationFor(shortWindow)
-                                    }
-                                BasicTextField(
-                                    state = input.state,
+                                ComposerReferenceField(
+                                    editorKey = editorKey,
+                                    controller = controller,
+                                    mentions = mentions,
+                                    placeholder = suggestion ?: placeholder,
+                                    textPadding = textPadding,
                                     modifier =
                                         Modifier.fillMaxWidth()
                                             .heightIn(max = availableTextHeight)
@@ -1748,10 +1741,7 @@ internal fun ChatComposerField(
                                             .testTag("message_input")
                                             .semantics { contentDescription = editorDescription },
                                     enabled = editingEnabled,
-                                    onTextLayout = { controller.textLayout = it },
-                                    inputTransformation = branchInputTransformation,
                                     textStyle = textStyle,
-                                    cursorBrush = SolidColor(colors.onSurface),
                                     lineLimits =
                                         when {
                                             shortWindow -> TextFieldLineLimits.SingleLine
@@ -1767,39 +1757,17 @@ internal fun ChatComposerField(
                                                     )
                                             else -> TextFieldLineLimits.MultiLine()
                                         },
-                                    outputTransformation = draftDisplay,
-                                    decorator = { editor ->
-                                        Box(
-                                            Modifier.fillMaxWidth().padding(vertical = textPadding),
-                                            contentAlignment = textAlignment,
-                                        ) {
-                                            if (input.state.text.isEmpty()) {
-                                                // iOS `placeholder` (gray-600), lighter than
-                                                // supporting text: a hint, not content.
-                                                Text(
-                                                    suggestion ?: placeholder,
-                                                    modifier =
-                                                        Modifier.sendHint(sendMotion)
-                                                            .clearAndSetSemantics {},
-                                                    color = okouColors.placeholder,
-                                                    style = textStyle,
-                                                    maxLines =
-                                                        if (suggestion != null && surfaceOpen) 2
-                                                        else 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                            Box(
-                                                Modifier.sendSource(
-                                                    sendMotion,
-                                                    expansion = { ownExpansion.value },
-                                                    text = { controller.textLayout() },
-                                                ),
-                                            ) {
-                                                editor()
-                                            }
-                                        }
-                                    },
+                                    endPadding = 0.dp,
+                                    alignment = textAlignment,
+                                    placeholderModifier = Modifier.sendHint(sendMotion),
+                                    placeholderLines =
+                                        if (suggestion != null && surfaceOpen) 2 else 1,
+                                    editorModifier =
+                                        Modifier.sendSource(
+                                            sendMotion,
+                                            expansion = { ownExpansion.value },
+                                            text = { controller.textLayout() },
+                                        ),
                                 )
                                 if (restoreFocusOnResize) {
                                     LaunchedWhenInteractive(editorFocus) {
@@ -1983,6 +1951,8 @@ internal data class ComposerTargetSlice(
     val canSend: Boolean,
     val feedbackCount: Int = 0,
     val editorBlocks: List<ComposerEditorBlock> = emptyList(),
+    val visualization: VisualizationSelection? = null,
+    val canEditVisualization: Boolean = false,
 ) {
     val hasFeedback: Boolean
         get() = feedbackCount > 0
@@ -2011,6 +1981,8 @@ internal fun rememberComposerTargetSlice(
                 state.canSend(target),
                 feedbackCount = draft?.feedbackBlocks?.size ?: 0,
                 editorBlocks = draft?.editorBlocks().orEmpty(),
+                visualization = state.visualization(target),
+                canEditVisualization = state.canEditVisualization(target),
             )
         }
     }
@@ -2104,6 +2076,7 @@ private sealed interface ActiveComposerSuggestion {
 private val NoticeRowHeight = 52.dp
 private val VoiceRowHeight = 56.dp
 private val AttachmentRowHeight = 76.dp
+private val VisualizationRowHeight = 56.dp
 /** The toolbar row under quoted passages: a target, its inset, and 6 dp above. */
 private val FeedbackToolbarHeight =
     OkouControl.minimumTarget + OkouComposerSurfaceDefaults.openToolbarInset + OkouSpace.six

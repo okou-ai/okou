@@ -12,12 +12,9 @@ import {
 import { resolveArtifactImageTransformOrigin } from "../../lib/platform-host.ts";
 import type { ImageLoadSignals } from "../../signals/image-load.ts";
 import {
-  activeSidebarBrowserThreadId$,
+  activePanelBrowserThreadId$,
   openThreadBrowserSession$,
-  openThreadBrowserSessionCard$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
-import { detach, Reason } from "../../signals/utils.ts";
+} from "../../signals/chat-page/panel-coordinator.ts";
 import { ArtifactThumbnailImage } from "./artifact-thumbnail.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
 
@@ -204,9 +201,8 @@ function BrowserSessionUnavailable({
 function BrowserSessionCardState({ signals }: BrowserSessionCardProps) {
   const { t } = useTranslation();
   const sessionLoadable = useLastLoadable(signals.session$);
-  const selectedBrowserThreadId = useGet(activeSidebarBrowserThreadId$);
-  const pageSignal = useGet(pageSignal$);
-  const openCard = useSet(openThreadBrowserSessionCard$);
+  const selectedBrowserThreadId = useGet(activePanelBrowserThreadId$);
+  const openCard = useSet(openThreadBrowserSession$);
 
   if (sessionLoadable.state === "loading") {
     return <BrowserSessionCardSkeleton />;
@@ -240,7 +236,7 @@ function BrowserSessionCardState({ signals }: BrowserSessionCardProps) {
             { name: session.name },
           )}
           onClick={() => {
-            detach(openCard(signals, live, pageSignal), Reason.DomCallback);
+            openCard(signals.threadId);
           }}
         />
       }

@@ -3,13 +3,14 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.runStep
 import ai.okou.android.state.JournalEditor
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
@@ -27,9 +28,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
@@ -63,9 +61,8 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         action: VoiceAction = VoiceAction.Text,
     ): suspend (VoiceCapture) -> VoiceResult = { VoiceResult(wave, action) }
 
-    protected fun TestScope.openAndRun(model: ChatComposerModel, target: ComposerTarget) {
+    protected fun TestScope.openAndRun(model: ChatComposerModel, target: ComposerTarget) = runStep {
         model.open(target)
-        runCurrent()
     }
 
     protected fun TestScope.completeAndRun(gate: CompletableDeferred<Unit>) {
@@ -130,8 +127,6 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class VoiceInputTest : VoiceInputTestFixture() {
     @Test
     fun webVoiceDraftWithFilesBeforeTheBodySurvivesEditingAndFirstSend() =
@@ -286,8 +281,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
                 )
             startVoice(voice, holding = true)
             assertFalse(editor.keyboardRequested)
-            release.complete(VoiceResult(wave, VoiceAction.Text))
-            runCurrent()
+            runStep { release.complete(VoiceResult(wave, VoiceAction.Text)) }
             assertTrue(voice.converting)
             assertTrue(editor.keyboardRequested)
             editor.keyboardRequested = false
@@ -405,8 +399,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             val editor = JournalEditor(TextFieldState(text, TextRange(0, 3)))
             val result = CompletableDeferred<String>()
             val voice = voiceInput(model, editor = editor, speech = Speech(result::await) { wave })
-            voice.convert(recording)
-            runCurrent()
+            runStep { voice.convert(recording) }
             assertTrue(voice.converting)
             editor.replace("$text!", TextRange(0, 3))
             model.edit(existing, ComposerInlineContent(editor.text, listOf(mention)))
@@ -505,8 +498,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             assertTrue(state.canSend(existing))
             val skip = checkNotNull(state.attachmentSkip(existing))
             assertEquals(listOf(failed), skip.attachments.map { it.key })
-            model.send(existing)
-            runCurrent()
+            runStep { model.send(existing) }
             assertTrue(service.requests.isEmpty())
             assertEquals(state.attachments(existing), model.attachments())
             model.send(existing, null, skip)
@@ -712,8 +704,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             val editor = JournalEditor(TextFieldState("Original", TextRange(0, 8)))
             val convertVoice =
                 voiceInput(model, editor = editor, speech = Speech(converted::await) { wave })
-            convertVoice.convert(recording)
-            runCurrent()
+            runStep { convertVoice.convert(recording) }
             assertTrue(convertVoice.converting)
 
             authorized = false
@@ -750,8 +741,6 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     @Test
     fun directionDictatesIntoABlankEditorAndOnlyReplacesTheSelection() =
@@ -1208,8 +1197,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                     throw httpError(400, "BAD_REQUEST")
                 }
                 val model = openModel(create, home)
-                model.send(home)
-                runCurrent()
+                runStep { model.send(home) }
                 val release = service.gate()
                 startDraftRecording(model, home, release)
                 runCurrent()

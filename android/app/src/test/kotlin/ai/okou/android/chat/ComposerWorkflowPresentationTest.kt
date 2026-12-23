@@ -1,26 +1,19 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.ComposerWorkflowApiFixture
-import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsSheet
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.jsonResponse
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitExists
-import ai.okou.android.waitGone
-import ai.okou.android.waitTag
+import ai.okou.android.setOkouContent
+import ai.okou.android.waitMainIdle
 import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.ComposerWorkflowSnapshot
 import ai.okou.android.workflows.WorkflowModel
 import ai.okou.android.workflows.WorkflowRepository
-import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarDuration
@@ -41,7 +34,6 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -69,20 +61,11 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
-internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
+internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     private val alpha = item("alpha")
     private val beta = item("beta")
     private val skill =
@@ -93,23 +76,25 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             "workspace",
         )
 
-    @Test
-    fun labelsAndOrderingStayStableButRenamesAndDeletionsRetireVisibleChoices() {
-        Picker(listOf(alpha, beta)).use { picker ->
+    private fun withPicker(vararg commands: ComposerWorkflow, block: (Picker) -> Unit) =
+        Picker(commands.toList()).use { picker ->
             picker.mount()
             picker.awaitIdle()
+            block(picker)
+        }
+
+    @Test
+    fun labelsAndOrderingStayStableButRenamesAndDeletionsRetireVisibleChoices() =
+        withPicker(alpha, beta) { picker ->
             val alphaBounds = text("/deploy-alpha").getUnclippedBoundsInRoot()
             val betaBounds = text("/deploy-beta").getUnclippedBoundsInRoot()
             val updated = alpha.copy(displayName = "New label")
             picker.refresh(listOf(updated, beta), listOf(beta.id))
-
-            text("Recently used").assertDoesNotExist()
-            text("New label").assertDoesNotExist()
+            assertMissing("Recently used", "New label")
             assertEquals(alphaBounds, text("/deploy-alpha").getUnclippedBoundsInRoot())
             assertEquals(betaBounds, text("/deploy-beta").getUnclippedBoundsInRoot())
             text("/deploy-alpha").performClick()
             assertEquals(alpha, picker.selected)
-
             val search = tag("composer-workflow-search")
             search.performClick().performTextInput("deploy")
             waitExists(hasText("New label"), 5_000)
@@ -120,44 +105,32 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             picker.refresh(listOf(beta), emptyList())
             text("/deploy-alpha-new").assertDoesNotExist()
             text("/deploy-beta").assertIsDisplayed()
-
             search.performTextReplacement("")
             waitExists(hasText("/deploy-beta"), 5_000)
-            text("/deploy-alpha-new").assertDoesNotExist()
-            text("Recently used").assertDoesNotExist()
+            assertMissing("/deploy-alpha-new", "Recently used")
             text("/deploy-beta").performClick()
             assertEquals(beta, picker.selected)
         }
-    }
 
     @Test
-    fun deletingOneCommandRetainsOtherMatchesUntilTheNextQuery() {
-        Picker(listOf(alpha, beta)).use { picker ->
-            picker.mount()
-            picker.awaitIdle()
-            text("/deploy-alpha").assertIsDisplayed()
-            text("/deploy-beta").assertIsDisplayed()
-
+    fun deletingOneCommandRetainsOtherMatchesUntilTheNextQuery() =
+        withPicker(alpha, beta) { picker ->
+            assertDisplayed("/deploy-alpha", "/deploy-beta")
             val updated = beta.copy(displayName = "New title")
             picker.refresh(listOf(updated, item("gamma")), emptyList())
             text("/deploy-alpha").assertDoesNotExist()
             text("/deploy-beta").assertIsDisplayed()
-            text("New title").assertDoesNotExist()
-            text("/deploy-gamma").assertDoesNotExist()
-
+            assertMissing("New title", "/deploy-gamma")
             tag("composer-workflow-search").performClick().performTextInput("deploy")
             waitExists(hasText("/deploy-gamma"), 5_000)
             text("New title").assertIsDisplayed()
             text("/deploy-beta").performClick()
             assertEquals(updated, picker.selected)
         }
-    }
 
     @Test
-    fun theSameCommandWithANewIdReplacesTheVisibleRowWithoutTyping() {
-        Picker(listOf(alpha, beta)).use { picker ->
-            picker.mount()
-            picker.awaitIdle()
+    fun theSameCommandWithANewIdReplacesTheVisibleRowWithoutTyping() =
+        withPicker(alpha, beta) { picker ->
             val replacement = alpha.copy(id = "private", displayName = "My deployment")
             picker.refresh(listOf(replacement, beta), emptyList())
             text("My deployment").assertIsDisplayed()
@@ -168,13 +141,10 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             text("/deploy-alpha").performClick()
             assertEquals(alpha, picker.selected)
         }
-    }
 
     @Test
-    fun reopeningTheSameQueryAdoptsTheRefreshedCatalog() {
-        Picker(listOf(alpha)).use { picker ->
-            picker.mount()
-            picker.awaitIdle()
+    fun reopeningTheSameQueryAdoptsTheRefreshedCatalog() =
+        withPicker(alpha) { picker ->
             picker.refresh(listOf(alpha, beta), listOf(beta.id))
             text("/deploy-alpha").assertIsDisplayed()
             text("/deploy-beta").assertDoesNotExist()
@@ -182,13 +152,11 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             text("/deploy-alpha").assertDoesNotExist()
             compose.runOnIdle { picker.visible = true }
             picker.awaitIdle()
-            text("/deploy-beta").assertIsDisplayed()
-            text("/deploy-alpha").assertIsDisplayed()
+            assertDisplayed("/deploy-beta", "/deploy-alpha")
         }
-    }
 
     @Test
-    fun firstResponsePopulatesLoadingWithoutAnotherKeystroke() {
+    fun firstResponsePopulatesLoadingWithoutAnotherKeystroke(): Unit =
         Picker(emptyList()).use { picker ->
             val response = CompletableDeferred<List<ComposerWorkflow>>()
             picker.read = { response.await() }
@@ -198,13 +166,10 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             picker.awaitIdle()
             text("/deploy-alpha").assertIsDisplayed()
         }
-    }
 
     @Test
-    fun confirmedEmptyIsRetainedUntilTheQueryChanges() {
-        Picker(emptyList()).use { picker ->
-            picker.mount()
-            picker.awaitIdle()
+    fun confirmedEmptyIsRetainedUntilTheQueryChanges() =
+        withPicker() { picker ->
             text("No workflows available").assertIsDisplayed()
             picker.refresh(listOf(alpha), emptyList())
             text("No workflows available").assertIsDisplayed()
@@ -212,13 +177,10 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             tag("composer-workflow-search").performClick().performTextInput("deploy")
             waitExists(hasText("/deploy-alpha"), 5_000)
         }
-    }
 
     @Test
-    fun resumingAfterDenialAndRecoveryUsesOnlyTheNewlyAuthorizedRows() {
-        Picker(listOf(alpha)).use { picker ->
-            picker.mount()
-            picker.awaitIdle()
+    fun resumingAfterDenialAndRecoveryUsesOnlyTheNewlyAuthorizedRows() =
+        withPicker(alpha) { picker ->
             text("/deploy-alpha").assertIsDisplayed()
             val response = CompletableDeferred<List<ComposerWorkflow>>()
             compose.runOnIdle {
@@ -227,10 +189,9 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             }
             val scenario = compose.activityRule.scenario
             scenario.moveToState(Lifecycle.State.CREATED)
-            response.completeExceptionally(ApiFailure.Http(403, null, null, null))
+            response.completeExceptionally(httpError(403))
             picker.awaitCatalogIdle()
             assertNull(picker.catalog.state.value.snapshot)
-
             // A pending send can repopulate the catalog before UI collection resumes.
             compose.runOnUiThread {
                 picker.read = { listOf(beta) }
@@ -244,15 +205,12 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             text("/deploy-beta").performClick()
             assertEquals(beta, picker.selected)
         }
-    }
 
     @Test
-    fun denialClearsTheRetainedPresentationAndReplacementOwnerUsesItsOwnData() {
-        Picker(listOf(alpha)).use { picker ->
-            picker.mount()
-            picker.awaitIdle()
+    fun denialClearsTheRetainedPresentationAndReplacementOwnerUsesItsOwnData() =
+        withPicker(alpha) { picker ->
             compose.runOnIdle {
-                picker.read = { throw ApiFailure.Http(403, null, null, null) }
+                picker.read = { throw httpError(403) }
                 picker.catalog.refresh()
             }
             picker.awaitIdle()
@@ -276,7 +234,6 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             text("/deploy-alpha").assertIsDisplayed()
             text("/deploy-beta").assertDoesNotExist()
         }
-    }
 
     @Test
     fun firstSlashRestoresDiskCommandsWhileWorkspaceSearchIsPending() {
@@ -325,10 +282,12 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
                     workflows.foregroundChanged(true)
                     workflows.searchVisibilityChanged(true)
                 }
-                awaitMain { workflows.state.value.catalog?.singleOrNull()?.displayName == "After" }
+                waitMainIdle(5_000) {
+                    workflows.state.value.catalog?.singleOrNull()?.displayName == "After"
+                }
                 compose.runOnUiThread { workflows.searchVisibilityChanged(false) }
                 val job = checkNotNull(workflows.viewModelScope.coroutineContext[Job])
-                awaitMain { job.children.none { it.isActive } }
+                waitMainIdle(5_000) { job.children.none { it.isActive } }
                 val saved = Json.decodeFromString<ComposerWorkflowSnapshot>(file.readText())
                 assertEquals(listOf(id), saved.recent)
                 assertEquals("After", saved.workflows.single().displayName)
@@ -337,7 +296,7 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             tag("message_input").performClick().performTextInput("/")
             waitExists(hasText("After"), 5_000)
             // The ordinary background refresh must not change the first visible query.
-            awaitMain {
+            waitMainIdle(5_000) {
                 model.workflowCatalog?.state?.value?.snapshot?.workflows?.any {
                     it.displayName == "Review changes"
                 } == true
@@ -345,23 +304,32 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             text("After").assertIsDisplayed()
             text("Before").assertDoesNotExist()
             tag("message_input").performTextInput("review")
-            waitExists(hasText("Review changes · Review the current changes"), 5_000)
+            waitExists(hasText("Review changes") and hasText("Review the current changes"), 5_000)
         }
     }
 
     @Test
-    fun firstVisibleSuggestionsUseUpdatesReceivedWhileSnackbarSuppressedThem() {
+    fun firstVisibleSuggestionsUseUpdatesReceivedWhileSnackbarSuppressedThem() =
         withComposer { model, feedback ->
             showNotice(model, feedback)
             tag("message_input").performClick().performTextInput("/")
-            awaitMain { model.workflowCatalog?.state?.value?.snapshot != null }
+            waitMainIdle(5_000) { model.workflowCatalog?.state?.value?.snapshot != null }
             tag("composer-workflow-popup").assertDoesNotExist()
             promoteReview(model)
             compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
             waitTag("composer-workflow-popup", 5_000)
-            text("Recently used").assertIsDisplayed()
-            text("/review-changes").assertIsDisplayed()
+            assertDisplayed("Recently used", "/review-changes")
         }
+
+    @Test
+    fun enterKeepsTheHighlightedTargetDuringAVisibleRefresh() = withComposer { model, _ ->
+        val input = tag("message_input")
+        input.performClick().performTextInput("/")
+        waitExists(hasText("/daily-digest"), 5_000)
+        input.performKeyInput { pressKey(Key.DirectionDown) }
+        promoteReview(model)
+        input.performKeyInput { pressKey(Key.Enter) }
+        input.assertTextContains("/daily-digest ")
     }
 
     @Test
@@ -382,7 +350,7 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             val text = skill.displayToken()
             drafts[path] = plainDraftDocument(text)
             compose.runOnIdle { model.open(target) }
-            awaitMain { model.uiState.value.entry(target).text == text }
+            waitMainIdle(5_000) { model.uiState.value.entry(target).text == text }
             val input = tag("message_input")
             input.performSemanticsAction(SemanticsActions.SetSelection) {
                 assertTrue(it(3, 3, false))
@@ -392,16 +360,19 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             fun selection() =
                 input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
             assertEquals(TextRange(3), selection())
-
             val binding = ComposerInlineMention(0, text.length, skill)
             drafts[path] = plainDraftDocument(text, mentions = listOf(binding))
             compose.runOnIdle { model.open(target) }
-            awaitMain { model.uiState.value.mentions(target).isNotEmpty() }
+            waitMainIdle(5_000) { model.uiState.value.mentions(target).isNotEmpty() }
             waitGone(hasTestTag(suggestionTag), 5_000)
             input.assertIsFocused()
             assertEquals(TextRange(0), selection())
             input.performTextInput("Use ")
-            input.assertTextContains("Use $text")
+            input.assertTextContains("Skill", substring = true)
+            assertEquals(
+                "Use $text",
+                input.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
+            )
             assertEquals(
                 listOf(ComposerInlineMention(4, 4 + text.length, skill)),
                 model.uiState.value.mentions(target),
@@ -423,7 +394,7 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
                         .draftDocument()
                 compose.runOnIdle { model.open(target) }
                 fun note() = model.uiState.value.draft(target)?.feedbackBlocks?.singleOrNull()
-                awaitMain { note()?.quote == quote }
+                waitMainIdle(5_000) { note()?.quote == quote }
                 return checkNotNull(note())
             }
             val original = openQuote("First")
@@ -434,73 +405,6 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             waitGone(hasTestTag("composer-workflow-search"), 5_000)
             tag("composer_quote_note_${replacement.id}").assertTextContains("/rel")
         }
-    }
-
-    @Test
-    fun addingAQuoteWhileBrowsingWorkflowsFromPlusCancelsTheSelection() {
-        withComposer { model, _ ->
-            val target = ComposerTarget()
-            fun notes() = model.uiState.value.draft(target)?.feedbackBlocks.orEmpty()
-            fun refresh(vararg quotes: String) {
-                drafts["/api/chat-drafts/composer"] =
-                    EditableComposerDraft(
-                            feedbackBlocks = quotes.map { ComposerFeedbackBlock(it, it, "note") },
-                        )
-                        .draftDocument()
-                compose.runOnIdle { model.open(target) }
-                awaitMain { notes().map { it.quote } == quotes.toList() }
-            }
-
-            refresh("A", "B")
-            tag("composer_quote_note_${notes().first().id}").performClick().assertIsFocused()
-            openWorkflowMenu()
-            refresh("A", "B", "C")
-            waitGone(hasTestTag("composer-workflow-search"), 5_000)
-            assertEquals(listOf("note", "note", "note"), notes().map { it.noteText })
-        }
-    }
-
-    @Test
-    fun selectingAWorkflowFromPlusKeepsTheJustEmptiedEditorBetweenQuotes() {
-        withComposer { model, _ ->
-            val target = ComposerTarget()
-            val label = skill.displayToken()
-            val binding = ComposerInlineMention(0, label.length, skill)
-            drafts["/api/chat-drafts/composer"] =
-                EditableComposerDraft(
-                        feedbackBlocks =
-                            listOf(
-                                ComposerFeedbackBlock("a", "A"),
-                                ComposerFeedbackBlock("b", "B"),
-                            ),
-                        textGaps =
-                            listOf(
-                                ComposerTextGap("before"),
-                                ComposerTextGap("middle", label, listOf(binding)),
-                                ComposerTextGap("after"),
-                            ),
-                    )
-                    .draftDocument()
-            compose.runOnIdle { model.open(target) }
-            fun draft() = model.uiState.value.draft(target)
-            awaitMain { draft()?.feedbackBlocks?.size == 2 }
-            val gap = checkNotNull(draft()).textGaps[1]
-            val input = tag("composer_gap_${gap.id}")
-            input.performClick().performTextReplacement("")
-            awaitMain { draft()?.blockContent(gap.id)?.text == "" }
-            openWorkflowMenu()
-            text("/release-check").performClick()
-            input.assertIsFocused().assertTextContains("/release-check ")
-            assertEquals(ComposerInlineContent("/release-check "), draft()?.blockContent(gap.id))
-            assertEquals(listOf("", ""), draft()?.feedbackBlocks?.map { it.noteText })
-        }
-    }
-
-    private fun openWorkflowMenu() {
-        tag("chat-options-button").performClick()
-        tag("chat-options-workflows").performClick()
-        waitTag("composer-workflow-search", 5_000)
-        waitExists(hasText("/release-check"), 5_000)
     }
 
     @Test
@@ -521,17 +425,18 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             fun draft() = model.uiState.value.draft(target)
             drafts[path] = document(emptyList())
             compose.runOnIdle { model.open(target) }
-            awaitMain { draft()?.hasFeedback == true }
+            waitMainIdle(5_000) { draft()?.hasFeedback == true }
             val initial = checkNotNull(draft())
             val noteId = initial.feedbackBlocks.single().id
             val gapId = initial.textGaps.first().id
             val input = tag("composer_quote_note_$noteId")
             input.performClick().performTextInputSelection(TextRange(3))
             waitTag("composer-workflow-popup", 5_000)
-
             drafts[path] = document(listOf(binding))
             compose.runOnIdle { model.open(target) }
-            awaitMain { draft()?.feedbackBlocks?.single()?.noteMentions == listOf(binding) }
+            waitMainIdle(5_000) {
+                draft()?.feedbackBlocks?.single()?.noteMentions == listOf(binding)
+            }
             tag("composer-workflow-popup").assertDoesNotExist()
             input.assertIsFocused()
             assertEquals(
@@ -539,27 +444,18 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
                 input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
             )
             input.performTextInput("Use ")
-            input.assertTextContains("Use $label")
+            input.assertTextContains("Skill", substring = true)
+            assertEquals(
+                "Use $label",
+                input.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
+            )
             assertEquals(listOf(binding.shiftedBy(4)), draft()?.blockContent(noteId)?.mentions)
             assertEquals(listOf(binding), draft()?.blockContent(gapId)?.mentions)
         }
     }
 
     @Test
-    fun enterKeepsTheHighlightedTargetDuringAVisibleRefresh() {
-        withComposer { model, _ ->
-            val input = tag("message_input")
-            input.performClick().performTextInput("/")
-            waitExists(hasText("/daily-digest"), 5_000)
-            input.performKeyInput { pressKey(Key.DirectionDown) }
-            promoteReview(model)
-            input.performKeyInput { pressKey(Key.Enter) }
-            input.assertTextContains("/daily-digest ")
-        }
-    }
-
-    @Test
-    fun enterCannotSelectAnOffscreenHighlightFromThePreviousPopup() {
+    fun enterCannotSelectAnOffscreenHighlightFromThePreviousPopup() =
         withComposer { model, feedback ->
             val input = tag("message_input")
             input.performClick().performTextInput("/")
@@ -578,7 +474,6 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
                 input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.trimEnd(),
             )
         }
-    }
 
     private fun showNotice(model: ChatComposerModel, feedback: SnackbarHostState) {
         compose.runOnIdle {
@@ -586,7 +481,7 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
                 feedback.showSnackbar("Notice", duration = SnackbarDuration.Indefinite)
             }
         }
-        awaitMain { feedback.currentSnackbarData != null }
+        waitMainIdle(5_000) { feedback.currentSnackbarData != null }
     }
 
     private fun promoteReview(model: ChatComposerModel) {
@@ -595,7 +490,7 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
         compose.runOnIdle {
             catalog.accepted(wireMessage(listOf(textDraftPart("/review-changes"))))
         }
-        awaitMain {
+        waitMainIdle(5_000) {
             catalog.state.value.snapshot?.recent?.firstOrNull() ==
                 ComposerWorkflowApiFixture.ReviewId
         }
@@ -650,14 +545,12 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
                 val target = ComposerTarget()
                 val feedback = SnackbarHostState()
                 compose.runOnUiThread { model.open(target) }
-                compose.setContent {
-                    OkouTheme(false) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                            ChatComposerField(model, target, conversationSnackbar = feedback)
-                        }
+                compose.setOkouContent {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        ChatComposerField(model, target, conversationSnackbar = feedback)
                     }
                 }
-                awaitMain { model.uiState.value.journal != null }
+                waitMainIdle(5_000) { model.uiState.value.journal != null }
                 fixture.test(model, feedback)
             } finally {
                 try {
@@ -665,19 +558,12 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
                 } finally {
                     try {
                         compose.runOnUiThread { owners.clear() }
-                        modelJob?.let { job -> awaitMain { job.isCompleted } }
+                        modelJob?.let { job -> waitMainIdle(5_000) { job.isCompleted } }
                     } finally {
                         runBlocking { journal.close() }
                     }
                 }
             }
-        }
-    }
-
-    private fun awaitMain(condition: () -> Boolean) {
-        compose.waitUntil(5_000) {
-            shadowOf(Looper.getMainLooper()).idle()
-            condition()
         }
     }
 
@@ -706,19 +592,15 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
                 { throw it },
             )
 
-        fun mount() {
-            compose.setContent {
-                OkouTheme(false) {
-                    val state = rememberComposerSuggestionPickerState()
-                    if (visible) {
-                        SettingsSheet(
-                            "Workflows",
-                            onDismiss = { visible = false },
-                            alwaysFullScreen = true,
-                        ) {
-                            ComposerWorkflowPickerContent(catalog, state) { selected = it }
-                        }
-                    }
+        fun mount() = compose.setOkouContent {
+            val state = rememberComposerSuggestionPickerState()
+            if (visible) {
+                SettingsSheet(
+                    "Workflows",
+                    onDismiss = { visible = false },
+                    alwaysFullScreen = true,
+                ) {
+                    ComposerWorkflowPickerContent(catalog, state) { selected = it }
                 }
             }
         }
@@ -740,7 +622,7 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             compose.waitForIdle()
         }
 
-        fun awaitCatalogIdle() = awaitMain { job.children.none { it.isActive } }
+        fun awaitCatalogIdle() = waitMainIdle(5_000) { job.children.none { it.isActive } }
 
         override fun close() = scope.cancel()
     }

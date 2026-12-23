@@ -1,3 +1,4 @@
+import { openSettingsBillingPlansDialog$ } from "./settings/settings-dialog.ts";
 import { command } from "ccstate";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
 import { captureArtifactAction } from "../../lib/posthog.ts";
@@ -103,5 +104,33 @@ export const downloadArtifactHoverCard$ = command(
       { filename: args.filename, url: args.url },
       signal,
     );
+  },
+);
+
+/** Native downloads keep their anchor. Only a locked managed file needs routing. */
+export const activateAttachmentLink$ = command(
+  async (
+    { set },
+    args: {
+      hoverCardKey: string | undefined;
+      locked: boolean;
+      filename: string;
+      contentType?: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    signal.throwIfAborted();
+    captureArtifactAction({
+      action: "download",
+      surface:
+        args.hoverCardKey === undefined ? "attachment_chip" : "hover_card",
+      artifact_type: artifactDownloadType(args),
+    });
+    if (args.hoverCardKey !== undefined) {
+      set(closeArtifactHoverCard$, args.hoverCardKey);
+    }
+    if (args.locked) {
+      await set(openSettingsBillingPlansDialog$, "artifact_download", signal);
+    }
   },
 );

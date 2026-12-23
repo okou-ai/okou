@@ -1,37 +1,27 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceTwoPaneLayout
-import ai.okou.android.advance
-import ai.okou.android.advanceFrame
 import ai.okou.android.bounds
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.focus
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
-import ai.okou.android.node
 import ai.okou.android.own
+import ai.okou.android.politeLiveRegion
 import ai.okou.android.releaseLatches
 import ai.okou.android.runWithManualClock
 import ai.okou.android.setOkouContent
 import ai.okou.android.state.ArtifactPageState
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitAny
-import ai.okou.android.waitDesc
-import ai.okou.android.waitExists
-import ai.okou.android.waitIdle
-import ai.okou.android.waitTag
 import ai.okou.android.withKeyboardInput
 import ai.okou.android.withViewModelStore
 import android.content.Context
@@ -41,7 +31,6 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import android.webkit.WebView
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
@@ -68,7 +57,6 @@ import androidx.compose.runtime.tooling.setObserver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -85,7 +73,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -119,22 +106,13 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
-internal class ArtifactPresentationAndAvatarTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
+internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     private val noLiveRegion = SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion)
-    private val politeLiveRegion =
-        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
     private class SlidesEnv(
         val api: ChatListApiFixture,
@@ -295,7 +273,7 @@ internal class ArtifactPresentationAndAvatarTest : ComposeRuleFixture {
     }
 
     @Test
-    fun failClosedPresentationInSequenceKeepsFullViewportPresentationViewer() {
+    fun failClosedPresentationInSequenceKeepsFullViewportPresentationViewer(): Unit =
         ChatListApiFixture().use { api ->
             val slidesId = "10000000-1000-4000-8000-000000000077"
             val slides = ArtifactItem(slidesId, "Quarterly deck", ArtifactKind.Presentation, null)
@@ -315,7 +293,6 @@ internal class ArtifactPresentationAndAvatarTest : ComposeRuleFixture {
                 assertPresentationFillsViewport()
             }
         }
-    }
 
     @Test
     fun standaloneAvatarVideoUsesAvatarFallbackAccessibilityLabelWhenTitleBlank() {
@@ -662,7 +639,7 @@ internal class ArtifactPresentationAndAvatarTest : ComposeRuleFixture {
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun sequenceWideCollapsePreservesReadingScrollAndHidesListPaneWhileExpanded() {
+    fun sequenceWideCollapsePreservesReadingScrollAndHidesListPaneWhileExpanded() =
         withTwoPaneSequence(
             configure = { api, fixture ->
                 val longBody =
@@ -708,7 +685,6 @@ internal class ArtifactPresentationAndAvatarTest : ComposeRuleFixture {
             text("Workspace list item").assertIsDisplayed()
             assertEquals(expandedOffset, scrollOffset(), 1f)
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")

@@ -157,6 +157,61 @@ test.each([
   },
 );
 
+test("an explicit unread from another device survives a late read receipt for the same run", async () => {
+  const { lifecycle } = timeline();
+  const title = "Release room";
+  const finished = "2026-08-11T18:00:00.000Z";
+  lifecycle.setThreadList([
+    { ...chatListThread(18, title), id: RUN_THREAD_ID },
+  ]);
+  const reading = context.mocks.deferred<void>();
+  const receipt = context.mocks.deferred<void>();
+  const refreshing = context.mocks.deferred<void>();
+  const refreshed = context.mocks.deferred<void>();
+  let markedUnread = false;
+  context.mocks.api(
+    chatThreadsContract.indicators,
+    async ({ respond, withSignal }) => {
+      if (markedUnread) {
+        refreshing.resolve();
+        await withSignal(refreshed.promise);
+      }
+      return respond(200, {
+        threads: { [RUN_THREAD_ID]: "unread" },
+        unreadAt: { [RUN_THREAD_ID]: finished },
+      });
+    },
+  );
+  context.mocks.api(
+    chatThreadMarkReadContract.markRead,
+    async ({ respond, withSignal }) => {
+      reading.resolve();
+      await withSignal(receipt.promise);
+      return respond(200, { lastReadAt: finished });
+    },
+  );
+  const page = await startPage({ context, path: RUN_PATH });
+  await page.content;
+  await screen.findByText("The last review ended");
+  await reading.promise;
+  markedUnread = true;
+  context.mocks.ably.trigger("chatThreadReadCursorUpdated", {
+    threadId: RUN_THREAD_ID,
+    lastReadAt: null,
+  });
+  await refreshing.promise;
+  receipt.resolve();
+  await page.ready;
+  refreshed.resolve();
+  window.history.pushState(null, "", "/");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await waitFor(() => {
+    expect(threadLinkByTitle(title)).toHaveAccessibleName(
+      "Release room Unread",
+    );
+  });
+});
+
 test("Reading a newer completed run clears its unread state even while the sidebar has an older update", async () => {
   const thread = "Harbor review";
   const follow = crypto.randomUUID();

@@ -22,6 +22,7 @@
     <string name="gmail_run_attachment_review">Okou lädt diese Dateien aus Gmail herunter und fährt in diesem Chat fort. Nur der nächste Durchlauf kann auf die privaten Kopien zugreifen, höchstens 24 Stunden lang.</string>
     <string name="gmail_run_attachment_submitted">Dateien für einen Durchlauf übermittelt.</string>
     <string name="gmail_run_attachment_title">Gmail-Anhänge lesen?</string>
+    <string name="gmail_run_attachment_scope">Nur für diesen Durchlauf</string>
     <string name="gmail_run_attachment_unavailable">Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB).</string>
     <string name="gmail_run_attachment_from">Von: %1$s</string>
 </resources>

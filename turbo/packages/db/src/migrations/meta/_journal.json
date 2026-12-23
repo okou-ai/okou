@@ -5251,6 +5251,20 @@
       "when": 1797998007095,
       "tag": "1828_keep_confirmed_gmail_automation_mailbox",
       "breakpoints": true
+    },
+    {
+      "idx": 1829,
+      "version": "7",
+      "when": 1798021321087,
+      "tag": "1829_shared_subscription_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 1830,
+      "version": "7",
+      "when": 1798037678312,
+      "tag": "1830_retire_api_tasks",
+      "breakpoints": true
     }
   ]
 }

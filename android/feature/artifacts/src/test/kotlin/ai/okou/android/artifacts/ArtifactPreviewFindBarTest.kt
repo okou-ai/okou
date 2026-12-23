@@ -7,7 +7,6 @@ import ai.okou.android.designsystem.foundations.OkouColors
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.resolvePalette
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -35,7 +34,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
@@ -53,23 +51,14 @@ import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    application = ArtifactsTestApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
-)
+@Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ArtifactPreviewFindBarTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
 
     private fun renderFindPreview(
         pageKey: String,

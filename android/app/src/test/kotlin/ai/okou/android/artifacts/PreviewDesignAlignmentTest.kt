@@ -1,26 +1,30 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.FakeMediaPlayerRegistry
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.assertDisplayed
+import ai.okou.android.assertMissing
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatAttachmentFilePreview
 import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeSource
 import ai.okou.android.chat.ConversationInlineImage
 import ai.okou.android.chat.FullCodePage
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.jsonResponse
+import ai.okou.android.politeLiveRegion
+import ai.okou.android.setOkouContent
+import ai.okou.android.testConfirmedChat
 import ai.okou.android.withKeyboardInput
 import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
@@ -29,11 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -51,40 +53,20 @@ import kotlinx.coroutines.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    application = TestOkouApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
-)
-class PreviewDesignAlignmentTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
+@Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
     private fun string(resId: Int): String = compose.activity.getString(resId)
-
-    private fun text(label: String) = compose.onNodeWithText(label)
-
-    private fun tag(name: String) = compose.onNodeWithTag(name)
-
-    private fun desc(label: String) = compose.onNodeWithContentDescription(label)
 
     private fun idleMain() = shadowOf(Looper.getMainLooper()).idle()
 
     private fun <T> onIdle(block: () -> T): T = compose.runOnIdle(block)
 
-    private fun waitOne(matcher: SemanticsMatcher) {
-        compose.waitUntilExactlyOneExists(matcher, 5_000)
-    }
+    private fun waitOne(matcher: SemanticsMatcher) = waitExists(matcher, 5_000)
 
     private fun withMediaPlayers(
         players: FakeMediaPlayerRegistry = FakeMediaPlayerRegistry(),
@@ -105,7 +87,7 @@ class PreviewDesignAlignmentTest {
     private fun withArtifactCatalog(
         customize: (ChatListApiFixture) -> Unit = {},
         block: (ArtifactApiFixture, ArtifactCatalogModel) -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api)
             fixture.install()
@@ -122,29 +104,23 @@ class PreviewDesignAlignmentTest {
             }
             block(fixture, model)
         }
-    }
 
     private fun setInteractiveContent(
         withLifecycle: Boolean = false,
         fontScale: Float? = null,
         content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                val lifecycle =
-                    if (withLifecycle) remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
-                    else null
-                val density = fontScale?.let {
-                    Density(LocalDensity.current.density, fontScale = it)
-                }
-                val providers = buildList {
-                    add(LocalDestinationInteractive provides true)
-                    if (lifecycle != null) add(LocalLifecycleOwner provides lifecycle)
-                    if (density != null) add(LocalDensity provides density)
-                }
-                CompositionLocalProvider(*providers.toTypedArray(), content = content)
-            }
+    ) = compose.setOkouContent {
+        val lifecycle =
+            if (withLifecycle) remember { TestLifecycleOwner(Lifecycle.State.RESUMED) } else null
+        val density = fontScale?.let {
+            Density(LocalDensity.current.density, fontScale = it)
         }
+        val providers = buildList {
+            add(LocalDestinationInteractive provides true)
+            if (lifecycle != null) add(LocalLifecycleOwner provides lifecycle)
+            if (density != null) add(LocalDensity provides density)
+        }
+        CompositionLocalProvider(*providers.toTypedArray(), content = content)
     }
 
     private fun mediaArtifactSource(
@@ -190,7 +166,6 @@ class PreviewDesignAlignmentTest {
         compose.waitUntil(5_000) { onIdle { players.current != null } }
         onIdle { checkNotNull(players.current).emitGenericError() }
         waitOne(hasText(previewFailedLabel))
-
         onIdle(replace)
         waitOne(hasContentDescription(playLabel))
         text(previewFailedLabel).assertDoesNotExist()
@@ -199,27 +174,24 @@ class PreviewDesignAlignmentTest {
     private fun assertPoliteLiveRegion(tagName: String, contentDescription: String? = null) {
         val node = tag(tagName).assertIsDisplayed()
         if (contentDescription != null) node.assert(hasContentDescription(contentDescription))
-        node.assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
-        )
+        node.assert(politeLiveRegion)
     }
 
     private fun advanceFrameAndIdle() {
-        compose.mainClock.advanceTimeByFrame()
+        advanceFrame()
         compose.waitForIdle()
     }
 
     private fun advanceAndIdle(millis: Long) {
-        compose.mainClock.advanceTimeBy(millis)
+        advance(millis)
         compose.waitForIdle()
     }
 
-    private fun waitForTextOnMain(text: String) {
+    private fun waitForTextOnMain(text: String) =
         compose.waitUntil(5_000) {
             idleMain()
             compose.onAllNodes(hasText(text)).fetchSemanticsNodes().size == 1
         }
-    }
 
     private fun tempFile(name: String, vararg bytes: Byte): File =
         File(temporary.root, name).apply { writeBytes(bytes) }
@@ -248,7 +220,6 @@ class PreviewDesignAlignmentTest {
                     }
                 }
                 advanceFrameAndIdle()
-
                 desc(string(MediaR.string.artifact_play)).performClick()
                 advanceAndIdle(100L)
                 val pauseButton = desc(string(MediaR.string.artifact_pause))
@@ -259,7 +230,6 @@ class PreviewDesignAlignmentTest {
                 pauseButton.assertIsFocused()
                 val boundsBefore = tag("artifact_audio_player").getUnclippedBoundsInRoot()
                 tag("artifact_audio_buffering").assertDoesNotExist()
-
                 advanceAndIdle(250L)
                 assertPoliteLiveRegion(
                     "artifact_audio_buffering",
@@ -276,7 +246,6 @@ class PreviewDesignAlignmentTest {
                 pauseButton.assertIsDisplayed().assertIsFocused()
                 desc(string(MediaR.string.artifact_play_media)).assertIsDisplayed()
                 assertEquals(boundsBefore, tag("artifact_audio_player").getUnclippedBoundsInRoot())
-
                 pauseButton.performClick()
                 advanceFrameAndIdle()
                 assertFalse(checkNotNull(players.current).playWhenReady)
@@ -312,7 +281,6 @@ class PreviewDesignAlignmentTest {
             )
             desc(string(MediaR.string.artifact_play)).performClick()
             waitOne(hasContentDescription(string(MediaR.string.artifact_pause)))
-
             val edgeBounds = tag("video_edge_probe").getUnclippedBoundsInRoot()
             val controlsBounds = tag("artifact_video_controls").getUnclippedBoundsInRoot()
             assertTrue(
@@ -339,10 +307,8 @@ class PreviewDesignAlignmentTest {
             val title = tag("artifact_preview_title")
             waitForTextOnMain(fixture.summary.title)
             title.assertIsDisplayed().assertTextEquals(fixture.summary.title)
-
             compose.runOnIdle { threadState.value = CHAT_PERSONAL }
             waitForTextOnMain(fixture.summary.title)
-
             compose.runOnIdle {
                 linkState.value =
                     ChatAttachmentReference("att-1", "report.txt", "text/plain")
@@ -374,7 +340,7 @@ class PreviewDesignAlignmentTest {
                 )
             }
             waitForTextOnMain("Checklist")
-            compose.onNodeWithText("Checklist").performFirstLinkClick()
+            text("Checklist").performFirstLinkClick()
             waitForTextOnMain("Check the release notes")
             tag("artifact_preview_title").assertIsDisplayed().assertTextEquals("checklist.md")
         }
@@ -413,18 +379,10 @@ class PreviewDesignAlignmentTest {
         compose.mainClock.autoAdvance = false
         try {
             setInteractiveContent {
-                FullCodePage(
-                    source = null,
-                    wide = false,
-                    expanded = false,
-                    back = {},
-                    expand = {},
-                )
+                FullCodePage(source = null, wide = false, expanded = false, back = {}, expand = {})
             }
             advanceAndIdle(200L)
-            tag("conversation_full_code_loading").assertDoesNotExist()
-            text(loadingLabel).assertDoesNotExist()
-
+            assertMissing(tag("conversation_full_code_loading"), text(loadingLabel))
             advanceAndIdle(100L)
             assertPoliteLiveRegion("conversation_full_code_loading", loadingLabel)
             text(loadingLabel).assertDoesNotExist()
@@ -487,7 +445,7 @@ class PreviewDesignAlignmentTest {
                 }
                 val fullLoading = string(MediaR.string.artifact_image_loading)
                 waitOne(hasTestTag("inline_image_loading"))
-                compose.onNodeWithText(fullLoading, useUnmergedTree = true).assertDoesNotExist()
+                text(fullLoading, useUnmergedTree = true).assertDoesNotExist()
                 desc("Diagram")
                     .assert(
                         SemanticsMatcher.expectValue(
@@ -515,7 +473,6 @@ class PreviewDesignAlignmentTest {
             triggerErrorAndRecover(players) {
                 sourceState.value = ViewerMediaSource.Local(LocalFileState.Ready(secondFile))
             }
-
             val item = ArtifactItem("vid-unavail", "Expired video", ArtifactKind.Video, null)
             onIdle {
                 sourceState.value =
@@ -541,29 +498,23 @@ class PreviewDesignAlignmentTest {
             val pauseLabel = string(MediaR.string.artifact_pause)
             renderVideoPage("Stream clip", { source })
             advanceFrameAndIdle()
-
             desc(string(MediaR.string.artifact_play)).performClick()
             advanceAndIdle(100L)
-            tag("artifact_video_controls").assertIsDisplayed()
-            desc(pauseLabel).assertIsDisplayed()
+            assertDisplayed(tag("artifact_video_controls"), desc(pauseLabel))
             tag("artifact_video_buffering").assertDoesNotExist()
-
             advanceAndIdle(250L)
             assertPoliteLiveRegion(
                 "artifact_video_buffering",
                 string(MediaR.string.artifact_preview_loading),
             )
             desc(pauseLabel).assertIsDisplayed()
-
             compose.runOnIdle { checkNotNull(players.current).emitReady() }
             advanceFrameAndIdle()
             tag("artifact_video_buffering").assertDoesNotExist()
-
             // Mid-playback/seek rebuffering shows the same delayed polite indicator on controls.
             compose.runOnIdle { checkNotNull(players.current).emitBuffering() }
             advanceAndIdle(100L)
             tag("artifact_video_buffering").assertDoesNotExist()
-
             advanceAndIdle(250L)
             assertPoliteLiveRegion("artifact_video_buffering")
             desc(pauseLabel).assertIsDisplayed()
@@ -620,7 +571,6 @@ class PreviewDesignAlignmentTest {
                     }
                 }
                 triggerErrorAndRecover(players) { localState.value = secondFile }
-
                 // Slow local audio readability check shows the delayed loading skeleton (>250ms).
                 compose.mainClock.autoAdvance = false
                 compose.runOnUiThread {
@@ -628,7 +578,7 @@ class PreviewDesignAlignmentTest {
                     Snapshot.sendApplyNotifications()
                 }
                 fun advanceMain(millis: Long) {
-                    compose.mainClock.advanceTimeBy(millis)
+                    advance(millis)
                     idleMain()
                 }
                 idleMain()
@@ -639,10 +589,8 @@ class PreviewDesignAlignmentTest {
                 }
                 advanceMain(100L)
                 tag("artifact_preview_loading").assertDoesNotExist()
-
                 advanceMain(250L)
                 assertPoliteLiveRegion("artifact_preview_loading")
-
                 releaseCheck.countDown()
                 compose.mainClock.autoAdvance = true
                 waitOne(hasTestTag("artifact_audio_player"))
@@ -663,63 +611,57 @@ class PreviewDesignAlignmentTest {
 
     @Test
     fun previewSequenceKeepsAuthorizedSourceActionOnMissingAndHidesOnDeniedAcrossModes() {
-        val stubs =
+        val missing =
             listOf(
-                    CatalogStub(
-                        "missing-img",
-                        "Missing photo",
-                        "image",
-                        "missing.png",
-                        "image/png",
-                        "missing101.png",
-                    ),
-                    CatalogStub(
-                        "missing-pdf",
-                        "Missing PDF",
-                        "file",
-                        "missing.pdf",
-                        "application/pdf",
-                        "missing102.pdf",
-                    ),
-                    CatalogStub(
-                        "missing-doc",
-                        "Missing doc",
-                        "file",
-                        "missing.md",
-                        "text/markdown",
-                        "missing103.md",
-                    ),
-                    CatalogStub(
-                        "denied-ref-img",
-                        "Denied ref photo",
-                        "image",
-                        "denied.png",
-                        "image/png",
-                        "denied1001.png",
-                    ),
-                    CatalogStub(
-                        "denied-ref-doc",
-                        "Denied ref doc",
-                        "file",
-                        "denied.md",
-                        "text/markdown",
-                        "denied1002.md",
-                    ),
-                )
-                .associateBy { "/api/artifacts/catalog/${it.id}" }
+                CatalogStub(
+                    "missing-img",
+                    "Missing photo",
+                    "image",
+                    "missing.png",
+                    "image/png",
+                    "missing101.png",
+                ),
+                CatalogStub(
+                    "missing-pdf",
+                    "Missing PDF",
+                    "file",
+                    "missing.pdf",
+                    "application/pdf",
+                    "missing102.pdf",
+                ),
+                CatalogStub(
+                    "missing-doc",
+                    "Missing doc",
+                    "file",
+                    "missing.md",
+                    "text/markdown",
+                    "missing103.md",
+                ),
+            )
+        val denied =
+            listOf(
+                CatalogStub(
+                    "denied-ref-img",
+                    "Denied ref photo",
+                    "image",
+                    "denied.png",
+                    "image/png",
+                    "denied1001.png",
+                ),
+                CatalogStub(
+                    "denied-ref-doc",
+                    "Denied ref doc",
+                    "file",
+                    "denied.md",
+                    "text/markdown",
+                    "denied1002.md",
+                ),
+            )
+        val stubs = (missing + denied).associateBy { "/api/artifacts/catalog/${it.id}" }
         val forbiddenPaths =
-            setOf(
-                "/api/artifacts/catalog/denied-img",
-                "/api/artifacts/catalog/denied-doc",
-                "/api/artifact-references/denied1001.png",
-                "/api/artifact-references/denied1002.md",
-            )
-        val missingPaths =
-            setOf(
-                "/api/artifact-references/missing101.png",
-                "/api/artifact-references/missing102.pdf",
-                "/api/artifact-references/missing103.md",
-            )
+            denied.map { "/api/artifact-references/${it.reference}" } +
+                listOf("/api/artifacts/catalog/denied-img", "/api/artifacts/catalog/denied-doc")
+        val missingPaths = missing.map { "/api/artifact-references/${it.reference}" }
         withArtifactCatalog(
             customize = { api ->
                 val previous = api.commandResponse
@@ -733,10 +675,7 @@ class PreviewDesignAlignmentTest {
                                 else ""
                             val body =
                                 """{"id":"${stub.id}","title":"${stub.title}","kind":"${stub.kind}","createdAt":"2026-01-01T10:20:00.000Z","updatedAt":"2026-01-01T10:20:00.000Z","thumbnail":null,"sourceChatThreadId":"$CHAT_PERSONAL","file":{"id":"${stub.id}","filename":"${stub.filename}","contentType":"${stub.contentType}","size":40,"url":"/artifacts/${stub.reference}","previewImageUrl":null}$extra}"""
-                            MockResponse()
-                                .setResponseCode(200)
-                                .setHeader("Content-Type", "application/json")
-                                .setBody(body)
+                            jsonResponse(body)
                         }
                         path in forbiddenPaths -> MockResponse().setResponseCode(403)
                         path in missingPaths -> MockResponse().setResponseCode(404)
@@ -747,16 +686,7 @@ class PreviewDesignAlignmentTest {
         ) { _, model ->
             val date = "2026-01-01T00:00:00Z"
             val sourceThread =
-                ConfirmedChat(
-                    id = CHAT_PERSONAL,
-                    title = "Personal chat",
-                    sortAt = date,
-                    createdAt = date,
-                    updatedAt = date,
-                    pinnedAt = null,
-                    archived = false,
-                    renamedAt = null,
-                )
+                testConfirmedChat(CHAT_PERSONAL, "Personal chat", sortAt = date, muted = null)
             fun singleVisit(id: String, title: String, kind: ArtifactKind) =
                 ArtifactPreviewVisit(
                     CHAT_PERSONAL,
@@ -768,7 +698,6 @@ class PreviewDesignAlignmentTest {
             val visitState =
                 mutableStateOf(singleVisit("missing-img", "Missing photo", ArtifactKind.Image))
             val openedSources = mutableListOf<ArtifactChatSourceRequest>()
-
             setInteractiveContent {
                 ChatArtifactSequence(
                     model,
@@ -782,50 +711,40 @@ class PreviewDesignAlignmentTest {
                         ),
                 )
             }
-
             val imageActions = string(MediaR.string.artifact_image_actions)
             val moreActions = string(UiR.string.chat_more_actions)
             val viewSource = string(MediaR.string.artifact_view_source)
             val imageUnavailable = string(MediaR.string.artifact_image_unavailable)
             val sourceUnavailable = string(MediaR.string.artifact_preview_source_unavailable)
             val accessDenied = string(MediaR.string.artifact_access_denied)
-
             fun showVisit(id: String, title: String, kind: ArtifactKind, errorText: String) {
                 compose.runOnIdle { visitState.value = singleVisit(id, title, kind) }
                 waitForTextOnMain(errorText)
             }
             fun clickMenuSource(menuDesc: String, expectedCount: Int) {
                 desc(menuDesc).assertIsDisplayed().performClick()
-                compose.onNodeWithText(viewSource).assertIsDisplayed().performClick()
+                text(viewSource).assertIsDisplayed().performClick()
                 assertEquals(expectedCount, openedSources.size)
             }
-
             // Missing Image: keeps View source conversation in overflow menu.
             waitForTextOnMain(imageUnavailable)
             clickMenuSource(imageActions, expectedCount = 1)
-
             // Missing PDF: keeps View source conversation in overflow menu and shows Source
             // unavailable.
             showVisit("missing-pdf", "Missing PDF", ArtifactKind.Pdf, sourceUnavailable)
             clickMenuSource(moreActions, expectedCount = 2)
-
             // Missing Document: the same menu keeps it.
             showVisit("missing-doc", "Missing doc", ArtifactKind.File, sourceUnavailable)
             clickMenuSource(moreActions, expectedCount = 3)
-
             // Authorized metadata + file-reference 403 keeps View source conversation consistently
             // across Image and Document (matching Presentation and ArtifactPreviewRootTest).
             showVisit("denied-ref-img", "Denied ref photo", ArtifactKind.Image, imageUnavailable)
             clickMenuSource(imageActions, expectedCount = 4)
-
             showVisit("denied-ref-doc", "Denied ref doc", ArtifactKind.File, accessDenied)
             clickMenuSource(moreActions, expectedCount = 5)
-
             // Catalog-level 403 clears metadata and hides View source conversation across modes.
             showVisit("denied-img", "Denied photo", ArtifactKind.Image, imageUnavailable)
-            desc(imageActions).assertDoesNotExist()
-            compose.onNodeWithText(viewSource).assertDoesNotExist()
-
+            assertMissing(desc(imageActions), text(viewSource))
             showVisit("denied-doc", "Denied doc", ArtifactKind.File, accessDenied)
             desc(moreActions).assertDoesNotExist()
             compose.onNodeWithText(viewSource).assertDoesNotExist()
@@ -842,23 +761,15 @@ class PreviewDesignAlignmentTest {
             )
         setInteractiveContent {
             Box(Modifier.size(320.dp, 400.dp)) {
-                FullCodePage(
-                    source = code,
-                    wide = false,
-                    expanded = false,
-                    back = {},
-                    expand = {},
-                )
+                FullCodePage(source = code, wide = false, expanded = false, back = {}, expand = {})
             }
         }
-
         val pageBounds = tag("conversation_full_code").getUnclippedBoundsInRoot()
         val toolbarBounds = tag("conversation_code_toolbar").getUnclippedBoundsInRoot()
         val codeBounds = tag("conversation_code_source").getUnclippedBoundsInRoot()
         val scrollContainers = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes()
         assertTrue("Expected scrollable container for FullCodePage", scrollContainers.isNotEmpty())
         val outerScrollBounds = compose.onAllNodes(hasScrollAction())[0].getUnclippedBoundsInRoot()
-
         assertEquals(pageBounds.left, outerScrollBounds.left)
         assertEquals(pageBounds.right, outerScrollBounds.right)
         assertEquals(toolbarBounds.bottom, outerScrollBounds.top)

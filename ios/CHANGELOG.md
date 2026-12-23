@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.129.2](https://github.com/okou-ai/okou/compare/ios-v0.129.1...ios-v0.129.2) (2026-12-23)
+
+
+### CI
+
+* **ios:** reuse verified queue tests for metadata-only releases ([#59060](https://github.com/okou-ai/okou/issues/59060)) ([b8b0a68](https://github.com/okou-ai/okou/commit/b8b0a68bc5253e8b52d383ce20b08d329d722e99))
+
+
+### Refactoring
+
+* **runner:** remove http header and body capture from network logs ([#58978](https://github.com/okou-ai/okou/issues/58978)) ([371bd82](https://github.com/okou-ai/okou/commit/371bd82682bd6faf4f44267b83af02f34b3250d6))
+
+## [0.129.1](https://github.com/okou-ai/okou/compare/ios-v0.129.0...ios-v0.129.1) (2026-12-23)
+
+
+### Refactoring
+
+* **api:** retire five legacy remote device routes ([#58937](https://github.com/okou-ai/okou/issues/58937)) ([0a9efb9](https://github.com/okou-ai/okou/commit/0a9efb93828282bc914e37834f66e908f325c044))
+* **chat:** remove composer image annotation ([#58964](https://github.com/okou-ai/okou/issues/58964)) ([1f729c5](https://github.com/okou-ai/okou/commit/1f729c59278a9bb25692cf4e91a583c41b36e720))
+
+## [0.129.0](https://github.com/okou-ai/okou/compare/ios-v0.128.1...ios-v0.129.0) (2026-12-23)
+
+
+### Features
+
+* **chat:** show inline images and videos in responsive galleries ([#58781](https://github.com/okou-ai/okou/issues/58781)) ([4eaa644](https://github.com/okou-ai/okou/commit/4eaa6445e343b636a4ead5a5991ceccdb2a2bcb5))
+* **ios:** match web composer mentions for projects, artifacts and paths ([#58867](https://github.com/okou-ai/okou/issues/58867)) ([0987d88](https://github.com/okou-ai/okou/commit/0987d88bbf80c63fb9494ddfc953366ea1c30171))
+
+
+### CI
+
+* **ios:** build release archives only for queued ios releases ([#58987](https://github.com/okou-ai/okou/issues/58987)) ([0eea867](https://github.com/okou-ai/okou/commit/0eea867b09fd15e5830bd594e6335f47863d07a6))
+
 ## [0.128.1](https://github.com/okou-ai/okou/compare/ios-v0.128.0...ios-v0.128.1) (2026-12-23)
 
 

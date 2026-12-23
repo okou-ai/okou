@@ -64,7 +64,6 @@ import { HttpResponse, http } from "msw";
 import { createHash, randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import {
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -212,8 +211,8 @@ import {
 } from "./helpers/workspace-catalog";
 import { createWorkspaceToolsFixture } from "./helpers/workspace-tools";
 
-// Count collected tests so each parameter row uses one slot.
-function enforceGlobalCaseLimit({ task }: TestContext) {
+async function prepareGlobalCase({ task }: TestContext) {
+  // Count collected tests so each parameter row uses one slot.
   const tasks = [...task.file.tasks];
   let cases = 0;
   for (const entry of tasks) {
@@ -228,9 +227,13 @@ function enforceGlobalCaseLimit({ task }: TestContext) {
       `global-cron-effect.test.ts has ${cases} cases (maximum 30). Revisit resource isolation and assert only case-owned effects in the feature suites.`,
     );
   }
+
+  // Restore only the fixed baseline. Each case still selects its own
+  // database in setupApp before any business setup or request.
+  await prepareIsolatedBaseline(onTestFinished);
 }
 
-beforeEach(enforceGlobalCaseLimit);
+beforeEach(prepareGlobalCase);
 
 describe("Notion webhook enrollment", () => {
   const context = testContext();
@@ -298,6 +301,7 @@ describe("usage compaction", () => {
       mockNow(startAt);
 
       const owner = await publicChatActor(context, {
+        skipPersonalModel: true,
         stripeTransport: "http",
         clockTime: now,
         optionalEnvironmentNames: ["OKOU_DATA_ROUTER_URL", "OKOU_DATA_TOKEN"],
@@ -483,6 +487,7 @@ describe("usage compaction", () => {
 
       const settleUnpricedTurn = async (prompt: string) => {
         const owner = await publicChatActor(context, {
+          skipPersonalModel: true,
           stripeTransport: "http",
           clockTime: now,
         });
@@ -690,7 +695,6 @@ describe("chat event snapshots", () => {
 });
 
 describe("chat event search projection", () => {
-  beforeAll(prepareIsolatedBaseline);
   const context = testContext();
   const fixture = createChatEventsFixture(context);
   const bdd = createBddApi(context);
@@ -1057,9 +1061,6 @@ describe("chat thread run estimates", () => {
 });
 
 describe("connector catalog preparation", () => {
-  // Cold database cloning can cost more than the first Run. Only setupApp
-  // inside a case can claim this copy, and the next case gets its own.
-  beforeAll(prepareIsolatedBaseline);
   const context = testContext();
   const { headers, useCatalogR2Http } =
     createCatalogPublicationFixture(context);
@@ -3985,7 +3986,6 @@ describe("mail bounce checks", () => {
 });
 
 describe("user export publication", () => {
-  beforeAll(prepareIsolatedBaseline);
   const context = testContext();
 
   function signIn(actor: ApiTestUser) {
@@ -4068,6 +4068,17 @@ describe("user export publication", () => {
           ),
         ]);
 
+        const draftUserMessage = {
+          version: 1 as const,
+          parts: [
+            { type: "text" as const, text: "Follow up on the account notes" },
+          ],
+        };
+        await createChatFilesBddApi(context).patchThread(owner, threadId, {
+          draftUserMessage,
+          draftAttachments: null,
+        });
+
         mockDiscordMemberships(context, [owner, peer]);
         const own = await createDiscordExportHistory(context, owner);
         const other = await createDiscordExportHistory(context, peer);
@@ -4111,6 +4122,7 @@ describe("user export publication", () => {
         });
         expect(jsonEntry(`chat-threads/${threadId}.json`)).toMatchObject({
           title: "Exported conversation",
+          draftUserMessage,
         });
         const key = `memory/${orgId}/${started.memory.storageId}/archive.tar.gz`;
         expect(files[key]).toStrictEqual(

@@ -44,7 +44,6 @@ import ai.okou.android.settings.ModelAccounts
 import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.settings.SettingsRead
 import ai.okou.android.settings.WorkspaceSettingsState
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -68,8 +67,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -98,7 +95,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -119,28 +115,21 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import kotlin.math.abs
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 private const val COLOR_TOLERANCE = 1.5f / 255f
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h840dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class FormAndChoiceControlsTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-
+internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
     @Test
     fun okouActionButtonsUseMaterialDefaultsGeometryInsideTouchTargets() {
         val createEditor = ProjectCreationEditor(restoreFocus = false, initialName = "Roadmap")
@@ -178,7 +167,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                 }
             }
         }
-
         for ((tagName, label) in
             listOf("primary_button" to "Primary", "outline_button" to "Outline")) {
             val buttonBounds = tag(tagName).assertMaterialActionButton().bounds()
@@ -189,7 +177,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
         }
         text("Cancel").assertMaterialActionButton()
         text("Save").assertMaterialActionButton()
-
         compose.runOnIdle { showDialog.value = true }
         text("Use this name").assertIsDisplayed().assertIsEnabled()
     }
@@ -213,7 +200,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                     }
                 }
             }
-
             val bodyHeight = tag("confirm_body").getBoundsInRoot().height
             val twoLinesDp =
                 with(compose.density) { OkouTypography.bodyMedium.lineHeight.toDp() * 2 }
@@ -242,11 +228,9 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                     readFeedback = SnackbarHostState(),
                 )
             }
-
             val input = tag("connector-input")
             input.assertIsFocused().assertSelection(TextRange("Work calendar".length))
             input.performTextReplacement("Team calendar")
-
             compose.runOnIdle {
                 action.value =
                     ConnectorAction(ConnectorAccountTarget(calendarTarget, "acc-1"), busy = true)
@@ -283,11 +267,8 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                         WorkspaceHubStandalone(
                             initialType = WorkspaceSearchType.Connectors,
                             connectors = model,
-                            listWidth = null,
-                            onClose = {},
                         )
                     }
-
                     waitAny(hasText("Google Calendar"))
                     tag("connector-$CONNECTOR_CALENDAR").performClick()
                     waitAny(hasText("工作日历"))
@@ -357,14 +338,12 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                     readFeedback = SnackbarHostState(),
                 )
             }
-
             val oauth = text("OAuth sign-in")
             val apiKey = text("API key")
             oauth.assertHeightIsAtLeast(56.dp).assertRadioButton(selected = true)
             apiKey.assertHeightIsAtLeast(56.dp).assertRadioButton(selected = false)
             // As on iOS the chosen row has no fill: the radio alone carries the choice.
             assertSameRowGround(oauth, apiKey)
-
             apiKey.performClick()
             apiKey.assertIsSelected()
             oauth.assertIsNotSelected()
@@ -390,7 +369,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                     nameProject = { naming = true },
                 )
             }
-
             val row = dialogText(longProjectName)
             row.assertIsDisplayed()
                 .assertHeightIsAtLeast(56.dp)
@@ -428,7 +406,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                 dismiss = { dismissed = true },
             )
         }
-
         val current = dialogText("Operations").assertIsDisplayed()
         current.assertRadioButton(selected = true).assertIsFocused()
         val rowBounds = current.bounds()
@@ -439,7 +416,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
         val other = dialogText("Research").assertRadioButton(selected = false)
         assertSameRowGround(current, other)
         tag("project_move_search").assertDoesNotExist()
-
         dialogText("New project")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
@@ -505,7 +481,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                     )
                 }
             }
-
             fun assertStatusStyle(label: String) {
                 val style = text(label, useUnmergedTree = true).textLayoutResult().layoutInput.style
                 // The plan is a quiet caption capsule under the email.
@@ -513,7 +488,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                 assertEquals(OkouTypography.labelMedium.lineHeight, style.lineHeight)
                 assertEquals(FontWeight.Normal, style.fontWeight)
             }
-
             val activeRow = text(activeEmail)
             val standbyRow = text("other@example.test")
             activeRow.assertRadioButton(selected = true).assertTextEquals(activeEmail, "Plus")
@@ -548,7 +522,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
             val quotaBounds = compose.onAllNodesWithText("Usage unavailable")[0].bounds()
             assertEquals(activeEmailBounds.left, quotaBounds.left)
             assertTrue(quotaBounds.top >= activeRow.bounds().bottom)
-
             val expiredRow =
                 text("expired@example.test")
                     .assertIsNotEnabled()
@@ -561,7 +534,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
             assertEquals(colors.error, textColor("Reconnect required"))
             assertTrue(reconnectStatus.bounds().top >= expiredRow.bounds().bottom)
             text("Reconnect").assertIsEnabled()
-
             standbyRow.focus(assertSuccess = false).assertIsFocused()
             val standbyBoundsBefore = standbyRow.bounds()
             val standbyEmailBefore = text("other@example.test", useUnmergedTree = true).bounds()
@@ -580,25 +552,14 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                 .assertIsDisplayed()
                 .assertWidthIsEqualTo(20.dp)
                 .assertHeightIsEqualTo(20.dp)
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.ProgressBarRangeInfo,
-                        ProgressBarRangeInfo.Indeterminate,
-                    ),
-                )
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.LiveRegion,
-                        LiveRegionMode.Polite,
-                    ),
-                )
+                .assert(indeterminateProgress)
+                .assert(politeLiveRegion)
             assertEquals(standbyBoundsBefore.height, standbyRow.bounds().height)
             assertEquals(
                 standbyEmailBefore.width,
                 text("other@example.test", useUnmergedTree = true).bounds().width,
             )
             switchingIndicator.pixels().assertHasColor(colors.primary, "switching indicator")
-
             standbyRow.performSemanticsAction(SemanticsActions.OnClick)
             activeRow.performSemanticsAction(SemanticsActions.OnClick)
             compose.runOnIdle {
@@ -618,7 +579,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                 .assertTextEquals("other@example.test")
             activeRow.assertIsEnabled().assertIsNotSelected().assertTextEquals(activeEmail, "Plus")
             standbyRow.pixels().assertHasColor(colors.primary, "selected standby radio")
-
             val expiredActive =
                 modelAccount(
                     id = "expired-active",
@@ -707,7 +667,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                     }
                 }
             }
-
             // iOS supporting text stays muted on a chosen row, which has no fill.
             assertEquals(colors.onSurfaceVariant, textColor("Selected supporting"))
             assertEquals(disabledContent, textColor("Disabled supporting"))
@@ -748,20 +707,17 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
             assertEquals(colors.onSurface, textColor("Read-only info"))
             // The value is a step lighter than the title, as iOS draws it.
             assertEquals(OkouLightColors.trailingValue, textColor("Info value"))
-
             val switchRow = tag("switch_row")
             switchRow.pixels().assertPixel(8, 8, colors.surface)
             switchRow.performMouseInput { moveTo(centerLeft + Offset(8f, 0f)) }
             switchRow.pixels().assertPixel(8, 8, hoverExpected, "SettingsSwitchRow row indication")
             switchRow.performMouseInput { exit() }
-
             val action = tag("inline_action")
             action.pixels().assertPixel(8, 8, colors.surface)
             action.performMouseInput { moveTo(center) }
             val hoveredPixels = action.pixels()
             hoveredPixels.assertPixel(hoveredPixels.width / 2, 1, hoverExpected)
             action.performMouseInput { exit() }
-
             action.focus(assertSuccess = false).assertIsFocused()
             val focusedPixels = action.pixels()
             val x = focusedPixels.width / 2
@@ -786,8 +742,7 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                     listOf(HistoryBlock(HistoryBlockKind.Text, "Hello")),
                 ),
             )
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        try {
+        withFixtureScope(SupervisorJob() + Dispatchers.Main.immediate) { scope ->
             ChatListApiFixture().use { fixture ->
                 val images = InlineArtifactImages(fixture.service.artifacts, scope) { throw it }
                 val artifacts =
@@ -833,7 +788,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                         }
                     }
                 }
-
                 // iOS UserMessageView: a gray-200 bubble.
                 tag("message_body_user-1")
                     .pixels()
@@ -849,8 +803,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                     tag(tagName).pixels().assertHasColor(OkouLightColors.tokens.skeleton, tagName)
                 }
             }
-        } finally {
-            scope.cancel()
         }
     }
 
@@ -869,10 +821,8 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                 listOf(WorkspaceMenuItem("Only me", selected = false, onClick = close))
             }
         }
-
         tag("test_tool_filter").assertIsEnabled().performClick()
         tag("workspace_popup").assertIsDisplayed()
-
         compose.runOnIdle { enabled = false }
         tag("test_tool_filter").assertIsNotEnabled()
         tag("workspace_popup").assertDoesNotExist()
@@ -1073,9 +1023,8 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
             "$label expected $expected, got ${this[x, y]}",
         )
 
-    private fun PixelMap.assertHasColor(target: Color, label: String = "node") {
+    private fun PixelMap.assertHasColor(target: Color, label: String = "node") =
         assertTrue("Expected $target in $label", containsColor(target, COLOR_TOLERANCE))
-    }
 
     private fun textColor(label: String): Color =
         text(label, useUnmergedTree = true).textLayoutResult().layoutInput.style.color

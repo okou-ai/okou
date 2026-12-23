@@ -1,37 +1,30 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.RecordingChatComposerService
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
 import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
 import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.bounds
-import ai.okou.android.historyEventWire
+import ai.okou.android.completedEventWire
 import ai.okou.android.jsonBody
 import ai.okou.android.jsonResponse
-import ai.okou.android.node
+import ai.okou.android.promptEventWire
 import ai.okou.android.releaseLatches
 import ai.okou.android.releaseLatchesResult
+import ai.okou.android.replyEventWire
 import ai.okou.android.runAllCleanups
 import ai.okou.android.setOkouContent
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitExists
-import ai.okou.android.waitIdle
-import ai.okou.android.waitTag
-import android.os.Looper
-import androidx.activity.ComponentActivity
+import ai.okou.android.testModel
+import ai.okou.android.waitMainIdle
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
@@ -52,7 +45,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -63,36 +55,26 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-internal abstract class ConversationRouteTestFixture : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
+@Config(qualifiers = "en-rUS")
+internal abstract class ConversationRouteTestFixture : ActivityFileFixture() {
     protected val owners = ViewModelStore()
     protected val fixture = ChatListApiFixture()
     protected var cache: ChatCacheStore? = null
@@ -108,25 +90,21 @@ internal abstract class ConversationRouteTestFixture : ComposeRuleFixture {
     ): ChatListModel = compose.runOnUiThread {
         val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
         cache = storage
-        ViewModelProvider(
-                owners,
-                viewModelFactory {
-                    initializer {
-                        val lease = owners.openChatCache(storage, fixture.identity)
-                        ChatListModel(
-                            fixture.service,
-                            historyService = fixture.service,
-                            cache = lease,
-                            projectCache = lease,
-                            historyCache = lease,
-                            fixture.identity,
-                            { true },
-                            {},
-                            wallMillis = wallMillis,
-                        )
-                    }
-                },
-            )[ChatListModel::class.java]
+        owners
+            .testModel {
+                val lease = owners.openChatCache(storage, fixture.identity)
+                ChatListModel(
+                    fixture.service,
+                    historyService = fixture.service,
+                    cache = lease,
+                    projectCache = lease,
+                    historyCache = lease,
+                    fixture.identity,
+                    { true },
+                    {},
+                    wallMillis = wallMillis,
+                )
+            }
             .also {
                 it.viewModelScope.coroutineContext[Job]?.let(trackedJobs::add)
                 it.refresh()
@@ -135,21 +113,17 @@ internal abstract class ConversationRouteTestFixture : ComposeRuleFixture {
 
     protected fun createRunControlsModel(history: ConversationHistoryModel): RunControlsModel =
         compose.runOnUiThread {
-            ViewModelProvider(
-                    owners,
-                    viewModelFactory {
-                        initializer {
-                            RunControlsModel(
-                                fixture.service,
-                                RunControlOwners(),
-                                fixture.identity,
-                                history,
-                                { true },
-                                {},
-                            )
-                        }
-                    },
-                )[RunControlsModel::class.java]
+            owners
+                .testModel {
+                    RunControlsModel(
+                        fixture.service,
+                        RunControlOwners(),
+                        fixture.identity,
+                        history,
+                        { true },
+                        {},
+                    )
+                }
                 .also { it.viewModelScope.coroutineContext[Job]?.let(trackedJobs::add) }
         }
 
@@ -187,8 +161,7 @@ internal abstract class ConversationRouteTestFixture : ComposeRuleFixture {
             { compose.runOnUiThread { owners.clear() } },
             {
                 if (!awaitCleared()) {
-                    compose.waitUntil(10_000) {
-                        shadowOf(Looper.getMainLooper()).idle()
+                    waitMainIdle {
                         awaitCleared()
                     }
                 }
@@ -198,8 +171,7 @@ internal abstract class ConversationRouteTestFixture : ComposeRuleFixture {
         )
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
     @Test
     fun optionsLinkKeepsTheSelectedActionsAndOnlyTheNextPlainTurnRequestsASuggestion() {
@@ -795,10 +767,8 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         messageId: String,
         links: ConversationLinkActions? = null,
     ) {
-        HistoryMarkdown(
+        ActionCardMarkdown(
             source = source,
-            style = MaterialTheme.typography.bodyLarge,
-            artifacts = null,
             messageId = messageId,
             artifactTurnKey = "",
             actionContext = ConversationActionContext(CHAT_PERSONAL),
@@ -808,27 +778,9 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
 
     private fun completedTurn(first: Int, input: String, reply: String, run: String = HISTORY_RUN) =
         listOf(
-            historyEventWire(
-                eventId(first),
-                first.toLong(),
-                type = "input.prompt",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":${JsonPrimitive(input)}}]}}""",
-                run = run,
-            ),
-            historyEventWire(
-                eventId(first + 1),
-                first + 1L,
-                payload = """{"content":${JsonPrimitive(reply)}}""",
-                run = run,
-            ),
-            historyEventWire(
-                eventId(first + 2),
-                first + 2L,
-                type = "run.completed",
-                payload = "null",
-                run = run,
-            ),
+            promptEventWire(eventId(first), first.toLong(), input, run = run),
+            replyEventWire(eventId(first + 1), first + 1L, reply, run = run),
+            completedEventWire(eventId(first + 2), first + 2L, run = run),
         )
 
     private val composerLink = ConversationComposerLink()

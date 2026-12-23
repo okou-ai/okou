@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatDraftPreviewTarget
 import ai.okou.android.chat.ChatDraftPreviewVisit
 import ai.okou.android.chat.ComposerTarget
@@ -14,7 +13,6 @@ import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.SearchRead
 import ai.okou.android.chat.SearchRefresh
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.chatChanges
 import ai.okou.android.chat.searchCatalog
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorTarget
@@ -626,18 +624,6 @@ internal class WorkspaceBackStackTransitionsTest {
             RemoteDeviceDirectoryUiState(directoryFailure = RemoteDeviceReadFailure.Unavailable)
                 .searchCatalog("mac"),
         )
-    }
-
-    @Test
-    fun realtimeTopicsForComputersAndRunQueueMapToChatChanges() {
-        assertEquals(ChatChanges(remoteDevices = true), chatChanges("computerUseHostsChanged"))
-        assertEquals(
-            ChatChanges(remoteDevices = true, organization = true),
-            chatChanges("computerAccessLimitChanged"),
-        )
-        val queue = chatChanges("runQueueChanged")
-        assertEquals(ChatChanges(runQueue = true), queue)
-        assertTrue((ChatChanges() + queue!!).runQueue)
     }
 
     private fun hubVisibility(

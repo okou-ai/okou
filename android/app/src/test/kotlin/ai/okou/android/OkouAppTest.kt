@@ -9,6 +9,7 @@ import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
@@ -42,7 +43,6 @@ import ai.okou.android.updates.updateRelease
 import ai.okou.android.updates.updateToolbarAction
 import android.content.res.Configuration
 import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -57,7 +57,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -74,6 +76,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -83,7 +86,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -111,10 +113,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -123,30 +123,19 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
-internal class OkouAppTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class OkouAppTest : ActivityComposeFixture() {
     private val owners = ViewModelStore()
-
     private var background: Color? = null
-
     private val deviceConfiguration = mutableStateOf<Configuration?>(null)
-
     private val windowSize = mutableStateOf<IntSize?>(null)
-
     private val contentHeight = mutableStateOf(Dp.Infinity)
-
     private val release = updateRelease("99.0.0")
-
     private val availableUpdate =
         UpdateUiState(
             installedVersion = "0.31.0",
@@ -171,7 +160,7 @@ internal class OkouAppTest : ComposeRuleFixture {
             }
 
         override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-            throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+            throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
 
         override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
             if (cursor.seqId == 0L && initialHistory.isNotEmpty()) {
@@ -218,12 +207,7 @@ internal class OkouAppTest : ComposeRuleFixture {
         val models = compose.runOnUiThread {
             val app = compose.activity.application as TestOkouApplication
             val shellIdentity =
-                WorkspaceIdentity(
-                    "https://api.okou.ai",
-                    "shell-user",
-                    "shell-session",
-                    "shell-org",
-                )
+                WorkspaceIdentity("https://api.okou.ai", "shell-user", "shell-session", "shell-org")
             lateinit var chats: ChatListModel
             val provider =
                 ViewModelProvider(
@@ -270,7 +254,7 @@ internal class OkouAppTest : ComposeRuleFixture {
                                         update: MemberPreferencesUpdate,
                                     ): MemberPreferences {
                                         if (failPreferenceSave())
-                                            throw ApiFailure.Http(400, "BAD_REQUEST", null, null)
+                                            throw httpError(400, "BAD_REQUEST")
                                         return service.updatePreferences(update)
                                     }
                                 },
@@ -407,10 +391,7 @@ internal class OkouAppTest : ComposeRuleFixture {
         return models.preferences
     }
 
-    @After
-    fun clearOwners() {
-        compose.runOnUiThread { owners.clear() }
-    }
+    @After fun clearOwners(): Unit = compose.runOnUiThread { owners.clear() }
 
     @Test
     fun idleRunControlsDoNotQueueDetailReadsOnOpenOrResume() {
@@ -457,14 +438,7 @@ internal class OkouAppTest : ComposeRuleFixture {
                 thread = CHAT_IN_PROJECT,
                 title = "Second chat",
             )
-        val prompt =
-            historyEventWire(
-                HISTORY_LAST_EVENT,
-                37,
-                type = "input.prompt",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Stream the reply"}]}}""",
-            )
+        val prompt = promptEventWire(HISTORY_LAST_EVENT, 37, "Stream the reply")
         val rename =
             chatEventWire(
                 id = "a4e64c1c-f533-49c6-81d1-d5c06ba94376",
@@ -611,7 +585,6 @@ internal class OkouAppTest : ComposeRuleFixture {
                     UpdatesR.string.updates_downloading,
                     percentFormat.format(expectedFraction),
                 )
-
         listOf(
                 UpdateTransfer.Idle to compose.activity.getString(UpdatesR.string.updates_download),
                 UpdateTransfer.Interrupted to
@@ -648,6 +621,28 @@ internal class OkouAppTest : ComposeRuleFixture {
                 title.getUnclippedBoundsInRoot().bottom,
         )
     }
+
+    @Test
+    fun settingsReturnUsesTheCurrentModeEvenWhenOverflowReplacesTheButton() =
+        compose.withKeyboardInput {
+            var mode by mutableStateOf(InputMode.Keyboard)
+            var update by mutableStateOf<UpdateUiState?>(null)
+            render(updateState = { update }, inputModeManager = testInputModeManager({ mode }))
+            val settings = desc("Settings")
+            settings.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+            text("Display mode").assertExists()
+            clickBack()
+            settings.assertIsFocused().press(Key.Enter)
+            text("Display mode").assertExists()
+            compose.runOnIdle {
+                mode = InputMode.Touch
+                update = availableUpdate
+            }
+            clickBack()
+            val overflow = desc("More actions").assertIsDisplayed().assertIsNotFocused()
+            compose.runOnIdle { mode = InputMode.Keyboard }
+            overflow.assertIsNotFocused()
+        }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -687,10 +682,7 @@ internal class OkouAppTest : ComposeRuleFixture {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun updateSitsBesideTheSameFilterMenu() = compose.withKeyboardInput {
-        render(
-            updateState = { availableUpdate },
-            namePresentation = WorkspaceNamePresentation(),
-        )
+        render(updateState = { availableUpdate }, namePresentation = WorkspaceNamePresentation())
         assertUpdateBesideFilterMenu()
     }
 
@@ -786,9 +778,7 @@ internal class OkouAppTest : ComposeRuleFixture {
         val appearanceFailure = text(str(SettingsR.string.settings_appearance_sync_failed))
         val timezoneFailure = text(str(SettingsR.string.settings_timezone_save_failed))
         appearanceFailure.assertIsDisplayed()
-
         compose.runOnIdle { preferences.selectTimezone("Asia/Kathmandu") }
-
         appearanceFailure.assertIsDisplayed()
         timezoneFailure.assertDoesNotExist()
         advance(5_000)
@@ -800,9 +790,8 @@ internal class OkouAppTest : ComposeRuleFixture {
 
     @Test
     @Config(qualifiers = "en-rUS-w900dp-h900dp")
-    fun openingTheModelPickerDoesNotRestartCatalogFeedbackTimeout() {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        try {
+    fun openingTheModelPickerDoesNotRestartCatalogFeedbackTimeout() =
+        withFixtureScope(SupervisorJob() + Dispatchers.Main.immediate) { scope ->
             ChatListApiFixture().use { api ->
                 DefaultModelApiFixture(api)
                 val failCatalog = AtomicBoolean(false)
@@ -841,15 +830,11 @@ internal class OkouAppTest : ComposeRuleFixture {
                     compose.mainClock.advanceTimeBy(450)
                     compose.onNodeWithTag("chat-model-list").assertIsDisplayed()
                     notice.assertIsDisplayed()
-
                     compose.mainClock.advanceTimeBy(2_100)
                     notice.assertDoesNotExist()
                 }
             }
-        } finally {
-            scope.cancel()
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp-notnight")
@@ -891,9 +876,8 @@ internal class OkouAppTest : ComposeRuleFixture {
     @Config(qualifiers = "en-rUS-w900dp-h900dp")
     fun expandedWindowShowsOneListAndAnUnselectedPaneUntilTheWindowShrinks() {
         render()
-        compose.onNodeWithTag("chat_list").assertExists()
-        compose.onNodeWithTag("workspace_new_chat").assertExists()
-        compose.onNodeWithTag("conversation").assertDoesNotExist()
+        assertExists(tag("chat_list"), tag("workspace_new_chat"))
+        tag("conversation").assertDoesNotExist()
         compose.openChatListSettings()
         compose.onNodeWithText("System").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
@@ -932,14 +916,12 @@ internal class OkouAppTest : ComposeRuleFixture {
             assertEquals(draft, semantics[SemanticsProperties.EditableText].text)
             assertEquals(selection, semantics[SemanticsProperties.TextSelectionRange])
         }
-
         input.performTextReplacement(draft)
         input.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         input.performTextInputSelection(selection)
         // The composer's Body lines (22.1 sp) and its padding fit under the 160 dp cap.
         input.assertHeightIsEqualTo(149.dp)
         waitForSendBeforeResize()
-
         setWindowSize(400, 479)
         input.assertHeightIsEqualTo(48.dp).assertIsFocused()
         val compactLayout = input.textLayoutResult()
@@ -955,12 +937,10 @@ internal class OkouAppTest : ComposeRuleFixture {
         val compactSemantics = input.fetchSemanticsNode().config
         assertEquals(draft, compactSemantics[SemanticsProperties.InputText].text)
         assertEquals(selection, compactSemantics[SemanticsProperties.TextSelectionRange])
-
         setWindowSize(400, 480)
         // At the 144dp cap fewer complete lines fit with the same padding.
         input.assertHeightIsEqualTo(126.dp).assertIsFocused()
         assertDraftAndSelection()
-
         setWindowSize(400, 520)
         input.assertHeightIsEqualTo(149.dp).assertIsFocused()
         assertDraftAndSelection()
@@ -975,7 +955,6 @@ internal class OkouAppTest : ComposeRuleFixture {
         compose.onNodeWithText("New Message").performClick()
         val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
         input.performTextReplacement("First line\nSecond line")
-
         val scaledLineHeight =
             with(Density(density, fontScale = 2f)) { OkouTypography.bodyLarge.lineHeight.toDp() }
         input.assertHeightIsEqualTo(scaledLineHeight + 16.dp)
@@ -999,12 +978,10 @@ internal class OkouAppTest : ComposeRuleFixture {
         input.performClick().assertIsFocused()
         input.assertHeightIsEqualTo(149.dp)
         waitForSendBeforeResize()
-
         // Model the space lost to the IME while the editor stays focused.
         for (height in listOf(300.dp, 270.dp, 240.dp, 210.dp)) {
             compose.runOnIdle { contentHeight.value = height }
         }
-
         val bounds = input.getUnclippedBoundsInRoot()
         val editorHeight = bounds.bottom - bounds.top
         assertTrue(editorHeight > 48.dp && editorHeight < 156.dp)
@@ -1066,7 +1043,6 @@ internal class OkouAppTest : ComposeRuleFixture {
         compose.mainClock.advanceTimeBy(304)
         compose.onNodeWithText("Chats werden geladen…").assertIsDisplayed()
         initialListResponse.complete(Unit)
-
         compose.waitUntil(10_000) {
             compose.onAllNodes(hasText("Chats werden geladen…")).fetchSemanticsNodes().isEmpty()
         }
@@ -1087,6 +1063,31 @@ internal class OkouAppTest : ComposeRuleFixture {
         action.performClick()
         compose.onNodeWithText(showAll).assertDoesNotExist()
     }
+
+    @Test
+    fun switchingToTouchKeepsFindSelectionAndSkipsTheChatActionReturn() =
+        compose.withKeyboardInput {
+            var mode by mutableStateOf(InputMode.Keyboard)
+            render(
+                chatService = SingleChatTestService(),
+                inputModeManager = testInputModeManager({ mode }),
+            )
+            waitExists(hasText("Personal chat"), 5_000)
+            text("Personal chat").performClick()
+            waitDesc("Chat actions", 5_000)
+            val actions = desc("Chat actions")
+            actions.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+            text("Find messages").performClick()
+            val query = tag("conversation_find_query").assertIsFocused()
+            query.performTextReplacement("meeting")
+            query.performTextInputSelection(TextRange(1, 4))
+            compose.runOnIdle { mode = InputMode.Touch }
+            assertEquals(TextRange(1, 4), query.assertIsFocused().selectionRange())
+            clickBack()
+            actions.assertIsDisplayed().assertIsNotFocused()
+            compose.runOnIdle { mode = InputMode.Keyboard }
+            actions.assertIsNotFocused()
+        }
 
     @Test
     fun unreadyWorkspaceConversationOmitsOpenBrowserMenuAction() {

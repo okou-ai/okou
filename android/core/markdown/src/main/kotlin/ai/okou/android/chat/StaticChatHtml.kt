@@ -6,8 +6,8 @@ import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
 import org.jsoup.parser.Parser
 
-internal fun parseStaticChatHtml(source: String): Document {
-    val parsed = Jsoup.parse(source)
+internal fun parseStaticChatHtml(source: String, trackPosition: Boolean = false): Document {
+    val parsed = Jsoup.parse(source, Parser.htmlParser().setTrackPosition(trackPosition))
     parsed.outputSettings().prettyPrint(false)
     parsed
         .select(
@@ -18,8 +18,13 @@ internal fun parseStaticChatHtml(source: String): Document {
 }
 
 // A rejected document falls back to code. A valid visual such as an image can have no text.
-internal fun htmlPreviewText(source: String): String? {
-    val parsed = parseStaticChatHtml(source)
+internal fun htmlPreviewText(source: String): String? = htmlPreviewBody(source)?.text()
+
+internal fun htmlPreviewBody(
+    source: String,
+    chartLabels: MutableMap<Element, List<TextNode>>? = null,
+): Element? {
+    val parsed = parseStaticChatHtml(source, trackPosition = chartLabels != null)
     val body = parsed.body()
     if (body.childrenSize() == 0 && body.html().isBlank()) return null
     val svgVisibility = parsed.applyPreviewStyles()
@@ -37,8 +42,8 @@ internal fun htmlPreviewText(source: String): String? {
     body
         .selectNodes("title, style, datalist, [hidden], [popover], dialog:not([open]), ::comment")
         .remove()
-    body.replaceChartsWithLabels(source.length, targets, svgVisibility)
-    return body.text()
+    body.replaceChartsWithLabels(source.length, targets, svgVisibility, chartLabels)
+    return body
 }
 
 // The first ID in the document wins, even if its definition lives inside a hidden sheet.
@@ -64,6 +69,7 @@ private fun Element.replaceChartsWithLabels(
     sourceLength: Int,
     targets: Map<String, Element>,
     visibility: Map<Element, Boolean>,
+    chartLabels: MutableMap<Element, List<TextNode>>?,
 ) {
     val charts = select("svg:not(svg svg)")
     if (charts.isEmpty()) return
@@ -75,6 +81,8 @@ private fun Element.replaceChartsWithLabels(
     val seen = mutableSetOf<SvgVisit>()
     val active = mutableSetOf<Element>()
     val labels = StringBuilder()
+    // Search also needs the original text nodes in paint order, including reused labels.
+    val nodes = chartLabels?.let { mutableListOf<TextNode>() }
     fun visit(node: Element, inherited: Boolean, repeatedLabel: Boolean? = null) =
         SvgVisit(node, visibility[node] ?: inherited, repeatedLabel)
 
@@ -92,6 +100,7 @@ private fun Element.replaceChartsWithLabels(
                 targets[href]?.let { callRecursive(visit(it, visible)) }
             } else {
                 val start = labels.length
+                val firstNode = nodes?.size ?: 0
                 val isLabel = node.normalName() == "text"
                 val label = if (isLabel) repeated else repeatedLabel
                 for (child in node.childNodes()) {
@@ -100,19 +109,25 @@ private fun Element.replaceChartsWithLabels(
                         callRecursive(visit(child, visible, label))
                     } else if (child is TextNode && label != null && visible) {
                         labels.append(child.wholeText)
+                        nodes?.add(child)
                     }
                 }
                 if (isLabel) {
                     // A number and its unit can span several tspans. Keep the label whole.
                     if (repeated) remaining -= labels.length - start
-                    if (repeated && remaining < 0) labels.setLength(start) else labels.append(' ')
+                    if (repeated && remaining < 0) {
+                        labels.setLength(start)
+                        nodes?.subList(firstNode, nodes.size)?.clear()
+                    } else labels.append(' ')
                 }
             }
             active.remove(node)
         }
     for (svg in charts) {
         labels.clear()
+        nodes?.clear()
         read(visit(svg, true))
+        if (nodes != null) chartLabels[svg] = nodes.toList()
         svg.text(labels.toString().trimEnd())
     }
 }

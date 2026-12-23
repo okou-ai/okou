@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination as Dest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -195,7 +196,9 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
         changes.emit(resync)
         runCurrent()
         // A retry of billing would consume the queued resync without another role lookup.
-        service.awaitBilling = { if (service.billingReads == 2) throw http(503, retryAfter = 1) }
+        service.awaitBilling = {
+            if (service.billingReads == 2) throw httpError(503, retryAfter = 1)
+        }
         release.complete(Unit)
         runCurrent()
         advanceTimeBy(1_000L)
@@ -213,7 +216,9 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
         val service = CreditService(api.service)
         val directory = gate()
         service.awaitDirectory = { directory.await() }
-        service.awaitBilling = { if (service.billingReads == 1) throw http(503, retryAfter = 1) }
+        service.awaitBilling = {
+            if (service.billingReads == 1) throw httpError(503, retryAfter = 1)
+        }
         var admin = true
         val model =
             settings(
@@ -255,7 +260,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             )
         val balance = model.creditBalance.state
         showAndRun(model, Dest.MemberCreditBalances)
-        service.awaitDirectory = { throw http(503, retryAfter = 1) }
+        service.awaitDirectory = { throw httpError(503, retryAfter = 1) }
         changes.emit(billing)
         runCurrent()
         assertEquals(2, service.directoryReads)
@@ -315,7 +320,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
     @Test
     fun usageRefreshesOnlyTheForegroundTabAndResyncRechecksTeamAccess() =
         withSettingsSession { api ->
-            val personalReads = mutableListOf<Pair<ModelUsageRange, String>>()
+            val personalReads = mutableListOf<Triple<ModelUsageRange, String, Int>>()
             var teamReads = 0
             var admin = true
             var profile = member
@@ -329,12 +334,21 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
                         page: Int,
                         pageSize: Int,
                     ): CreditUsageRecordPage {
-                        personalReads += range to timezone
+                        personalReads += Triple(range, timezone, page)
                         return CreditUsageRecordPage(
                             null,
-                            emptyList(),
+                            List(pageSize) {
+                                CreditUsageRecordRow(
+                                    "thread-$page-$it",
+                                    "Thread $page-$it",
+                                    1.0,
+                                    10.0,
+                                    emptyList(),
+                                    "2026-12-13T10:00:00Z",
+                                )
+                            },
                             personalReads.size.toDouble(),
-                            CreditUsagePagination(page, pageSize, 0),
+                            CreditUsagePagination(page, pageSize, 3 * pageSize),
                         )
                     }
 
@@ -366,10 +380,15 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             page.show("Asia/Shanghai", isAdmin = true)
             page.selectRange(ModelUsageRange.Last7Days)
             runCurrent()
+            page.loadMore()
+            runCurrent()
             changes.emit(usage)
             runCurrent()
-            assertEquals(2.0, page.state.value.myData.value?.totalCredits)
-            assertEquals(ModelUsageRange.Last7Days to "Asia/Shanghai", personalReads.last())
+            assertEquals(4.0, page.state.value.myData.value?.totalCredits)
+            assertEquals(
+                listOf(1, 2, 1, 2).map { Triple(ModelUsageRange.Last7Days, "Asia/Shanghai", it) },
+                personalReads,
+            )
             assertEquals(0, teamReads)
 
             page.selectTab(CreditUsageTab.Team)
@@ -378,7 +397,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             changes.emit(usage)
             runCurrent()
             assertEquals(2.0, page.state.value.teamData.value?.members?.single()?.creditsCharged)
-            assertEquals(2, personalReads.size)
+            assertEquals(4, personalReads.size)
             assertEquals(member, directory.value.orgMembers.value?.single())
             changes.emit(billing)
             runCurrent()

@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.EqualWidthTabs
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
@@ -31,7 +32,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -60,22 +59,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -87,12 +81,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
@@ -100,7 +91,6 @@ import kotlin.time.Instant
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
-private val CreditUsageTabLabelInset = 16.dp
 private val CreditUsageTailThreshold = 240.dp
 
 private data class CreditUsageDetailSelection(
@@ -163,6 +153,8 @@ fun CreditUsagePage(
             ) {
                 return@LaunchedEffect
             }
+            // The previous page's scroll limit can still be at the tail until the new rows lay out.
+            withFrameNanos {}
             snapshotFlow {
                 val max = scroll.maxValue
                 scroll.viewportSize > 0 &&
@@ -178,6 +170,7 @@ fun CreditUsagePage(
         state = state,
         showTeamTab = showTeamTab,
         orgMembers = orgMembers,
+        myRowPositions = rememberUsageRowPositions(model, scroll, state),
         waitingForWorkspace = model == null,
         startupReadFailed = startupReadFailed,
         onSelectTab = { model?.selectTab(it) },
@@ -192,6 +185,7 @@ internal fun CreditUsageContent(
     state: CreditUsageState,
     showTeamTab: Boolean,
     orgMembers: List<WorkspaceMemberProfile>,
+    myRowPositions: UsageRowPositions? = null,
     waitingForWorkspace: Boolean = false,
     startupReadFailed: Boolean = false,
     onSelectTab: (CreditUsageTab) -> Unit,
@@ -204,17 +198,16 @@ internal fun CreditUsageContent(
             CreditUsageTab.Mine -> state.myRange
             CreditUsageTab.Team -> state.teamRange
         }
+    val hasPersonalRows =
+        activeTab == CreditUsageTab.Mine && !state.myData.value?.rows.isNullOrEmpty()
     var selectedDetail by
-        remember(activeTab, activeRange, state.timezone) {
+        remember(activeTab, activeRange, state.timezone, hasPersonalRows) {
             mutableStateOf<CreditUsageDetailSelection?>(null)
         }
-
     SettingsDetailStatus(stringResource(R.string.settings_credit_usage_scope, workspaceName))
-
     if (showTeamTab) {
         CreditUsageTabBar(current = activeTab, onSelect = onSelectTab)
     }
-
     WorkspaceFilterRow(
         options = ModelUsageRange.entries,
         selected = activeRange,
@@ -224,12 +217,12 @@ internal fun CreditUsageContent(
         ground = LocalOkouColors.current.groupedBackground,
         onSelect = onSelectRange,
     )
-
     when (activeTab) {
         CreditUsageTab.Mine ->
             MyCreditUsageBody(
                 range = state.myRange,
                 read = state.myData,
+                positions = myRowPositions,
                 loadingMore = state.loadingMore,
                 loadMoreFailed = state.loadMoreFailed,
                 waitingForWorkspace = waitingForWorkspace,
@@ -246,7 +239,6 @@ internal fun CreditUsageContent(
                 onSelectDetail = { selectedDetail = it },
             )
     }
-
     selectedDetail?.let { detail ->
         CreditUsageBreakdownSheet(
             detail = detail,
@@ -257,10 +249,7 @@ internal fun CreditUsageContent(
 }
 
 @Composable
-private fun CreditUsageTabBar(
-    current: CreditUsageTab,
-    onSelect: (CreditUsageTab) -> Unit,
-) {
+private fun CreditUsageTabBar(current: CreditUsageTab, onSelect: (CreditUsageTab) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val tabs = CreditUsageTab.entries
     val labels = tabs.map { tab ->
@@ -271,22 +260,7 @@ private fun CreditUsageTabBar(
             },
         )
     }
-    val style = MaterialTheme.typography.labelLarge
-    val measurer = rememberTextMeasurer(cacheSize = tabs.size)
-    val widestLabel = labels.maxOf { label ->
-        measurer.measure(label, style, constraints = Constraints()).size.width
-    }
-    val tabFocus = remember { tabs.map { FocusRequester() } }
-    val stepRight = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
-
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val viewportWidth = constraints.maxWidth
-        val tabWidth =
-            with(LocalDensity.current) {
-                val labelWidth = widestLabel + 2 * CreditUsageTabLabelInset.roundToPx()
-                maxOf(viewportWidth / tabs.size, labelWidth).coerceAtMost(viewportWidth).toDp()
-            }
-        val tabScroll = remember(viewportWidth, tabWidth) { ScrollState(0) }
+    EqualWidthTabs(labels, onSelect = { onSelect(tabs[it]) }) { tabWidth, tabScroll, tabModifier ->
         // Material tabs keep their mechanics; the look follows iOS: no band of its own on the
         // grouped ground, and the selection in ink, since amber is only for a primary commit.
         PrimaryScrollableTabRow(
@@ -310,26 +284,7 @@ private fun CreditUsageTabBar(
                 Tab(
                     selected = tab == current,
                     onClick = { onSelect(tab) },
-                    modifier =
-                        Modifier.widthIn(max = tabWidth)
-                            .focusRequester(tabFocus[index])
-                            .onPreviewKeyEvent { event ->
-                                val next =
-                                    when (event.key) {
-                                        Key.DirectionLeft ->
-                                            (index - stepRight + tabs.size) % tabs.size
-                                        Key.DirectionRight ->
-                                            (index + stepRight + tabs.size) % tabs.size
-                                        Key.MoveHome -> 0
-                                        Key.MoveEnd -> tabs.lastIndex
-                                        else -> return@onPreviewKeyEvent false
-                                    }
-                                if (event.type == KeyEventType.KeyDown) {
-                                    tabFocus[next].requestFocus()
-                                    onSelect(tabs[next])
-                                }
-                                true
-                            },
+                    modifier = tabModifier(index),
                     text = { Text(labels[index]) },
                     selectedContentColor = colors.onSurface,
                     unselectedContentColor = colors.onSurfaceVariant,
@@ -343,6 +298,7 @@ private fun CreditUsageTabBar(
 private fun MyCreditUsageBody(
     range: ModelUsageRange,
     read: SettingsRead<CreditUsageRecordPage>,
+    positions: UsageRowPositions?,
     loadingMore: Boolean,
     loadMoreFailed: Boolean,
     waitingForWorkspace: Boolean,
@@ -374,6 +330,10 @@ private fun MyCreditUsageBody(
             )
         }
         else -> {
+            DisposableEffect(positions, page.rows) {
+                positions?.capture()
+                onDispose { positions?.release() }
+            }
             val locale = LocalLocale.current.platformLocale
             val dates = rememberLocalActivityDates()
             val maxCredits =
@@ -387,7 +347,6 @@ private fun MyCreditUsageBody(
                     count,
                     remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(count),
                 )
-
             SettingsGroup {
                 CreditUsageSummaryHeader(totalCredits = page.totalCredits, countLabel = countText)
                 SettingsDivider(startInset = OkouListDefaults.DividerInset)
@@ -414,6 +373,7 @@ private fun MyCreditUsageBody(
                                 }
                             }
                         CreditUsageRow(
+                            positions = positions,
                             title = displayTitle,
                             subtitle = timestamp,
                             unavailable = row.threadId == null,
@@ -524,7 +484,6 @@ private fun TeamCreditUsageBody(
                     count,
                     remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(count),
                 )
-
             SettingsGroup {
                 CreditUsageSummaryHeader(totalCredits = totalCredits, countLabel = countText)
                 SettingsDivider(startInset = OkouListDefaults.DividerInset)
@@ -568,15 +527,11 @@ private fun TeamCreditUsageBody(
 }
 
 @Composable
-private fun CreditUsageSummaryHeader(
-    totalCredits: Double,
-    countLabel: String,
-) {
+private fun CreditUsageSummaryHeader(totalCredits: Double, countLabel: String) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val dark = LocalOkouDarkMode.current
     val stacked = settingsDetailsStacked()
-
     Column(
         Modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -634,6 +589,7 @@ private fun CreditUsageRow(
     maxCredits: Double,
     segments: List<CreditUsageDisplaySegment>,
     onClick: () -> Unit,
+    positions: UsageRowPositions? = null,
     memberId: String? = null,
     unavailable: Boolean = false,
 ) {
@@ -641,14 +597,16 @@ private fun CreditUsageRow(
     val typography = MaterialTheme.typography
     val stacked = settingsDetailsStacked()
     val creditsText = formatBalance(credits)
-
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 72.dp)
                 .settingsRowClickable(enabled = true, onClick = onClick)
                 .semantics(mergeDescendants = true) {}
-                .padding(16.dp),
+                .padding(
+                    16.dp,
+                ) // A moved row can skip placing its layout modifiers when its size is unchanged.
+                .then(positions?.modifier ?: Modifier),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -718,11 +676,7 @@ private fun CreditUsageRow(
                     textAlign = align,
                 )
             }
-            CreditUsageRelativeBar(
-                credits = credits,
-                maxCredits = maxCredits,
-                segments = segments,
-            )
+            CreditUsageRelativeBar(credits = credits, maxCredits = maxCredits, segments = segments)
         }
     }
 }
@@ -739,7 +693,6 @@ private fun CreditUsageRelativeBar(
     val fraction = (credits / maxCredits).toFloat().coerceIn(0.02f, 1f)
     val segmentTotal = segments.sumOf { it.credits }
     if (segmentTotal <= 0.0) return
-
     Box(
         Modifier.fillMaxWidth()
             .height(OkouControl.meterHeight)
@@ -775,7 +728,6 @@ private fun CreditUsageBreakdownSheet(
     val typography = MaterialTheme.typography
     val inputMode = LocalInputModeManager.current
     val titleFocus = remember { FocusRequester() }
-
     SettingsSheet(
         title = detail.title,
         onDismiss = onDismiss,
@@ -857,9 +809,7 @@ private fun CreditUsageSkeleton(visible: Boolean) {
     val semantics =
         if (visible) Modifier.semantics { contentDescription = loadingLabel } else Modifier
     SettingsGroup {
-        Column(
-            Modifier.fillMaxWidth().alpha(if (visible) 1f else 0f).then(semantics),
-        ) {
+        Column(Modifier.fillMaxWidth().alpha(if (visible) 1f else 0f).then(semantics)) {
             // The summary's three lines and its legend, then the rows' own graphic, lines and bar.
             Column(
                 Modifier.fillMaxWidth().padding(16.dp),
@@ -896,10 +846,7 @@ private fun CreditUsageSkeleton(visible: Boolean) {
                     verticalAlignment = Alignment.Top,
                 ) {
                     OkouSkeletonBlock(Modifier.size(OkouAvatarSize.account), cornerRadius = 11.dp)
-                    Column(
-                        Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             OkouSkeletonLine(
                                 typography.bodyLarge.lineHeight,

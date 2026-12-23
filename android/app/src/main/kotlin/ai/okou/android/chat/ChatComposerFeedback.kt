@@ -2,14 +2,12 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.state.rememberJournalEditor
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.content.ReceiveContentListener
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,9 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.OutputTransformation
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,13 +38,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -142,10 +135,6 @@ internal fun ChatComposerFeedbackBlocks(
                         latestOnPositionChanged(block.id, position)
                     }
                 }
-                val inputTransformation =
-                    remember(controller) { controller.inputTransformationFor(false) }
-                val outputTransformation =
-                    rememberComposerDisplay(block.id, controller, latestMentions)
                 Column(
                     Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoViewRequester),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -222,8 +211,7 @@ internal fun ChatComposerFeedbackBlocks(
                         testTag =
                             if (block.isFeedback) "composer_quote_note_${block.id}"
                             else "composer_gap_${block.id}",
-                        inputTransformation = inputTransformation,
-                        outputTransformation = outputTransformation,
+                        mentions = block.content.mentions,
                         receiveContentActive = receiveContentActive,
                         receiveContentListener = receiveContentListener,
                         onPreviewKeyEvent = { onPreviewKeyEvent(controller, it) },
@@ -237,6 +225,7 @@ internal fun ChatComposerFeedbackBlocks(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BlockTextField(
+    mentions: List<ComposerInlineMention>,
     controller: ComposerTextController,
     focusRequester: FocusRequester,
     onFocusChanged: (Boolean) -> Unit,
@@ -246,15 +235,16 @@ private fun BlockTextField(
     placeholder: String,
     description: String,
     testTag: String,
-    inputTransformation: androidx.compose.foundation.text.input.InputTransformation,
-    outputTransformation: OutputTransformation,
     receiveContentActive: Boolean,
     receiveContentListener: ReceiveContentListener,
     onPreviewKeyEvent: (KeyEvent) -> Boolean,
 ) {
-    val colors = MaterialTheme.colorScheme
-    BasicTextField(
-        state = controller.editor.state,
+    ComposerReferenceField(
+        editorKey = controller,
+        controller = controller,
+        mentions = mentions,
+        placeholder = placeholder,
+        textPadding = 4.dp,
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = minimumHeight)
@@ -268,30 +258,7 @@ private fun BlockTextField(
                 .testTag(testTag)
                 .semantics { contentDescription = description },
         enabled = editingEnabled,
-        onTextLayout = { controller.textLayout = it },
-        inputTransformation = inputTransformation,
         textStyle = textStyle,
-        cursorBrush = SolidColor(colors.onSurface),
-        lineLimits = TextFieldLineLimits.MultiLine(),
-        outputTransformation = outputTransformation,
-        decorator = { inner ->
-            Box(
-                Modifier.fillMaxWidth().padding(top = 4.dp, end = 8.dp, bottom = 4.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (controller.editor.state.text.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        modifier = Modifier.clearAndSetSemantics {},
-                        color = LocalOkouColors.current.placeholder,
-                        style = textStyle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                inner()
-            }
-        },
     )
 }
 

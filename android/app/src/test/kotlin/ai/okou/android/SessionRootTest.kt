@@ -174,7 +174,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
         val confirmation = text(R.string.settings_sign_out_title)
         val replacementWorkspaces = auth.available
         val replacementWorkspace = replacementWorkspaces.last()
-        try {
+        completeOnExit(check) {
             updateAuth {
                 val base = testAuthenticationState(workspace = null)
                 available = emptyList()
@@ -212,8 +212,6 @@ internal class SessionRootTest : MainActivityComposeFixture {
             }
             waitText(replacementWorkspace.name)
             confirmation.assertDoesNotExist()
-        } finally {
-            check.complete(Unit)
         }
     }
 }

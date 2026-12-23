@@ -2252,7 +2252,6 @@ pub(super) async fn register_proxy(
         secret_connector_map: context.secret_connector_map.as_ref(),
         secret_connector_metadata_map: context.secret_connector_metadata_map.as_ref(),
         vars: context.vars.as_ref(),
-        capture_network_bodies: context.capture_network_bodies.unwrap_or(false),
         billable_firewalls: &context.billable_firewalls,
         model_usage_provider: context.model_usage_provider.as_deref(),
         subscription_usage_identity: context.subscription_usage_identity.as_ref(),

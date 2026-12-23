@@ -2,9 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalWorkspaceFeedbackLayer
 import ai.okou.android.OkouPreviewWindowPage
 import ai.okou.android.R
 import ai.okou.android.SettingsModal
+import ai.okou.android.WorkspaceFeedbackLayer
 import ai.okou.android.artifacts.ArtifactDocumentActions
 import ai.okou.android.artifacts.LocalFilePreviewItem
 import ai.okou.android.artifacts.LocalFilePreviewKind
@@ -192,14 +194,19 @@ internal fun ModalLocalFileViewerDialog(
         OkouPreviewWindowPage(onDismissed = onBack) { dismiss ->
             SideEffect { leave = dismiss }
             val dialogBackOwner = LocalView.current.findViewTreeOnBackPressedDispatcherOwner()
-            if (dialogBackOwner != null) {
-                CompositionLocalProvider(
-                    LocalOnBackPressedDispatcherOwner provides dialogBackOwner,
-                ) {
+            // The underlying Mail or fork sheet stays mounted behind this window.
+            CompositionLocalProvider(
+                LocalWorkspaceFeedbackLayer provides WorkspaceFeedbackLayer.Overlay,
+            ) {
+                if (dialogBackOwner != null) {
+                    CompositionLocalProvider(
+                        LocalOnBackPressedDispatcherOwner provides dialogBackOwner,
+                    ) {
+                        content(dismiss)
+                    }
+                } else {
                     content(dismiss)
                 }
-            } else {
-                content(dismiss)
             }
         }
     }

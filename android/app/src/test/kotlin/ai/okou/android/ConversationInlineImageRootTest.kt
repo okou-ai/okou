@@ -39,8 +39,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -128,8 +126,7 @@ internal abstract class InlineImageRootTestFixture : ArtifactCatalogRootTestFixt
             .setResponseCode(503)
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h1000dp", application = ChatListApplication::class)
+@Config(qualifiers = "en-rUS-w1180dp-h1000dp")
 internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     @Test
     fun imageOnlyFootnoteShowsTheAuthorizedThumbnailWithoutOpeningAnotherLink() {
@@ -185,7 +182,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
             tag("inline_image_placeholder", useUnmergedTree = true).assertIsDisplayed()
             text("View original", useUnmergedTree = true).assertDoesNotExist()
         }
-        waitUntilMainIdle("original image request", 8_000) { fixture.originals.isNotEmpty() }
+        waitMainIdle("original image request", 8_000) { fixture.originals.isNotEmpty() }
     }
 
     @Test
@@ -240,7 +237,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
             tag("artifact_preview_title").assertIsDisplayed()
             assertTrue(fixture.originals.isEmpty())
         }
-        waitUntilMainIdle("original image request", 8_000) { fixture.originals.isNotEmpty() }
+        waitMainIdle("original image request", 8_000) { fixture.originals.isNotEmpty() }
         back()
         waitAny(image)
         node(image).assertIsDisplayed().assertIsNotFocused()
@@ -574,7 +571,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         waitExists(link)
         node(link).performClick()
         waitExists(viewerImage("staging-baseline.png"))
-        waitUntilMainIdle(8_000) { fixture.earlierReference in fixture.originals }
+        waitMainIdle(8_000) { fixture.earlierReference in fixture.originals }
         assertEquals(listOf(fixture.earlierReference), fixture.originals.toList())
         back()
         waitExists(link and isFocused())
@@ -620,8 +617,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h1000dp", application = ChatListApplication::class)
+@Config(qualifiers = "en-rUS-w1180dp-h1000dp")
 internal class ConversationInlineCoverRootTest : InlineImageRootTestFixture() {
     private fun installCover(
         reference: InlineImageFixture.() -> String,

@@ -38,6 +38,7 @@
     "com.clerk:clerk-android-telemetry:1.1.3": "clerk-android.txt",
     "com.clerk:clerk-android-ui:1.5.3": "clerk-android.txt",
     "com.github.ajalt.colormath:colormath-jvm:3.6.1": "colormath.txt",
+    "com.github.f4b6a3:uuid-creator:6.1.1": "uuid-creator.txt",
     "com.materialkolor:material-color-utilities-android:4.1.1": "materialkolor.txt",
     "com.materialkolor:material-kolor-android:4.1.1": "materialkolor.txt",
     "io.github.erweixin:ratex-android:0.1.16": "ratex-android.txt",

@@ -6,30 +6,22 @@ import ai.okou.android.ConversationCopyFeedback
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.WorkspaceChatFeedback
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
+import ai.okou.android.completeOnExit
 import ai.okou.android.copyTable
-import ai.okou.android.desc
 import ai.okou.android.hasTableCopy
 import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
-import ai.okou.android.node
 import ai.okou.android.prepareTestApplicationPermissions
+import ai.okou.android.setChatHistory
 import ai.okou.android.setOkouContent
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.DefaultModelOptions
-import ai.okou.android.tag
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
-import ai.okou.android.waitDesc
-import ai.okou.android.waitExists
-import ai.okou.android.waitGone
-import ai.okou.android.waitIdle
-import ai.okou.android.waitTag
 import android.os.Build
 import android.os.TransactionTooLargeException
 import androidx.compose.foundation.layout.Column
@@ -70,13 +62,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() {
     private val releaseSave = CountDownLatch(1)
@@ -95,14 +83,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val body = mutableStateOf("Choose\n\n$partial")
         val failure = AtomicInteger()
         compose.setOkouContent {
-            val message =
-                HistoryMessage(
-                    "reply",
-                    HISTORY_RUN,
-                    HistoryRole.Assistant,
-                    listOf(HistoryBlock(HistoryBlockKind.Text, body.value)),
-                    streaming = true,
-                )
+            val message = testReply(body.value, runId = HISTORY_RUN, streaming = true)
             CompositionLocalProvider(LocalClipboard provides clipboard) {
                 ConversationReplyActions(
                     ResolvedTurnActions(copyReply = listOf(message)),
@@ -242,7 +223,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                 )
             }
         }
-        try {
+        completeOnExit(release) {
             waitExists(hasTableCopy)
             listOf("Copy reply", "Copy table", "Copy code").forEachIndexed { index, label ->
                 if (label == "Copy table") {
@@ -253,8 +234,6 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                 }
                 waitIdle { clipboard.started == index + 1 }
             }
-        } finally {
-            release.complete(Unit)
         }
         waitIdle { clipboard.finished == 3 }
         assertEquals("ship", compose.runOnIdle { clipboard.entry?.clipData?.getItemAt(0)?.text })
@@ -407,14 +386,11 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun confirmedNoticeSitsAboveTheTriggerSourceWithoutExposingModelJson() {
-        fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                input(1, "one", "auto"),
-                noticeEvent(2, "one", "output.message", """{"content":"First reply"}"""),
-                noticeEvent(3, "one", "run.completed"),
-                input(4, "two", "next-model", workflow = true),
-            ),
+        fixture.setChatHistory(
+            input(1, "one", "auto"),
+            noticeEvent(2, "one", "output.message", """{"content":"First reply"}"""),
+            noticeEvent(3, "one", "run.completed"),
+            input(4, "two", "next-model", workflow = true),
         )
         openNoticeRoute()
         val notice = tag("conversation_model_change").assertIsDisplayed()
@@ -438,7 +414,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun changingTheModelOfARunningChatLeavesTheTranscriptAloneWhetherOrNotItSaves() {
         holdModelSave()
-        fixture.setHistoryEvents(CHAT_PERSONAL, listOf(input(1, "one", "auto")))
+        fixture.setChatHistory(input(1, "one", "auto"))
         val model = openNoticeRoute()
         val prompt = text("Input 1").bounds()
         text("Choose model").performClick()
@@ -461,10 +437,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h892dp")
     fun longModelLabelStaysOnOneLineInTheNarrowTranscriptAtDoubleFontScale() {
-        fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(input(1, "one", "auto"), input(2, "two", "next-model")),
-        )
+        fixture.setChatHistory(input(1, "one", "auto"), input(2, "two", "next-model"))
         openNoticeRoute(fontScale = 2f)
         val layout = text("Model: Gemini 4 Carbon", useUnmergedTree = true).textLayoutResult()
         assertEquals(1, layout.lineCount)

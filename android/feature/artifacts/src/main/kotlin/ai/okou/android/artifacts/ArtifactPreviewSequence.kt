@@ -125,8 +125,7 @@ internal fun ArtifactPreviewPages(
             (parsePreviewTarget(selected) as? PreviewTarget.ChatAttachment)?.attachment?.filename
         }
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
-    val current by
-        remember(model, selected) { model.observePreview(selected) }.collectAsStateWithLifecycle()
+    val current by rememberPreviewState(model, selected)
     val currentMarkdown = (current?.content as? ArtifactContent.Text)?.markdown
     val mode =
         resolveArtifactPreviewMode(
@@ -181,9 +180,7 @@ internal fun ArtifactPreviewPages(
         }
     LaunchedWhenInteractive(unavailableChat) {
         if (unavailableChat != null) {
-            export.onLinkCopyFeedback(
-                CopyFeedbackNotice(unavailableChatLabel, isError = true),
-            )
+            export.onLinkCopyFeedback(CopyFeedbackNotice(unavailableChatLabel, isError = true))
             chatReturn.consumeUnavailable(selected)
         }
     }
@@ -336,8 +333,8 @@ internal fun ArtifactPreviewPages(
                 settlement = settlement,
                 activeKey = activeKey,
                 itemKey = pageKey,
-                expandedState = expanded,
-                // A visit that can still load more does not know how many there are.
+                expandedState =
+                    expanded, // A visit that can still load more does not know how many there are.
                 showCount = visit.nextCursor == null,
                 toolbar = { expanded, toggle ->
                     ArtifactLinkControls(
@@ -400,9 +397,7 @@ internal fun ArtifactPreviewPages(
             ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
                 val entry = visit.entries[index]
                 val active = index == settledPage
-                val preview by
-                    remember(model, entry.source) { model.observePreview(entry.source) }
-                        .collectAsStateWithLifecycle()
+                val preview by rememberPreviewState(model, entry.source)
                 val entryMode =
                     resolveArtifactPreviewMode(
                         preview,
@@ -438,6 +433,16 @@ internal fun ArtifactPreviewPages(
                                 openWith = toolbarOpenWith.takeIf { active },
                                 openWithEnabled = export.enabled,
                             ),
+                        onRetryImage =
+                            if (
+                                active &&
+                                    target is PreviewTarget.ChatAttachment &&
+                                    target.kind == ArtifactKind.Image &&
+                                    !paging &&
+                                    LocalDestinationInteractive.current
+                            ) {
+                                { model.previewStore.retryImage(entry.source) }
+                            } else null,
                     )
                 renderPage(index) {
                     val quotePreview = preview.takeIf {
@@ -489,7 +494,10 @@ internal fun ArtifactPreviewPages(
                                         entry.localFile.takeIf {
                                             model.previewStore.canUseLocalPdf(id)
                                         }
-                                    ArtifactPreviewMode.Image,
+                                    ArtifactPreviewMode.Image ->
+                                        entry.localFile?.takeIf {
+                                            model.inlineImages.canUseUploadedVisual(id)
+                                        }
                                     ArtifactPreviewMode.Video -> entry.localFile
                                     ArtifactPreviewMode.Presentation,
                                     ArtifactPreviewMode.Standard -> null
@@ -748,6 +756,12 @@ private fun ArtifactDetailsAction(preview: ArtifactPreviewState?, source: Artifa
 }
 
 @Composable
+private fun rememberPreviewState(model: ArtifactCatalogModel, source: String) =
+    key(model, source) {
+        remember { model.observePreview(source) }.collectAsStateWithLifecycle()
+    }
+
+@Composable
 private fun rememberEntryOpeningThumbnail(
     model: ArtifactCatalogModel,
     threadId: String?,
@@ -762,11 +776,13 @@ private fun rememberEntryOpeningThumbnail(
                 item.thumbnail == null)
     ) {
         val thumbnailSource = remember(id) { inlineImageSource(id) ?: id }
-        remember(model, threadId, thumbnailSource) {
-                model.inlineImages.observeThumbnail(threadId, thumbnailSource)
-            }
-            .collectAsStateWithLifecycle(model.inlineImages.thumbnail(threadId, thumbnailSource))
-            .value
+        key(model, threadId, thumbnailSource) {
+            remember { model.inlineImages.observeThumbnail(threadId, thumbnailSource) }
+                .collectAsStateWithLifecycle(
+                    model.inlineImages.thumbnail(threadId, thumbnailSource),
+                )
+                .value
+        }
     } else {
         item?.thumbnail?.let { model.rememberThumbnail(it, item, cacheOnly = true) }
     }

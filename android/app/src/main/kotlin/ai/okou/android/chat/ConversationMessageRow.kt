@@ -16,8 +16,10 @@ import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberEarlierRepliesExpanded
 import ai.okou.android.state.rememberSlowSendShown
+import ai.okou.android.updateFocusOutline
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -81,6 +83,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -164,7 +167,6 @@ internal fun ConversationMessageRow(
                 Modifier.fillMaxWidth().testTag("message_${message.id}"),
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                val attachments = message.blocks.mapNotNull { it.attachment }
                 Column(
                     Modifier.fillMaxWidth(.85f),
                     horizontalAlignment = Alignment.End,
@@ -172,7 +174,7 @@ internal fun ConversationMessageRow(
                 ) {
                     message.trigger?.let { ConversationTriggerSource(message.id, it.origin, links) }
                     if (message.trigger != null && message.blocks.isEmpty()) return@Column
-                    OutgoingMessageBubble(entry, attachments, artifactActions, findHighlight, links)
+                    OutgoingMessageBubble(entry, artifactActions, findHighlight, links)
                     if (message.rejected) DeliveryFailure(retryRejectedSend)
                 }
             }
@@ -313,12 +315,13 @@ internal fun ConversationMessageRow(
 @Composable
 private fun OutgoingMessageBubble(
     entry: ConversationMessage,
-    attachments: List<ChatAttachmentReference>,
     artifactActions: ChatArtifactActions?,
     findHighlight: ConversationFindHighlight?,
     links: ConversationLinkActions?,
 ) {
     val message = entry.message
+    val attachments = message.blocks.mapNotNull { it.attachment }
+    val labels = message.blocks.filter { it.isFilenameOnly }
     val colors = MaterialTheme.colorScheme
     val slowSend = entry.preview != null && rememberSlowSend(message.id)
     val showsSending = slowSend && entry.preview.sending && !message.rejected
@@ -335,9 +338,24 @@ private fun OutgoingMessageBubble(
                 attachments.withIndex().none { (index, attachment) ->
                     attachment.matchesAttachmentFocus(returnKey, entry.key, index)
                 }
-        val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-        val messageFocus = remember { FocusRequester() }
-        val hasBody = message.blocks.any { it.kind != HistoryBlockKind.Attachment }
+        val shape = RoundedCornerShape(OkouRadius.chat)
+        var restoredMessageFocus by remember(entry.key) { mutableStateOf(false) }
+        val fallback =
+            if (missingAttachment || restoredMessageFocus) {
+                val inputMode = LocalInputModeManager.current
+                val messageFocus = remember { FocusRequester() }
+                Modifier.focusRequester(messageFocus)
+                    .onFocusChanged { restoredMessageFocus = it.isFocused }
+                    .updateFocusOutline(shape, colors.onSurface)
+                    .focusable()
+                    .onGloballyPositioned {
+                        if (missingAttachment && messageFocus.restoreFocusIfKeyboard(inputMode))
+                            artifactActions?.restored?.invoke()
+                    }
+            } else Modifier
+        val hasBody =
+            message.blocks.any { it.kind != HistoryBlockKind.Attachment } ||
+                message.visualization != null
         // iOS `UserMessageView`: attachments stand on their own above the text, without a fill,
         // 8dp over a gray-200 bubble at the chat radius with a 14dp inset.
         Column(
@@ -347,14 +365,7 @@ private fun OutgoingMessageBubble(
                         if (status == null) Modifier
                         else Modifier.semantics { stateDescription = status },
                     )
-                    .then(
-                        if (missingAttachment)
-                            Modifier.focusRequester(messageFocus).focusable().onGloballyPositioned {
-                                if (!keyboardMode || messageFocus.requestFocus())
-                                    artifactActions?.restored?.invoke()
-                            }
-                        else Modifier,
-                    ),
+                    .then(fallback),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
         ) {
@@ -365,6 +376,7 @@ private fun OutgoingMessageBubble(
                     artifactActions,
                     entry.preview?.attachmentFiles.orEmpty(),
                 )
+            for (label in labels) ChatAttachmentLabel(label)
             if (hasBody) {
                 Surface(
                     Modifier.sendDestination(LocalSendMotion.current, message.sendIdentity),
@@ -376,7 +388,15 @@ private fun OutgoingMessageBubble(
                         Modifier.padding(UserBubbleInset),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        MessageBody(message, findHighlight = findHighlight, links = links)
+                        if (message.blocks.any { it.kind != HistoryBlockKind.Attachment })
+                            MessageBody(message, findHighlight = findHighlight, links = links)
+                        message.visualization?.let {
+                            Text(
+                                it.summary(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
                         MessageStatus(message)
                     }
                 }
@@ -823,27 +843,39 @@ private fun MessageBody(
         if (canQuote || canFork) stringResource(android.R.string.selectAll) else null
     val quoteLabel = if (canQuote) stringResource(R.string.conversation_selection_quote) else null
     val forkLabel = if (canFork) stringResource(R.string.conversation_selection_fork) else null
-    SelectionContainer(
-        state = selectionState,
-        modifier =
-            if ((canQuote || canFork) && selectAllLabel != null) {
-                Modifier.conversationSelectionContextMenu(
-                    selectionState = selectionState,
-                    context = context,
-                    selectAllLabel = selectAllLabel,
-                    inputModeManager = inputModeManager,
-                    quoteLabel = quoteLabel,
-                    forkLabel = forkLabel,
-                    eventId = message.id,
-                    onQuote = if (canQuote) onQuoteSelection else null,
-                    onFork =
-                        if (canFork) {
-                            { selection -> onForkSelection(message, selection) }
-                        } else null,
-                )
-            } else Modifier,
-        content = bodyContent,
-    )
+    val clipboard =
+        if (
+            message.role == HistoryRole.User &&
+                message.blocks.any {
+                    it.inlineReference != null ||
+                        it.feedback?.note?.any { item -> item.inlineReference != null } == true
+                }
+        )
+            rememberUserClipboard(selectionState)
+        else LocalClipboard.current
+    CompositionLocalProvider(LocalClipboard provides clipboard) {
+        SelectionContainer(
+            state = selectionState,
+            modifier =
+                if ((canQuote || canFork) && selectAllLabel != null) {
+                    Modifier.conversationSelectionContextMenu(
+                        selectionState = selectionState,
+                        context = context,
+                        selectAllLabel = selectAllLabel,
+                        inputModeManager = inputModeManager,
+                        quoteLabel = quoteLabel,
+                        forkLabel = forkLabel,
+                        eventId = message.id,
+                        onQuote = if (canQuote) onQuoteSelection else null,
+                        onFork =
+                            if (canFork) {
+                                { selection -> onForkSelection(message, selection) }
+                            } else null,
+                    )
+                } else Modifier,
+            content = bodyContent,
+        )
+    }
     if (replyArtifacts != null && group.cards.isNotEmpty()) {
         RemainingReplyArtifacts(
             group.cards,
@@ -939,12 +971,7 @@ internal fun UserMessageBlocks(
                         wrap = forShare,
                     )
                 } else {
-                    UserMessageText(
-                        run,
-                        style.copy(color = foreground),
-                        "$linkKey/user-$index",
-                        links,
-                    )
+                    InlineUserText(run, style, foreground, forShare, "$linkKey/user-$index", links)
                 }
                 index = next
             }
@@ -1021,6 +1048,7 @@ private fun UserFeedbackGroup(
                         mutedForeground = mutedForeground,
                         quoteBorderColor = borderColor,
                         trigger = null,
+                        forShare = forShare,
                         links = links,
                         linkKey = "$linkKey-$index",
                     )

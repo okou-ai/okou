@@ -7,11 +7,19 @@ import { chromium, webkit, type Page } from "@playwright/test";
 // script only holds GET responses; it does not create messages or grant access.
 // pnpm exec tsx playwright/regressions/chat-card-scroll.ts \
 //   <app-origin> <api-origin> <thread-id> <storage-state.json> <output-dir> \
-//   <recovery|connector|mail|browser|banking|permission|elicitation> <card-count>
+//   <recovery|connector|mail|browser|banking|permission|elicitation|video> <card-count>
 // The chat must overflow by at least 240px and contain the selected card family.
 // For elicitation, use an unanswered form or one with a receipt outside the loaded transcript.
 
+// For video, enable chatMediaGallery and use a non-16:9 MP4 in the transcript.
 const scenarios = {
+  video: {
+    frame:
+      '[data-scroll-container] [data-slot="chat-card"]:has(video[controls])',
+    pending: '[data-scroll-container] [data-slot="chat-card"] video[controls]',
+    ready: '[data-scroll-container] [data-slot="chat-card"] video[controls]',
+    request: /\.mp4$/iu,
+  },
   recovery: {
     frame: '[data-testid="assistant-error-card-shell"]',
     pending: '[data-testid="assistant-error-card-loading"]',
@@ -69,6 +77,8 @@ function measure(page: Page, selector: string) {
       throw new Error("Chat scroll container is missing");
     }
     return {
+      awayFromBottom:
+        document.querySelector("[data-scroll-to-bottom]") !== null,
       scrollTop: scroll.scrollTop,
       scrollHeight: scroll.scrollHeight,
       clientHeight: scroll.clientHeight,
@@ -127,10 +137,17 @@ async function main() {
               let held = 0;
               await page.route(
                 (url) =>
-                  url.origin === apiOrigin &&
+                  (kind === "video" || url.origin === apiOrigin) &&
                   scenario.request.test(url.pathname),
                 async (route) => {
                   if (route.request().method() !== "GET") {
+                    await route.continue();
+                    return;
+                  }
+                  if (kind === "video") {
+                    // Preserve native range requests and streaming responses.
+                    held += 1;
+                    await gate;
                     await route.continue();
                     return;
                   }
@@ -165,19 +182,55 @@ async function main() {
                   document.fonts.ready.then(() => undefined),
                 );
                 if (position === "history") {
-                  await page
-                    .locator("[data-scroll-container]")
-                    .evaluate((scroll) => {
-                      scroll.scrollTop =
-                        scroll.scrollHeight - scroll.clientHeight - 240;
-                    });
+                  // The transcript only remembers scrolling initiated by the reader.
+                  const pane = page.locator("[data-scroll-container]");
+                  await pane.hover();
+                  await page.mouse.wheel(0, -240);
+                  await page.waitForFunction(() => {
+                    const scroll = document.querySelector(
+                      "[data-scroll-container]",
+                    );
+                    return (
+                      scroll &&
+                      scroll.scrollHeight -
+                        scroll.clientHeight -
+                        scroll.scrollTop >
+                        10 &&
+                      document.querySelector("[data-scroll-to-bottom]") !== null
+                    );
+                  });
                 }
                 await painted(page);
                 assert.equal(
                   await page.locator(scenario.frame).count(),
                   expected,
                 );
+                const frames = await page
+                  .locator(scenario.frame)
+                  .elementHandles();
                 const before = await measure(page, scenario.frame);
+                assert.equal(
+                  before.awayFromBottom,
+                  position === "history",
+                  `${label}: unexpected initial bottom control`,
+                );
+                const initialGap =
+                  before.scrollHeight - before.clientHeight - before.scrollTop;
+
+                if (kind === "video") {
+                  assert(
+                    await page
+                      .locator(scenario.pending)
+                      .evaluateAll((nodes) =>
+                        nodes.every(
+                          (node) =>
+                            node instanceof HTMLVideoElement &&
+                            node.readyState === 0,
+                        ),
+                      ),
+                    `${label}: metadata already loaded`,
+                  );
+                }
                 release();
                 await page.waitForFunction(
                   ({ ready, expected }) =>
@@ -185,6 +238,42 @@ async function main() {
                   { ready: scenario.ready, expected },
                 );
                 await painted(page);
+                if (kind === "video") {
+                  await page.waitForFunction(
+                    ({ selector, expected }) => {
+                      const videos = Array.from(
+                        document.querySelectorAll<HTMLVideoElement>(selector),
+                      );
+                      return (
+                        videos.length === expected &&
+                        videos.every((video) => video.videoHeight > 0) &&
+                        videos.some(
+                          (video) =>
+                            video.videoWidth * 9 !== video.videoHeight * 16,
+                        )
+                      );
+                    },
+                    { selector: scenario.ready, expected },
+                  );
+                  await painted(page);
+                  await page
+                    .locator(scenario.frame)
+                    .evaluateAll((nodes) =>
+                      Promise.all(
+                        nodes.flatMap((node) =>
+                          node
+                            .getAnimations()
+                            .map((animation) => animation.finished),
+                        ),
+                      ),
+                    );
+                }
+                for (const frame of frames) {
+                  assert(
+                    await frame.evaluate((node) => node.isConnected),
+                    `${label}: frame replaced`,
+                  );
+                }
                 const after = await measure(page, scenario.frame);
                 await writeFile(
                   path.join(outputDir, `${label}.json`),
@@ -213,8 +302,13 @@ async function main() {
                 const gap =
                   after.scrollHeight - after.clientHeight - after.scrollTop;
                 assert(
-                  Math.abs(gap - (position === "bottom" ? 0 : 240)) <= 1,
+                  Math.abs(gap - (position === "bottom" ? 0 : initialGap)) <= 1,
                   `${label}: lost the requested reading position`,
+                );
+                assert.equal(
+                  after.awayFromBottom,
+                  before.awayFromBottom,
+                  `${label}: bottom control changed`,
                 );
                 console.log(`${label}: passed`);
               } finally {

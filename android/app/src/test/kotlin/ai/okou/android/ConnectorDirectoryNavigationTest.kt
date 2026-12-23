@@ -89,8 +89,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
         text("Google Calendar").assertIsDisplayed()
         tag("search_type_Connectors").performScrollTo().performClick()
         waitAnyTag("connector-$CONNECTOR_CALENDAR")
-        tag("connector-$CONNECTOR_CALENDAR").assertIsDisplayed()
-        text("Connected").assertIsDisplayed()
+        assertDisplayed(tag("connector-$CONNECTOR_CALENDAR"), text("Connected"))
     }
 
     @Test
@@ -135,8 +134,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
             row.performClick()
             waitAnyText("Apply")
             permissionsBack().performClick()
-            text("Accounts").assertIsDisplayed()
-            tag("connector-$CONNECTOR_CALENDAR").assertIsDisplayed()
+            assertDisplayed(text("Accounts"), tag("connector-$CONNECTOR_CALENDAR"))
         }
 
     @Test

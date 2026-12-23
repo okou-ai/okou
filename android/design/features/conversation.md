@@ -103,15 +103,26 @@ no transcript notice.
 
 ## Structured feedback and inline references
 
-- **Inline references:** Keep adjacent plain text and valid inline references
-  (chats, Projects, artifacts, templates, workspace files, workspace skills) in
-  one continuous selectable `bodyLarge` `OnSurface` paragraph. Render chat,
-  Project, artifact, and template titles in `Medium` weight without `@` or
-  background fill (non-clickable, literal even if URL- or Markdown-like);
-  render workspace files/directories as `@<full path>` and skills as `/<name>`
-  (wrapping without ellipsis). Keep reference-only messages visible; render
-  unsupported or malformed parts as `bodySmall` `OnSurfaceVariant` fallback
-  placeholders.
+- **Visualization choices:** Below the message, wrap the selected output and
+  chart names in a compact `bodySmall` line in `OnSurfaceVariant`. Use the
+  [composer labels](composer.md#visualization) in selection order. Keep the
+  summary from the submitted message while sending, on failure and in history.
+  Changes in the local draft leave the message unchanged. Show only recognized
+  choices, never private instructions or an older automatic report default.
+  Omit the entire row when there are no explicit choices.
+- **[Inline references](../shared/foundations.md#inline-references):** Keep
+  adjacent prose and references in a single selectable paragraph. Show the
+  literal snapshot even for URL- or Markdown-like names. Distinguish `Chat`
+  (`chat_bubble`), `Project` (`folder`), `Computer` (`computer`, including the
+  selected browser profile names), `Artifact` (`description`), `Template`
+  (`slideshow`), workspace `File` (`description`) or `Folder` (`folder_open`)
+  with the full path, and `Skill` (`extension`) with its slash name.
+  Match the editor’s `PrimaryContainer` fill and `OnPrimaryContainer` symbol and text.
+  Leave line spacing and adjacent prose clear when a long label wraps. Keep
+  the editor’s normal line breaking so a short label can move with its symbol.
+  Keep references read-only and visible on their own. Keep originating turns
+  in the source row. Show unsupported or malformed parts as `bodySmall`
+  `OnSurfaceVariant` placeholders.
 - **Voice message parts:** Make a voice-only bubble one play/pause button
   with one ripple and TalkBack action. The row owns the bubble padding
   (`184dp` standard width, `48dp` minimum height). Keep the user bubble shape,
@@ -145,6 +156,36 @@ no transcript notice.
     on non-suggestion quotes), followed by the user's `bodyLarge` note and inline
     references. Shift borders, headings, and text to `OnSecondaryContainer` under
     Find highlights.
+
+## Sent attachments
+
+- For an annotated image, show only the marked PNG from the first frame.
+  Use the rendered file as received. For older messages with two IDs,
+  use the copy ID and replace the last extension with `.annotated.png`
+  (keep a leading dot).
+  Use this copy in the [attachment grid](composer.md#attachments), phone
+  and detail-pane viewers, image details, sharing and permitted file actions.
+  Show the same filename in summaries.
+- If a file carries marks without a distinct copy ID, show only its filename
+  in the message. Omit the image and file actions and exclude
+  the message from link sharing.
+- For any failed sent image thumbnail, keep the tile in place with a
+  centered `refresh-cw` icon button labeled `Try again`. The rest of the tile
+  still opens the [image viewer](media-viewers.md#image-viewer). Retry the
+  same file regardless of its name. After the viewer loads that image,
+  restore its failed thumbnail on Back, including when the user swiped
+  from a neighboring image. Keep healthy thumbnails and pending reads.
+  If access is revoked while sending, hide the staged image in both the
+  bubble and viewer. Wait for fresh access before showing it again.
+  Never show the unmarked original while loading or recovering.
+- With a keyboard or D-pad, move focus to the image tile when retrying its
+  thumbnail. If the attachment is no longer actionable on return from the
+  viewer, focus its message until the user moves on. Touch returns only
+  restore the reading position.
+- For [one-run Gmail attachments](conversation-cards.md#one-run-gmail-attachments),
+  show the wrapping filename in `bodyMedium` with `This run only` in
+  `bodySmall` `OnSurfaceVariant`. Read them together as static text. Omit
+  thumbnails, paging and file actions. The approval card stays independent.
 
 ## Reading and live history
 
@@ -512,8 +553,8 @@ slide-over](../shared/motion.md#page-transitions-and-predictive-back) (`768dp`
 cap) using [segmented list
 groups](../shared/components.md#list-rows-and-segmented-lists) (`40dp` leading
 tile, `24dp` trailing icon) in section order: `Artifacts` (newest-first with
-tail pagination and the same [artifact
-actions](artifacts.md#favorites-and-deletion) as the directory), `Origin`,
+tail pagination and the same [live updates](artifacts.md#artifact-catalog) and
+[artifact actions](artifacts.md#favorites-and-deletion) as the directory), `Origin`,
 `Previously triggered workflows`, and `Related chats`. Display persisted
 per-chat cache immediately and sync on open. Show full empty only when every
 section is confirmed empty (`No artifacts yet` if only Artifacts is empty);
@@ -566,6 +607,20 @@ the full-page empty state when no rules deliver here.
 
 ## Verification
 
+- Verify explicit Report and chart-only messages after reload, including
+  mixed languages, wrapped labels, light/dark themes and large text.
+
+- Reopen an annotated message with its original cached. Check loading,
+  failure, retry, restored preview, keyboard focus and export. Swipe to
+  a file with a failed thumbnail, then return to the restored tile. Also
+  verify recovery after opening an animated image and an SVG. Beside a
+  one-run Gmail file, open a same-name upload and verify paging skips the
+  restricted file.
+
+- Compare ordinary and referenced lines, repeated names, mixed scripts,
+  long paths and notes under selection and Find across workspace palettes
+  in light and dark modes. Check TalkBack labels, copy and sharing, including
+  at narrow widths and large fonts.
 - Check sent voice playback from the time and icon, pause, resume, delayed
   buffering, failure, clip advancement and replay. Verify mixed text stays
   selectable, sharing stays read-only and the row fits in both themes at `320dp`

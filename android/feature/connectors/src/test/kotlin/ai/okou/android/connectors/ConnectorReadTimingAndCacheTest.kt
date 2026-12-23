@@ -7,6 +7,7 @@ import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.releaseLatches
 import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.CountDownLatch
@@ -413,13 +414,11 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             val release = CountDownLatch(1)
             fixture.overviewReplyStarted = started
             fixture.overviewReplyGate = release
-            try {
+            releaseLatches(release) {
                 directory.resume()
                 withContext(Dispatchers.IO) { assertTrue(started.await(10, TimeUnit.SECONDS)) }
                 fixture.reauthorizeCalendar()
                 directory.invalidateExternalChange(calendarTarget, CONNECTOR_CALENDAR_SECONDARY)
-            } finally {
-                release.countDown()
             }
             directory.await {
                 it.connected.data?.get(calendarTarget)?.accounts?.any { account ->

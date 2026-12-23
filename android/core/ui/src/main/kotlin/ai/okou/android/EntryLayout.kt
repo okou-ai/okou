@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.designsystem.components.identity.OkouWordmark
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -83,6 +84,7 @@ private class EntryPageArrangement(shortWindow: Boolean, private val reading: Bo
 @Composable
 fun EntryPage(
     footer: (@Composable () -> Unit)? = null,
+    scroll: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shortWindow = isShortWindowHeight(currentWindowSizeDp().height)
@@ -96,7 +98,6 @@ fun EntryPage(
             Modifier.weight(1f).fillMaxWidth(),
             contentAlignment = Alignment.TopCenter,
         ) {
-            val scroll = rememberScrollState()
             val scrollable =
                 if (footer == null) Modifier.verticalScroll(scroll)
                 else Modifier.keyboardReadingScroll(scroll)

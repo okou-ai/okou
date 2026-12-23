@@ -89,6 +89,7 @@ export function createControlPool(now: () => number) {
       signal.throwIfAborted();
       entry.owner.signal.throwIfAborted();
       return {
+        signal: entry.owner.signal,
         session: ready.value,
         release,
         // A long-running desktop may open a new clipboard stream after

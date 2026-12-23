@@ -162,7 +162,8 @@ Automation cards, as iOS: the title `Automation paused`, the failure count
 in `bodyLarge` medium over its description in `bodyMedium`), then the recovery
 note and `Paused on …` (`bodyMedium` `OnSurfaceVariant`). Compact side-by-side
 actions: filled `Enable` (its one commitment; one success Snackbar on
-confirmation) and a tonal `Dismiss`.
+confirmation) and a tonal `Dismiss`. When an error interrupts a confirmation,
+retire the interrupted notice. Keep any newer notice eligible for display.
 
 ## Purchased credit expiration
 

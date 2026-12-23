@@ -6,5 +6,13 @@
     <string name="composer_mention_no_match">Nenhum chat ou projeto encontrado</string>
     <string name="composer_mention_chat_item">%1$s, chat</string>
     <string name="composer_mention_project_item">%1$s, projeto</string>
+    <string name="inline_reference_chat">Chat</string>
+    <string name="inline_reference_project">Projeto</string>
+    <string name="inline_reference_computer">Computador</string>
+    <string name="inline_reference_artifact">Artefato</string>
+    <string name="inline_reference_template">Modelo</string>
+    <string name="inline_reference_file">Arquivo</string>
+    <string name="inline_reference_folder">Pasta</string>
+    <string name="inline_reference_skill">Habilidade</string>
     <string name="composer_suggestions_dismiss">Fechar sugestões</string>
 </resources>

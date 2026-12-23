@@ -15,7 +15,6 @@ import flow_metadata_keys as metadata_keys
 import mitm_addon
 import public_destination
 import request_classification
-import request_streaming
 import upstream_destination_binding
 from body_limits import STREAM_BUFFER_LIMIT
 from tests.aws_sigv4_helpers import resolved_aws_sigv4_credentials
@@ -1121,7 +1120,6 @@ async def test_public_destination_revalidates_connected_peer_after_requestheader
 ):
     reg_path = _write_public_destination_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = _public_destination_flow(
         real_flow,
@@ -1156,13 +1154,11 @@ async def test_public_destination_revalidates_connected_peer_after_requestheader
     )
 
 
-@pytest.mark.parametrize("capture_body", [False, True])
 async def test_public_destination_requestheaders_defers_unresolved_hostname_until_connected(
-    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers, capture_body
+    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
     reg_path = _write_public_destination_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": capture_body},
     )
     flow = _public_destination_flow(
         real_flow,
@@ -1198,13 +1194,11 @@ async def test_public_destination_requestheaders_defers_unresolved_hostname_unti
     assert flow.request.headers["Authorization"] == "Bearer x"
 
 
-@pytest.mark.parametrize("capture_body", [False, True])
 async def test_public_destination_requestheaders_deferred_hostname_still_blocks_private_peer(
-    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers, capture_body
+    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
     reg_path = _write_public_destination_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": capture_body},
     )
     flow = _public_destination_flow(
         real_flow,
@@ -1352,7 +1346,6 @@ async def test_public_destination_revalidates_buffered_policy_allow_classificati
     reg_path = _write_public_destination_firewall_registry(
         tmp_path,
         unknown_policy="allow",
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = _public_destination_flow(
         real_flow,
@@ -1414,7 +1407,6 @@ async def test_firewall_allow_header_auth_requestheaders_blocks_public_destinati
                 "ask": [],
                 "unknownPolicy": "allow",
             },
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
     flow = real_flow(
@@ -1456,7 +1448,6 @@ async def test_public_destination_requestheaders_blocks_before_early_auth(
 ):
     reg_path = _write_public_destination_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = _public_destination_flow(
         real_flow,
@@ -1478,7 +1469,6 @@ async def test_public_destination_requestheaders_blocks_before_early_auth(
 
     auth_fetch.assert_not_called()
     assert flow.request.stream is False
-    assert request_streaming.captured_request_stream_body(flow) is None
     [proxy_log_entry] = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
     assert proxy_log_entry["type"] == "public_destination"
 
@@ -1488,7 +1478,6 @@ async def test_public_destination_requestheaders_kills_unknown_length_before_ear
 ):
     reg_path = _write_public_destination_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = _public_destination_flow(
         real_flow,
@@ -1507,7 +1496,6 @@ async def test_public_destination_requestheaders_kills_unknown_length_before_ear
 
     auth_fetch.assert_not_called()
     assert flow.request.stream is False
-    assert request_streaming.captured_request_stream_body(flow) is None
     [proxy_log_entry] = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
     assert proxy_log_entry["type"] == "public_destination"
 

@@ -8,10 +8,11 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.boundedTransportRetryDelayMillis
-import ai.okou.android.api.failure
+import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ChatEvents
+import ai.okou.android.api.httpError
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.chatEventWire
@@ -86,7 +87,7 @@ class ChatListSyncTest {
     fun signedArchive401DoesNotInvalidateTheWorkspace() = runSyncTest { fixture ->
         fixture.archive = { MockResponse().setResponseCode(401) }
         val rejected =
-            failure<SignedTransferHttpException> {
+            expectFailure<SignedTransferHttpException> {
                 fixture.service.chatArchive(fixture.server.url("/archive").toString())
             }
         assertEquals(401, rejected.status)
@@ -146,7 +147,8 @@ class ChatListSyncTest {
         fixture.events = { MockResponse().setResponseCode(410) }
         assertEquals(
             410,
-            failure<ApiFailure.Http> { ChatListSync(fixture.service).synchronize(previous) }.status,
+            expectFailure<ApiFailure.Http> { ChatListSync(fixture.service).synchronize(previous) }
+                .status,
         )
         fixture.assertRequestPaths(
             "/api/chat-threads/events?sinceSeqId=17",
@@ -179,7 +181,7 @@ class ChatListSyncTest {
                             )
                     }
                 }
-                failure<ApiFailure.IncompatibleResponse> {
+                expectFailure<ApiFailure.IncompatibleResponse> {
                     ChatListSync(fixture.service).synchronize(null)
                 }
             }
@@ -333,7 +335,10 @@ class ChatListSyncTest {
         val sync = ChatListSync(fixture.service)
         val caughtUp = sync.synchronize(longTail())
         assertTrue(caughtUp.shouldRebase)
-        assertEquals(401, failure<ApiFailure.Http> { sync.rebase(caughtUp.checkpoint) }.status)
+        assertEquals(
+            401,
+            expectFailure<ApiFailure.Http> { sync.rebase(caughtUp.checkpoint) }.status,
+        )
     }
 
     @Test
@@ -423,7 +428,7 @@ class ChatListSyncTest {
         assertEquals("Title 41", replayChats(confirmed).single().title)
     }
 
-    private fun tooMany(retryAfter: Long? = null) = ApiFailure.Http(429, null, null, retryAfter)
+    private fun tooMany(retryAfter: Long? = null) = httpError(429, retryAfter = retryAfter)
 
     private fun offline() = ApiFailure.Network(ConnectException("Offline"))
 
@@ -466,7 +471,7 @@ class ChatListSyncTest {
         assertNoRetry(ApiFailure.Network(SocketTimeoutException("Response lost"))) {
             it is ApiFailure.Network
         }
-        assertNoRetry(ApiFailure.Http(500, null, null, 1L)) { it is ApiFailure.Http }
+        assertNoRetry(httpError(500, retryAfter = 1L)) { it is ApiFailure.Http }
 
         val active = MutableStateFlow(true)
         var scopeAttempts = 0

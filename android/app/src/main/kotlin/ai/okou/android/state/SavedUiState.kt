@@ -288,10 +288,7 @@ private fun <T : Any> rememberPendingResult(fallback: Saver<T?, Any>): MutableSt
     return rememberSaveable(stateSaver = saver) { mutableStateOf(null) }
 }
 
-internal data class AttachmentPickerSelection(
-    val draft: DraftInput,
-    val replacing: String?,
-)
+internal data class AttachmentPickerSelection(val draft: DraftInput, val replacing: String?)
 
 @Composable
 internal fun rememberAttachmentPickerSelection(): MutableState<AttachmentPickerSelection?> =
@@ -377,13 +374,14 @@ internal enum class ComposerOptionsPage {
     Options,
     Model,
     ModelList,
+    Visualization,
 }
 
 internal data class ComposerOptionsPresentation(
     val page: ComposerOptionsPage = ComposerOptionsPage.Closed,
     val restoreEditor: Boolean = false,
     val restoreKeyboard: Boolean = false,
-    val directModel: Boolean = false,
+    val direct: Boolean = false,
     val blockId: String? = null,
 )
 
@@ -398,7 +396,7 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         value.page.name,
                         value.restoreEditor,
                         value.restoreKeyboard,
-                        value.directModel,
+                        value.direct,
                         value.blockId.orEmpty(),
                     )
                 },
@@ -514,7 +512,6 @@ internal class ChatSearchState(
         private set
 
     val returnFocus = DirectoryReturnFocus()
-
     /** Keyboard focus goes to the selected category's chip, whose page it just returned to. */
     var typeFocusRequested by mutableStateOf(false)
         private set
@@ -685,8 +682,8 @@ internal fun rememberChatSearchHost(
                             type =
                                 WorkspaceSearchType.entries.firstOrNull {
                                     it.name == fields["type"]
-                                } ?: initialType,
-                            // The workspace's in-flight read can outlive this Activity.
+                                } ?: initialType, // The workspace's in-flight read can outlive
+                            // this Activity.
                             restoredScopeStartMillis =
                                 (fields["scopeStartMillis"] as? Long)?.takeIf {
                                     it in 0L..uptimeMillis()
@@ -762,11 +759,7 @@ private fun ArtifactDocumentChatOrigin.savedFields(): HashMap<String, Any>? {
     val focus = openingFocus?.takeIf {
         it.isNotEmpty() && it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS
     }
-    return savedRecord(
-        "id" to artifactId,
-        "rev" to revHex,
-        "focus" to focus,
-    )
+    return savedRecord("id" to artifactId, "rev" to revHex, "focus" to focus)
 }
 
 private fun restoreDocumentChatOrigin(raw: Any?): ArtifactDocumentChatOrigin? {
@@ -783,11 +776,7 @@ private fun restoreDocumentChatOrigin(raw: Any?): ArtifactDocumentChatOrigin? {
         (fields["focus"] as? String)?.takeIf {
             it.isNotEmpty() && it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS
         }
-    return ArtifactDocumentChatOrigin(
-        artifactId = id,
-        revision = revision,
-        openingFocus = focus,
-    )
+    return ArtifactDocumentChatOrigin(artifactId = id, revision = revision, openingFocus = focus)
 }
 
 @Composable
@@ -890,8 +879,10 @@ private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
                 ?.ifEmpty { null }
                 ?.takeIf { it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS },
         searchMessageAnchor = searchMessageAnchor,
-        forYouReturnThread = (fields["forYouReturnThread"] as? String)?.ifEmpty { null },
-        // Older usage screens could inherit a direct return to chat from Credit balance.
+        forYouReturnThread =
+            (fields["forYouReturnThread"] as? String)?.ifEmpty {
+                null
+            }, // Older usage screens could inherit a direct return to chat from Credit balance.
         settingsReturnDirectly =
             destination != SettingsDestination.CreditUsage &&
                 fields["settingsReturnDirectly"] == true,
@@ -1308,9 +1299,7 @@ internal data class WorkflowsRoute(
 internal data class WorkflowChatReturn(val origin: WorkspaceNavigation, val route: WorkflowsRoute)
 
 @Composable
-internal fun rememberWorkflowsRoute(
-    initialId: String? = null,
-): MutableState<WorkflowsRoute> =
+internal fun rememberWorkflowsRoute(initialId: String? = null): MutableState<WorkflowsRoute> =
     rememberSaveable(
         stateSaver =
             Saver<WorkflowsRoute, Map<*, *>>(
@@ -1525,9 +1514,7 @@ private fun rememberRecentPageState(limit: Int, saveOnlyOpened: Boolean = false)
     }
 }
 
-internal class JournalEditor(
-    val state: TextFieldState,
-) {
+internal class JournalEditor(val state: TextFieldState) {
     // A first-send receipt can rename the draft while this editor is waiting for focus.
     var keyboardRequested by mutableStateOf(false)
     internal var attached = false
@@ -1536,7 +1523,6 @@ internal class JournalEditor(
         private set
 
     private var lastSyncedText: String? = null
-
     val text: String
         get() = state.text.toString()
 
@@ -1578,10 +1564,7 @@ internal class JournalEditor(
                     saved[2] == text.length &&
                     saved[3] == text.hashCode()
             ) {
-                TextRange(
-                    saved[0].coerceIn(0, text.length),
-                    saved[1].coerceIn(0, text.length),
-                )
+                TextRange(saved[0].coerceIn(0, text.length), saved[1].coerceIn(0, text.length))
             } else {
                 clampSelection(replacementSelection, text.length)
             }

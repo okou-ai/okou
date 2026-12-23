@@ -1,10 +1,10 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.FakeMediaPlayerRegistry
@@ -13,35 +13,26 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
-import ai.okou.android.advanceFrame
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationLink
+import ai.okou.android.completeOnExit
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
-import ai.okou.android.hasAny
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
 import ai.okou.android.markContentReadStart
-import ai.okou.android.node
 import ai.okou.android.own
 import ai.okou.android.releaseLatches
 import ai.okou.android.runWithManualClock
 import ai.okou.android.setOkouContent
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageHolder
-import ai.okou.android.tag
 import ai.okou.android.testPngBytes
-import ai.okou.android.text
-import ai.okou.android.waitIdle
-import ai.okou.android.waitTag
+import ai.okou.android.waitMainIdle
 import ai.okou.android.withCheckedActivities
 import ai.okou.android.withViewModelStore
 import android.content.Intent
-import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,7 +69,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
@@ -191,19 +181,8 @@ private fun createOverlayCatalogModel(
 ): ArtifactCatalogModel =
     store.own(key, ArtifactCatalogModel(api.service.artifacts, sessionFailure = sessionFailure))
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
-internal class ArtifactDocumentOverlayTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
-    private fun waitOnMain(timeoutMillis: Long = 5_000, condition: () -> Boolean) {
-        compose.waitUntil(timeoutMillis) {
-            shadowOf(Looper.getMainLooper()).idle()
-            condition()
-        }
-    }
-
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
+internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
     private fun testExportControls(
         onLinkCopyFeedback: (CopyFeedbackNotice) -> Unit = {},
     ): ArtifactExportControls =
@@ -229,7 +208,7 @@ internal class ArtifactDocumentOverlayTest : ComposeRuleFixture {
         configure: ChatListApiFixture.(ArtifactApiFixture) -> Unit = {},
         block:
             ChatListApiFixture.(ArtifactApiFixture, ArtifactCatalogModel, ViewModelStore) -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api, includeVideo = includeVideo).apply { install() }
             if (markdown != null) {
@@ -247,11 +226,11 @@ internal class ArtifactDocumentOverlayTest : ComposeRuleFixture {
                         }
                     }
                 }
-                if (selectSummary) waitOnMain { model.markdown(fixture.summary.id) != null }
+                if (selectSummary)
+                    waitMainIdle(5_000) { model.markdown(fixture.summary.id) != null }
                 api.block(fixture, model, store)
             }
         }
-    }
 
     @Test
     fun overlayDocumentActionsStayTerminalAndReplaceSingleOverlayInPlace() {
@@ -264,7 +243,7 @@ internal class ArtifactDocumentOverlayTest : ComposeRuleFixture {
                 assertTrue(model.openChecklistVisit(fixture, visit))
                 model.previewStore.selectForVisit(visit, fixture.checklist.id, overlay = false)
             }
-            waitOnMain { model.markdown(fixture.checklist.id) != null }
+            waitMainIdle(5_000) { model.markdown(fixture.checklist.id) != null }
             // Root document preview stays alive in the shared model while the overlay is open.
             assertTrue(model.hasText(fixture.summary.id))
             val checklistDoc = checkNotNull(model.markdown(fixture.checklist.id))
@@ -377,7 +356,7 @@ internal class ArtifactDocumentOverlayTest : ComposeRuleFixture {
                 }
             }
             val clickableImage = hasContentDescription("Launch measurement") and hasClickAction()
-            waitOnMain {
+            waitMainIdle(5_000) {
                 compose
                     .onAllNodes(clickableImage, useUnmergedTree = true)
                     .fetchSemanticsNodes()
@@ -462,7 +441,7 @@ internal class ArtifactDocumentOverlayTest : ComposeRuleFixture {
                     actions = rememberArtifactPreviewActions(),
                 )
             }
-            waitOnMain { model.preview(first.id)?.linkSource != null }
+            waitMainIdle(5_000) { model.preview(first.id)?.linkSource != null }
             startOverflowCopy(clipboard)
             advanceFrom(first)
             assertPage(second)
@@ -483,13 +462,13 @@ internal class ArtifactDocumentOverlayTest : ComposeRuleFixture {
         ) { f, model, _ ->
             val clipboard = PendingClipboard()
             setLinkPreview(model, f.summary.id, clipboard)
-            waitOnMain { reads.get() == 1 && showsText("Checklist") }
+            waitMainIdle(5_000) { reads.get() == 1 && showsText("Checklist") }
             startOverflowCopy(clipboard)
             text("Checklist").performFirstLinkClick()
             waitForText("Check the release notes")
             assertOverflowCopyCancelled(clipboard)
             desc("Back to artifact preview").performClick()
-            waitOnMain { reads.get() == 2 && showsText("Checklist") }
+            waitMainIdle(5_000) { reads.get() == 2 && showsText("Checklist") }
         }
     }
 
@@ -515,7 +494,7 @@ internal class ArtifactDocumentOverlayTest : ComposeRuleFixture {
             openFullCode(model, f.summary.id)
             fail.set(true)
             compose.runOnIdle(model::pauseAndResume)
-            waitOnMain(10_000) { model.preview(f.summary.id)?.problem == ArtifactProblem.Temporary }
+            waitMainIdle { model.preview(f.summary.id)?.problem == ArtifactProblem.Temporary }
             assertTrue(model.overlay is ArtifactDocumentOverlay.FullCode)
             tag("conversation_full_code").assertIsDisplayed()
             text("val item16 = 16", substring = true).assertExists()
@@ -802,14 +781,12 @@ internal class ArtifactDocumentOverlayTest : ComposeRuleFixture {
         interactive: () -> Boolean = { true },
         lifecycle: TestLifecycleOwner? = null,
         content: @Composable () -> Unit,
-    ) {
-        compose.setOkouContent {
-            val providers = buildList {
-                add(LocalDestinationInteractive provides interactive())
-                if (lifecycle != null) add(LocalLifecycleOwner provides lifecycle)
-            }
-            CompositionLocalProvider(*providers.toTypedArray(), content = content)
+    ) = compose.setOkouContent {
+        val providers = buildList {
+            add(LocalDestinationInteractive provides interactive())
+            if (lifecycle != null) add(LocalLifecycleOwner provides lifecycle)
         }
+        CompositionLocalProvider(*providers.toTypedArray(), content = content)
     }
 
     private fun assertReplacementRetiresOverlay(
@@ -837,7 +814,7 @@ internal class ArtifactDocumentOverlayTest : ComposeRuleFixture {
             fail.set(true)
             compose.runOnIdle(model::pauseAndResume)
             val unavail = compose.activity.getString(MediaR.string.artifact_preview_unavailable)
-            waitOnMain(10_000) { model.overlay == null && showsText(unavail) }
+            waitMainIdle { model.overlay == null && showsText(unavail) }
             assertNull(model.docReturn)
             assertGone()
             text(unavail).assertIsDisplayed()
@@ -852,13 +829,12 @@ internal class ArtifactDocumentOverlayTest : ComposeRuleFixture {
             """{"artifactId":"$id","kind":"file","visibility":"private","ownerUrl":"https://app.okou.ai/artifacts/ownerlink1","shareUrl":null,"shortUrl":null,"organization":{"id":"org","name":"Launch team"}}""",
         )
 
-    private fun setVisitContent(clipboard: Clipboard? = null, content: @Composable () -> Unit) {
+    private fun setVisitContent(clipboard: Clipboard? = null, content: @Composable () -> Unit) =
         compose.setOkouContent {
             if (clipboard != null)
                 CompositionLocalProvider(LocalClipboard provides clipboard, content = content)
             else content()
         }
-    }
 
     private fun setLinkPreview(
         model: ArtifactCatalogModel,
@@ -893,10 +869,10 @@ internal class ArtifactDocumentOverlayTest : ComposeRuleFixture {
         setLinkPreview(model, summaryId)
         waitForText("View full code")
         text("View full code").performScrollTo().performClick()
-        waitOnMain { hasAny(hasTestTag("conversation_full_code")) }
+        waitMainIdle(5_000) { hasAny(hasTestTag("conversation_full_code")) }
     }
 
-    private fun waitForText(label: String) = waitOnMain { showsText(label) }
+    private fun waitForText(label: String) = waitMainIdle(5_000) { showsText(label) }
 
     private fun advanceFrom(item: ArtifactItem) {
         val paging =
@@ -919,10 +895,8 @@ internal class ArtifactDocumentOverlayTest : ComposeRuleFixture {
 
         override suspend fun setClipEntry(clipEntry: ClipEntry?) {
             started.complete(Unit)
-            try {
+            completeOnExit(cancelled) {
                 awaitCancellation()
-            } finally {
-                cancelled.complete(Unit)
             }
         }
     }

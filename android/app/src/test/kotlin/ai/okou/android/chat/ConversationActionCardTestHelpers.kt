@@ -7,7 +7,9 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.drainScopeJobs
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
+import ai.okou.android.runStep
 import ai.okou.android.textLayoutResult
+import ai.okou.android.withTestMain
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,7 +47,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -56,10 +57,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 
@@ -111,6 +110,27 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
     scenario.moveToState(Lifecycle.State.RESUMED)
 }
 
+@Composable
+internal fun ActionCardMarkdown(
+    source: String,
+    actionContext: ConversationActionContext,
+    messageId: String = "assistant-message",
+    artifactTurnKey: String = messageId,
+    links: ConversationLinkActions? = null,
+    requireUrlTerminator: Boolean = false,
+) {
+    HistoryMarkdown(
+        source,
+        MaterialTheme.typography.bodyLarge,
+        null,
+        messageId,
+        artifactTurnKey,
+        actionContext = actionContext,
+        links = links,
+        requireUrlTerminator = requireUrlTerminator,
+    )
+}
+
 internal fun ComposeContentTestRule.renderMarkdownActionCard(
     threadId: String,
     markdown: String,
@@ -120,37 +140,31 @@ internal fun ComposeContentTestRule.renderMarkdownActionCard(
     includeOverlayHost: Boolean = false,
     showCard: () -> Boolean = { true },
     stores: (CoroutineScope) -> ConversationActionCardStores,
-) {
-    setContent {
-        val cards = viewModel {
-            ConversationActionCards.forTesting(changes = invalidations, build = stores)
-        }
-        val body: @Composable () -> Unit = {
-            OkouTheme(dark = dark) {
-                if (includeOverlayHost) ConversationCardOverlayHost(cards)
-                if (showCard()) {
-                    Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                        HistoryMarkdown(
-                            source = markdown,
-                            style = MaterialTheme.typography.bodyLarge,
-                            artifacts = null,
-                            messageId = "assistant-message",
-                            artifactTurnKey = "assistant-message",
-                            actionContext = ConversationActionContext(threadId),
-                        )
-                    }
+) = setContent {
+    val cards = viewModel {
+        ConversationActionCards.forTesting(changes = invalidations, build = stores)
+    }
+    val body: @Composable () -> Unit = {
+        OkouTheme(dark = dark) {
+            if (includeOverlayHost) ConversationCardOverlayHost(cards)
+            if (showCard()) {
+                Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+                    ActionCardMarkdown(
+                        source = markdown,
+                        actionContext = ConversationActionContext(threadId),
+                    )
                 }
             }
         }
-        if (fontScale != null) {
-            CompositionLocalProvider(
-                LocalConversationActionCards provides cards,
-                LocalDensity provides Density(1f, fontScale),
-                content = body,
-            )
-        } else {
-            CompositionLocalProvider(LocalConversationActionCards provides cards, content = body)
-        }
+    }
+    if (fontScale != null) {
+        CompositionLocalProvider(
+            LocalConversationActionCards provides cards,
+            LocalDensity provides Density(1f, fontScale),
+            content = body,
+        )
+    } else {
+        CompositionLocalProvider(LocalConversationActionCards provides cards, content = body)
     }
 }
 
@@ -159,17 +173,16 @@ internal suspend fun TestScope.withActionCardModels(
     key: String = "cards",
     build: TestScope.(CoroutineScope) -> ConversationActionCardStores,
     block: suspend TestScope.(ConversationActionCards) -> Unit,
-) {
-    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-    val store = ViewModelStore()
-    var cards: ConversationActionCards? = null
-    try {
-        val created = ConversationActionCards.forTesting { scope -> build(scope) }
-        cards = created
-        store.put(key, created)
-        block(created)
-    } finally {
+) =
+    withTestMain(StandardTestDispatcher(testScheduler)) {
+        val store = ViewModelStore()
+        var cards: ConversationActionCards? = null
         try {
+            val created = ConversationActionCards.forTesting { scope -> build(scope) }
+            cards = created
+            store.put(key, created)
+            block(created)
+        } finally {
             val owner = cards?.viewModelScope?.coroutineContext?.get(Job)
             try {
                 store.clear()
@@ -177,11 +190,8 @@ internal suspend fun TestScope.withActionCardModels(
             } finally {
                 drainScopeJobs(listOfNotNull(owner))
             }
-        } finally {
-            Dispatchers.resetMain()
         }
     }
-}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun runActionCardModelTest(
@@ -228,6 +238,14 @@ internal fun testRemoteDeviceService(
     }
 
 @OptIn(ExperimentalCoroutinesApi::class)
+internal fun ActionCardModelEnv<ElicitationActionModel>.activateReady(
+    request: ElicitationActionRequest,
+) {
+    model.activate(request)
+    runCurrent()
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class ActionCardModelEnv<M>(
     val scope: TestScope,
     val api: RecordingChatComposerService,
@@ -237,7 +255,26 @@ internal class ActionCardModelEnv<M>(
     val sessionFailures: List<ApiFailure>,
 ) {
     fun runCurrent() = scope.runCurrent()
+
+    inline fun runStep(action: () -> Unit) = scope.runStep(action)
 }
+
+internal fun runElicitationModel(
+    key: String = "elicitation",
+    onSessionFailure: ((ApiFailure) -> Unit)? = { throw it },
+    block: suspend ActionCardModelEnv<ElicitationActionModel>.() -> Unit,
+) =
+    runComposerActionCardModel(
+        key = key,
+        onSessionFailure = onSessionFailure,
+        buildStores = { api, history, onAccepted, fail, scope ->
+            ConversationActionCardStores(
+                elicitationActions = ElicitationActionModel(api, history, onAccepted, fail, scope),
+            )
+        },
+        selectModel = { it.elicitationActions },
+        block = block,
+    )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun <M> runComposerActionCardModel(
@@ -282,11 +319,9 @@ internal fun <M> runComposerActionCardModel(
 internal fun ComposeTestRule.emitUnitChange(
     changes: MutableSharedFlow<Unit>,
     update: () -> Unit,
-) {
-    runOnIdle {
-        update()
-        check(changes.tryEmit(Unit))
-    }
+): Unit = runOnIdle {
+    update()
+    check(changes.tryEmit(Unit))
 }
 
 internal fun SemanticsNodeInteraction.focusAndClick() {
@@ -306,45 +341,43 @@ internal fun ComposeContentTestRule.setRemoteDeviceCardContent(
     includeOverlayHost: Boolean = false,
     onCards: (ConversationActionCards) -> Unit = {},
     content: @Composable () -> Unit,
-) {
-    setContent {
-        val cards = viewModel {
-            ConversationActionCards.forTesting(
-                changes.map { ChatChanges(remoteDevices = true) },
-            ) { scope ->
-                ConversationActionCardStores(
-                    remoteDeviceActions =
-                        RemoteDeviceActionModel(
-                            service,
-                            ChatActionContinuation(composer, history),
-                            scope,
-                            {},
-                            {},
-                        ),
-                )
-            }
-        }
-        onCards(cards)
-        val providers =
-            listOfNotNull(
-                LocalConversationActionCards provides cards,
-                density?.let { LocalDensity provides it },
+) = setContent {
+    val cards = viewModel {
+        ConversationActionCards.forTesting(
+            changes.map { ChatChanges(remoteDevices = true) },
+        ) { scope ->
+            ConversationActionCardStores(
+                remoteDeviceActions =
+                    RemoteDeviceActionModel(
+                        service,
+                        ChatActionContinuation(composer, history),
+                        scope,
+                        {},
+                        {},
+                    ),
             )
-        CompositionLocalProvider(*providers.toTypedArray()) {
-            OkouTheme(dark = dark) {
-                if (width != null) {
-                    val modifier =
-                        if (scrollable) {
-                            Modifier.width(width).verticalScroll(rememberScrollState())
-                        } else {
-                            Modifier.width(width)
-                        }
-                    Box(modifier) { content() }
-                } else {
-                    content()
-                }
-                if (includeOverlayHost) ConversationCardOverlayHost(cards)
+        }
+    }
+    onCards(cards)
+    val providers =
+        listOfNotNull(
+            LocalConversationActionCards provides cards,
+            density?.let { LocalDensity provides it },
+        )
+    CompositionLocalProvider(*providers.toTypedArray()) {
+        OkouTheme(dark = dark) {
+            if (width != null) {
+                val modifier =
+                    if (scrollable) {
+                        Modifier.width(width).verticalScroll(rememberScrollState())
+                    } else {
+                        Modifier.width(width)
+                    }
+                Box(modifier) { content() }
+            } else {
+                content()
             }
+            if (includeOverlayHost) ConversationCardOverlayHost(cards)
         }
     }
 }

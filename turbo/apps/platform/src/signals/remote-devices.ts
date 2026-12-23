@@ -171,6 +171,21 @@ export const updateInlineDeviceRename$ = command(
   },
 );
 
+export const mountInlineDeviceRename$ = onRef(
+  command(({ get, set }, form: HTMLFormElement, signal: AbortSignal) => {
+    const id = form.dataset.deviceId;
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (get(inlineRenameDraft$)?.deviceId === id) {
+          set(inlineRenameDraft$, null);
+        }
+      },
+      { once: true },
+    );
+  }),
+);
+
 export const closeDeviceDetails$ = command(({ get, set }) => {
   set(inlineRenameDraft$, null);
   const params = new URLSearchParams(get(searchParams$));
@@ -301,22 +316,28 @@ export function createRemoteHostDetail(
   });
 }
 
-export const renameRemoteDevice$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const draft = get(renameDraft$);
-    if (!draft?.open || draft.name === null) {
-      return;
-    }
-    const request = accept(
+const persistDeviceName$ = command(
+  ({ get }, deviceId: string, name: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    return accept(
       get(apiClient$)(remoteDevicesContract).rename({
-        params: { deviceId: draft.deviceId },
-        body: { displayName: draft.name.trim() },
+        params: { deviceId },
+        body: { displayName: name.trim() },
         fetchOptions: { signal },
       }),
       [200],
       signal,
       { showErrorToast: false },
     );
+  },
+);
+export const renameRemoteDevice$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const draft = get(renameDraft$);
+    if (!draft?.open || draft.name === null) {
+      return;
+    }
+    const request = set(persistDeviceName$, draft.deviceId, draft.name, signal);
     const submittedDraft = { ...draft, request };
     set(renameDraft$, submittedDraft);
     await request;
@@ -334,18 +355,17 @@ export const renameRemoteDeviceInline$ = command(
     if (!trimmed) {
       return;
     }
-    await accept(
-      get(apiClient$)(remoteDevicesContract).rename({
-        params: { deviceId },
-        body: { displayName: trimmed },
-        fetchOptions: { signal },
-      }),
-      [200],
-      signal,
-      { showErrorToast: false },
-    );
+    const submitted = get(inlineRenameDraft$);
+    if (
+      !submitted ||
+      submitted.deviceId !== deviceId ||
+      submitted.name !== name
+    ) {
+      return;
+    }
+    await set(persistDeviceName$, deviceId, trimmed, signal);
     signal.throwIfAborted();
-    if (get(inlineRenameDraft$)?.deviceId === deviceId) {
+    if (get(inlineRenameDraft$) === submitted) {
       set(inlineRenameDraft$, null);
     }
     set(invalidateRemoteDeviceDirectory$);

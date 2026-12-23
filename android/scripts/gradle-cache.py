@@ -4,7 +4,7 @@ Run restore or publish at the checkout root with Python 3.11+, AWS CLI, GNU
 tar and zstd. The workflow supplies R2_ACCOUNT_ID, R2_BUCKET_NAME, step-only
 AWS credentials, RUNNER_OS, RUNNER_ARCH and the GRADLE_INPUTS fingerprint.
 GRADLE_USER_HOME defaults to ~/.gradle. Archives are stored under
-android-gradle-dependencies/dependencies-v1/<os>-<arch>/<wrapper>.tar.zst and
+android-gradle-dependencies/dependencies-v2/<os>-<arch>/<wrapper>.tar.zst and
 expired by a 14-day R2 Object Lifecycle Rule. Restore writes refresh=true and
 the restore-time inputs fingerprint to GITHUB_OUTPUT for a missing, corrupt,
 incompatible or aging (>=7d) seed. Publish takes that GRADLE_INPUTS value on
@@ -29,8 +29,13 @@ import tempfile
 import time
 
 HOME = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle"))
+WRAPPER = Path("android/gradle/wrapper/gradle-wrapper.properties")
 MODULES = Path("caches/modules-2")
 DISTS = Path("wrapper/dists")
+DSL_ROOTS = (Path("kotlin-dsl/scripts"), Path("kotlin-dsl/accessors"))
+TRANSFORM_KEY = re.compile(r"[0-9a-f]{32}")
+CLASSPATH_MARKER = Path("transformed/.gradle-instrumented-classpath.marker")
+TRANSFORM_FILES = {Path("metadata.bin"), Path("results.bin"), CLASSPATH_MARKER}
 MAX_ARCHIVE = 1024**3
 MAX_EXPANDED = 2 * MAX_ARCHIVE
 MAX_SEED_AGE = timedelta(days=7)
@@ -112,10 +117,10 @@ def format_metrics(metrics, start, helper_ms=None):
 
 def transfer(operation, *args):
     account = os.environ["R2_ACCOUNT_ID"]
-    with Path("android/gradle/wrapper/gradle-wrapper.properties").open("rb") as source:
+    with WRAPPER.open("rb") as source:
         wrapper = hashlib.file_digest(source, "sha256").hexdigest()
     platform = f"{os.environ['RUNNER_OS']}-{os.environ['RUNNER_ARCH']}"
-    key = f"android-gradle-dependencies/dependencies-v1/{platform}/{wrapper}.tar.zst"
+    key = f"android-gradle-dependencies/dependencies-v2/{platform}/{wrapper}.tar.zst"
     result = subprocess.run(
         ["aws", "s3api", operation, "--region", "auto", "--output", "json",
          "--endpoint-url", f"https://{account}.r2.cloudflarestorage.com",
@@ -132,11 +137,42 @@ def transfer(operation, *args):
     return json.loads(result.stdout)
 
 
-def read_archive(archive, stage=None):
+def initialization_cache():
+    match = re.search(rb"(?m)^distributionUrl=.*/gradle-([0-9]+(?:\.[0-9]+)+)-(?:bin|all)\.zip\s*$",
+                      WRAPPER.read_bytes())
+    return Path("caches") / match[1].decode("ascii") if match else None
+
+
+def initialization_roots(cache):
+    for root in DSL_ROOTS:
+        if (HOME / cache / root).is_dir():
+            yield cache / root
+    # Other transforms include project-specific snapshots and empty outputs.
+    for directory in (HOME / cache / "transforms").glob("*"):
+        if TRANSFORM_KEY.fullmatch(directory.name) and (directory / CLASSPATH_MARKER).is_file():
+            yield directory.relative_to(HOME)
+
+
+def validate_initialization_entry(path, transforms):
+    if any(root in path.parents for root in DSL_ROOTS):
+        return
+    parts = path.parts
+    if len(parts) < 3 or parts[0] != "transforms" or not TRANSFORM_KEY.fullmatch(parts[1]):
+        raise ValueError("unexpected initialization path")
+    entry = Path(*parts[2:])
+    seen = transforms.setdefault(parts[1], set())
+    if entry in TRANSFORM_FILES:
+        seen.add(entry)
+    elif Path("transformed") not in entry.parents:
+        raise ValueError("unexpected transform file")
+
+
+def read_archive(archive, cache, stage=None):
     # Apply the same checks before publishing a seed and on restore.
     # Only readers need a copy of the expanded files on disk.
     remaining = MAX_EXPANDED
     contents = set()
+    transforms = {}
     files = 0
     with subprocess.Popen(["zstd", "-qdc", archive], stdout=subprocess.PIPE) as decoder:
         try:
@@ -156,6 +192,8 @@ def read_archive(archive, stage=None):
                     elif (path.is_relative_to(MODULES) and len(path.parts) >= 4
                           and path.parts[2].startswith("metadata-")):
                         contents.add("metadata")
+                    elif cache and cache in path.parents:
+                        validate_initialization_entry(path.relative_to(cache), transforms)
                     else:
                         raise ValueError("unexpected cache path")
                     remaining -= member.size
@@ -173,14 +211,19 @@ def read_archive(archive, stage=None):
                 raise ValueError("invalid compressed archive")
         finally:
             decoder.stdout.close()
+    if any(seen != TRANSFORM_FILES for seen in transforms.values()):
+        raise ValueError("incomplete classpath transform")
     if contents != {"wrapper", "files", "metadata"}:
         raise ValueError("incomplete archive")
     return files
 
 
-def unpack(archive, stage):
-    files = read_archive(archive, stage)
-    roots = (MODULES, DISTS)
+def unpack(archive, stage, *, restore_init):
+    cache = initialization_cache()
+    files = read_archive(archive, cache, stage)
+    roots = [MODULES, DISTS]
+    if restore_init and cache and (stage / cache).exists() and not (HOME / cache).exists():
+        roots.append(cache)
     for root in roots:
         (HOME / root).parent.mkdir(parents=True, exist_ok=True)
     for root in roots:
@@ -211,8 +254,6 @@ def download(archive, metrics):
     metrics["bytes"] = archive.stat().st_size
     if metrics["bytes"] > MAX_ARCHIVE:
         raise ValueError("invalid archive")
-    with timed(metrics, "extract_ms"):
-        metrics["files"] = unpack(archive, archive.parent)
     return result
 
 
@@ -223,23 +264,32 @@ def restore(archive, inputs, metrics):
             raise ValueError("occupied cache directory")
     try:
         result = download(archive, metrics)
+        if result is None:
+            request_refresh(inputs)
+            return "Android dependencies: no R2 seed"
+        if result.get("Metadata", {}).get("inputs") != inputs:
+            hit = "compatible"
+        elif seed_needs_age_refresh(result):
+            hit = "aging"
+        else:
+            hit = "exact"
+        # Rebuild the publisher's initialization outputs on refresh so obsolete
+        # plugin versions do not accumulate in the next seed.
+        with timed(metrics, "extract_ms"):
+            metrics["files"] = unpack(archive, archive.parent, restore_init=hit == "exact" or not is_writer())
     except (ValueError, tarfile.TarError):
         request_refresh(inputs)
         raise
-    if result is None:
+    if hit != "exact":
         request_refresh(inputs)
-        return "Android dependencies: no R2 seed"
-    if result.get("Metadata", {}).get("inputs") != inputs:
-        request_refresh(inputs)
-        return "Android dependencies: compatible R2 hit"
-    if seed_needs_age_refresh(result):
-        request_refresh(inputs)
-        return "Android dependencies: aging R2 hit"
-    return "Android dependencies: exact R2 hit"
+    return f"Android dependencies: {hit} R2 hit"
 
 
 def upload(archive, roots, inputs, metrics):
+    cache = initialization_cache()
     with timed(metrics, "archive_ms"):
+        if cache:
+            roots.extend(initialization_roots(cache))
         subprocess.run(
             ["tar", "--zstd", "--hard-dereference", "--exclude=*.lck", "--exclude=*.lock",
              "--exclude=gc.properties", "-cf", archive, *roots],
@@ -249,7 +299,7 @@ def upload(archive, roots, inputs, metrics):
     if metrics["bytes"] > MAX_ARCHIVE:
         raise ValueError("archive too large")
     with timed(metrics, "validate_ms"):
-        metrics["files"] = read_archive(archive)
+        metrics["files"] = read_archive(archive, cache)
     with timed(metrics, "upload_ms"):
         transfer("put-object", "--body", archive, "--metadata", f"inputs={inputs}")
 

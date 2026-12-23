@@ -24,10 +24,8 @@ import ai.okou.android.chat.needsProjectsToConfirmEmptyInbox
 import ai.okou.android.chat.recoversInBackground
 import ai.okou.android.chat.visibleQueueIds
 import ai.okou.android.core.ui.R as UiR
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -93,13 +91,6 @@ private fun rememberChatUndoFeedback(
 
 internal class ConversationNavigationError(val threadId: String, val message: String) {
     val feedbackOrder = nextPaneFeedbackOrder()
-}
-
-internal class ControlFailureSnackbar(override val message: String, val kind: RunControlKind) :
-    SnackbarVisuals {
-    override val actionLabel: String? = null
-    override val withDismissAction = false
-    override val duration = SnackbarDuration.Indefinite
 }
 
 @Composable
@@ -182,7 +173,6 @@ internal fun WorkspaceChatFeedback(
     } else if (confirmingProjectDelete != null) {
         LaunchedEffect(confirmingProjectDelete) { dismissProjectDelete() }
     }
-
     val conversationUndo = list.conversationUndo?.takeIf { it.threadId == visibleConversationId }
     LaunchedEffect(chats, showChatList) { if (!showChatList) chats.clearListRowUndo() }
     val hiddenConversationUndo = list.conversationUndo?.takeUnless { it === conversationUndo }
@@ -206,7 +196,6 @@ internal fun WorkspaceChatFeedback(
             if (!it.isVisible() && !returnsToList) chats.dismissRowActionFailure(it)
         }
     }
-
     val conversationError = paneFailures.firstOrNull {
         visibleConversationId != null && it.feedbackConversationId == visibleConversationId
     }
@@ -243,6 +232,7 @@ internal fun WorkspaceChatFeedback(
     val copyError = copyFeedback.firstOrNull { it.value.isError }
     val copyResult = copyFeedback.firstOrNull { !it.value.isError }
     PaneFeedback(
+        snackbar = conversationSnackbar,
         errors =
             listOf(
                 firstSendFailure?.let { error ->
@@ -266,13 +256,12 @@ internal fun WorkspaceChatFeedback(
                 },
                 controlError?.let { (receipt, messageId) ->
                     PaneFeedbackError(receipt.order) {
-                        val message = stringResource(messageId)
-                        val model = checkNotNull(runControls)
-                        LaunchedEffect(model, conversationSnackbar, receipt, message) {
-                            conversationSnackbar.showFeedbackVisuals(
-                                ControlFailureSnackbar(message, receipt.value.kind),
-                            )
-                            model.consumeActionFailure(receipt)
+                        PaneFeedbackFailure(
+                            conversationSnackbar,
+                            receipt,
+                            stringResource(messageId),
+                        ) {
+                            checkNotNull(runControls).consumeActionFailure(receipt)
                         }
                     }
                 },
@@ -332,7 +321,6 @@ internal fun WorkspaceChatFeedback(
             }
         },
     )
-
     val batchFailures = list.markAllReadFailures
     LaunchedEffect(chats, showChatList, batchFailures) {
         if (!showChatList) batchFailures.forEach(chats::dismissMarkAllReadFailure)
@@ -361,6 +349,7 @@ internal fun WorkspaceChatFeedback(
         } else null
     val listUndo = list.rowUndo?.takeIf { showChatList }
     PaneFeedback(
+        snackbar = listSnackbar.takeIf { showChatList },
         errors =
             listOf(
                 listNavigationError?.let { error ->
@@ -519,13 +508,16 @@ internal fun WorkspaceWorkflowFeedback(
     readErrors: List<PaneFeedbackError>,
     snackbar: SnackbarHostState,
 ) {
-    if (chats == null || workflowId == null) {
-        PaneFeedback(readErrors)
-        return
-    }
-    val error =
-        listState.value.rowActionFailures.firstOrNull { it.feedbackWorkflowId == workflowId }
-    PaneFeedback(readErrors + chatRowFailureError(chats, error, snackbar))
+    val errors =
+        if (chats == null || workflowId == null) readErrors
+        else {
+            val error =
+                listState.value.rowActionFailures.firstOrNull {
+                    it.feedbackWorkflowId == workflowId
+                }
+            readErrors + chatRowFailureError(chats, error, snackbar)
+        }
+    PaneFeedback(errors, snackbar)
 }
 
 internal fun chatRowFailureError(

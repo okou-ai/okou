@@ -10,27 +10,22 @@ import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
+import ai.okou.android.completeOnExit
 import ai.okou.android.focus
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
-import ai.okou.android.node
 import ai.okou.android.press
 import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitGone
-import ai.okou.android.waitIdle
 import ai.okou.android.withKeyboardInput
 import ai.okou.android.withViewModelStore
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
@@ -121,14 +116,13 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
     }
 
     @Test
-    fun hostedVerificationOpensTheOriginalSignedUrlInACustomTab() {
+    fun hostedVerificationOpensTheOriginalSignedUrlInACustomTab(): Unit =
         ChatListApiFixture().use { fixture ->
             val url = "https://HOOKS.stripe.com/3d_secure_2/hosted/example?signature=a%2Bb_%2f"
             render(fixture, "[Verify purchase]($url)")
             compose.tapCardAction("Open in Link", fromDialog = true)
             assertCustomTabLaunched(url)
         }
-    }
 
     @Test
     fun walletConsentCanOpenInLinkAfterStatusRetriesAreExhausted() =
@@ -160,10 +154,10 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         val composer = TestChatComposerService { request ->
             sent += request.clientEventId
             releaseSend.await()
-            throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+            throw httpError(503, retryAfter = 0)
         }
         withWalletConsent { fixture, reads ->
-            try {
+            completeOnExit(releaseSend) {
                 render(fixture, consentMarkdown, composer)
                 compose.waitForCardText("Link Wallet connected")
                 compose.tapCardAction("Continue", fromDialog = true)
@@ -171,8 +165,6 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 compose.assertStatusColor("Link Wallet connected", colors.onSurfaceVariant)
                 compose.onApprovalText("Sending…").assertIsNotEnabled()
                 compose.onApprovalText("Checking request…").assertDoesNotExist()
-            } finally {
-                releaseSend.complete(Unit)
             }
             val failed = "Couldn’t send the follow-up."
             compose.waitForCardText(failed)
@@ -337,7 +329,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
     fun failedRefreshPreservesReceivedAuthorizationStatusAndFollowupError() {
         val releaseRefresh = CountDownLatch(1)
         val composer = TestChatComposerService {
-            throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+            throw httpError(503, retryAfter = 0)
         }
         withWalletConsent({ read ->
             if (read == 1) {
@@ -556,7 +548,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         endpoint: String,
         respond: (Int) -> MockResponse,
         block: (ChatListApiFixture, AtomicInteger) -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { fixture ->
             val reads = AtomicInteger()
             fixture.commandResponse = { request ->
@@ -564,7 +556,6 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             }
             block(fixture, reads)
         }
-    }
 
     private class TierEmitter(private val emit: (String?, ChatChanges) -> Unit) {
         operator fun invoke(tier: String?, change: ChatChanges = ChatChanges(billing = true)) =
@@ -575,7 +566,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         markdown: String,
         nullStatus: Int = 400,
         block: (TierEmitter) -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { fixture ->
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             val tier = AtomicReference<String?>("limited-free-1")
@@ -599,13 +590,12 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 },
             )
         }
-    }
 
     private fun withBankingCards(
         configure: (BankingApiFixture) -> Unit = {},
         content: @Composable (ConversationActionCards) -> Unit,
         block: () -> Unit,
-    ) {
+    ): Unit =
         BankingApiFixture().use { api ->
             configure(api)
             withOwnedCards(
@@ -629,29 +619,26 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 block = block,
             )
         }
-    }
 
     private fun withOwnedCards(
         buildStores: (CoroutineScope) -> ConversationActionCardStores,
         content: @Composable (ConversationActionCards) -> Unit,
         block: () -> Unit,
-    ) {
-        compose.withViewModelStore { store ->
-            val owner =
-                object : ViewModelStoreOwner {
-                    override val viewModelStore = store
-                }
-            compose.setContent {
-                val cards =
-                    viewModel(viewModelStoreOwner = owner) {
-                        ConversationActionCards.forTesting(build = buildStores)
-                    }
-                CompositionLocalProvider(LocalConversationActionCards provides cards) {
-                    OkouTheme(dark = false) { content(cards) }
-                }
+    ) = compose.withViewModelStore { store ->
+        val owner =
+            object : ViewModelStoreOwner {
+                override val viewModelStore = store
             }
-            block()
+        compose.setContent {
+            val cards =
+                viewModel(viewModelStoreOwner = owner) {
+                    ConversationActionCards.forTesting(build = buildStores)
+                }
+            CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                OkouTheme(dark = false) { content(cards) }
+            }
         }
+        block()
     }
 
     @Composable
@@ -662,12 +649,9 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         requireUrlTerminator: Boolean = false,
         onOpenLink: (ConversationLink) -> Unit = {},
     ) {
-        HistoryMarkdown(
+        ActionCardMarkdown(
             source = source,
-            style = MaterialTheme.typography.bodyLarge,
-            artifacts = null,
             messageId = messageId,
-            artifactTurnKey = messageId,
             requireUrlTerminator = requireUrlTerminator,
             links = ConversationLinkActions({ link, _ -> onOpenLink(link) }, null, {}),
             actionContext = ConversationActionContext(threadId),

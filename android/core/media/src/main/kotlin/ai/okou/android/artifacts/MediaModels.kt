@@ -171,6 +171,7 @@ data class ViewerPageChrome(
     val startupLoading: Boolean? = null,
     val edgeOverlay: (@Composable BoxScope.() -> Unit)? = null,
     val onFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
+    val onRetryImage: (() -> Unit)? = null,
     val recovery: ViewerRecovery = ViewerRecovery.None,
 )
 
@@ -278,6 +279,7 @@ fun ArtifactExportFeedback(
                 }
             } else null,
         ),
+        snackbar = snackbar,
     ) {
         if (saveResult?.second == ArtifactSaveResult.Saved) {
             PaneFeedbackResult(snackbar, saveResult, stringResource(R.string.artifact_saved)) {
@@ -327,8 +329,8 @@ data class MediaImageSource(
     val onDiscardUnreadable: (suspend (PinnedDiskFile) -> Unit)? = null,
     val onRetainDecoded: ((Bitmap, MemoryCache.Key?) -> Unit)? = null,
     val originalName: String? = null,
-    val originalSize: Long? = null,
-    // The SVG reader may supply only a rendered cover, with no pinned original.
+    val originalSize: Long? =
+        null, // The SVG reader may supply only a rendered cover, with no pinned original.
     val svgPreview: Boolean = false,
 )
 

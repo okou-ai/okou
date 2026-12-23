@@ -17,6 +17,7 @@ import ai.okou.android.designsystem.foundations.OkouAvatarSize
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.pageGround
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -74,6 +77,7 @@ internal fun SessionEntryScreen(
     val showCreateWorkspace = choosing && state.canCreateWorkspace
     var activatedRow by remember { mutableStateOf<EntryRowFocus?>(null) }
     val rowFocus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     var confirmSignOut by remember(state.entryPageGeneration) { mutableStateOf(false) }
     val signOutFocus = remember(state.entryPageGeneration) { FocusRequester() }
@@ -117,23 +121,23 @@ internal fun SessionEntryScreen(
     }
     LaunchedEffect(restoredRow, windowFocused) {
         if (restoredRow != null && windowFocused) {
-            rowFocus.requestFocus()
+            rowFocus.restoreFocusIfKeyboard(inputMode)
             activatedRow = null
         }
     }
     LaunchedEffect(confirmSignOut, canSignOut, windowFocused) {
         if (!confirmSignOut && canSignOut && windowFocused && restoreSignOutFocus) {
-            signOutFocus.requestFocus()
+            signOutFocus.restoreFocusIfKeyboard(inputMode)
             restoreSignOutFocus = false
         }
     }
-    EntryPage {
+    // The shorter loading page would clamp the picker's scroll offset before a failed return.
+    val entryScroll = rememberScrollState()
+    val scroll =
+        if (state.stage == SessionStage.LoadingWorkspace) rememberScrollState() else entryScroll
+    EntryPage(scroll = scroll) {
         if (unavailable) OkouEmptyStateMark(R.drawable.ic_user_round_x)
-        SessionEntryHeading(
-            title,
-            detail,
-            waiting = state.signingOut || state.working,
-        )
+        SessionEntryHeading(title, detail, waiting = state.signingOut || state.working)
         // As iOS's workspace sign-in: one stack in which each invitation, then each workspace, is
         // its own neutral tonal button (`OkouProviderButtonStyle`), the same shape as the
         // sign-in providers. An invitation says "Join", so neither needs a group title.
@@ -169,11 +173,7 @@ internal fun SessionEntryScreen(
             }
         }
         if (state.stage == SessionStage.InitializationFailed) {
-            SessionAction(
-                UiR.string.okou_retry,
-                retry,
-                treatment = OkouActionTreatment.Primary,
-            )
+            SessionAction(UiR.string.okou_retry, retry, treatment = OkouActionTreatment.Primary)
         } else if (canCheckWorkspace || canSignOut || showCreateWorkspace) {
             // As iOS sign-in: one full-width stack, the filled amber button only for the
             // commit (creating a workspace) and neutral tonal buttons for the rest.
@@ -309,10 +309,7 @@ private fun SessionWorkspaceRow(
 ) {
     SessionProviderRow(modifier, onClick) {
         WorkspaceLogo(workspace.id, workspace.name, workspace.uploadedImageUrl, SessionLogoSize)
-        Text(
-            workspace.name,
-            modifier = Modifier.weight(1f),
-        )
+        Text(workspace.name, modifier = Modifier.weight(1f))
         OkouRowChevron()
     }
 }

@@ -2,15 +2,16 @@ package ai.okou.android.chat
 
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.R
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ApiHeaders.CHAT_THREAD_USAGE_RUN_LIMIT
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.SettledRunUsageBreakdownItem
 import ai.okou.android.api.generated.SettledRunUsageBreakdownItemProvidersItem
-import ai.okou.android.historyEventWire
+import ai.okou.android.api.httpError
+import ai.okou.android.runStep
 import ai.okou.android.settings.CreditUsageDisplayLabel
 import ai.okou.android.settings.CreditUsageManagedLabel
+import ai.okou.android.testHistoryEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -81,20 +82,17 @@ class ConversationRunUsageTest {
         val store = usageStore { _, ids -> ids.associateWith { usage(credits) } }
         val viewport = Any()
         store.historyChanged("chat", setOf("first", "second"))
-        store.show("chat", viewport, listOf("first", "second"))
-        runCurrent()
+        runStep { store.show("chat", viewport, listOf("first", "second")) }
         store.hide(viewport)
         store.invalidate("chat")
 
         credits = 2L
         store.historyChanged("chat", setOf("second"))
-        store.show("chat", viewport, listOf("second"))
-        runCurrent()
+        runStep { store.show("chat", viewport, listOf("second")) }
         assertEquals(usage(2), store.state.value.results.getValue("second").usage)
 
         store.historyChanged("chat", emptySet())
-        store.historyChanged("chat", setOf("second"))
-        runCurrent()
+        runStep { store.historyChanged("chat", setOf("second")) }
         assertEquals(RunUsageResult(0L, usage(2)), store.state.value.results["second"])
         store.close()
     }
@@ -110,14 +108,11 @@ class ConversationRunUsageTest {
             mapOf("run" to usage(attempt.toLong()))
         }
         store.historyChanged("chat", setOf("run"))
-        store.show("chat", Any(), listOf("run"))
-        runCurrent()
+        runStep { store.show("chat", Any(), listOf("run")) }
         store.invalidate("chat")
-        first.complete(Unit)
-        runCurrent()
+        runStep { first.complete(Unit) }
         assertTrue(store.state.value.results.isEmpty())
-        refresh.complete(Unit)
-        runCurrent()
+        runStep { refresh.complete(Unit) }
         assertEquals(usage(2), store.state.value.results.getValue("run").usage)
         store.close()
     }
@@ -131,12 +126,10 @@ class ConversationRunUsageTest {
         }
         val viewport = Any()
         store.historyChanged("chat", setOf("run"))
-        store.show("chat", viewport, listOf("run"))
-        runCurrent()
+        runStep { store.show("chat", viewport, listOf("run")) }
         store.invalidate("chat")
         store.hide(viewport)
-        pending.complete(Unit)
-        runCurrent()
+        runStep { pending.complete(Unit) }
 
         assertTrue(store.state.value.results.isEmpty())
         assertEquals(RunUsageResult(0L, usage(5)), showRun(store, "chat"))
@@ -185,24 +178,21 @@ class ConversationRunUsageTest {
         }
         fun show(thread: String, vararg runs: String) {
             store.historyChanged(thread, runs.toSet())
-            store.show(thread, Any(), runs.toList())
-            runCurrent()
+            runStep { store.show(thread, Any(), runs.toList()) }
         }
 
         show("A", "paid", "empty")
         show("B", "other")
         firstChat = CompletableDeferred()
         otherCredits = 20L
-        store.invalidate()
-        runCurrent()
+        runStep { store.invalidate() }
         assertEquals(listOf("A", "B", "B"), reads)
         assertEquals(usage(20), store.state.value.results.getValue("other").usage)
 
         show("A", "paid", "empty")
         assertEquals(usage(10), store.state.value.results.getValue("paid").usage)
         assertNull(store.state.value.results.getValue("empty").usage)
-        firstChat.complete(mapOf("paid" to usage(148), "empty" to usage(42)))
-        runCurrent()
+        runStep { firstChat.complete(mapOf("paid" to usage(148), "empty" to usage(42))) }
         assertEquals(usage(148), store.state.value.results.getValue("paid").usage)
         assertEquals(usage(42), store.state.value.results.getValue("empty").usage)
 
@@ -230,19 +220,15 @@ class ConversationRunUsageTest {
                 mapOf("run" to usage(attempt.toLong()))
             }
             store.historyChanged("thread", setOf("run"))
-            store.show("thread", Any(), listOf("run"))
-            runCurrent()
-            store.invalidate("thread")
-            runCurrent()
+            runStep { store.show("thread", Any(), listOf("run")) }
+            runStep { store.invalidate("thread") }
             store.invalidate()
             assertEquals(RunUsageResult(0L, usage(1)), store.state.value.results["run"])
-            blocked.complete(Unit)
-            runCurrent()
+            runStep { blocked.complete(Unit) }
             assertEquals(3, calls)
             assertEquals(RunUsageResult(0L, usage(1)), store.state.value.results["run"])
 
-            finalRead.complete(Unit)
-            runCurrent()
+            runStep { finalRead.complete(Unit) }
             assertEquals(RunUsageResult(2L, usage(3)), store.state.value.results["run"])
             store.historyChanged("thread", emptySet())
             assertTrue(store.state.value.results.isEmpty())
@@ -254,7 +240,7 @@ class ConversationRunUsageTest {
         var calls = 0
         val store =
             usageStore(onFailure = {}) { _, _ ->
-                if (++calls <= 3) throw http(503)
+                if (++calls <= 3) throw httpError(503)
                 mapOf("run" to usage(4))
             }
         store.historyChanged("thread", setOf("run"))
@@ -277,24 +263,21 @@ class ConversationRunUsageTest {
         val store =
             usageStore(onDenied = { thread, _ -> denied += thread }) { _, _ ->
                 when (++calls) {
-                    2 -> throw http(404)
+                    2 -> throw httpError(404)
                     3 -> withContext(NonCancellable) { release.await() }
                 }
                 mapOf("run" to usage(15))
             }
         store.historyChanged("thread", setOf("run"))
-        store.show("thread", Any(), listOf("run"))
-        runCurrent()
+        runStep { store.show("thread", Any(), listOf("run")) }
         assertEquals(15L, store.state.value.results["run"]?.usage?.totalCredits)
 
-        store.invalidate("thread")
-        runCurrent()
+        runStep { store.invalidate("thread") }
         assertEquals(listOf("thread"), denied)
         assertTrue(store.state.value.results.isEmpty())
 
         store.historyChanged("thread", setOf("run"))
-        store.show("thread", Any(), listOf("run"))
-        runCurrent()
+        runStep { store.show("thread", Any(), listOf("run")) }
         assertEquals(3, calls)
         store.close()
         release.complete(Unit)
@@ -551,21 +534,19 @@ class ConversationRunUsageTest {
         revoke: String? = null,
         includePromptPayload: Boolean = false,
     ) =
-        HistoryEvent.decode(
-            historyEventWire(
-                id = "event-$seq",
-                seq = seq,
-                type = type,
-                payload =
-                    when {
-                        type == "output.message" -> """{"content":"Reply $seq"}"""
-                        includePromptPayload && type == "input.prompt" ->
-                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt $seq"}]}}"""
-                        else -> "null"
-                    },
-                run = run,
-                revoke = revoke,
-            ),
+        testHistoryEvent(
+            id = "event-$seq",
+            seq = seq,
+            type = type,
+            payload =
+                when {
+                    type == "output.message" -> """{"content":"Reply $seq"}"""
+                    includePromptPayload && type == "input.prompt" ->
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt $seq"}]}}"""
+                    else -> "null"
+                },
+            run = run,
+            revoke = revoke,
         )
 
     private fun TestScope.showRun(
@@ -574,8 +555,7 @@ class ConversationRunUsageTest {
         viewport: Any = Any(),
     ): RunUsageResult {
         store.historyChanged(thread, setOf("run"))
-        store.show(thread, viewport, listOf("run"))
-        runCurrent()
+        runStep { store.show(thread, viewport, listOf("run")) }
         return store.state.value.results.getValue("run")
     }
 
@@ -594,6 +574,4 @@ class ConversationRunUsageTest {
 
     private fun usage(amount: Long) =
         SettledRunUsage(CanonicalInteger1, amount, "settled", emptyList())
-
-    private fun http(status: Int) = ApiFailure.Http(status, null, null, null)
 }

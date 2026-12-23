@@ -29,10 +29,6 @@ URL_LOG_MAX_CHARACTERS = 1_000_000
 HTTP_NETWORK_LOG_MAX_JSONL_BYTES = 1_000_000
 _TRUNCATED_URL = "[truncated]"
 
-# Even non-BMP characters expand to at most 12 JSON ASCII bytes each. Keep
-# connection errors small enough to duplicate in proxy message/error fields.
-CONNECTION_ERROR_LOG_MAX_CHARACTERS = 4_096
-
 
 @dataclass(frozen=True)
 class _ProxyLogUrlProjection:
@@ -141,16 +137,24 @@ def log_http_network_entry(log_path: str, entry: dict, raw_url: str) -> None:
 
 
 def project_connection_error_for_log(error_msg: str) -> str:
-    """Bound native error text before interpolation, JSON and UTF-8 encoding.
+    """Keep peer-controlled bytes out of both HTTP logs.
 
-    Native protocol errors can embed an entire incomplete response head. Omit
-    oversized values without traversing them or retaining a potentially sensitive
-    raw prefix; the native flow error and upstream parser buffers are unchanged.
+    Protocol errors can quote headers or chunks even in a short message.
+    Use exact comparisons against fixed reasons to avoid scanning or hashing
+    an unbounded native error.
     """
-    original_char_count = len(error_msg)
-    if original_char_count > CONNECTION_ERROR_LOG_MAX_CHARACTERS:
-        return f"[connection error omitted: {original_char_count} characters]"
-    return error_msg
+    # [NETWORK_LOG_FIELDS] Keep in sync with the Runner's HTTP error filter.
+    if error_msg in (
+        "Connection killed.",
+        "Client disconnected.",
+        "client disconnected",
+        "connection reset by peer",
+        "peer closed connection",
+        "server closed connection",
+        "timed out",
+    ):
+        return error_msg
+    return f"[connection error omitted: {len(error_msg)} characters]"
 
 
 def project_url_for_proxy_log(raw_url: str) -> _ProxyLogUrlProjection:

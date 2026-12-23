@@ -6,6 +6,7 @@ import {
   DialogContent,
   DialogTitle,
   DialogTrigger,
+  RailViewport as PreviewTrack,
   Textarea,
   useMediaQuery,
 } from "@okouai/ui";
@@ -13,6 +14,11 @@ import { useGet, useSet } from "ccstate-react";
 import { ArrowUpRight, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
+import {
+  bindWebsitePreviews$,
+  commitWebsitePreviews$,
+  holidayDialogChanged$,
+} from "../../signals/okou-page/website-motion-preview.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { websitePreview } from "./composer-template-catalog.ts";
@@ -22,6 +28,7 @@ import { RailViewport } from "./rail-viewport.tsx";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import { TEMPLATE_CARD } from "./template-card.tsx";
 import { TEMPLATE_TILE_COVER, TEMPLATE_TILE_MEDIA } from "./template-tile.ts";
+import { TemplateCoverImage } from "./website-motion-preview.tsx";
 
 interface Website {
   readonly slug: string;
@@ -30,6 +37,7 @@ interface Website {
   readonly sample: string;
   readonly previewUrl: string;
   readonly previewImageUrl: string;
+  readonly previewVideoUrl?: string | undefined;
   readonly iframeAllow?: string;
   readonly item: BuiltinWebsiteTemplateItem | undefined;
 }
@@ -48,24 +56,33 @@ export function HolidayWebsites({
   readonly sites: readonly Website[];
   readonly signals: ComposerSignals;
 }) {
+  const bindPreviews = useSet(bindWebsitePreviews$);
+  const commitPreviews = useSet(commitWebsitePreviews$);
+  const revision = sites
+    .map((site) => {
+      return site.slug;
+    })
+    .join(",");
   return (
     <div className={RAIL_ROOT_CLASS} data-rail-root="">
       <RailViewport
         data-rail="holiday"
-        contentRevision={sites
-          .map((site) => {
-            return site.slug;
-          })
-          .join(",")}
+        contentRevision={revision}
         className="snap-x snap-mandatory overflow-x-auto scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        <div data-rail-track="" className="flex w-max gap-3">
+        <PreviewTrack
+          data-rail-track=""
+          className="flex w-max gap-3"
+          contentRevision={revision}
+          onViewportMount={bindPreviews}
+          onContentCommit={commitPreviews}
+        >
           {sites.map((site) => {
             return (
               <WebsiteTile key={site.slug} site={site} signals={signals} />
             );
           })}
-        </div>
+        </PreviewTrack>
       </RailViewport>
       <ComposerRailPager side="back" className={HOLIDAY_PAGER_TOP} />
       <ComposerRailPager side="forward" className={HOLIDAY_PAGER_TOP} />
@@ -75,9 +92,10 @@ export function HolidayWebsites({
 
 function WebsiteTile({ site, signals }: WebsiteProps) {
   const { t } = useTranslation();
+  const dialogChanged = useSet(holidayDialogChanged$);
   const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
   return (
-    <Dialog>
+    <Dialog onOpenChange={dialogChanged}>
       <div className="w-[82cqw] shrink-0 snap-start @md:w-[calc((100cqw-0.75rem)/2)] @2xl:w-[calc((100cqw-1.5rem)/3)]">
         <DialogTrigger
           aria-label={site.title}
@@ -85,10 +103,9 @@ function WebsiteTile({ site, signals }: WebsiteProps) {
         >
           <span className={`${TEMPLATE_TILE_MEDIA} block aspect-video`}>
             <span className={TEMPLATE_TILE_COVER}>
-              <img
-                alt=""
-                className="size-full object-cover"
-                src={site.previewImageUrl}
+              <TemplateCoverImage
+                coverUrl={site.previewImageUrl}
+                previewVideoUrl={site.previewVideoUrl}
               />
             </span>
             <span

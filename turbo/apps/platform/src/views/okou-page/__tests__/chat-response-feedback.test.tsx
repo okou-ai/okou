@@ -837,7 +837,7 @@ test.each([
   },
 );
 
-test("Opening another chat beside the same thread settles its active like reaction", async () => {
+test("Opening Side Chat preserves the original response and its saved rating", async () => {
   installConversation();
   const side = continuityThread(996, 2, "Reference conversation");
   const workspace = installContinuityWorkspace(context, {
@@ -878,12 +878,12 @@ test("Opening another chat beside the same thread settles its active like reacti
     selector: '[data-testid="chat-thread-header-title"]',
   });
   expect(location.pathname).toBe(RUN_PATH);
-  expect(new URLSearchParams(location.search).get("sidebar")).toBe(side.id);
+  expect(new URLSearchParams(location.search).get("pnl_threadId")).toBe(
+    side.id,
+  );
   const retainedActions = await responseActions();
   const { good: selected } = await findRating(retainedActions, "up");
-  expect(
-    retainedActions.querySelector('[data-slot="response-like-heart"]'),
-  ).not.toBeInTheDocument();
+  expect(retainedActions).toBe(actions);
   expect(selected.querySelector("svg")).toHaveAttribute("fill", "currentColor");
 });
 

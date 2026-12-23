@@ -57,6 +57,28 @@ test("adjacent image and video links switch in place without moving across prose
   expect(film).not.toBeInTheDocument();
 });
 
+test("returning to a failed video after loading another lets the reader retry playback", async () => {
+  await reply(`[Lake](${prefix}lake.mp4) · [Trail](${prefix}trail.mp4)`);
+  const lake = await screen.findByLabelText("Lake");
+  fireEvent.error(lake);
+  expect(screen.getByText("Lake").closest("a")).toHaveAttribute(
+    "href",
+    prefix + "lake.mp4",
+  );
+
+  click(getAction("button", "2 / 2 · Trail"));
+  const trail = await screen.findByLabelText("Trail");
+  Object.defineProperties(trail, {
+    videoWidth: { value: 640 },
+    videoHeight: { value: 400 },
+  });
+  fireEvent.loadedMetadata(trail);
+  click(getAction("button", "1 / 2 · Lake"));
+  const retry = await screen.findByLabelText("Lake");
+  expect(retry).toHaveAttribute("src", prefix + "lake.mp4");
+  expect(retry).toHaveAttribute("controls");
+});
+
 test("gallery leaves archives, external links, code and linked images actionable", async () => {
   await reply(
     [
@@ -197,7 +219,7 @@ function loaded(image: Element | null, width: number, height: number) {
   fireEvent.load(image);
 }
 
-test("a wide cover separates from the next eight squares while the viewer retains every image", async () => {
+test("a wide cover and eight squares stay together in message and viewer order", async () => {
   context.mocks.http.get(prefix + ":name", () => {
     return new HttpResponse(null, { headers: { "Content-Type": "image/png" } });
   });
@@ -219,7 +241,7 @@ test("a wide cover separates from the next eight squares while the viewer retain
       })
       .join(" · "),
   );
-  const train = await screen.findByRole("img", { name: "Train" });
+  await screen.findByRole("img", { name: "Train" });
   for (const name of labels.slice(1)) {
     const button = await findAction(
       "button",
@@ -228,17 +250,16 @@ test("a wide cover separates from the next eight squares while the viewer retain
     loaded(button.querySelector("img"), 128, 128);
   }
   loaded(getAction("button", "1 / 9 · Train").querySelector("img"), 128, 51);
-  const square = await screen.findByRole("img", { name: "Island" });
-  expect(train).toAppearBefore(square);
-  expect(getAction("button", "1 / 8 · Island")).toHaveAttribute(
+  expect(getAction("button", "1 / 9 · Train")).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  click(getAction("button", "8 / 8 · Path"));
+  click(getAction("button", "9 / 9 · Path"));
   await expect(
     screen.findByRole("img", { name: "Path" }),
   ).resolves.toBeVisible();
-  expect(train).toBeVisible();
+  click(getAction("button", "1 / 9 · Train"));
+  const train = await screen.findByRole("img", { name: "Train" });
   click(train);
   const viewer = await screen.findByTestId("artifact-sidebar");
   click(await findAction("button", "Next image artifact", viewer));
@@ -250,95 +271,37 @@ test("a wide cover separates from the next eight squares while the viewer retain
   });
 });
 
-test("a ten percent spread keeps the first frame and a wider spread starts a fresh row", async () => {
+test("late thumbnails preserve the selection and swipe order across different shapes", async () => {
   await reply(
-    `[A](${prefix}a.png) · [B](${prefix}b.png) · [C](${prefix}c.png) · [D](${prefix}d.png)`,
+    `[A](${prefix}a.png) · [B](${prefix}b.png) · [C](${prefix}c.png)`,
   );
-  await screen.findByRole("img", { name: "A" });
-  for (const [name, width] of [
-    ["1 / 4 · A", 100],
-    ["2 / 4 · B", 110],
-    ["3 / 4 · C", 116],
-  ] as const) {
-    loaded(getAction("button", name).querySelector("img"), width, 100);
-  }
-  await waitFor(() => {
-    expect(
-      getAction("button", "2 / 2 · D").querySelector("img"),
-    ).toBeInTheDocument();
+  const selectSecond = await findAction("button", "2 / 3 · B");
+  click(selectSecond);
+  const second = await screen.findByRole("img", { name: "B" });
+  loaded(getAction("button", "1 / 3 · A").querySelector("img"), 128, 64);
+  loaded(getAction("button", "2 / 3 · B").querySelector("img"), 64, 128);
+  loaded(getAction("button", "3 / 3 · C").querySelector("img"), 128, 128);
+  expect(getAction("button", "2 / 3 · B")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  fireEvent.touchStart(second, { touches: [{ clientX: 180, clientY: 120 }] });
+  fireEvent.touchEnd(second, {
+    changedTouches: [{ clientX: 60, clientY: 120 }],
   });
-  loaded(getAction("button", "2 / 2 · D").querySelector("img"), 120, 100);
-  const first = screen
-    .getByRole("img", { name: "A" })
-    .closest('[data-slot="chat-card"]');
-  const other = await screen.findByRole("img", { name: "C" });
-  expect(first).toHaveStyle({ aspectRatio: "1" });
-  click(getAction("button", "2 / 2 · B"));
-  loaded(await screen.findByRole("img", { name: "B" }), 1100, 1000);
-  expect(first).toHaveStyle({ aspectRatio: "1" });
-  expect(other).toBeVisible();
-  click(getAction("button", "2 / 2 · D"));
-  expect(screen.getByRole("img", { name: "B" })).toBeVisible();
+  await expect(screen.findByRole("img", { name: "C" })).resolves.toBeVisible();
 });
 
-test("a selection made before a late split follows the image and both rows still swipe", async () => {
-  await reply(
-    `[A](${prefix}a.png) · [B](${prefix}b.png) · [C](${prefix}c.png) · [D](${prefix}d.png)`,
-  );
-  click(await findAction("button", "4 / 4 · D"));
-  await screen.findByRole("img", { name: "D" });
-  loaded(getAction("button", "1 / 4 · A").querySelector("img"), 128, 128);
-  loaded(getAction("button", "2 / 4 · B").querySelector("img"), 128, 128);
-  loaded(getAction("button", "3 / 4 · C").querySelector("img"), 128, 64);
-  await waitFor(() => {
-    expect(
-      getAction("button", "2 / 2 · D").querySelector("img"),
-    ).toBeInTheDocument();
-  });
-  loaded(getAction("button", "2 / 2 · D").querySelector("img"), 128, 64);
-  expect(getAction("button", "2 / 2 · D")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  const first = await screen.findByRole("img", { name: "A" });
-  fireEvent.touchStart(first, { touches: [{ clientX: 180, clientY: 120 }] });
-  fireEvent.touchEnd(first, {
-    changedTouches: [{ clientX: 60, clientY: 125 }],
-  });
-  expect(getAction("button", "2 / 2 · B")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  const fourth = await screen.findByRole("img", { name: "D" });
-  fireEvent.touchStart(fourth, { touches: [{ clientX: 60, clientY: 120 }] });
-  fireEvent.touchEnd(fourth, {
-    changedTouches: [{ clientX: 180, clientY: 125 }],
-  });
-  expect(getAction("button", "1 / 2 · C")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  expect(getAction("button", "2 / 2 · B")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-});
-
-test("a failed standalone image keeps its measured frame and original destination", async () => {
+test("a failed standalone image keeps its original destination", async () => {
   await reply(`[Letter](${prefix}letter.png)`);
   const image = await screen.findByRole("img", { name: "Letter" });
   loaded(image, 900, 1200);
-  const frame = image.closest('[data-slot="chat-card"]');
-  expect(frame).toHaveStyle({ aspectRatio: "0.75" });
   fireEvent.error(image);
-  expect(screen.getByText("Letter").closest("a")).toHaveAttribute(
-    "href",
-    prefix + "letter.png",
-  );
-  expect(frame).toHaveStyle({ aspectRatio: "0.75" });
+  const fallback = screen.getByText("Letter");
+  expect(fallback.closest("a")).toHaveAttribute("href", prefix + "letter.png");
 });
 
-test("split explicit images open in message order", async () => {
+test("explicit images open in message order", async () => {
   context.mocks.http.get("https://static.okou.io/illustrations/:name", () => {
     return new HttpResponse(null, { headers: { "Content-Type": "image/png" } });
   });
@@ -348,9 +311,7 @@ test("split explicit images open in message order", async () => {
   const train = await screen.findByRole("img", { name: "Train" });
   loaded(getAction("button", "1 / 2 · Train").querySelector("img"), 128, 51);
   loaded(getAction("button", "2 / 2 · Book").querySelector("img"), 128, 128);
-  await expect(
-    screen.findByRole("img", { name: "Book" }),
-  ).resolves.toBeVisible();
+
   click(train);
   const viewer = await screen.findByTestId("artifact-sidebar");
   click(await findAction("button", "Next image artifact", viewer));

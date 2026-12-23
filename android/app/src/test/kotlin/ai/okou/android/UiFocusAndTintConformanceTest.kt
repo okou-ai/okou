@@ -661,39 +661,37 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         expandProjects: () -> Set<String> = { emptySet() },
         projectExpansion: ProjectExpansionModel? = null,
         platformScale: FloatState? = null,
-    ) {
-        compose.setContent {
-            val content: @Composable () -> Unit = {
-                TestChatListScreen(
-                    state = state(),
-                    performRowAction = performRowAction,
-                    projectExpansion = projectExpansion,
-                    newChat = newChat,
-                    selectFilter = selectFilter,
-                    selectedChatId = selectedChatId(),
-                    wide = wide,
-                    newChatEnabled = newChatEnabled(),
-                    chatActionsEnabled = chatActionsEnabled(),
-                    forYou = forYou(),
-                    expandProjects = expandProjects(),
-                )
-            }
-            if (colorScheme != null) {
-                MaterialTheme(colorScheme = colorScheme) {
-                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                        Box(Modifier.fillMaxSize().background(Color.White)) { content() }
-                    }
+    ) = compose.setContent {
+        val content: @Composable () -> Unit = {
+            TestChatListScreen(
+                state = state(),
+                performRowAction = performRowAction,
+                projectExpansion = projectExpansion,
+                newChat = newChat,
+                selectFilter = selectFilter,
+                selectedChatId = selectedChatId(),
+                wide = wide,
+                newChatEnabled = newChatEnabled(),
+                chatActionsEnabled = chatActionsEnabled(),
+                forYou = forYou(),
+                expandProjects = expandProjects(),
+            )
+        }
+        if (colorScheme != null) {
+            MaterialTheme(colorScheme = colorScheme) {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    Box(Modifier.fillMaxSize().background(Color.White)) { content() }
                 }
-            } else {
-                OkouTheme(dark = dark()) {
-                    CompositionLocalProvider(
-                        LocalPlatformAnimationScale provides
-                            (platformScale ?: LocalPlatformAnimationScale.current),
-                    ) {
-                        // The workspace's list pane paints this ground.
-                        val ground = LocalOkouColors.current.tokens.sidebar
-                        Box(Modifier.fillMaxSize().background(ground)) { content() }
-                    }
+            }
+        } else {
+            OkouTheme(dark = dark()) {
+                CompositionLocalProvider(
+                    LocalPlatformAnimationScale provides
+                        (platformScale ?: LocalPlatformAnimationScale.current),
+                ) {
+                    // The workspace's list pane paints this ground.
+                    val ground = LocalOkouColors.current.tokens.sidebar
+                    Box(Modifier.fillMaxSize().background(ground)) { content() }
                 }
             }
         }

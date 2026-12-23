@@ -17,6 +17,52 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1029.1](https://github.com/okou-ai/okou/compare/core-v8.1029.0...core-v8.1029.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **app:** gate panel persistence across page navigation behind a beta switch ([#59056](https://github.com/okou-ai/okou/issues/59056)) ([abefb2e](https://github.com/okou-ai/okou/commit/abefb2e1165e6cd9b5d295ecc87cead0853867e2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.105.1
+
+## [8.1029.0](https://github.com/okou-ai/okou/compare/core-v8.1028.0...core-v8.1029.0) (2026-12-23)
+
+
+### Features
+
+* **android:** import desktop skills into the workflow catalog ([#58993](https://github.com/okou-ai/okou/issues/58993)) ([5fab1da](https://github.com/okou-ai/okou/commit/5fab1dad862ceaa5dd7a010ed1fc690cd845a014))
+* **core:** enable holidayTemplates for staff workspaces ([#58989](https://github.com/okou-ai/okou/issues/58989)) ([e7e8082](https://github.com/okou-ai/okou/commit/e7e8082f3dc86852d4963099414785ddc3f098a4))
+* review local project git changes over the node filesystem ([#58816](https://github.com/okou-ai/okou/issues/58816)) ([b3c9e6a](https://github.com/okou-ai/okou/commit/b3c9e6a4d6cef3a53cfcd215710d1a8f9fc3bbf3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.105.0
+
+## [8.1028.0](https://github.com/okou-ai/okou/compare/core-v8.1027.1...core-v8.1028.0) (2026-12-23)
+
+
+### Features
+
+* **app:** show model logos on chat replies behind an alpha switch ([#58966](https://github.com/okou-ai/okou/issues/58966)) ([089eb59](https://github.com/okou-ai/okou/commit/089eb5906c0aebe3a03633bc3be5ea9e859f4f57))
+* **chat:** show inline images and videos in responsive galleries ([#58781](https://github.com/okou-ai/okou/issues/58781)) ([4eaa644](https://github.com/okou-ai/okou/commit/4eaa6445e343b636a4ead5a5991ceccdb2a2bcb5))
+* **website:** list the new website templates first ([#58977](https://github.com/okou-ai/okou/issues/58977)) ([24b508f](https://github.com/okou-ai/okou/commit/24b508f1a90cbb3f0fd8388201c58edc246f3847))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.104.0
+
 ## [8.1027.1](https://github.com/okou-ai/okou/compare/core-v8.1027.0...core-v8.1027.1) (2026-12-23)
 
 

@@ -47,7 +47,7 @@ final class MessageAttachmentResources {
   }
 
   func thumbnail(_ attachment: ChatMessageAttachment) -> MessageAttachmentThumbnailRead {
-    let key = attachment.downloadID
+    let key = attachment.id
     if let read = pending[key] ?? live[key]?.value { return read }
     live = live.filter { $0.value.value != nil }
     let read = MessageAttachmentThumbnailRead(owner: self, attachment: attachment)
@@ -60,7 +60,7 @@ final class MessageAttachmentResources {
 
   func cachedThumbnail(_ attachment: ChatMessageAttachment) -> UIImage? {
     guard !closed else { return nil }
-    return cache.object(forKey: attachment.downloadID as NSString)?.thumbnail?.image
+    return cache.object(forKey: attachment.id as NSString)?.thumbnail?.image
   }
 
   func retryIfNeeded(_ read: MessageAttachmentThumbnailRead) {
@@ -71,11 +71,11 @@ final class MessageAttachmentResources {
   }
 
   fileprivate func started(_ read: MessageAttachmentThumbnailRead) {
-    pending[read.attachment.downloadID] = read
+    pending[read.attachment.id] = read
   }
 
   fileprivate func finished(_ read: MessageAttachmentThumbnailRead) {
-    let key = read.attachment.downloadID
+    let key = read.attachment.id
     if pending[key] === read { pending[key] = nil }
   }
 
@@ -107,7 +107,7 @@ final class MessageAttachmentResources {
     read.thumbnail = thumbnail
     // Evicting an unobserved read releases its signal and the Store's cached Task/result.
     // Mounted rows may retain their own image, as they did before this resource graph.
-    cache.setObject(read, forKey: read.attachment.downloadID as NSString, cost: thumbnail.cost)
+    cache.setObject(read, forKey: read.attachment.id as NSString, cost: thumbnail.cost)
     return thumbnail
   }
 

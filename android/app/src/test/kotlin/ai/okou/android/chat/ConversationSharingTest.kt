@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateConversationShareRequestAudience
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.clearAndJoin
 import ai.okou.android.testConfirmedChat
 import androidx.lifecycle.ViewModelStore
@@ -478,7 +479,7 @@ class ConversationSharingTest {
         ): ConversationShareCreated {
             attempts += request
             if (failBeforeCreate) throw ApiFailure.Network(SocketTimeoutException())
-            if (rejectSize) throw ApiFailure.Http(413, "SHARED_THREAD_TOO_LARGE", null, null)
+            if (rejectSize) throw httpError(413, "SHARED_THREAD_TOO_LARGE")
             val id = checkNotNull(request.id)
             created =
                 ConversationShareVisibility(
@@ -497,7 +498,7 @@ class ConversationSharingTest {
 
         override suspend fun conversationShareVisibility(id: String): ConversationShareVisibility {
             reads += id
-            return created?.takeIf { it.id == id } ?: throw ApiFailure.Http(404, null, null, null)
+            return created?.takeIf { it.id == id } ?: throw httpError(404)
         }
 
         override suspend fun updateConversationShareVisibility(
@@ -505,7 +506,7 @@ class ConversationSharingTest {
             request: UpdateConversationShareVisibilityRequest,
         ): ConversationShareVisibility {
             updates += request
-            accessError?.let { throw ApiFailure.Http(it, null, null, null) }
+            accessError?.let { throw httpError(it) }
             val current = checkNotNull(created)
             assertEquals(current.id, id)
             val updated =

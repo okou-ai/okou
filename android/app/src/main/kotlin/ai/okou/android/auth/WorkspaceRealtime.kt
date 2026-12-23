@@ -23,7 +23,7 @@ internal class WorkspaceRealtime : ViewModel() {
         warming: ChatHistoryWarming,
         authorized: () -> Boolean,
         onFailure: (Exception) -> Unit,
-        onDraftChanged: (String) -> Unit,
+        onDraftChanged: (ChatChanges) -> Unit,
         onNotificationsMayBeRead: (Long) -> Unit,
     ): ChatUpdatesModel {
         val history = chats.history
@@ -36,7 +36,7 @@ internal class WorkspaceRealtime : ViewModel() {
                 history.output,
                 foregroundChanged = warming::foreground,
             ) { change ->
-                change.draftTargets.forEach(onDraftChanged)
+                if (change.resync || change.draftTargets.isNotEmpty()) onDraftChanged(change)
                 if (!mutableChanges.tryEmit(change))
                     viewModelScope.launch { mutableChanges.emit(change) }
 

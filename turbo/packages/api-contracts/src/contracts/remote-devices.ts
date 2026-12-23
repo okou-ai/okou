@@ -62,20 +62,17 @@ const device = object({
   accessAllowed: boolean(),
   accessExpiresAt: iso.datetime().nullable(),
 });
-// Old move URLs are decoded only to return the retired operation response.
-const legacyMoveKind = zEnum(["desktop", "ios", "ssh", "vnc"]);
-const remoteDeviceConnectionKindSchema = zEnum(["desktop"]);
-const connection = object({
+// Keep reading hostKind until older APIs and native projections retire (#58861).
+const readConnection = object({
   supportsTerminal: boolean().optional(),
   supportsRemoteDesktop: boolean().optional(),
   id: uuid(),
-  kind: remoteDeviceConnectionKindSchema,
-  /** V3 host identity, independent of the connection category used for routing. */
+  kind: computerUseHostKindSchema,
   hostKind: computerUseHostKindSchema.optional(),
   displayName: string(),
   lastSeenAt: iso.datetime().nullable(),
-  sshDependencyIds: array(uuid()),
 });
+const connection = readConnection.omit({ hostKind: true });
 export const REMOTE_SHARE_CAPABILITY = "node.team.v1";
 const remoteAudience = discriminatedUnion("scope", [
   object({ scope: literal("private") }).strict(),
@@ -123,25 +120,11 @@ const runWireDevice = wireDevice.extend(inspection.shape);
 export type RemoteDeviceWireItem = Infer<typeof runWireDevice>;
 const directory = object({ devices: array(wireDevice) });
 
-// Readers ship before the API switches to the host kind (#58861). Keep the
-// published route schemas unchanged until the old readers have retired.
-const readConnection = connection.omit({ sshDependencyIds: true }).extend({
-  kind: computerUseHostKindSchema,
-});
 const readDevice = wireDevice.extend({ connections: array(readConnection) });
 export const remoteDirectoryReadSchema = directory.extend({
   devices: array(readDevice),
 });
-// Installed iOS clients decode this field. Retire the original routes once
-// those clients have aged out (see #52033).
-const legacyDirectory = object({
-  devices: array(device.extend({ channels: array(connection) })),
-});
 const deviceName = string().trim().min(1).max(120);
-const createDevice = object({
-  id: uuid(),
-  displayName: deviceName,
-}).strict();
 const devicePath = object({ deviceId: uuid() });
 const errors = {
   400: apiErrorSchema,
@@ -197,19 +180,6 @@ export const remoteDevicesContract = c.router({
       200: object({ devices: array(runWireDevice), chatThreadId: uuid() }),
     },
   },
-  legacyList: {
-    method: "GET",
-    path: "/api/remote-devices",
-    headers: authHeadersSchema,
-    responses: { ...errors, 200: legacyDirectory },
-  },
-  create: {
-    method: "POST",
-    path: "/api/remote-devices",
-    headers: authHeadersSchema,
-    body: createDevice,
-    responses: { ...errors, 200: device, 201: device },
-  },
   rename: {
     method: "PATCH",
     path: "/api/remote-devices/:deviceId",
@@ -217,30 +187,6 @@ export const remoteDevicesContract = c.router({
     headers: authHeadersSchema,
     body: object({ displayName: deviceName }).strict(),
     responses: { ...errors, 200: device },
-  },
-  // Retained for installed older iOS clients until the iOS compatibility floor
-  // passes the release that removed connection moves.
-  moveConnection: {
-    method: "PUT",
-    path: "/api/remote-devices/:deviceId/connections/:kind/:connectionId",
-    pathParams: devicePath.extend({
-      kind: legacyMoveKind,
-      connectionId: uuid(),
-    }),
-    headers: authHeadersSchema,
-    body: c.noBody(),
-    responses: { ...errors, 204: c.noBody() },
-  },
-  legacyMove: {
-    method: "PUT",
-    path: "/api/remote-devices/:deviceId/channels/:kind/:channelId",
-    pathParams: devicePath.extend({
-      kind: legacyMoveKind,
-      channelId: uuid(),
-    }),
-    headers: authHeadersSchema,
-    body: c.noBody(),
-    responses: { ...errors, 204: c.noBody() },
   },
   delete: {
     method: "DELETE",
@@ -296,14 +242,6 @@ export const remoteDevicesContract = c.router({
     body: devicePath,
     responses: { ...errors, 200: device },
   },
-  approve: {
-    method: "POST",
-    path: "/api/chat-threads/:threadId/remote-device-approval",
-    pathParams: object({ threadId: uuid() }),
-    headers: authHeadersSchema,
-    body: devicePath,
-    responses: { ...errors, 200: device },
-  },
 });
 
 export type RemoteDevice = Infer<typeof device>;
@@ -314,17 +252,8 @@ export const runRemoteDirectoryReadSchema =
 export type RemoteDirectoryReadItem = Infer<
   typeof runRemoteDirectoryReadSchema
 >["devices"][number];
-export type RemoteDeviceConnection = Omit<
-  Infer<typeof readConnection>,
-  "hostKind"
->;
+export type RemoteDeviceConnection = Infer<typeof connection>;
 export type RemoteDeviceConnectionKind = RemoteDeviceConnection["kind"];
-export type RemoteDeviceDirectoryItem = Infer<typeof directoryDevice> &
+export type RemoteDirectoryDevice = Infer<typeof directoryDevice> &
   Infer<typeof inspection>;
-export type RemoteDirectoryDevice = Omit<
-  RemoteDeviceDirectoryItem,
-  "connections"
-> & {
-  connections: RemoteDeviceConnection[];
-};
 export type RemoteDeviceAccess = Infer<typeof access>;

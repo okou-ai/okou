@@ -14,6 +14,7 @@ import org.commonmark.node.Node
 import org.commonmark.node.SoftLineBreak
 import org.commonmark.node.SourceSpan
 import org.commonmark.node.Text
+import org.jsoup.nodes.Entities
 
 data class SearchMessageExcerpt(
     val text: String,
@@ -21,17 +22,27 @@ data class SearchMessageExcerpt(
     val sourceRange: IntRange?,
 )
 
-fun Node.searchExcerpt(
-    source: String,
-    ranges: List<IntRange>,
-    escapes: List<Int> = emptyList(),
-): SearchMessageExcerpt =
-    MarkdownExcerpt(source, ranges).apply { append(this@searchExcerpt, escapes) }.build()
+internal class MarkdownSearch(
+    val source: String,
+    val ranges: List<IntRange>,
+    htmlPreview: Boolean,
+) {
+    // The initial excerpt, readable-match scan and final excerpt can visit the same fence.
+    private val previews =
+        if (htmlPreview) mutableMapOf<FencedCodeBlock, SearchPreview?>() else null
 
-fun Node.firstReadableSearchRange(source: String, ranges: List<IntRange>): IntRange? =
-    MarkdownExcerpt(source, ranges, firstMatchOnly = true)
-        .apply { append(this@firstReadableSearchRange) }
-        .sourceRange
+    fun preview(fence: FencedCodeBlock): SearchPreview? {
+        if (previews == null || !fence.isHtmlPreview(streaming = false)) return null
+        if (fence !in previews) previews[fence] = fence.searchPreview(source)
+        return previews[fence]
+    }
+
+    fun excerpt(node: Node, escapes: List<Int> = emptyList()): SearchMessageExcerpt =
+        MarkdownExcerpt(this).apply { append(node, escapes) }.build()
+
+    fun firstReadableRange(node: Node): IntRange? =
+        MarkdownExcerpt(this, firstMatchOnly = true).apply { append(node) }.sourceRange
+}
 
 // GFM consumes a backslash before an escaped pipe before parsing the cell's inlines.
 fun Node.tablePipeEscapes(source: String): List<Int> {
@@ -61,10 +72,11 @@ private fun List<Int>.countBefore(index: Int): Int {
 
 /** Collect the visible literals paired with the search index's UTF-16 offsets. */
 private class MarkdownExcerpt(
-    private val source: String,
-    private val ranges: List<IntRange>,
+    private val search: MarkdownSearch,
     private val firstMatchOnly: Boolean = false,
 ) {
+    private val source = search.source
+    private val ranges = search.ranges
     private val text = StringBuilder()
     private val matches = mutableListOf<IntRange>()
     var sourceRange: IntRange? = null
@@ -92,11 +104,7 @@ private class MarkdownExcerpt(
                 if (!firstMatchOnly) text.append(' ')
             }
             is Code -> appendCode(node, escapes)
-            is FencedCodeBlock -> {
-                if (node.closingFenceLength != null && node.codeLanguage().isMermaidLanguage()) {
-                    if (!firstMatchOnly) text.append("Mermaid ")
-                } else appendLines(node.literal, node.sourceSpans, escapes, skipLines = 1)
-            }
+            is FencedCodeBlock -> appendFence(node, escapes)
             is IndentedCodeBlock -> appendLines(node.literal, node.sourceSpans, escapes)
             is HtmlInline ->
                 // Image descriptions omit HTML in HistoryMarkdown, even when the reply shows it.
@@ -123,6 +131,27 @@ private class MarkdownExcerpt(
                     text.append(' ')
             }
         }
+    }
+
+    private fun appendFence(node: FencedCodeBlock, escapes: List<Int>) {
+        if (node.closingFenceLength != null && node.codeLanguage().isMermaidLanguage()) {
+            if (!firstMatchOnly) text.append("Mermaid ")
+            return
+        }
+        val spans = node.sourceSpans
+        if (firstMatchOnly && !hasMatch(spans, escapes)) return
+        val preview = search.preview(node)
+        if (preview == null) {
+            appendLines(node.literal, spans, escapes, skipLines = 1)
+            return
+        }
+        appendLiteral(preview.text, spans, escapes) { _, _, offset ->
+            for ((raw, start) in preview.copies) {
+                appendCopy(raw.first, raw.last + 1, offset + start, escapes)
+                if (firstMatchOnly && sourceRange != null) break
+            }
+        }
+        if (!firstMatchOnly && preview.text.isNotEmpty()) text.append(' ')
     }
 
     private fun appendText(literal: String, spans: List<SourceSpan>, escapes: List<Int>) =
@@ -218,12 +247,18 @@ private class MarkdownExcerpt(
     ) {
         val offset = text.length
         if (!firstMatchOnly) text.append(literal)
-        val start = spans.firstOrNull()?.inputIndex ?: return
+        if (!hasMatch(spans, escapes)) return
+        val last = spans.last()
+        project(spans.first().inputIndex, last.inputIndex + last.length, offset)
+    }
+
+    private fun hasMatch(spans: List<SourceSpan>, escapes: List<Int>): Boolean {
+        val start = spans.firstOrNull()?.inputIndex ?: return false
         val last = spans.last()
         val end = last.inputIndex + last.length
         val first = firstPossibleMatch(escapes.originalMarkdownIndex(start))
-        if (ranges.getOrNull(first)?.first?.let { it < escapes.originalMarkdownIndex(end) } == true)
-            project(start, end, offset)
+        return ranges.getOrNull(first)?.first?.let { it < escapes.originalMarkdownIndex(end) } ==
+            true
     }
 
     private fun firstPossibleMatch(sourceStart: Int): Int {
@@ -274,19 +309,34 @@ private class MarkdownExcerpt(
 
 private val inlineTextEscapes =
     Regex("""\\${Escaping.ESCAPABLE}|${Escaping.ENTITY}""", RegexOption.IGNORE_CASE)
+private val htmlEntities = Regex("""&(?:#[xX][a-fA-F0-9]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*);?""")
 
-private data class LiteralCopy(val source: IntRange, val visibleStart: Int)
+// Without a valid terminated name, Jsoup can consume just a prefix, as in &copy2026.
+private fun htmlEntityToken(candidate: String): String {
+    if (candidate[1] == '#') return candidate
+    if (
+        candidate.endsWith(';') &&
+            Entities.isNamedEntity(candidate.substring(1, candidate.lastIndex))
+    )
+        return candidate
+    return "&" + Entities.findPrefix(candidate.substring(1))
+}
 
-// CommonMark merges adjacent Text spans after decoding. Keep only characters copied into the
-// displayed text.
-private fun copiedText(raw: String, literal: String): List<LiteralCopy> {
+internal data class LiteralCopy(val source: IntRange, val visibleStart: Int) {
+    val visibleEnd
+        get() = visibleStart + source.last - source.first + 1
+}
+
+// Keep only characters copied into the displayed text. Entity names have no visible offsets.
+internal fun copiedText(raw: String, literal: String, html: Boolean = false): List<LiteralCopy> {
     if (raw == literal) return listOf(LiteralCopy(raw.indices, 0))
     val copies = mutableListOf<LiteralCopy>()
     var start = 0
     var visibleStart = 0
-    for (escape in inlineTextEscapes.findAll(raw)) {
-        val token = escape.value
-        val decoded = Escaping.unescapeString(token)
+    val escapes = if (html) htmlEntities else inlineTextEscapes
+    for (escape in escapes.findAll(raw)) {
+        val token = if (html) htmlEntityToken(escape.value) else escape.value
+        val decoded = if (html) Entities.unescape(token) else Escaping.unescapeString(token)
         if (token == decoded) continue
         val end = escape.range.first
         val length = end - start
@@ -301,7 +351,7 @@ private fun copiedText(raw: String, literal: String): List<LiteralCopy> {
             start = end + 1
             visibleStart = decodedStart
         } else {
-            start = escape.range.last + 1
+            start = end + token.length
             visibleStart = decodedStart + decoded.length
         }
     }

@@ -130,8 +130,8 @@ class SettingsModalLayoutTest {
             dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
         }
 
-    private fun setThemedContent(content: @Composable () -> Unit) {
-        compose.setContent { OkouTheme(false, content = content) }
+    private fun setThemedContent(content: @Composable () -> Unit) = compose.setContent {
+        OkouTheme(false, content = content)
     }
 
     private fun showFailureAndWait(

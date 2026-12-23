@@ -114,21 +114,8 @@ internal data class ConversationShareState(
                 problem != ConversationShareProblem.TooLarge
 }
 
-private val HistoryBlock.sharedFileId: String?
-    get() = annotatedFileId ?: attachment?.id
-
-internal fun HistoryBlock.sharedFilename(names: Map<String, String> = emptyMap()): String? {
-    val id = sharedFileId
-    if (id != null)
-        names[id]?.let {
-            return it
-        }
-    val name = title ?: return null
-    if (annotatedFileId == null) return name
-    // Match annotatedImageFilename, including extensionless files and leading dots.
-    val stem = name.substringBeforeLast('.').ifEmpty { name }
-    return "$stem.annotated.png"
-}
+internal fun HistoryBlock.sharedFilename(names: Map<String, String> = emptyMap()): String? =
+    attachment?.id?.let { names[it] } ?: title
 
 // The server reuses the first selected copy of each file in event order, even across turns.
 internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, String> {
@@ -138,7 +125,7 @@ internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, Stri
         val message = row.message
         val seq = message.sourceSeqId ?: continue
         for (block in message.blocks) {
-            val id = block.sharedFileId ?: continue
+            val id = block.attachment?.id ?: continue
             val previous = first[id]
             if (previous != null && previous <= seq) continue
             names[id] = block.sharedFilename() ?: continue
@@ -157,16 +144,18 @@ internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscr
         id !in history.pendingInputIds &&
         when (role) {
             HistoryRole.User ->
-                blocks.any {
-                    when (it.kind) {
-                        HistoryBlockKind.Attachment,
-                        HistoryBlockKind.Reference,
-                        HistoryBlockKind.Feedback -> true
-                        HistoryBlockKind.Text,
-                        HistoryBlockKind.QuestionAnswer -> it.text.isNotBlank()
-                        else -> false
+                // A share selects an entire event, including all of its files.
+                blocks.none { it.isFilenameOnly } &&
+                    blocks.any {
+                        when (it.kind) {
+                            HistoryBlockKind.Attachment,
+                            HistoryBlockKind.Reference,
+                            HistoryBlockKind.Feedback -> true
+                            HistoryBlockKind.Text,
+                            HistoryBlockKind.QuestionAnswer -> it.text.isNotBlank()
+                            else -> false
+                        }
                     }
-                }
             HistoryRole.Assistant -> hasCopyableReplyText()
             HistoryRole.System -> false
         }

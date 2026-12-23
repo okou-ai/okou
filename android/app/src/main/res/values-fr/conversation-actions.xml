@@ -22,6 +22,7 @@
     <string name="gmail_run_attachment_review">Okou téléchargera ces fichiers depuis Gmail et poursuivra dans cette discussion. Les copies privées seront réservées à la prochaine exécution pendant 24 heures maximum.</string>
     <string name="gmail_run_attachment_submitted">Fichiers envoyés pour une seule exécution.</string>
     <string name="gmail_run_attachment_title">Lire les pièces jointes Gmail ?</string>
+    <string name="gmail_run_attachment_scope">Pour cette exécution uniquement</string>
     <string name="gmail_run_attachment_unavailable">Téléchargement impossible. Vérifiez le compte Gmail, l’expéditeur, les noms et la taille des fichiers (25 Mo au total).</string>
     <string name="gmail_run_attachment_from">De : %1$s</string>
 </resources>

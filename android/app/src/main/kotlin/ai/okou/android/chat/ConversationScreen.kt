@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFeedback
-import ai.okou.android.ControlFailureSnackbar
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
@@ -550,13 +549,7 @@ internal fun ConversationRoute(
                         }
                     }
                 val density = LocalDensity.current
-                val currentFeedback = feedback?.currentSnackbarData
-                val queueFeedback = feedback?.takeIf {
-                    queueOpen &&
-                        !missing &&
-                        (currentFeedback?.visuals as? ControlFailureSnackbar)?.kind ==
-                            RunControlKind.Revoke
-                }
+                val showQueue = queueOpen && !missing
                 val jumpDistance = with(density) { 80.dp.roundToPx() }
                 // Measure the tail and the nearest four rows, including their message spacing.
                 val recentKeys =
@@ -1658,7 +1651,7 @@ internal fun ConversationRoute(
                                     timelineFocus.restoreFocusIfKeyboard(inputMode)
                                 }
                             }
-                            if (feedback != null && queueFeedback == null) {
+                            if (feedback != null && !showQueue) {
                                 WorkspaceFeedbackHost(
                                     feedback,
                                     Modifier.padding(bottom = feedbackBottomPadding)
@@ -1682,11 +1675,11 @@ internal fun ConversationRoute(
                         }
                     }
                 }
-                if (queueOpen && !missing)
+                if (showQueue)
                     ConversationQueueModal(
                         queue,
                         controls,
-                        queueFeedback,
+                        feedback,
                         queuePosition ?: rememberLazyListState(),
                         dismissQueue,
                     )

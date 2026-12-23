@@ -8,9 +8,6 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
-import ai.okou.android.advanceFrame
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.HistorySnapshot
@@ -21,24 +18,17 @@ import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.clipboardManager
+import ai.okou.android.completedEventWire
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.hasAny
 import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
-import ai.okou.android.node
 import ai.okou.android.releaseLatches
 import ai.okou.android.runWithManualClock
 import ai.okou.android.setOkouContent
-import ai.okou.android.tag
 import ai.okou.android.testConfirmedChat
-import ai.okou.android.text
-import ai.okou.android.waitExists
-import ai.okou.android.waitGone
-import ai.okou.android.waitIdle
-import ai.okou.android.waitTag
+import ai.okou.android.testHistoryEvent
 import ai.okou.android.waitThroughRetries
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
@@ -100,14 +90,10 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 internal class ConversationRouteTest : ConversationRouteTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
@@ -193,15 +179,13 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val shown =
             listOf(
                 reply,
-                "$authored$referenceTitle",
+                "${authored}Chat $referenceTitle",
                 file,
                 mcpPrompt,
                 str(R.string.history_unsupported),
             )
         shown.forEach { text(it).assertIsDisplayed() }
-        compose
-            .onNode(hasText(clientName) or hasText(str(R.string.history_reference)))
-            .assertDoesNotExist()
+        node(hasText(clientName) or hasText(str(R.string.history_reference))).assertDoesNotExist()
         val hidden =
             listOf(
                 "fixture-internal-model",
@@ -216,13 +200,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
 
     @Test
     fun bottomCopyActionCopiesTheCurrentReplyAfterAStreamUpdate() {
-        fun reply(text: String, id: String = "output") =
-            HistoryMessage(
-                id,
-                null,
-                HistoryRole.Assistant,
-                listOf(HistoryBlock(HistoryBlockKind.Text, text)),
-            )
+        fun reply(text: String, id: String = "output") = testReply(text, id = id)
         val displayed = mutableStateOf(reply("First chunk"))
         val nextReply = mutableStateOf<HistoryMessage?>(null)
         compose.setOkouContent {
@@ -271,7 +249,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val originalRows =
             listOf(
                 seqEvent(23, CHAT_IN_PROJECT),
-                historyEventWire(HISTORY_LAST_EVENT, 37, CHAT_IN_PROJECT, "run.completed", "null"),
+                completedEventWire(HISTORY_LAST_EVENT, 37, thread = CHAT_IN_PROJECT),
                 seqEvent(38, CHAT_IN_PROJECT, "usage.recorded", "null"),
             )
         fixture.setHistoryEvents(CHAT_IN_PROJECT, originalRows)
@@ -848,15 +826,6 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         run: String? = HISTORY_RUN,
     ) = historyEventWire(scrollEventId(seq), seq.toLong(), thread, type, payload, run)
 
-    private fun decodedEvent(
-        id: String,
-        seq: Long,
-        thread: String,
-        type: String = "output.message",
-        payload: String = "{\"content\":\"**Native history** reply\"}",
-        run: String? = HISTORY_RUN,
-    ) = HistoryEvent.decode(historyEventWire(id, seq, thread, type, payload, run))
-
     private fun replyPayload(content: String) = """{"content":${JsonPrimitive(content)}}"""
 
     private fun textPromptPayload(content: String) =
@@ -1057,7 +1026,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 else {
                     val id = scrollEventId(sequence.toInt())
                     HistoryPage(
-                        listOf(decodedEvent(id, sequence, threadId, "run.completed")),
+                        listOf(testHistoryEvent(id, sequence, threadId, "run.completed")),
                         HistoryCursor(id, sequence),
                         false,
                     )
@@ -1114,14 +1083,14 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 val usageId = "bbbbbbbb-bbbb-4bbb-8bbb-0000000000${prefix}2"
                 HistoryPage(
                     listOf(
-                        decodedEvent(
+                        testHistoryEvent(
                             replyId,
                             1,
                             threadId,
                             payload = replyPayload("Reply for $threadId"),
                             run = run,
                         ),
-                        decodedEvent(usageId, 2, threadId, "run.completed", "null", run),
+                        testHistoryEvent(usageId, 2, threadId, "run.completed", "null", run),
                     ),
                     HistoryCursor(usageId, 2),
                     false,

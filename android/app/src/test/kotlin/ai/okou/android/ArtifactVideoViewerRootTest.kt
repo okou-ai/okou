@@ -41,12 +41,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h1200dp", application = ChatListApplication::class)
+@Config(qualifiers = "en-rUS-w400dp-h1200dp")
 internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun inlineExtensionlessVideoTileShowsPosterWithoutDownloadingVideoAndAutoPlaysOnTap() {
@@ -309,10 +306,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 type = "input.prompt",
                 payload = prompt,
             )
-        api.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(input, historyEventWire(type = "run.completed", payload = "null")),
-        )
+        api.setChatHistory(input, completedEventWire())
         val grants = AtomicInteger(0)
         interceptCommands { request, respond ->
             if (request.requestUrl?.encodedPath == "/api/web/file-url") {
@@ -506,7 +500,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
             clickAfter("Personal chat")
             awaitText("Attached local media")
             desc(app.getString(UiR.string.composer_send)).performClick()
-            waitUntilMainIdle(10_000) { pendingApp.pending.count == 0L }
+            waitMainIdle(10_000) { pendingApp.pending.count == 0L }
             val videoTile =
                 hasContentDescription("Demo clip.mp4") and
                     hasAnyAncestor(hasTestTag("chat-message-attachments"))
@@ -553,7 +547,7 @@ abstract class PendingChatAttachmentApplication(private val tempPrefix: String) 
                 type = "input.prompt",
                 payload = """{"userMessage":$message}""",
             ),
-            historyEventWire(type = "run.completed", payload = "null"),
+            completedEventWire(),
         )
 
     protected open fun deleteStagedFiles() = Unit

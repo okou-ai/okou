@@ -1,4 +1,4 @@
-import { useLastLoadable } from "ccstate-react";
+import { useLoadable } from "ccstate-react";
 import {
   builtinTemplateCatalog$,
   type BuiltinTemplateCatalog,
@@ -9,9 +9,9 @@ export interface BuiltinTemplateCatalogState {
   readonly isLoading: boolean;
 }
 
-/** Returns the built-in template catalog and whether the initial fetch is in flight. */
+/** Returns the built-in template catalog and whether a fetch is in flight. */
 export function useBuiltinTemplateCatalog(): BuiltinTemplateCatalogState {
-  const catalog = useLastLoadable(builtinTemplateCatalog$);
+  const catalog = useLoadable(builtinTemplateCatalog$);
   if (catalog.state === "hasData") {
     return { catalog: catalog.data, isLoading: false };
   }

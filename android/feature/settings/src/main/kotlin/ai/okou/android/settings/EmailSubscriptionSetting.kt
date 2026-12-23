@@ -76,7 +76,7 @@ private fun EmailSubscriptionSheet(
     val active = rememberDestinationResumed()
     val modelState = model?.state?.collectAsStateWithLifecycle()
     val state = modelState?.value ?: remember { EmailSubscriptionState() }
-    val snackbar = remember(model) { SnackbarHostState() }
+    val snackbar = remember { SnackbarHostState() }
     PaneFeedback(
         listOf(
             model?.let {
@@ -101,6 +101,7 @@ private fun EmailSubscriptionSheet(
                 }
             },
         ),
+        snackbar = snackbar,
     )
     fun close() {
         model?.setPanelOpen(false)

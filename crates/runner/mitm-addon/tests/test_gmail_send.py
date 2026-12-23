@@ -22,7 +22,6 @@ def _gmail_registry(tmp_path, host="gmail.googleapis.com"):
                 "permissions": [{"name": "messages.send", "rules": ["ANY /{path+}"]}],
             },
             network_policy={"allow": ["messages.send"], "deny": [], "unknownPolicy": "allow"},
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
 

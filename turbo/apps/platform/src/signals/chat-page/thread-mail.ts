@@ -17,10 +17,11 @@ import type {
 
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
+import { rootSignal$ } from "../root-signal.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { onRef, resetSignal } from "../utils.ts";
-import { hash$, replaceSearchParams$, searchParams$ } from "../route.ts";
+import { replacePanelParams$, panelSearchParams$ } from "../route.ts";
 import {
   gmailReviewId,
   type MailDraftCardSignalsRegistry,
@@ -29,7 +30,7 @@ import {
 import {
   closeThreadMailLocation$,
   threadMailLocation$,
-  threadMailRoute,
+  threadMailParams,
 } from "./thread-mail-location.ts";
 
 export type ThreadMailFilter = "all" | "draft" | "sent";
@@ -451,7 +452,7 @@ function createSequentialBulkCommand<Row extends MailSelectionItem>({
             draft.mutate$,
             {
               action: target.action,
-              canProceed: canDispatch,
+              canContinueBatch: canDispatch,
               reviewedMessageId: selectedGmailReviewId(mail),
             },
             signal,
@@ -497,22 +498,23 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
   readonly activeDraft$: State<MailDraftSignals | null>;
   readonly result$: State<MailResult | null>;
   readonly remember$?: Command<Promise<void>, [ReadyMails, AbortSignal]>;
-  readonly resetOperation$: ReturnType<typeof resetSignal>;
 }) {
-  const { registry, refresh$, pending$, activeDraft$, resetOperation$ } =
-    options;
+  const { registry, refresh$, pending$, activeDraft$ } = options;
   const runServerBatchSend$ = createServerBatchSendCommand(options);
   const runSequential$ = createSequentialBulkCommand(options);
-  let running = false;
+  const running$ = state(false);
 
-  return command(async ({ get, set }, ownerSignal: AbortSignal) => {
+  const confirm$ = command(async ({ get, set }, ownerSignal: AbortSignal) => {
     const target = get(pending$);
-    if (!target || running) {
+    if (!target || get(running$)) {
       return;
     }
-    const signal = set(resetOperation$, ownerSignal);
+    ownerSignal.throwIfAborted();
+    // Only the confirmed write and its outcome tracking outlive the view.
+    // Registry subscriptions and any follow-up reads still belong to it.
+    const signal = get(rootSignal$);
     signal.throwIfAborted();
-    running = true;
+    set(running$, true);
     const counters: MutableMailCounters = {
       succeeded: 0,
       queued: 0,
@@ -522,7 +524,7 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
       notStarted: 0,
     };
     const retire = () => {
-      running = false;
+      set(running$, false);
       set(activeDraft$, null);
       if (get(pending$) === target) {
         set(pending$, null);
@@ -561,7 +563,7 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
         : set(runSequential$, { target, drafts, counters, review }, signal),
     ]);
     signal.removeEventListener("abort", retire);
-    running = false;
+    set(running$, false);
     set(activeDraft$, null);
     if (signal.aborted) {
       signal.throwIfAborted();
@@ -573,6 +575,12 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
       set(refresh$, ownerSignal);
     }
   });
+  return {
+    confirm$,
+    running$: computed((get) => {
+      return get(running$);
+    }),
+  };
 }
 
 export function createMailBulkSignals<Row extends MailSelectionItem>(
@@ -634,7 +642,7 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
     set(activeDraft$, null);
     set(pending$, null);
   });
-  const confirm$ = createMailBulkConfirmCommand({
+  const { confirm$, running$ } = createMailBulkConfirmCommand({
     remember$,
     registry,
     selection,
@@ -642,13 +650,13 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
     pending$,
     activeDraft$,
     result$,
-    resetOperation$,
   });
   return {
     prepare$,
     prepareMails$,
     cancel$,
     confirm$,
+    running$,
     approval$,
     activeDraft$: computed((get) => {
       return get(activeDraft$);
@@ -681,48 +689,40 @@ function createMailLocationSignals(threadId: string) {
     return location?.threadId === threadId && location.view === "list";
   });
   const query$ = computed((get) => {
-    const params = get(searchParams$);
-    return params.get("mailThread") === threadId
-      ? (params.get("mailQuery") ?? "")
+    const params = get(panelSearchParams$);
+    return params.get("pnl_threadId") === threadId
+      ? (params.get("pnl_mailQuery") ?? "")
       : "";
   });
   const filter$ = computed((get): ThreadMailFilter => {
-    const params = get(searchParams$);
+    const params = get(panelSearchParams$);
     const filter =
-      params.get("mailThread") === threadId ? params.get("mailFilter") : null;
+      params.get("pnl_threadId") === threadId
+        ? params.get("pnl_mailFilter")
+        : null;
     return filter === "draft" || filter === "sent" ? filter : "all";
   });
   const setQuery$ = command(({ get, set }, query: string) => {
-    const { params, hash } = threadMailRoute(
-      get(searchParams$),
-      get(hash$),
-      threadId,
-      {
-        view: "list",
-      },
-    );
+    const params = threadMailParams(get(panelSearchParams$), threadId, {
+      view: "list",
+    });
     if (query) {
-      params.set("mailQuery", query);
+      params.set("pnl_mailQuery", query);
     } else {
-      params.delete("mailQuery");
+      params.delete("pnl_mailQuery");
     }
-    set(replaceSearchParams$, params, {}, hash);
+    set(replacePanelParams$, params);
   });
   const setFilter$ = command(({ get, set }, filter: ThreadMailFilter) => {
-    const { params, hash } = threadMailRoute(
-      get(searchParams$),
-      get(hash$),
-      threadId,
-      {
-        view: "list",
-      },
-    );
+    const params = threadMailParams(get(panelSearchParams$), threadId, {
+      view: "list",
+    });
     if (filter === "all") {
-      params.delete("mailFilter");
+      params.delete("pnl_mailFilter");
     } else {
-      params.set("mailFilter", filter);
+      params.set("pnl_mailFilter", filter);
     }
-    set(replaceSearchParams$, params, {}, hash);
+    set(replacePanelParams$, params);
   });
   const close$ = command(({ get, set }) => {
     // A delayed popup dismissal must not close the detail that replaced it.
@@ -735,24 +735,17 @@ function createMailLocationSignals(threadId: string) {
 
 function createThreadMailSourceSignals(
   threadId: string,
-  latestRunFinish$: Computed<Promise<string | undefined>>,
   open$: Computed<boolean>,
+  registry: MailDraftCardSignalsRegistry,
 ) {
   const reloadVersion$ = state(0);
   const mails$ = computed(
     async (get): Promise<readonly ThreadMailSummary[]> => {
       get(reloadVersion$);
-      get(open$);
-      const latestRunFinish = get(latestRunFinish$);
-      const client = get(apiClient$)(mailContract);
-      await latestRunFinish;
-      const response = await accept(
-        client.listThreadMail({
-          params: { threadId },
-        }),
-        [200],
-      );
-      return response.body.mails;
+      if (!get(open$)) {
+        return [];
+      }
+      return await get(registry.reads$).list(get(apiClient$), threadId);
     },
   );
   const refresh$ = command(({ set }, _signal?: AbortSignal) => {
@@ -766,15 +759,14 @@ function createThreadMailSourceSignals(
 export function createThreadMailSignals(
   threadId: string,
   registry: MailDraftCardSignalsRegistry,
-  latestRunFinish$: Computed<Promise<string | undefined>>,
 ) {
   const location = createMailLocationSignals(threadId);
   const pending$ = state<MailConfirmation<ThreadMailSummary> | null>(null);
   const result$ = state<MailResult | null>(null);
   const { mails$, refresh$ } = createThreadMailSourceSignals(
     threadId,
-    latestRunFinish$,
     location.open$,
+    registry,
   );
   const filtered$ = computed(async (get) => {
     const mails = get(mails$);
@@ -787,26 +779,6 @@ export function createThreadMailSignals(
           `${mail.subject} ${mail.from}`.toLocaleLowerCase().includes(query))
       );
     });
-  });
-  const prepareDraft$ = command(
-    ({ set }, mailDraftId: string, signal: AbortSignal) => {
-      const href = `/mail/drafts/${mailDraftId}`;
-      set(registry.register$, {
-        mailDraftId,
-        href,
-        originalUrl: new URL(href, window.location.origin).href,
-      });
-      // A draft opened from the list may be outside the prepared transcript.
-      set(registry.subscribe$, signal);
-    },
-  );
-  const prepareLocation$ = command(({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const current = get(threadMailLocation$);
-    if (current?.threadId !== threadId || current.view !== "detail") {
-      return;
-    }
-    set(prepareDraft$, current.mailDraftId, signal);
   });
   const filteredDrafts$ = computed(async (get) => {
     return (await get(filtered$)).filter(isReadyMail);
@@ -826,28 +798,9 @@ export function createThreadMailSignals(
       result$,
     },
   );
-  const menuAnchor$ = state<HTMLElement | null>(null);
   return {
     ...location,
-    menuAnchor$: computed((get) => {
-      return get(menuAnchor$);
-    }),
-    menuAnchorRef$: onRef(
-      command(({ set }, element: HTMLElement, signal: AbortSignal) => {
-        set(menuAnchor$, element);
-        signal.addEventListener(
-          "abort",
-          () => {
-            return set(menuAnchor$, null);
-          },
-          {
-            once: true,
-          },
-        );
-      }),
-    ),
-    prepareDraft$,
-    prepareLocation$,
+    bindReads$: registry.bindReads$,
     refresh$,
     filtered$,
     filteredDrafts$,
@@ -864,11 +817,6 @@ export function createThreadMailSignals(
       return get(result$);
     }),
     listRef$: createMailListRef(),
-    backLinkRef$: onRef(
-      command((_context, element: HTMLAnchorElement, _signal: AbortSignal) => {
-        element.focus({ preventScroll: true });
-      }),
-    ),
   };
 }
 

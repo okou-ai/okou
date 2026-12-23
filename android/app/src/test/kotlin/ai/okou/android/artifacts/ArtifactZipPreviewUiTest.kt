@@ -1,19 +1,11 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.advanceFrame
 import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.node
 import ai.okou.android.runWithManualClock
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitExists
-import ai.okou.android.waitTag
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -45,17 +37,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    application = TestOkouApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
-)
 internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     private fun buildEncryptedZipBytes(
         entries: List<Triple<String, ByteArray, Boolean>>,
@@ -130,7 +113,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
         val header = "zip-log-header-line\n"
         val oversizedPayload =
             (header + "z".repeat(MAX_ZIP_TEXT_BYTES.toInt() + 20_000)).encodeToByteArray()
-        val zipBytes = buildZipBytes(listOf("server.log" to oversizedPayload))
+        val zipBytes = buildZipBytes("server.log" to oversizedPayload)
         val previewLabel = Formatter.formatShortFileSize(compose.activity, MAX_ZIP_TEXT_BYTES)
         val totalLabel =
             Formatter.formatShortFileSize(compose.activity, oversizedPayload.size.toLong())
@@ -232,8 +215,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     @Test
     fun movingPagerIgnoresAnActivationOfThePreviousDirectoryRow() {
         val inner = textZip("leaf.txt" to "Leaf")
-        val outer =
-            buildZipBytes(listOf("a.zip" to inner, "b.txt" to "Second entry".encodeToByteArray()))
+        val outer = buildZipBytes("a.zip" to inner, "b.txt" to "Second entry".encodeToByteArray())
         mountZipArtifact(outer) { model, _ ->
             openEntry("a.zip")
             waitText("leaf.txt")
@@ -259,10 +241,8 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     @Test
     fun supportsMultiLevelNestedZipRecursionAndRestoresSettledFocusOnBack() {
         val level2 = textZip("deep.txt" to "Deepest content!")
-        val level1 =
-            buildZipBytes(listOf("inner2.zip" to level2, "mid.txt" to "Mid body".toByteArray()))
-        val level0 =
-            buildZipBytes(listOf("inner1.zip" to level1, "top.txt" to "Top body".toByteArray()))
+        val level1 = buildZipBytes("inner2.zip" to level2, "mid.txt" to "Mid body".toByteArray())
+        val level0 = buildZipBytes("inner1.zip" to level1, "top.txt" to "Top body".toByteArray())
         mountZipArtifact(level0, title = "outer.zip") { model, zipId ->
             openEntry("inner1.zip")
             // Depth 0 settled on inner1.zip -> shows nested listing with inner2.zip.
@@ -320,14 +300,16 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             waitText("Readable")
             toolbarMore().assertIsDisplayed().performClick()
             waitText(str(MediaR.string.artifact_save))
-            text(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription(str(MediaR.string.artifact_share_file))
+                .assertIsDisplayed()
             text(str(UiR.string.okou_copy_link)).assertDoesNotExist()
         }
     }
 
     @Test
     fun hidesExportForAnExternalOnlyEntryMarkedEncryptedInTheLocalHeader() {
-        val archive = buildZipBytes(listOf("locked.docx" to byteArrayOf(1)))
+        val archive = buildZipBytes("locked.docx" to byteArrayOf(1))
         archive[6] = (archive[6].toInt() or 1).toByte()
         mountZipArtifact(archive) { _, _ ->
             waitTag("artifact_zip_all_encrypted_notice", 5_000)
@@ -343,7 +325,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
 
     @Test
     fun hidesExportWhenReadingRevealsEncryptionAfterIndexing() {
-        val archive = buildZipBytes(listOf("locked.txt" to byteArrayOf(1)))
+        val archive = buildZipBytes("locked.txt" to byteArrayOf(1))
         mountZipArtifact(archive) { model, id ->
             val indexed = model.observePreview(id).value?.content as ArtifactContent.Zip
             archive[6] = (archive[6].toInt() or 1).toByte()
@@ -416,8 +398,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     @Test
     fun localFileViewerPreviewsLocalZipRecursivelyAndHandlesCorruptZip() {
         val innerZip = textZip("inside.txt" to "Local nested text")
-        val outerZipFile =
-            writeFile("draft-bundle.zip", buildZipBytes(listOf("sub/inner.zip" to innerZip)))
+        val outerZipFile = writeFile("draft-bundle.zip", buildZipBytes("sub/inner.zip" to innerZip))
         val corruptZipFile =
             temporary.newFile("broken-local.zip").apply { writeText("corrupt bytes") }
         mountLocalViewer(
@@ -484,8 +465,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     fun zipEntryOfficeOpensDirectlyWhileApkRequiresConfirmation() {
         val docxBytes = "PK\u0003\u0004zip-docx-payload".toByteArray()
         val apkBytes = "apk-bytes".toByteArray()
-        val zipBytes =
-            buildZipBytes(listOf("installer.apk" to apkBytes, "report.docx" to docxBytes))
+        val zipBytes = buildZipBytes("installer.apk" to apkBytes, "report.docx" to docxBytes)
         val openWithLabel = str(MediaR.string.artifact_open_with)
         val packageTitle = str(MediaR.string.artifact_open_package_title)
         val packageConfirm = str(MediaR.string.artifact_open_package_confirm)
@@ -507,7 +487,9 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             tag("artifact_open_with_button").assertIsDisplayed()
             toolbarMore().performClick()
             waitText(str(MediaR.string.artifact_save))
-            text(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription(str(MediaR.string.artifact_share_file))
+                .assertIsDisplayed()
             val overflowOpenWith = node(hasText(openWithLabel) and hasAnyAncestor(isPopup()))
             overflowOpenWith.assertIsDisplayed()
             val cache = File(compose.activity.cacheDir, "artifact-shares")
@@ -591,7 +573,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             )
         val zip =
             File(temporary.newFolder(), "bundle.zip").apply {
-                writeBytes(buildZipBytes(listOf("db/inside.sqlite" to db.readBytes())))
+                writeBytes(buildZipBytes("db/inside.sqlite" to db.readBytes()))
             }
         mountLocalViewer(
             localItem("local-zip-sql-1", LocalFilePreviewKind.Zip, zip, "application/zip"),

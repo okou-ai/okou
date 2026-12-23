@@ -6,5 +6,13 @@
     <string name="composer_mention_no_match">一致するチャットやプロジェクトがありません</string>
     <string name="composer_mention_chat_item">%1$s（チャット）</string>
     <string name="composer_mention_project_item">%1$s（プロジェクト）</string>
+    <string name="inline_reference_chat">チャット</string>
+    <string name="inline_reference_project">プロジェクト</string>
+    <string name="inline_reference_computer">コンピューター</string>
+    <string name="inline_reference_artifact">成果物</string>
+    <string name="inline_reference_template">テンプレート</string>
+    <string name="inline_reference_file">ファイル</string>
+    <string name="inline_reference_folder">フォルダ</string>
+    <string name="inline_reference_skill">スキル</string>
     <string name="composer_suggestions_dismiss">候補を閉じる</string>
 </resources>

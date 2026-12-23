@@ -7,7 +7,6 @@ import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.resolvePalette
-import ai.okou.android.tag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -68,14 +67,12 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         createComposeRule(ComposeUiTestConfig(TestMotionDurationScale(animationScale)))
 
     @Test
-    fun floatingActionKeepsListGeometryStableUnderFeedback() {
+    fun floatingActionKeepsListGeometryStableUnderFeedback() =
         verifyFeedbackOverlay(480.dp, floatingAction = true)
-    }
 
     @Test
-    fun inlineActionKeepsListGeometryStableUnderFeedback() {
+    fun inlineActionKeepsListGeometryStableUnderFeedback() =
         verifyFeedbackOverlay(200.dp, floatingAction = false)
-    }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -88,13 +85,11 @@ internal class ChatListViewportTest : ComposeRuleFixture {
             newChatEnabled = { enabled.value },
             newChat = { opens++ },
         )
-
         val action = compose.onNode(hasText("New Message") and hasClickAction())
         action
             .assertIsDisplayed()
             .assertIsNotEnabled()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-
         // The flat capsule (iOS draws glass) keeps its surface when disabled and dims its
         // placeholder glyph and label to Material's 38 %.
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
@@ -122,7 +117,6 @@ internal class ChatListViewportTest : ComposeRuleFixture {
                 (0 until buttonPixels.height).any { y -> buttonPixels[x, y].matches(content) }
             },
         )
-
         val viewport = compose.onNodeWithTag("viewport")
         val buttonBounds = action.getUnclippedBoundsInRoot()
         val viewportBounds = viewport.getUnclippedBoundsInRoot()
@@ -132,7 +126,6 @@ internal class ChatListViewportTest : ComposeRuleFixture {
             val bottom = buttonBounds.bottom - viewportBounds.top
             assertEquals(colors.background, pixels[center.roundToPx(), bottom.roundToPx()])
         }
-
         action.performTouchInput { click() }
         compose.runOnIdle {
             assertEquals(0, opens)
@@ -148,9 +141,7 @@ internal class ChatListViewportTest : ComposeRuleFixture {
             height = { height },
             feedback = {
                 if (feedbackHeight.value > 0.dp) {
-                    Box(
-                        Modifier.fillMaxWidth().height(feedbackHeight.value).testTag("feedback"),
-                    )
+                    Box(Modifier.fillMaxWidth().height(feedbackHeight.value).testTag("feedback"))
                 }
             },
         ) { listState, bottomSpace, inline ->
@@ -177,14 +168,12 @@ internal class ChatListViewportTest : ComposeRuleFixture {
                     .getUnclippedBoundsInRoot()
                     .top - 8.dp
             else compose.onNodeWithTag("viewport").getUnclippedBoundsInRoot().bottom - 8.dp
-
         for (height in listOf(48.dp, 100.dp, 0.dp)) {
             compose.runOnIdle { feedbackHeight.value = height }
             assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
             if (height == 0.dp) feedback.assertDoesNotExist()
             else assertEquals(feedbackBottom, feedback.getUnclippedBoundsInRoot().bottom)
         }
-
         rows.performScrollToIndex(7)
         val midList = compose.onNodeWithText(if (floatingAction) "Chat 7" else "Chat 6")
         val midBounds = midList.getUnclippedBoundsInRoot()
@@ -217,7 +206,6 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         assertEquals(114.dp, viewport.right - floating.right)
         assertEquals(16.dp, viewport.bottom - floating.bottom)
         assertEquals(row.getUnclippedBoundsInRoot().right, floating.right)
-
         compose.runOnIdle { height.value = 200.dp }
         val inline = action.getUnclippedBoundsInRoot()
         assertEquals(floating.right, inline.right)
@@ -258,29 +246,21 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         val rows = compose.onNodeWithTag("rows")
         rows.performScrollToIndex(29)
         compose.onNodeWithTag("chat_29").assertIsDisplayed()
-
         compose.runOnIdle { rowCount.value = 32 }
-
         val lastRow = compose.onNodeWithTag("chat_31")
         lastRow.assertIsDisplayed()
-
         compose.runOnIdle { projectCount.value = 160 }
         lastRow.assertIsDisplayed()
-
         compose.runOnIdle { height.value = 280.dp }
-
         lastRow.assertIsDisplayed()
         val action = compose.onNodeWithText("New Message").getUnclippedBoundsInRoot()
         assertTrue(lastRow.getUnclippedBoundsInRoot().bottom < action.top)
-
         rows.performScrollToIndex(projectCount.value + 8)
         val visibleRow = compose.onNodeWithTag("chat_8")
         val position = visibleRow.getUnclippedBoundsInRoot().top
         visibleRow.performTouchInput { click(Offset(center.x, 1.dp.toPx())) }
         compose.runOnIdle { assertEquals(8, clickedChat) }
-
         compose.runOnIdle { rowCount.value = 33 }
-
         assertEquals(position, visibleRow.getUnclippedBoundsInRoot().top)
     }
 
@@ -298,32 +278,29 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         content: @Composable (LazyListState, Dp, (@Composable () -> Unit)?) -> Unit = { _, _, _ ->
             Box(Modifier.fillMaxWidth())
         },
-    ) {
-        compose.setContent {
-            val body: @Composable () -> Unit = {
-                val listState = rememberLazyListState()
-                val modifier =
-                    Modifier.fillMaxWidth()
-                        .height(height())
-                        .let {
-                            if (background) it.background(MaterialTheme.colorScheme.background)
-                            else it
-                        }
-                        .let { if (tag != null) it.testTag(tag) else it }
-                ChatListViewport(
-                    modifier,
-                    listState,
-                    contentInset = contentInset,
-                    contentChangeKey = contentChangeKey(),
-                    newChatEnabled = newChatEnabled(),
-                    newChat = newChat,
-                    openProjectCreation = openProjectCreation,
-                    feedback = feedback,
-                ) { _, bottomSpace, inline ->
-                    content(listState, bottomSpace, inline)
-                }
+    ) = compose.setContent {
+        val body: @Composable () -> Unit = {
+            val listState = rememberLazyListState()
+            val modifier =
+                Modifier.fillMaxWidth()
+                    .height(height())
+                    .let {
+                        if (background) it.background(MaterialTheme.colorScheme.background) else it
+                    }
+                    .let { if (tag != null) it.testTag(tag) else it }
+            ChatListViewport(
+                modifier,
+                listState,
+                contentInset = contentInset,
+                contentChangeKey = contentChangeKey(),
+                newChatEnabled = newChatEnabled(),
+                newChat = newChat,
+                openProjectCreation = openProjectCreation,
+                feedback = feedback,
+            ) { _, bottomSpace, inline ->
+                content(listState, bottomSpace, inline)
             }
-            if (dark != null) OkouTheme(dark = dark) { body() } else OkouTheme { body() }
         }
+        if (dark != null) OkouTheme(dark = dark) { body() } else OkouTheme { body() }
     }
 }

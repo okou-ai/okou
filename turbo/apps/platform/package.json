@@ -1,6 +1,6 @@
 {
   "name": "@okouai/app",
-  "version": "0.1349.0",
+  "version": "0.1353.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -67,6 +67,7 @@
     "ccstate-react": "^6.1.0",
     "css-tree": "3.1.0",
     "dequal": "2.0.3",
+    "diff": "8.0.4",
     "dompurify": "3.5.0",
     "fflate": "^0.8.3",
     "ghostty-web": "0.4.0",

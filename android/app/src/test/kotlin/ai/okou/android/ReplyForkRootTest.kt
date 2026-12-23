@@ -17,7 +17,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -29,10 +28,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -54,15 +50,13 @@ class ReplyForkTestApplication : TestOkouApplication() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w412dp-h780dp",
     application = ReplyForkTestApplication::class,
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ReplyForkRootTest : MainActivityComposeFixture {
-    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
+internal class ReplyForkRootTest : MainActivityFixture() {
 
     private val app
         get() = compose.activity.application as ReplyForkTestApplication
@@ -162,8 +156,7 @@ internal class ReplyForkRootTest : MainActivityComposeFixture {
         node(fork).performClick()
         text("Fork from here").performClick()
         val sheet = hasAnyAncestor(isDialog())
-        text("Fork chat").assertIsDisplayed()
-        node(hasText("Forked from Personal chat") and sheet).assertIsDisplayed()
+        assertDisplayed(text("Fork chat"), node(hasText("Forked from Personal chat") and sheet))
         val forkBounds = node(card and sheet).bounds()
         assertEquals(sourceBounds.left, forkBounds.left)
         assertEquals(sourceBounds.right, forkBounds.right)

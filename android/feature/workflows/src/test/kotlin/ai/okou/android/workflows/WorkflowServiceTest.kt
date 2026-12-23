@@ -1,6 +1,8 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequest
+import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequestProvider
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1ScheduleVariant1
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1ScheduleVariant1Type
@@ -195,6 +197,40 @@ class WorkflowServiceTest {
         }
 
     @Test
+    fun skillImportUsesMemberAuthForCreationAndResultsEvenAfterExpiry() =
+        withService(
+            jsonResponse(
+                """{"sessionId":"$ruleId","uploadUrl":"https://example.org/upload","token":"upload-only","expiresAt":"2020-01-01T00:00:00Z","limits":{"maxSkillsPerSession":7,"maxInstructionBytes":111,"maxFilesPerSkill":22,"maxFileBytes":4444,"maxTotalFileBytes":55555,"maxRequestBytes":666666}}""",
+            ),
+            jsonResponse("[${summaryJson(workflowId, "review", "Review changes")}]"),
+        ) { server, service ->
+            val session =
+                service.operations.createImport(
+                    CreateSkillImportSessionRequest(
+                        CreateSkillImportSessionRequestProvider.CLAUDECODE,
+                    ),
+                )
+            val create = server.requireRequest()
+            assertEquals("POST", create.method)
+            assertEquals("/api/skill-import/sessions", create.path)
+            assertEquals("Bearer workspace-token", create.getHeader("Authorization"))
+            assertEquals(
+                Json.parseToJsonElement("""{"provider":"claudeCode"}"""),
+                Json.parseToJsonElement(create.body.readUtf8()),
+            )
+            assertFalse(session.toString().contains(session.token))
+
+            assertEquals(
+                workflowId,
+                service.operations.importedSkills(session.sessionId).single().id,
+            )
+            val read = server.requireRequest()
+            assertEquals("GET", read.method)
+            assertEquals("/api/skill-import/sessions/$ruleId/skills", read.path)
+            assertEquals("Bearer workspace-token", read.getHeader("Authorization"))
+        }
+
+    @Test
     fun managementUsesTheScopedRoutesAndAcceptsEmptyDeleteResponses() =
         withService(
             jsonResponse(
@@ -372,10 +408,7 @@ class WorkflowServiceTest {
             assertNull(expression, storedSchedule(expression).calendarPreset())
             val custom = checkNotNull(storedSchedule(expression).scheduleFields("UTC"))
             assertEquals(RuleFrequency.Custom, custom.frequency)
-            assertEquals(
-                Json.encodeToJsonElement(storedSchedule(expression)),
-                Json.encodeToJsonElement(RuleFields(custom).updateRequest()).jsonObject["schedule"],
-            )
+            assertSchedule(storedSchedule(expression), RuleFields(custom).updateRequest())
             assertEquals("Asia/Kathmandu", custom.timezone)
         }
     }
@@ -440,10 +473,7 @@ class WorkflowServiceTest {
             assertEquals("01:30", fields.time)
             assertNull(fields.copy(offset = null).once?.instant)
             assertEquals(Instant.parse(at), fields.once?.instant)
-            assertEquals(
-                Json.encodeToJsonElement(schedule),
-                Json.encodeToJsonElement(RuleFields(fields).updateRequest()).jsonObject["schedule"],
-            )
+            assertSchedule(schedule, RuleFields(fields).updateRequest())
         }
     }
 

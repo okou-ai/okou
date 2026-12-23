@@ -8,8 +8,6 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.os.Bundle
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -19,7 +17,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -72,21 +69,19 @@ class BuildMetadataTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35], qualifiers = "en-rUS", application = TestOkouApplication::class)
-class SavedStateBudgetTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+internal class SavedStateBudgetTest : MainActivityFixture() {
 
     @Test
     fun ordinaryNativeStateRemainsRestorable() {
-        compose.onNodeWithContentDescription("Chats").assertExists()
+        desc("Chats").assertExists()
         compose.runOnIdle {
             compose.activity.savedStateRegistry.registerSavedStateProvider("restoration-probe") {
                 Bundle().apply { putInt("position", 17) }
             }
         }
         compose.activityRule.scenario.recreate()
-        compose.onNodeWithContentDescription("Chats").assertExists()
+        desc("Chats").assertExists()
         compose.runOnIdle {
             val restored =
                 compose.activity.savedStateRegistry.consumeRestoredStateForKey("restoration-probe")
@@ -96,7 +91,7 @@ class SavedStateBudgetTest {
 
     @Test
     fun oversizedJetpackProviderIsCheckedAfterTheSuperclassCompletes() {
-        compose.onNodeWithContentDescription("Chats").assertExists()
+        desc("Chats").assertExists()
         compose.runOnIdle {
             val registry = compose.activity.savedStateRegistry
             registry.registerSavedStateProvider("oversized-probe") {

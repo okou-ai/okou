@@ -232,7 +232,7 @@ private fun ChatAutomationFeedback(
                     }
                 }
             }
-    PaneFeedback(workflowReadErrors(notices, announced, snackbar) + commandError) {
+    PaneFeedback(workflowReadErrors(notices, announced, snackbar) + commandError, snackbar) {
         if (receipt?.value == ChatRunOutcome.Queued) {
             PaneFeedbackResult(snackbar, receipt, stringResource(R.string.workflow_queued)) {
                 onDismiss(receipt)

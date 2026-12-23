@@ -11,6 +11,7 @@ import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureConnectorIcon
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.httpError
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
@@ -489,11 +490,11 @@ class ConnectorServiceTest {
     @Test
     fun connectorUnavailableAndFailureMappingDistinguish403_404_NetworkAndSustained() {
         val clock = TestTimeSource()
-        val forbidden = ApiFailure.Http(403, null, null, 8)
-        val missing = ApiFailure.Http(404, null, null, 8)
+        val forbidden = httpError(403, retryAfter = 8)
+        val missing = httpError(404, retryAfter = 8)
         val offline = ApiFailure.Network(ConnectException())
         val timeout = ApiFailure.Network(SocketTimeoutException())
-        val unauthenticated = ApiFailure.Http(401, null, null, 8)
+        val unauthenticated = httpError(401, retryAfter = 8)
         val incompatible = ApiFailure.IncompatibleResponse()
 
         assertTrue(forbidden.isConnectorUnavailable())
@@ -528,7 +529,7 @@ class ConnectorServiceTest {
         assertTrue(timeout.hasUncertainResponse())
         assertFalse(IllegalStateException("local").hasUncertainResponse())
         assertTrue(incompatible.isDefinitiveAuthorizationFailure())
-        assertTrue(ApiFailure.Http(409, null, null, null).isDefinitiveAuthorizationFailure())
+        assertTrue(httpError(409).isDefinitiveAuthorizationFailure())
     }
 
     private fun withConversation(

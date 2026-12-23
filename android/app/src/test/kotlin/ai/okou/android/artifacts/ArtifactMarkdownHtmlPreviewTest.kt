@@ -1,17 +1,16 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ComposeTestModels
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.InlineImageFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
 import ai.okou.android.bounds
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ChatArtifactActions
@@ -26,24 +25,17 @@ import ai.okou.android.chat.startChatWebView
 import ai.okou.android.clipboardManager
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.releaseLatches
 import ai.okou.android.runWithManualClock
 import ai.okou.android.setOkouContent
 import ai.okou.android.state.ArtifactPageState
-import ai.okou.android.tag
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
-import ai.okou.android.waitDesc
-import ai.okou.android.waitExists
-import ai.okou.android.waitIdle
-import ai.okou.android.waitTag
+import ai.okou.android.waitMainIdle
 import ai.okou.android.withViewModels
 import android.os.Looper
 import android.util.AndroidRuntimeException
 import android.webkit.WebView
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,7 +66,6 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -104,10 +95,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -115,11 +103,8 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
-internal class ArtifactMarkdownHtmlPreviewTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-
+internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
     private fun markdownPreview(
         id: String,
         source: String,
@@ -180,22 +165,15 @@ internal class ArtifactMarkdownHtmlPreviewTest : ComposeRuleFixture {
     private fun waitTagCount(tag: String, count: Int) =
         compose.waitUntil(5_000) { tagNodes(tag).fetchSemanticsNodes().size == count }
 
-    private fun waitMain(timeoutMillis: Long = 5_000, condition: () -> Boolean) =
-        compose.waitUntil(timeoutMillis) {
-            shadowOf(Looper.getMainLooper()).idle()
-            condition()
-        }
-
     private fun assertNoHtmlPreviews() {
         tagNodes("conversation_html_preview").assertCountEquals(0)
         tagNodes("conversation_html_placeholder").assertCountEquals(0)
     }
 
-    private fun withCatalogApi(block: (ChatListApiFixture, ComposeTestModels) -> Unit) {
+    private fun withCatalogApi(block: (ChatListApiFixture, ComposeTestModels) -> Unit): Unit =
         ChatListApiFixture().use { api ->
             compose.withViewModels("artifact catalog") { owners -> block(api, owners) }
         }
-    }
 
     private fun newCatalogModel(
         api: ChatListApiFixture,
@@ -237,7 +215,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ComposeRuleFixture {
         fun summaryMarkdown() =
             (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
                 ?.markdown
-        waitMain { summaryMarkdown() != null }
+        waitMainIdle(5_000) { summaryMarkdown() != null }
         block(api, fixture, model, checkNotNull(summaryMarkdown()))
     }
 
@@ -250,7 +228,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ComposeRuleFixture {
         interactive: (() -> Boolean)? = null,
         layoutDirection: LayoutDirection? = null,
         content: @Composable () -> Unit,
-    ) {
+    ) =
         compose.setOkouContent(dark = dark) {
             val provided = buildList {
                 if (host != null) add(LocalMarkdownHtmlPreview provides host())
@@ -260,7 +238,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ComposeRuleFixture {
             }
             CompositionLocalProvider(*provided.toTypedArray(), content = content)
         }
-    }
 
     @Composable
     private fun SummarySelectionPreview(
@@ -567,8 +544,10 @@ internal class ArtifactMarkdownHtmlPreviewTest : ComposeRuleFixture {
             // Linked Markdown artifacts opened in the single-level overlay also render
             // html-preview.
             text("Checklist").performFirstLinkClick()
-            waitMain { model.previewStore.documentOverlay is ArtifactDocumentOverlay.Visit }
-            waitMain {
+            waitMainIdle(5_000) {
+                model.previewStore.documentOverlay is ArtifactDocumentOverlay.Visit
+            }
+            waitMainIdle(5_000) {
                 tagNodes("conversation_html_preview").fetchSemanticsNodes().size == 1 &&
                     tagNodes("conversation_code_card").fetchSemanticsNodes().isEmpty()
             }
@@ -768,7 +747,9 @@ internal class ArtifactMarkdownHtmlPreviewTest : ComposeRuleFixture {
             }
             waitTag("conversation_code_card", 5_000)
             text(viewCodeLabel).performClick()
-            waitMain { model.previewStore.documentOverlay is ArtifactDocumentOverlay.FullCode }
+            waitMainIdle(5_000) {
+                model.previewStore.documentOverlay is ArtifactDocumentOverlay.FullCode
+            }
             compose.runOnUiThread { model.previewStore.closeDocumentOverlay() }
             waitIdle(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()

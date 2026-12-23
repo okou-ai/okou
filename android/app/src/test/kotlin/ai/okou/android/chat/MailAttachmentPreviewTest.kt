@@ -9,6 +9,8 @@ import ai.okou.android.artifacts.FakePdfDocumentHandle
 import ai.okou.android.artifacts.LocalPdfDocumentOpener
 import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
+import ai.okou.android.assertDisplayed
+import ai.okou.android.assertMissing
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -19,7 +21,6 @@ import android.text.format.Formatter
 import androidx.activity.ComponentDialog
 import androidx.compose.runtime.ProvidedValue
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
@@ -27,9 +28,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
@@ -44,21 +42,18 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     application = TestOkouApplication::class,
     qualifiers = "en-rUS-w412dp-h892dp-mdpi",
 )
-class MailAttachmentPreviewTest : MailAppPanelFixture() {
+internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
     private val viewerToolbarBack =
         hasContentDescription("Back") and hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
     private val inPanel = hasAnyAncestor(hasTestTag("mail-review-panel"))
@@ -66,21 +61,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
 
     private fun str(id: Int) = compose.activity.getString(id)
 
-    private fun node(matcher: SemanticsMatcher) = compose.onNode(matcher)
-
-    private fun tag(name: String, unmerged: Boolean = false) = compose.onNodeWithTag(name, unmerged)
-
-    private fun text(label: String, substring: Boolean = false) =
-        compose.onNodeWithText(label, substring = substring)
-
-    private fun desc(label: String) = compose.onNodeWithContentDescription(label)
-
     private fun inSheet(label: String) = node(hasText(label) and inAttachmentSheet)
-
-    private fun waitExists(matcher: SemanticsMatcher) =
-        compose.waitUntilExactlyOneExists(matcher, 5_000)
-
-    private fun waitGone(matcher: SemanticsMatcher) = compose.waitUntilDoesNotExist(matcher, 5_000)
 
     private fun att(name: String, mime: String, size: Long, id: String) =
         MailDraftAttachment(name, mime, size, id)
@@ -105,7 +86,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
     private fun closeViewerAndAssertPanel(waitCondition: (() -> Boolean)? = null) {
         node(viewerToolbarBack).performClick()
         if (waitCondition != null) compose.waitUntil(5_000, waitCondition)
-        else waitGone(hasTestTag("artifact_image_toolbar"))
+        else waitGone(hasTestTag("artifact_image_toolbar"), 5_000)
         tag("mail-review-panel").assertIsDisplayed()
     }
 
@@ -150,21 +131,21 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
         ) { fixture ->
             if (extraProviders.isNotEmpty()) content(fixture, extraProviders = extraProviders)
             val card = hasTestTag("mail-review-card") and hasText(draft.subject)
-            waitExists(card)
+            waitExists(card, 5_000)
             node(card).performClick()
             block(fixture)
         }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun imageMailAttachmentOpensFullScreenZoomableViewerWithImageActionsAndSingleBack() {
+    fun imageMailAttachmentOpensFullScreenZoomableViewerWithImageActionsAndSingleBack() =
         withAttachmentPanel(
             att("diagram.png", "image/png", 128L, "img-1"),
             att("Chart.PNG", "application/octet-stream", 16L, "img-2"),
             configure = { it.partBytes = mailDiagramPng() },
         ) {
             openAttachment("diagram.png")
-            waitExists(hasContentDescription("diagram.png"))
+            waitExists(hasContentDescription("diagram.png"), 5_000)
             tag("artifact_image_transform").assertIsDisplayed()
             text("Open with").assertDoesNotExist()
             assertSaveDocumentAction(
@@ -177,14 +158,11 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             closeViewerAndAssertPanel()
             openAttachment("Chart.PNG")
             val genericImage = hasContentDescription("Chart.PNG")
-            waitExists(genericImage)
-            node(genericImage).assertIsDisplayed()
-            desc(str(MediaR.string.artifact_image_actions)).assertIsDisplayed()
-            text("Open").assertDoesNotExist()
-            text("Open with").assertDoesNotExist()
+            waitExists(genericImage, 5_000)
+            assertDisplayed(node(genericImage), desc(str(MediaR.string.artifact_image_actions)))
+            assertMissing("Open", "Open with")
             closeViewerAndAssertPanel()
         }
-    }
 
     @Test
     fun pdfMailAttachmentOpensFullScreenPdfViewerWithFileActionsAndClosesDocumentOnBack() {
@@ -209,7 +187,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             val pdfSummary = attachmentSummary(ArtifactsR.string.artifact_pdf, 4096L)
             node(hasText(pdfSummary) and inPanel).performScrollTo().assertIsDisplayed()
             openAttachment("Proposal.pdf")
-            waitExists(hasTestTag("artifact_pdf_surface"))
+            waitExists(hasTestTag("artifact_pdf_surface"), 5_000)
             assertEquals(1, downloadedFiles.size)
             assertEquals(Uri.fromFile(downloadedFiles.single()), openedUri)
             text("Open with").assertDoesNotExist()
@@ -241,13 +219,13 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             onFinally = { app.mediaPlayerFactory = null },
         ) {
             openAttachment("demo.mp4")
-            waitExists(hasContentDescription("Play"))
+            waitExists(hasContentDescription("Play"), 5_000)
             tag("artifact_video_controls").assertIsDisplayed()
-            tag("artifact_video_play_overlay", unmerged = true).assertIsDisplayed()
+            tag("artifact_video_play_overlay", useUnmergedTree = true).assertIsDisplayed()
             assertEquals(0, players.created.size)
             text("Open with").assertDoesNotExist()
             desc("Play").performClick()
-            compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 1 } }
+            waitIdle(5_000) { players.activeCount == 1 }
             val activePlayer = checkNotNull(compose.runOnIdle { players.current })
             assertTrue(activePlayer.video)
             assertEquals(
@@ -263,7 +241,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
     }
 
     @Test
-    fun overLimitMailAttachmentStaysInSettingsSheet() {
+    fun overLimitMailAttachmentStaysInSettingsSheet() =
         withAttachmentPanel(
             att("archive.mp4", "video/mp4", MaxChatAttachmentBytes + 1L, "too-big"),
             configure = { fixture ->
@@ -273,13 +251,15 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             },
         ) {
             openAttachment("archive.mp4")
-            waitExists(hasText(str(R.string.chat_attachment_too_large)) and inAttachmentSheet)
+            waitExists(
+                hasText(str(R.string.chat_attachment_too_large)) and inAttachmentSheet,
+                5_000,
+            )
             val videoSummary =
                 attachmentSummary(MediaR.string.artifact_video, MaxChatAttachmentBytes + 1L)
             assertSheetItems(listOf(videoSummary), listOf("Save", "Open with"))
             tag("artifact_image_toolbar").assertDoesNotExist()
         }
-    }
 
     @Test
     fun unpreviewableMailAttachmentKeepsSingleSettingsSheetAcrossDownloadSuccessAndFailure() {
@@ -317,7 +297,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             fun openLoadingSheet(name: String, started: AtomicReference<File?>): Dialog {
                 openAttachment(name)
                 compose.waitUntil(5_000) { started.get() != null }
-                waitExists(hasTestTag("mail-part-skeleton") and inAttachmentSheet)
+                waitExists(hasTestTag("mail-part-skeleton") and inAttachmentSheet, 5_000)
                 assertSheetItems(listOf(name, fileSummary))
                 val dialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
                 assertNotSame(panelDialog, dialog)
@@ -332,10 +312,9 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             val loadingDialog = openLoadingSheet("bundle.bin", readyStarted)
             assertSheetItems(emptyList(), listOf("Save", "Open with"))
             readyGate.complete(Unit)
-            waitExists(hasText("Open with") and inAttachmentSheet)
+            waitExists(hasText("Open with") and inAttachmentSheet, 5_000)
             assertSheetItems(listOf("Save", fileSummary))
-            tag("artifact_image_toolbar").assertDoesNotExist()
-            tag("mail-part-skeleton").assertDoesNotExist()
+            assertMissing(tag("artifact_image_toolbar"), tag("mail-part-skeleton"))
             assertSameDialog(loadingDialog)
             val downloadedFile = checkNotNull(readyStarted.get())
             closeSheet()
@@ -346,12 +325,13 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             failGate.complete(Unit)
             waitExists(
                 hasText(str(R.string.chat_attachment_preview_unavailable)) and inAttachmentSheet,
+                5_000,
             )
             assertSheetItems(listOf(fileSummary), listOf("Save", "Open with"))
             tag("mail-part-skeleton").assertDoesNotExist()
             assertSameDialog(failingDialog)
             closeSheet()
-            waitGone(hasText(fileSummary) and inAttachmentSheet)
+            waitGone(hasText(fileSummary) and inAttachmentSheet, 5_000)
             tag("mail-review-panel").assertIsDisplayed()
         }
     }
@@ -389,7 +369,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
     }
 
     @Test
-    fun failedPreviewableDownloadShowsUnavailableInFullScreenViewer() {
+    fun failedPreviewableDownloadShowsUnavailableInFullScreenViewer() =
         withAttachmentPanel(
             att("report.pdf", "application/pdf", 512L, "pdf-1"),
             configure = { fixture ->
@@ -399,28 +379,25 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             },
         ) {
             openAttachment("report.pdf")
-            waitExists(hasText(str(ArtifactsR.string.artifact_pdf_unavailable)))
+            waitExists(hasText(str(ArtifactsR.string.artifact_pdf_unavailable)), 5_000)
             tag("artifact_image_toolbar").assertIsDisplayed()
-            desc(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
-            text("Open with").assertDoesNotExist()
+            assertMissing(desc(str(MediaR.string.artifact_share_file)), text("Open with"))
             closeViewerAndAssertPanel()
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun wideWindowMailAttachmentOpensFullWindowWithoutExpandToggle() {
+    fun wideWindowMailAttachmentOpensFullWindowWithoutExpandToggle() =
         withAttachmentPanel(
             att("wide.txt", "text/plain", 24L, "wide-1"),
             configure = { it.partText = "Wide mail attachment body" },
         ) {
             openAttachment("wide.txt")
-            waitExists(hasText("Wide mail attachment body"))
+            waitExists(hasText("Wide mail attachment body"), 5_000)
             desc(str(MediaR.string.artifact_preview_expand)).assertDoesNotExist()
             desc(str(MediaR.string.artifact_preview_collapse)).assertDoesNotExist()
             closeViewerAndAssertPanel()
         }
-    }
 
     @Test
     fun gmailMessageReplacementReloadsOpenFullScreenPreviewAndCleansOldTempFile() {
@@ -443,13 +420,13 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             },
         ) { fixture ->
             openAttachment("notes.txt")
-            waitExists(hasText("Original content"))
+            waitExists(hasText("Original content"), 5_000)
             assertEquals(1, downloadedFiles.size)
             assertTrue(downloadedFiles[0].exists())
             compose.runOnIdle {
                 fixture.replaceFirstDraft(original.copy(gmailMessageId = "replacement-message"))
             }
-            waitExists(hasText("Updated content"))
+            waitExists(hasText("Updated content"), 5_000)
             text("Original content").assertDoesNotExist()
             assertEquals(2, downloadedFiles.size)
             assertFalse(downloadedFiles[0].exists())
@@ -467,9 +444,8 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             configure = { it.partText = """{"ok":true}""" },
         ) {
             openAttachment("payload.json")
-            waitExists(hasTestTag("artifact_json_preview"))
-            text("\"ok\": true", substring = true).assertIsDisplayed()
-            tag("artifact_preview_title").assertIsDisplayed()
+            waitExists(hasTestTag("artifact_json_preview"), 5_000)
+            assertDisplayed(text("\"ok\": true", substring = true), tag("artifact_preview_title"))
             text("Open with").assertDoesNotExist()
             assertFalse(orphaned.exists())
             closeViewerAndAssertPanel { mailDir.listFiles().orEmpty().isEmpty() }

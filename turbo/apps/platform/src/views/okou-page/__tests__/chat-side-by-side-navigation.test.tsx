@@ -360,6 +360,38 @@ test("Explain unavailable email cards in a conversation", async () => {
   expect(reconnect).toHaveTextContent("Need reconnect");
 });
 
+test("a single Back and Forward select the matching PDF frame and title", async () => {
+  const prefix = "https://cdn.okou.io/artifacts/review/session/";
+  await conversation(context, {
+    chatEvents: [
+      assistantRow(
+        "[Agenda](" +
+          prefix +
+          "agenda.pdf)\n\n[Expenses](" +
+          prefix +
+          "expenses.pdf)",
+      ),
+    ],
+  });
+  click(await findAction("link", "Agenda"));
+  const first = await screen.findByTitle("agenda.pdf preview");
+  const agenda = location.href;
+  click(await findAction("link", "Expenses"));
+  const second = await screen.findByTitle("expenses.pdf preview");
+  expect(first).not.toBeInTheDocument();
+  expect(second.getAttribute("src")).toContain(prefix + "expenses.pdf");
+  const expenses = location.href;
+  expect(expenses).not.toBe(agenda);
+  window.history.back();
+  const restored = await screen.findByTitle("agenda.pdf preview");
+  expect(location.href).toBe(agenda);
+  expect(restored.getAttribute("src")).toContain(prefix + "agenda.pdf");
+  window.history.forward();
+  const next = await screen.findByTitle("expenses.pdf preview");
+  expect(location.href).toBe(expenses);
+  expect(next.getAttribute("src")).toContain(prefix + "expenses.pdf");
+});
+
 test("chat-artifact-sidebar-preview-001 reopening a PDF directly restores the sidebar document", async () => {
   const url = "https://cdn.okou.io/artifacts/review/session/estimate.pdf";
   await conversation(context, {

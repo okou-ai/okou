@@ -47,14 +47,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     @Test
@@ -82,7 +78,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
             commit()
         }
         waitExists(image)
-        compose.onNode(image).assertIsDisplayed().assertIsNotFocused()
+        node(image).assertIsDisplayed().assertIsNotFocused()
     }
 
     @Test
@@ -90,28 +86,27 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         val fixture = openDocument()
         val badge = hasContentDescription("Release badge") and hasClickAction()
         waitExists(badge)
-        compose.onNode(badge).performClick()
+        node(badge).performClick()
         assertEquals(
             "https://example.com/report",
             shadowOf(compose.activity).nextStartedActivity.dataString,
         )
         val first = hasContentDescription("Launch measurement") and hasClickAction()
         waitExists(first)
-        compose.onNode(first).performClick()
+        node(first).performClick()
         val transform = hasTestTag("artifact_image_transform")
         val original = transform and hasContentDescription("Launch measurement")
         waitExists(original)
         val scope = tag("artifact_preview_title").assertTextEquals("release-readiness.png")
-        val actions =
-            compose.onNode(original).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        val actions = node(original).fetchSemanticsNode().config[SemanticsActions.CustomActions]
         compose.runOnIdle { assertTrue(actions.single { it.label == "Next image" }.action()) }
         waitExists(transform and hasContentDescription("Comparison image"))
         scope.assertTextEquals("staging-baseline.png")
-        clickBack()
+        clickPreviewBack()
         waitExists(first and isFocused())
         scope.assertTextEquals(fixture.summary.title)
-        compose.onNode(first).assertIsDisplayed()
-        clickBack("Back to artifacts")
+        node(first).assertIsDisplayed()
+        clickPreviewBack("Back to artifacts")
         tag("artifact_catalog").assertIsDisplayed()
     }
 
@@ -123,13 +118,12 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         denySummaryRef(documentDenied)
         resumeArtifactRoute()
         awaitText("You don’t have access to this artifact")
-        tag("artifact_image_transform").assertDoesNotExist()
-        desc("Launch measurement").assertDoesNotExist()
+        assertMissing(tag("artifact_image_transform"), desc("Launch measurement"))
         images.readyReferenceDenied = true
         documentDenied.set(false)
         resumeArtifactRoute()
         awaitUnavailableImage()
-        compose.onNode(first).assertDoesNotExist()
+        node(first).assertDoesNotExist()
     }
 
     @Test
@@ -137,7 +131,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         val images = InlineImageFixture(app.fixture).apply { readyReferenceDenied = true }
         val fixture = openDocument(images)
         awaitUnavailableImage()
-        clickBack("Back to artifacts")
+        clickPreviewBack("Back to artifacts")
         images.readyReferenceDenied = false
         withQualifiers("+xhdpi", recreate = ::recreate) {
             text(fixture.summary.title).performClick()
@@ -173,20 +167,19 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         openSource()
         waitTag("conversation")
         tag("chat_search").assertDoesNotExist()
-        clickBack()
-        waitExists(hasContentDescription("Collapse preview"))
+        clickPreviewBack()
+        waitDesc("Collapse preview")
         desc("Collapse preview").assertIsDisplayed()
-        clickBack("Back to artifacts")
+        clickPreviewBack("Back to artifacts")
         text(fixture.checklist.title).performClick()
-        waitExists(hasContentDescription("Expand preview"))
+        waitDesc("Expand preview")
         desc("Collapse preview").assertDoesNotExist()
-        clickBack("Back to artifacts")
+        clickPreviewBack("Back to artifacts")
         text(fixture.summary.title).performClick()
         openSource()
         waitTag("conversation")
         text("Second chat").performClick()
-        tag("chat_search").assertDoesNotExist()
-        desc("Back to artifact preview").assertDoesNotExist()
+        assertMissing(tag("chat_search"), desc("Back to artifact preview"))
     }
 
     @Test
@@ -211,7 +204,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
             awaitText("Second linked file body")
             // Back returns directly to the opening document rather than stepping through a deep
             // stack.
-            clickBack()
+            clickPreviewBack()
             assertLinkFocused("Checklist")
         }
 
@@ -224,7 +217,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         assertConversationUnavailable()
         awaitText("Ready to publish.")
         awaitSource()
-        clickBack("Back to artifacts")
+        clickPreviewBack("Back to artifacts")
         awaitText(fixture.summary.title)
     }
 
@@ -280,7 +273,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         }
         awaitSourceChat(fixture.sourceTitle)
         text("New Message").performClick()
-        waitExists(hasContentDescription("draft.md"))
+        waitDesc("draft.md")
         desc("draft.md").performClick()
         fun assertUnavailableWithoutReturn() {
             assertConversationUnavailable()
@@ -293,7 +286,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         text(app.getString(R.string.conversation_link_unavailable)).assertDoesNotExist()
         text("Overlay chat", substring = true).performFirstLinkClick()
         assertUnavailableWithoutReturn()
-        clickBack()
+        clickPreviewBack()
         awaitText("Open chat", partial = true)
     }
 
@@ -318,7 +311,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
             compose.activityRule.scenario.recreate()
             waitTag("conversation")
             if (body != null) awaitText(body, partial = true)
-            clickBack()
+            clickPreviewBack()
             assertLinkFocused(linkLabel)
         }
 
@@ -328,7 +321,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         openDocument(images)
         val image = hasContentDescription("Launch measurement") and hasClickAction()
         waitExists(image)
-        compose.onNode(image).performClick()
+        node(image).performClick()
         waitTag("artifact_image_transform")
         return image
     }
@@ -343,8 +336,6 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         )
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     @Test
@@ -371,7 +362,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val end = text("Document end")
         // Revealing the last line still leaves the bottom padding outside the viewport.
         val document =
-            compose.onNode(
+            node(
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
                     hasAnyDescendant(hasText("Document end")),
             )
@@ -385,7 +376,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val original = end.assertIsDisplayed().bounds()
         val pager = tag("image_viewer_pager")
         end.performTouchInput { swipeLeft() }
-        waitExists(hasContentDescription(fixture.site.title))
+        waitDesc(fixture.site.title)
         for ((left, title) in
             listOf(
                 true to fixture.slides.title,
@@ -393,7 +384,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
                 false to fixture.summary.title,
             )) {
             pager.performTouchInput { if (left) swipeLeft() else swipeRight() }
-            waitExists(hasContentDescription(title))
+            waitDesc(title)
         }
         waitExists(openDiagramSource)
         assertEquals(original, end.bounds())
@@ -415,7 +406,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val original = link.bounds()
         link.performFirstLinkClick()
         awaitText("Check the release notes")
-        clickBack()
+        clickPreviewBack()
         waitExists(localTimes)
         assertEquals(original, link.bounds())
     }
@@ -443,8 +434,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
                 "A paragraph.\n\nAnother paragraph.\n\n<script>literal</script>"
         openDocument(markdown = md)
         awaitText("Proofread")
-        val headings =
-            // iOS `OkouMarkdownStyle`: title, title 2 and headline, all semibold.
+        val headings = // iOS `OkouMarkdownStyle`: title, title 2 and headline, all semibold.
             listOf("Review" to 28.sp, "Detail" to 22.sp, "Notes" to 17.sp)
         headings.forEach { (name, size) ->
             val style = text(name).textLayoutResult().layoutInput.style
@@ -502,11 +492,11 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         text("flowchart LR", substring = true).assertExists()
         compose.onNode(openDiagramSource).performClick()
         text("flowchart LR", substring = true).assertDoesNotExist()
-        compose.onNode(diagram).performClick()
+        node(diagram).performClick()
         waitTag("artifact_image_transform")
-        clickBack("Back")
+        clickPreviewBack("Back")
         waitExists(diagram and isFocused())
-        compose.onNode(diagram).performClick()
+        node(diagram).performClick()
         waitTag("artifact_image_transform")
         assertPredictiveBack("Back", diagram)
     }
@@ -555,7 +545,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val original = paragraph.bounds()
         val chat = activateLink("same chat", 1)
         waitTag("conversation")
-        clickBack()
+        clickPreviewBack()
         awaitText("same chat", partial = true)
         chat.assertIsFocused()
         assertEquals(original, paragraph.bounds())
@@ -571,8 +561,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             interceptPath("/artifact-bytes/checklist") { _, _ -> MockResponse().setBody(overlayMd) }
             openLink("Checklist")
             awaitText("val overlayLine16 = 16", partial = true)
-            text("View source conversation").assertDoesNotExist()
-            text("View full code").assertDoesNotExist()
+            assertMissing(text("View source conversation"), text("View full code"))
             waitTag("conversation_mermaid_preview")
             tag("conversation_mermaid_preview").performScrollTo().performClick()
             compose.waitForIdle()
@@ -582,7 +571,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             text("Overlay chat", substring = true).performScrollTo().performFirstLinkClick()
             assertConversationUnavailable()
             assertNull(artifactModel.previewStore.documentReturn)
-            clickBack()
+            clickPreviewBack()
             assertLinkFocused("Checklist")
         }
 
@@ -596,12 +585,11 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             val original = link.bounds()
             link.performFirstLinkClick()
             waitTag("conversation")
-            clickBack()
+            clickPreviewBack()
             awaitText("Discussion", partial = true)
             waitTag("conversation_mermaid_preview")
             assertEquals(original, link.bounds())
-            compose.onNode(openDiagramSource).assertExists()
-            text("flowchart TD", substring = true).assertExists()
+            assertExists(node(openDiagramSource), text("flowchart TD", substring = true))
         }
 
     @Test
@@ -615,8 +603,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         denied.set(true)
         resumeArtifactRoute()
         awaitText("You don’t have access to this artifact")
-        tag("artifact_image_transform").assertDoesNotExist()
-        tag("conversation_mermaid_preview").assertDoesNotExist()
+        assertMissing(tag("artifact_image_transform"), tag("conversation_mermaid_preview"))
     }
 
     @Test
@@ -634,7 +621,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
                 hasAnyAncestor(hasTestTag("image_viewer_pager"))
         val code = axis and hasAnyAncestor(hasTestTag("conversation_code_card"))
         for (matcher in listOf(table, code)) {
-            val scroll = compose.onNode(matcher)
+            val scroll = node(matcher)
             fun range() =
                 scroll.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
             fun assertEdgeSwipeStays(
@@ -698,7 +685,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         openLink("Missing run", partial = true)
         awaitText(app.getString(R.string.conversation_link_unavailable))
         assertLinkFocused("Missing run")
-        clickBack("Back")
+        clickPreviewBack("Back")
         waitTag("conversation")
         text(app.getString(R.string.conversation_link_unavailable)).assertDoesNotExist()
     }
@@ -734,9 +721,9 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             waitTag("conversation")
             clickAfter(fixture.checklist.title)
             awaitText("Check the release notes")
-            clickBack("Back")
+            clickPreviewBack("Back")
             waitTag("conversation")
-            clickBack()
+            clickPreviewBack()
             assertLinkFocused("Self chat")
         }
 
@@ -747,7 +734,6 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     }
 
     private val diagramSource = hasText("Diagram source") and hasClickAction()
-
     private val openDiagramSource =
         diagramSource and SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse)
 
@@ -763,7 +749,7 @@ internal abstract class ArtifactMarkdownRootFixture : ArtifactCatalogRootTestFix
         val link =
             SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
                 hasAnyAncestor(hasText(text, substring = true))
-        compose.onNode(link, useUnmergedTree = true).assertIsFocused()
+        node(link, useUnmergedTree = true).assertIsFocused()
     }
 
     protected fun openDocument(
@@ -776,10 +762,9 @@ internal abstract class ArtifactMarkdownRootFixture : ArtifactCatalogRootTestFix
 
 private const val MERMAID_TD =
     "~~~mermaid\nflowchart TD\nA[Draft] --> B[Review]\nB --> C[Publish]\n~~~"
-
 private const val MERMAID_LR = "~~~mermaid\nflowchart LR\nA[Draft] --> B[Review]\n~~~"
 
-private fun ArtifactMarkdownRootFixture.clickBack(to: String = "Back to artifact preview") =
+private fun ArtifactMarkdownRootFixture.clickPreviewBack(to: String = "Back to artifact preview") =
     desc(to).performClick()
 
 private fun ArtifactMarkdownRootFixture.openLink(label: String, partial: Boolean = false) {

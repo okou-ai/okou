@@ -24,7 +24,6 @@ import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryCheckpoint
 import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.projectHistory
@@ -53,7 +52,6 @@ import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.WorkflowDirectorySkeleton
 import ai.okou.android.workflows.WorkflowRepository
-import android.os.Looper
 import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -111,7 +109,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -135,22 +132,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
+internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
     @Test
     fun detailTopBarAppliesStandardAndWideInsetsHeadingActionGapAndDivider() {
         var wideInset by mutableStateOf(false)
@@ -464,12 +452,10 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
                     }
                 }
             }
-            fun awaitCatalogIdle(condition: () -> Boolean = { true }) {
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
+            fun awaitCatalogIdle(condition: () -> Boolean = { true }) =
+                waitMainIdle(5_000) {
                     job.children.none { it.isActive } && condition()
                 }
-            }
             awaitCatalogIdle {
                 compose.onAllNodes(hasText("/aaa-triage")).fetchSemanticsNodes().size == 1
             }
@@ -477,8 +463,7 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
             compose.waitUntil(5_000) { ime.connection != null }
             ime.runConnection { commitText("deploy", 1) }
             waitGone(hasText("/aaa-triage"), 5_000)
-            text("/deploy-alpha").assertIsDisplayed()
-            text("Alpha workflow").assertIsDisplayed()
+            assertDisplayed("/deploy-alpha", "Alpha workflow")
             ime.runConnection { setComposingText("xyz", 1) }
             compose.waitForIdle()
             awaitCatalogIdle()
@@ -488,8 +473,7 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
                 catalog.refresh()
             }
             awaitCatalogIdle { catalog.state.value.snapshot?.workflows == listOf(updated) }
-            text("/deploy-alpha").assertIsDisplayed()
-            text("Alpha workflow").assertIsDisplayed()
+            assertDisplayed("/deploy-alpha", "Alpha workflow")
             text("Updated workflow").assertDoesNotExist()
             compose.runOnIdle { remountGeneration++ }
             awaitCatalogIdle {
@@ -523,16 +507,14 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
     fun searchFocusLossCancelsUncommittedImeCompositionAcrossSearchSurfaces() {
         lateinit var search: ChatSearchState
         val findPrompt =
-            HistoryEvent.decode(
-                historyEventWire(
-                    id = "77777777-7777-4777-8777-777777777777",
-                    seq = 36,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]}}""",
-                ),
+            testHistoryEvent(
+                id = "77777777-7777-4777-8777-777777777777",
+                seq = 36,
+                type = "input.prompt",
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]}}""",
             )
-        val findReply = HistoryEvent.decode(historyEventWire())
+        val findReply = testHistoryEvent()
         val findRows = listOf(findPrompt, findReply)
         val findVisit =
             ConversationFindVisit(
@@ -826,8 +808,7 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
     fun featureSwitchControlsDrawKeyboardFocusOutline() {
         val catalog = sampleFeatureCatalog()
         ChatListApiFixture().use { api ->
-            val scope = CoroutineScope(Dispatchers.Main)
-            try {
+            withFixtureScope(Dispatchers.Main) { scope ->
                 val model = FeatureSwitchSettings(scope, api.service, { true }, {}, {}, {})
                 compose.setOkouContent {
                     CompositionLocalProvider(
@@ -864,8 +845,6 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
                     message =
                         "FeatureSwitchContent FilterChip should draw a keyboard focus outline",
                 )
-            } finally {
-                scope.cancel()
             }
         }
     }
@@ -882,8 +861,7 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
 
                 override suspend fun resetFeatureSwitches() = Unit
             }
-        val scope = CoroutineScope(Dispatchers.Main)
-        try {
+        withFixtureScope(Dispatchers.Main) { scope ->
             val model = FeatureSwitchSettings(scope, service, { true }, {}, {}, {})
             val nextModel = FeatureSwitchSettings(scope, service, { true }, {}, {}, {})
             var activeModel by mutableStateOf(model)
@@ -897,8 +875,7 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
                 }
             }
             compose.runOnIdle { model.show() }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitMainIdle(5_000) {
                 model.state.value.catalog.value != null
             }
             val more = desc(compose.activity.getString(UiR.string.chat_more_actions))
@@ -920,8 +897,6 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
             compose.runOnIdle { activeModel = nextModel }
             compose.waitForIdle()
             text("Reset all").assertDoesNotExist()
-        } finally {
-            scope.cancel()
         }
     }
 
@@ -1070,13 +1045,11 @@ internal fun AndroidComposeTestRule<*, ComponentActivity>.withForwardedChatArtif
         val forwardedPart =
             """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Origin chat","runId":"$originRun"}"""
         val launch =
-            HistoryEvent.decode(
-                historyEventWire(
-                    id = HISTORY_RUN,
-                    seq = 1,
-                    type = "input.prompt",
-                    payload = """{"userMessage":{"version":1,"parts":[$forwardedPart]}}""",
-                ),
+            testHistoryEvent(
+                id = HISTORY_RUN,
+                seq = 1,
+                type = "input.prompt",
+                payload = """{"userMessage":{"version":1,"parts":[$forwardedPart]}}""",
             )
         val transcript =
             projectHistory(

@@ -13,6 +13,7 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.PaneReadSnackbarHost
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsMenuTrigger
@@ -33,9 +34,9 @@ import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
 import ai.okou.android.rememberContentReadSkeleton
-import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberPageBottomInset
+import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.searchClearAction
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -62,7 +63,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -118,14 +118,11 @@ internal fun ConnectorPermissionsScreen(
             state.permissions.notice().takeIf { ready },
             state.permissionGrants.notice().takeIf { ready && !readOnly },
         )
-    val resumed = rememberDestinationResumed()
-    SideEffect { if (resumed) announcements.retain(notices.map { it.order }) }
-
+    val snackbar = rememberPaneReadFeedback(announcements, notices)
     fun close() {
         if (saving) return
         if (canApply) confirmDiscard = true else onClose()
     }
-
     LiveDestinationBackHandler(enabled = canApply || saving, onBack = ::close)
     Column(
         Modifier.fillMaxSize()
@@ -155,7 +152,7 @@ internal fun ConnectorPermissionsScreen(
                     },
                     reset = if (editable) model::resetPermissions else null,
                     resetEnabled = canReset && !saving,
-                    readFeedback = { ConnectorReadFeedbackHost(notices, announcements) },
+                    readFeedback = { PaneReadSnackbarHost(snackbar) },
                     footer =
                         if (!editable) null
                         else
@@ -198,6 +195,10 @@ internal fun ConnectorPermissionsScreen(
                         }
                     }
                 }
+                PaneReadSnackbarHost(
+                    snackbar,
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                )
             }
         }
     }
@@ -295,8 +296,8 @@ private fun ConnectorPermissionList(
             val viewport = maxHeight - bottomInset.height
             val inlineFooter = isShortWindowHeight() || viewport < 240.dp
             val pinnedFooter = footer.takeUnless { inlineFooter }
-            Column(
-                // A pinned footer keeps the gesture bar clear; otherwise the list runs under it.
+            Column( // A pinned footer keeps the gesture bar clear; otherwise the list runs under
+                // it.
                 if (pinnedFooter != null) Modifier.fillMaxSize().pageBottomInset()
                 else Modifier.fillMaxSize(),
             ) {
@@ -510,9 +511,7 @@ private fun PermissionGroupHeader(
     topPadding: Dp,
 ) {
     val expansion =
-        stringResource(
-            if (expanded) UiR.string.okou_expanded else UiR.string.okou_collapsed,
-        )
+        stringResource(if (expanded) UiR.string.okou_expanded else UiR.string.okou_collapsed)
     Row(Modifier.padding(top = topPadding), verticalAlignment = Alignment.CenterVertically) {
         ConnectorNavigationRow(
             onClick = toggle,
@@ -707,10 +706,7 @@ private val ConnectorFirewallChoice.label: Int
         }
 
 @StringRes
-private fun policySummary(
-    names: List<String>,
-    rules: Map<String, ConnectorFirewallRule>,
-): Int =
+private fun policySummary(names: List<String>, rules: Map<String, ConnectorFirewallRule>): Int =
     when (names.map { rules.getValue(it).policy }.distinct().singleOrNull()) {
         ConnectorFirewallPolicy.Allow -> R.string.connector_permissions_allowed
         ConnectorFirewallPolicy.Deny -> R.string.connector_permissions_denied
@@ -719,9 +715,7 @@ private fun policySummary(
     }
 
 @Composable
-fun rememberConnectorPermissionTime(
-    grants: Map<String, ConnectorPermissionGrant>?,
-): Instant {
+fun rememberConnectorPermissionTime(grants: Map<String, ConnectorPermissionGrant>?): Instant {
     val expiries = remember(grants) { grants.orEmpty().values.mapNotNull { it.expiresAt } }
     return rememberExpiryClock(expiries)
 }

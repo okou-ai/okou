@@ -342,6 +342,9 @@ fun <P : Any> SettingsSheet(
     containerColor: Color = OkouSheetDefaults.containerColor,
     content: @Composable ColumnScope.(P) -> Unit,
 ) {
+    // A popup host can stay unmounted until its first message arrives.
+    if (feedback != null)
+        LocalWorkspaceFeedbackRequest.current?.Observe(feedback.state, WorkspaceFeedbackLayer.Sheet)
     val contentKey = pageKey(page)
     val navigationDepth = pageDepth(page)
     val scroll = pageScroll(page)

@@ -54,8 +54,37 @@ function keepStoredPart(
   );
 }
 
-/** Project append-only records using the part kinds the current reader supports. */
-export function readStoredMessageParts(value: unknown): unknown {
+// Use the rendered upload for sent images so crops and redactions stay intact.
+function readEventFile(part: unknown): unknown {
+  if (
+    typeof part !== "object" ||
+    part === null ||
+    !("type" in part) ||
+    part.type !== "file" ||
+    !("annotatedFileId" in part) ||
+    typeof part.annotatedFileId !== "string" ||
+    !part.annotatedFileId ||
+    !("filenameSnapshot" in part) ||
+    typeof part.filenameSnapshot !== "string"
+  ) {
+    return part;
+  }
+  const name = part.filenameSnapshot;
+  const dot = name.lastIndexOf(".");
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  return {
+    type: "file",
+    fileId: part.annotatedFileId,
+    filenameSnapshot: `${stem}.annotated.png`,
+    contentType: "image/png",
+  };
+}
+
+/** Project stored records using the part kinds the current reader supports. */
+export function readStoredMessageParts(
+  value: unknown,
+  source: "event" | "draft",
+): unknown {
   if (
     typeof value !== "object" ||
     value === null ||
@@ -90,7 +119,7 @@ export function readStoredMessageParts(value: unknown): unknown {
           !("note" in part) ||
           !Array.isArray(part.note)
         ) {
-          return part;
+          return source === "event" ? readEventFile(part) : part;
         }
         return {
           ...part,

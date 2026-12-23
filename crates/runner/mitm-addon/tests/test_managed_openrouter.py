@@ -75,7 +75,7 @@ def test_rejects_ambiguous_or_invalid_complete_json(real_flow, body):
         managed.validate_request(request(real_flow, body), {"piModelConfig": model_config()})
 
 
-def test_checks_routing_after_the_diagnostic_capture_limit(real_flow):
+def test_rejects_routing_overrides_after_a_large_prompt(real_flow):
     body = repeat_bytes(
         b'{"messages":[{"role":"user","content":"',
         b"x",

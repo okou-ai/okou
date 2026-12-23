@@ -1,13 +1,11 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.ContentComposeFixture
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.runWithManualClock
-import ai.okou.android.tag
 import ai.okou.android.testConfirmedChat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,7 +37,6 @@ import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -53,10 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -66,22 +60,16 @@ import org.robolectric.annotation.GraphicsMode
  * edge and 184 dp from the end edge.
  */
 private const val START_OPEN = 64f
-
 private const val END_OPEN = 128f
-
 private const val START_FULL = 150f
-
 private const val END_FULL = 184f
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp-mdpi",
     application = TestOkouApplication::class,
 )
-internal class ChatRowSwipeTest : ComposeRuleFixture {
-    @get:Rule override val compose = createComposeRule()
-
+internal class ChatRowSwipeTest : ContentComposeFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun theEndSideRestsOpenOnArchiveThenDeleteCapsulesInBothDirections() {
@@ -142,20 +130,17 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
         val foreground = compose.onNodeWithTag("swipe_foreground")
         val restingLeft = foreground.getUnclippedBoundsInRoot().left
         compose.onNodeWithContentDescription("Delete chat").assertDoesNotExist()
-
         row.performTouchInput { slowDrag(-100f) }
         // Delete only asks, as on iOS: the row closes and the action decides what follows.
         compose.onNodeWithContentDescription("Delete chat").performClick()
         compose.runOnIdle { assertEquals(listOf(ChatRowAction.Delete), actions) }
         assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
-
         row.performTouchInput { slowDrag(-100f) }
         compose.onNodeWithContentDescription("Archive").performClick()
         compose.runOnIdle {
             assertEquals(listOf(ChatRowAction.Delete, ChatRowAction.Archive), actions)
         }
         assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
-
         row.performTouchInput { slowDrag(50f) }
         assertEquals(restingLeft + START_OPEN.dp, foreground.getUnclippedBoundsInRoot().left)
         compose.onNodeWithContentDescription("Read").performClick()
@@ -206,7 +191,6 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
                 }
                 row.performTouchInput { cancel() }
                 assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
-
                 // Short of half the open width it closes; past it, it rests open.
                 row.performTouchInput { slowDrag(sign * (open / 2f - 4f)) }
                 assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
@@ -221,7 +205,6 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
                 }
                 assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
                 compose.runOnIdle { assertTrue(actions.isEmpty()) }
-
                 // Past half the row, a release commits the first action.
                 row.performTouchInput { slowDrag(sign * (full + 2f)) }
                 assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
@@ -278,7 +261,6 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
         }
         row.performTouchInput { click(center) }
         assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
-
         // Far enough but steeper than 1.5:1, the finger is scrolling, not swiping: no commit.
         row.performTouchInput {
             down(center)
@@ -290,7 +272,6 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
         compose.runOnIdle { assertEquals(emptyList<ChatRowAction>(), actions) }
         row.performTouchInput { click(center) }
         assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
-
         row.performTouchInput {
             down(center)
             moveTo(center + Offset(160.dp.toPx(), 0f))
@@ -346,10 +327,7 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
                 duringLeft < restingLeft && duringLeft > restingLeft - 200.dp,
             )
             val returning = row.captureToImage().toPixelMap()
-            assertEquals(
-                okou.swipeNeutral.toArgb(),
-                returning[returning.width - 25, 5].toArgb(),
-            )
+            assertEquals(okou.swipeNeutral.toArgb(), returning[returning.width - 25, 5].toArgb())
             compose.mainClock.advanceTimeBy(300)
             assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
         }
@@ -522,16 +500,13 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
             first.performTouchInput { slowDrag(-60f) }
             assertTrue(first.getUnclippedBoundsInRoot().left < resting)
         }
-
         openFirst()
         compose.onNodeWithTag("swipe_list").performTouchInput { click(bottomCenter) }
         assertEquals(resting, first.getUnclippedBoundsInRoot().left)
-
         openFirst()
         second.performTouchInput { click() }
         assertEquals(resting, first.getUnclippedBoundsInRoot().left)
         assertEquals(0, opened)
-
         // With no row open, the same tap opens the row under it.
         second.performTouchInput { click() }
         assertEquals(1, opened)

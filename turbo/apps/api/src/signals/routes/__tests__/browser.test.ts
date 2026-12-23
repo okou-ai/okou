@@ -629,6 +629,15 @@ async function assertForeignBrowserRouteIsolation(
 
   mockNow(START + MINUTE);
   const foreignHeaders = signIn(makeForeignCaller(owned.actor));
+  const foreignTakeover = await accept(
+    browserClient().takeOver({
+      headers: foreignHeaders,
+      params: { threadId: chat.threadId },
+      body: {},
+    }),
+    [404],
+  );
+  expect(foreignTakeover.body.error.code).toBe("BROWSER_NOT_FOUND");
   const [foreignGet, foreignLease, foreignResize] = await Promise.all([
     accept(
       browserClient().get({
@@ -1393,7 +1402,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
   );
 
   it(
-    "browser-064 keeps Browser reads, leases and resizing within the owner for another user",
+    "browser-064 keeps Browser reads, takeover, leases and resizing within the owner for another user",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const result = await assertForeignBrowserRouteIsolation((owner) => {
@@ -1404,7 +1413,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
   );
 
   it(
-    "browser-065 keeps Browser reads, leases and resizing within the owner for another organization",
+    "browser-065 keeps Browser reads, takeover, leases and resizing within the owner for another organization",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const result = await assertForeignBrowserRouteIsolation((owner) => {

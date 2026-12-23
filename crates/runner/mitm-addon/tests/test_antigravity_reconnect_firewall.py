@@ -12,7 +12,6 @@ from mitmproxy import http
 
 import mitm_addon
 import registry
-import request_streaming
 import subscription_usage
 from tests.auth_endpoint_helpers import FakeAuthEndpoint, firewall_auth_success_response
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
@@ -227,7 +226,6 @@ async def _upload(flow):
     body = b"x" * 78478
     assert stream(body) == body
     assert stream(b"") == b""
-    assert request_streaming.captured_request_stream_body(flow) is None
     await mitm_addon.request(flow)
     return flow.request.headers["Authorization"]
 

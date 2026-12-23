@@ -5,7 +5,7 @@ import { Button, Skeleton, cn } from "@okouai/ui";
 import type { QueueResponse } from "@okouai/api-contracts/contracts/runs";
 import { user$ } from "../../signals/auth.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
-import { ComputerCapacityDialog } from "../queue-page/queue-drawer.tsx";
+import { ComputerCapacityDialog } from "../queue-page/queue-panel.tsx";
 import {
   activeComputerThreads$,
   queueData$,

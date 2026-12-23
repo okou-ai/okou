@@ -115,7 +115,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     }
 
     private val motion = TestMotionDurationScale()
-
     @get:Rule override val compose = createComposeRule(ComposeUiTestConfig(motion))
     private val search = mutableStateOf(false)
 
@@ -181,7 +180,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
                 useUnmergedTree = true,
             )
-
         fun opacityAtCurrentPhase(): Float {
             val actual = subject.captureToImage().toPixelMap()
             val reference = compose.onNodeWithTag("reference").captureToImage().toPixelMap()
@@ -193,12 +191,10 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             }
             return opacity
         }
-
         fun advance(millis: Long) {
             compose.mainClock.advanceTimeBy(millis)
             compose.waitForIdle()
         }
-
         fun startFade(show: Boolean): Float {
             var previous = opacityAtCurrentPhase()
             compose.runOnIdle {
@@ -215,7 +211,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             }
             error("Fade did not start toward visible=$show")
         }
-
         compose.runWithManualClock {
             assertEquals(0f, startFade(true), 0.01f)
             description.assertExists()
@@ -223,7 +218,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             advance(32)
             val entering = opacityAtCurrentPhase()
             assertEquals("Entry at 48 ms of the press ease-out", 0.47f, entering, 0.035f)
-
             // The read settles before entry completes. Its semantics end with that read.
             val exitStart = startFade(false)
             description.assertDoesNotExist()
@@ -232,7 +226,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             advance(48)
             val exiting = opacityAtCurrentPhase()
             assertEquals("Exit at 64 ms of the press ease-out", 0.397f, exiting / exitStart, 0.035f)
-
             val reversal = startFade(true)
             assertTrue("Reversal starts during exit", reversal > 0f && reversal <= exiting)
             advance(32)
@@ -246,7 +239,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             advance(112)
             assertEquals(1f, opacityAtCurrentPhase(), 0.01f)
             range.assertExists()
-
             assertEquals(1f, startFade(false), 0.01f)
             // The end of an ease-out is too faint to see in a pixel, so look a little earlier.
             advance(96)
@@ -282,7 +274,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         val lastAction = centerOf("last action")
         val body = DpOffset(200.dp, 180.dp)
         assertEquals(Color.Red, pixel(frame(), body))
-
         compose.runWithManualClock {
             moveTo(searching = true)
             advance(32)
@@ -301,7 +292,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                 click(Offset(homeControl.x.toPx(), homeControl.y.toPx()))
             }
             assertEquals(1, homeClicks)
-
             advance(112)
             val entering = frame()
             val enteringBody = pixel(entering, body)
@@ -311,7 +301,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             assertActionHidden(pixel(entering, lastAction))
             advance(256)
             assertEquals(Color.Blue, pixel(frame(), body))
-
             moveTo(searching = false)
             advance(48)
             val closing = frame()
@@ -351,7 +340,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             assertEquals(closed.top, open.top)
             assertEquals(closed.bottom, open.bottom)
             assertTrue(open.left < midway.left && midway.left < closed.left)
-
             val openMarker = centerOf("input marker")
             assertEquals(Color.Red, pixel(frame(), openMarker))
             moveTo(searching = false)
@@ -415,7 +403,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         }
         val restingInk = ink()
         fun opacity(): Float = ink() / restingInk
-
         fun awaitMotionFrame(changed: (Float) -> Boolean) {
             // Start elapsed time at the first drawn animation step after recomposition.
             repeat(5) {
@@ -424,7 +411,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             }
             error("The destination did not start animating")
         }
-
         compose.runWithManualClock {
             assertEquals(1f, opacity(), 0.01f)
             compose.runOnIdle { project.value = null }
@@ -450,7 +436,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             advance(96)
             assertEquals(0f, opacity(), 0.01f)
             hint.assertDoesNotExist()
-
             compose.runOnIdle { project.value = "Research" }
             awaitMotionFrame { it > 0.05f }
             advance(48)
@@ -478,7 +463,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             val exiting = hint.assertHasNoClickAction().fetchSemanticsNode().boundsInRoot
             assertEquals(initial.left, exiting.left, 1f)
             assertTrue(exiting.bottom > initial.bottom + 1f)
-
             setDestination(project, appliedDestination, "Research")
             advance(48)
             val returning = hint.assertHasClickAction().fetchSemanticsNode().boundsInRoot
@@ -565,11 +549,9 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                 )
             }
         }
-
         compose.runOnIdle { assertTrue(editorFocus.requestFocus()) }
         tag("editor").assertIsFocused()
         assertTrue(testPopupWindows().isEmpty())
-
         compose.runWithManualClock {
             triggerPopup { active = TestSuggestion.Workflow("/release-check") }
             drawPopupFrame()
@@ -589,7 +571,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                 "Translated popup bottom ($midEnterBottom) must fit inside popup height (${openWindow.height})",
                 midEnterBottom <= openWindow.height.toFloat() + 0.5f,
             )
-
             settlePopupMotion()
             val restingBottom = popupNode.bottomInWindow()
             val gapPx = with(compose.density) { 8.dp.toPx() }
@@ -603,7 +584,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             )
             assertEquals("/release-check", lastRenderedLabel)
             assertEquals(true, lastRenderedInteractive)
-
             triggerPopup { active = null }
             repeat(2) { drawPopupFrame() }
             assertMissing(popupNode, text("/release-check"))
@@ -623,7 +603,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                 lastRenderedLabel,
             )
             assertEquals(false, lastRenderedInteractive)
-
             settlePopupMotion()
             assertTrue(
                 "Exiting suggestion popup window must tear down after settle",
@@ -639,10 +618,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         var active by mutableStateOf<TestSuggestion?>(TestSuggestion.Workflow("/first"))
         var clicks = 0
         setPopup({ active }, onClick = { clicks++ })
-
         val popupNode = tag("composer-workflow-popup").assertIsDisplayed()
         val restingBottom = popupNode.bottomInWindow()
-
         compose.runWithManualClock {
             triggerPopup { active = null }
             repeat(4) { drawPopupFrame() }
@@ -650,7 +627,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             assertTrue(
                 testPopupWindows().single().hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
             )
-
             triggerPopup { active = TestSuggestion.Workflow("/second") }
             drawPopupFrame()
             assertFalse(
@@ -662,11 +638,9 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                 "Reopened popup should reverse from mid-exit ($reversingBottom > $restingBottom)",
                 reversingBottom > restingBottom + 0.5f,
             )
-
             settlePopupMotion()
             assertTrue(abs(popupNode.bottomInWindow() - restingBottom) <= 1f)
         }
-
         text("/second").performClick()
         assertEquals(1, clicks)
     }
@@ -676,10 +650,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     fun switchingBetweenWorkflowAndMentionUpdatesInPlaceWithoutOverlappingPopups() {
         var active by mutableStateOf<TestSuggestion?>(TestSuggestion.Workflow("/release"))
         setPopup({ active })
-
         tag("composer-workflow-popup").assertIsDisplayed()
         assertEquals(1, testPopupWindows().size)
-
         compose.runWithManualClock {
             triggerPopup { active = TestSuggestion.Mention("@Design") }
             drawPopupFrame()
@@ -699,7 +671,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         motion.scaleFactor = 0f
         var active by mutableStateOf<TestSuggestion?>(null)
         setPopup({ active })
-
         compose.runWithManualClock {
             triggerPopup { active = TestSuggestion.Workflow("/instant") }
             drawPopupFrame()
@@ -710,7 +681,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                 "Zero animation scale must open directly at resting position",
                 abs((window.height - popupNode.bottomInWindow()) - gapPx) <= 2f,
             )
-
             triggerPopup { active = null }
             drawPopupFrame()
             popupNode.assertDoesNotExist()
@@ -728,10 +698,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         setScaledContent {
             ScopedEntryLifecycleOwner(maxState) { TestPopup(TestSuggestion.Workflow("/paused")) }
         }
-
         tag("composer-workflow-popup").assertIsDisplayed()
         assertEquals(1, testPopupWindows().size)
-
         compose.runWithManualClock {
             triggerPopup { maxState = Lifecycle.State.STARTED }
             drawPopupFrame()
@@ -788,7 +756,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                 }
             }
         }
-
         text("/release-check").assertIsDisplayed().assertHasNoClickAction()
         desc("Design, Project").assertIsDisplayed().assertHasNoClickAction()
         assertFalse(workflowClicks > 0)
@@ -836,8 +803,9 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                                 listWidth = null,
                                 transition = it,
                                 avatar = { Swatch(Color.Blue, "leading") },
-                                searchBack = { Swatch(Color.Red, "back") },
-                                // The toolbar composes the field only for the search state.
+                                searchBack = {
+                                    Swatch(Color.Red, "back")
+                                }, // The toolbar composes the field only for the search state.
                                 field = { modifier, _ ->
                                     Box(modifier.fillMaxWidth().height(48.dp).testTag("input")) {
                                         Box(
@@ -900,12 +868,11 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         )
     }
 
-    private fun assertFading(color: Color) {
+    private fun assertFading(color: Color) =
         assertTrue(
             "Expected a partially transparent swatch, saw $color",
             color.green in 0.02f..0.98f,
         )
-    }
 
     private fun showComposer(
         project: State<String?>,
@@ -913,28 +880,22 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         onSelect: (() -> Unit)? = null,
         layoutDirection: LayoutDirection = LayoutDirection.Ltr,
         onDestinationApplied: (String?) -> Unit = {},
-    ) {
-        compose.setContent {
-            val destination =
-                project.value?.let {
-                    ComposerDestination(it, UiR.drawable.okou_ic_folder, endInset, onSelect)
-                }
-            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
-                MaterialTheme(colorScheme = lightColorScheme(secondaryContainer = Color.Black)) {
-                    Column(
-                        Modifier.fillMaxSize().background(Color.White).testTag("composer_host"),
-                    ) {
-                        Box(Modifier.weight(1f).fillMaxWidth().testTag("transcript"))
-                        ComposerDestinationOverlay(destination) {
-                            Box(
-                                Modifier.fillMaxWidth().height(56.dp).testTag("card"),
-                            )
-                        }
+    ) = compose.setContent {
+        val destination =
+            project.value?.let {
+                ComposerDestination(it, UiR.drawable.okou_ic_folder, endInset, onSelect)
+            }
+        CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+            MaterialTheme(colorScheme = lightColorScheme(secondaryContainer = Color.Black)) {
+                Column(Modifier.fillMaxSize().background(Color.White).testTag("composer_host")) {
+                    Box(Modifier.weight(1f).fillMaxWidth().testTag("transcript"))
+                    ComposerDestinationOverlay(destination) {
+                        Box(Modifier.fillMaxWidth().height(56.dp).testTag("card"))
                     }
                 }
             }
-            SideEffect { onDestinationApplied(destination?.name) }
         }
+        SideEffect { onDestinationApplied(destination?.name) }
     }
 
     private fun setDestination(
@@ -951,18 +912,16 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         }
     }
 
-    private fun setScaledContent(content: @Composable () -> Unit) {
-        compose.setOkouContent {
-            CompositionLocalProvider(LocalPlatformAnimationScale provides motion.scaleState) {
-                content()
-            }
+    private fun setScaledContent(content: @Composable () -> Unit) = compose.setOkouContent {
+        CompositionLocalProvider(LocalPlatformAnimationScale provides motion.scaleState) {
+            content()
         }
     }
 
-    private fun setPopup(
-        state: () -> TestSuggestion?,
-        onClick: (() -> Unit)? = null,
-    ) = setScaledContent { TestPopup(state(), onClick = onClick) }
+    private fun setPopup(state: () -> TestSuggestion?, onClick: (() -> Unit)? = null) =
+        setScaledContent {
+            TestPopup(state(), onClick = onClick)
+        }
 
     @Composable
     private fun TestPopup(

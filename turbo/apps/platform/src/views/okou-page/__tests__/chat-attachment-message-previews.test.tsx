@@ -165,7 +165,7 @@ test("chat-attachment-message-previews-013 a Lark binary JPEG opens its signed o
   });
   expect(img.src).toContain(file.url);
   fireEvent.load(img);
-  click(img);
+  click(await findAction("link", "Preview " + file.filename));
   const dialog = await screen.findByTestId("artifact-sidebar");
   await waitFor(() => {
     return expect(dialog.querySelector("img")).toHaveAttribute("src", file.url);

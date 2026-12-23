@@ -1,27 +1,17 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.hasAny
-import ai.okou.android.node
+import ai.okou.android.politeLiveRegion
 import ai.okou.android.releaseLatches
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitAny
-import ai.okou.android.waitGone
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -33,7 +23,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.height
@@ -44,17 +33,12 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val customId = CUSTOM_TEST_CONNECTOR_ID
     private val secondCustomId = CUSTOM_TEST_SECOND_CONNECTOR_ID
@@ -140,12 +124,8 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
             renderConversation(send = recordSends(sent)) {
                 val link =
                     "/connectors/_crm/connect?threadId=$threadId&callbackPrompt=Continue%20with%20CRM"
-                HistoryMarkdown(
+                ActionCardMarkdown(
                     source = "[Connect CRM]($link)",
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts = null,
-                    messageId = "assistant-message",
-                    artifactTurnKey = "assistant-message",
                     actionContext = ConversationActionContext(threadId),
                 )
             }
@@ -195,17 +175,16 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
     }
 
     @Test
-    fun customReconnectDoesNotDisplayRawConnectorIdWhenReadFails() {
+    fun customReconnectDoesNotDisplayRawConnectorIdWhenReadFails() =
         compose.withConnectorServer(customApi(authMode = "manual", failListStatus = 500)) {
             renderCard(reconnectBlock())
             val failedText = compose.activity.getString(UiR.string.conversation_action_check_failed)
             waitAny(hasText(failedText, substring = true))
             assertFalse(hasAny(hasText(customId, substring = true)))
         }
-    }
 
     @Test
-    fun noneAuthModeWithNoFieldsEnablesConnectImmediatelyAndSettlesConnected() {
+    fun noneAuthModeWithNoFieldsEnablesConnectImmediatelyAndSettlesConnected() =
         compose.withConnectorServer(customApi(authMode = "none", fieldsJson = "[]")) {
             renderCard(connectBlock())
             waitAny(connectButton)
@@ -215,7 +194,6 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
             node(sheetSubmit).assertIsEnabled().performClick()
             waitAny(hasText("Connected", substring = true))
         }
-    }
 
     @Test
     fun oauthCustomConnectorShowsBrowserActionsAndCompletesOnCheck() {
@@ -291,17 +269,16 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
     }
 
     @Test
-    fun integrationManagedCustomReconnectRendersUnavailableActionCard() {
+    fun integrationManagedCustomReconnectRendersUnavailableActionCard() =
         compose.withConnectorServer(
             customApi(authMode = "oauth", fieldsJson = "[]", providerAdapter = "feishu"),
         ) {
             renderCard(reconnectBlock())
             waitAny(hasText("Action unavailable"))
         }
-    }
 
     @Test
-    fun cancellingManualSheetClearsSecretInputOnReopen() {
+    fun cancellingManualSheetClearsSecretInputOnReopen() =
         compose.withConnectorServer(customApi(authMode = "manual")) {
             renderCard(connectBlock())
             waitAny(connectButton)
@@ -315,11 +292,10 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
             waitAny(tokenInput)
             node(connectButton and onSheet).assertIsNotEnabled()
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp", fontScale = 2f)
-    fun narrowHighFontScaleDarkThemeKeepsCardAndSheetActionsReachable() {
+    fun narrowHighFontScaleDarkThemeKeepsCardAndSheetActionsReachable() =
         compose.withConnectorServer(customApi(authMode = "manual", iconDataUrl = VALID_ICON)) {
             renderCard(connectBlock(), dark = true)
             waitAny(connectButton)
@@ -330,10 +306,9 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
             assertTrue(cancelBounds.width.value > 0f && cancelBounds.height.value > 0f)
             assertTrue(submitBounds.width.value > 0f && submitBounds.height.value > 0f)
         }
-    }
 
     @Test
-    fun unhealthyCustomReconnectNamesTheAccountAndReconnectRequired() {
+    fun unhealthyCustomReconnectNamesTheAccountAndReconnectRequired() =
         compose.withConnectorServer(
             customApi(
                 authMode = "manual",
@@ -348,10 +323,9 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
                 .assertIsDisplayed()
                 .assert(hasText("Team CRM", substring = true))
         }
-    }
 
     @Test
-    fun unhealthyBuiltinAuthorizationNamesTheAccountAndReconnectRequired() {
+    fun unhealthyBuiltinAuthorizationNamesTheAccountAndReconnectRequired() =
         compose.withConnectorApi { fixture ->
             fixture.expiredExactAccountId = CONNECTOR_CALENDAR_PRIMARY
             val block =
@@ -371,17 +345,11 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
             tag("connector-conversation-card")
                 .assertIsDisplayed()
                 .assert(hasText("工作日历", substring = true))
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.LiveRegion,
-                        LiveRegionMode.Polite,
-                    ),
-                )
+                .assert(politeLiveRegion)
         }
-    }
 
     @Test
-    fun reuseAccountRefreshShowsCheckingRequestWithoutStackingConnected() {
+    fun reuseAccountRefreshShowsCheckingRequestWithoutStackingConnected() =
         compose.withConnectorApi { fixture ->
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             val block =
@@ -408,7 +376,6 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
                 text("Checking request…", substring = true).assertDoesNotExist()
             }
         }
-    }
 
     private fun customApi(
         authMode: String,

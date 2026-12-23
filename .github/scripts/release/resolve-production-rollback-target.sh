@@ -18,6 +18,9 @@ readonly CHAT_INDICATORS_CHANGED_PUBLISHER_COMMIT=ac0609591b2a0a5f159afb50b7561d
 # #40232 installs Pi's runtime with Runner. URL-free APIs cannot serve earlier
 # Guests during the Runner-first rollback interval, even for an older API target.
 readonly BUNDLED_ONLY_CLI_RUNNER_COMMIT=dfff1605013103371cd90962ee5b54c80fc93140
+# Rollback starts Runner before switching API. Its CLI must already read
+# standalone and Android connections in the Run directory (#58877).
+readonly REMOTE_DIRECTORY_READER_COMMIT=dd2aafc0a6287cf153965e2fda3db78d192781a4
 readonly DIRECT_DISPATCH_GZIP_READER_COMMIT=dcb3ce10bce5c4d9e8f7c27586b5ccb876fcf290
 readonly MODEL_PROVIDER_PLACEHOLDER_READER_PATH=.github/rollback-floors/model-provider-placeholder-reader
 # Project lifecycle events require the CLI reader installed by #44617.
@@ -166,6 +169,7 @@ readonly DESKTOP_MIGRATION_HOP_PATH=turbo/apps/api/src/signals/services/desktop-
 readonly COMPUTER_USE_COMMAND_NOTIFICATIONS_PATH=.github/rollback-floors/computer-use-command-notifications
 readonly THREAD_NODES_GA_API_PATH=.github/rollback-floors/thread-nodes-ga-api
 readonly SANDBOX_LEASE_INDEPENDENT_API_PATH=.github/rollback-floors/sandbox-lease-independent-api
+readonly API_TASK_RETIREMENT_PATH=.github/rollback-floors/api-task-retirement
 readonly THREAD_NODES_RUNNER_PATH=.github/rollback-floors/thread-nodes-runner
 readonly SANDBOX_NETWORK_API_PATH=.github/rollback-floors/sandbox-network-api
 readonly NODE_V3_CALLERS_RUNNER_PATH=.github/rollback-floors/node-v3-callers-runner
@@ -1829,6 +1833,17 @@ if ! git merge-base --is-ancestor "$sandbox_lease_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates sandbox lease retirement: ${sandbox_lease_floor}."
 fi
 
+# Before #58909, completing a Run wrote to api_tasks in the same statement.
+# Rolling back the API cannot restore that table.
+if ! api_task_floor=$(git show "origin/main:${API_TASK_RETIREMENT_PATH}") ||
+  [[ ! "$api_task_floor" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$api_task_floor" origin/main; then
+  fail "Cannot resolve the API task retirement floor on main."
+fi
+if ! git merge-base --is-ancestor "$api_task_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates API task retirement: ${api_task_floor}."
+fi
+
 # Installed hosts and draining Guests can keep sending v3 state and network
 # requests after a rollback. Both destinations must include the receivers.
 if ! node_v3_hosts_floor=$(git show "origin/main:${NODE_V3_HOSTS_PATH}") ||
@@ -2143,6 +2158,9 @@ if ! git merge-base --is-ancestor "$PROVIDER_BALANCE_FAILURE_COMMIT" "$runner_ta
 fi
 if ! git merge-base --is-ancestor "$BUNDLED_ONLY_CLI_RUNNER_COMMIT" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates bundled-only CLI startup: ${BUNDLED_ONLY_CLI_RUNNER_COMMIT}."
+fi
+if ! git merge-base --is-ancestor "$REMOTE_DIRECTORY_READER_COMMIT" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates the remote directory reader: ${REMOTE_DIRECTORY_READER_COMMIT}."
 fi
 if ! git merge-base --is-ancestor "$PAIR_FREE_DISK_TELEMETRY_WRITER_COMMIT" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates the pair-free disk telemetry writer: ${PAIR_FREE_DISK_TELEMETRY_WRITER_COMMIT}."

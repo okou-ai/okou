@@ -1,7 +1,7 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.BuildConfig
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureCustomConnector
 import ai.okou.android.FixtureCustomField
@@ -13,17 +13,10 @@ import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.desc
 import ai.okou.android.focus
-import ai.okou.android.node
 import ai.okou.android.press
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitAny
-import ai.okou.android.waitGone
 import ai.okou.android.withKeyboardInput
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -41,7 +34,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -57,10 +49,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private const val MGMT_OWNER_HTTP_ID = "88888888-8888-4888-8888-888888888881"
@@ -77,10 +66,8 @@ private const val EDITOR_ADVANCED_ID = "91111111-1111-4111-8111-111111111111"
 private const val EDITOR_OTHER_ID = "91111111-1111-4111-8111-111111111112"
 private const val EDITOR_OAUTH_ACCOUNT_ID = "92222222-2222-4222-8222-222222222221"
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
-internal class CustomConnectorManagementUiTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
 
     @Test
     fun ownersSeeEditShareDeleteEditorsSeeEditOnlyAndViewersSeeNoMoreMenu() =
@@ -462,7 +449,7 @@ internal class CustomConnectorManagementUiTest : ComposeRuleFixture {
 
     @Test
     @Config(qualifiers = "en-rUS-w900dp-h720dp")
-    fun advancedManualDefinitionAndWideHubNavigationGuardDirtyEditsWithDiscardDialog() {
+    fun advancedManualDefinitionAndWideHubNavigationGuardDirtyEditsWithDiscardDialog() =
         compose.withConnectorHub(
             listWidth = 360,
             configure = { fixture ->
@@ -512,7 +499,6 @@ internal class CustomConnectorManagementUiTest : ComposeRuleFixture {
             compose.waitGoneTag("custom-connector-editor")
             compose.waitText("HTTP · other.example.com/v1")
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp")
@@ -538,7 +524,7 @@ internal class CustomConnectorManagementUiTest : ComposeRuleFixture {
     }
 
     @Test
-    fun confidentialOAuthEditorSetsFlagSecureAndRestoresOnPublicAndExit() {
+    fun confidentialOAuthEditorSetsFlagSecureAndRestoresOnPublicAndExit() =
         compose.withConnectorHub { _, _ ->
             fun hasFlagSecure(): Boolean = compose.runOnIdle {
                 (compose.activity.window.attributes.flags and
@@ -577,7 +563,6 @@ internal class CustomConnectorManagementUiTest : ComposeRuleFixture {
             compose.waitGoneTag("custom-connector-editor")
             assertFalse(hasFlagSecure())
         }
-    }
 
     @Test
     fun editorSurfacesBlurValidationMissingSecretOAuthReentryAndKeptSaveErrors() {
@@ -668,7 +653,7 @@ internal class CustomConnectorManagementUiTest : ComposeRuleFixture {
     }
 
     @Test
-    fun automaticOAuthErrorDisplaysActionableCopyAndRemainsRetryableInSheet() {
+    fun automaticOAuthErrorDisplaysActionableCopyAndRemainsRetryableInSheet() =
         compose.withConnectorHub(
             configure = { fixture ->
                 fixture.addCustomConnector(
@@ -701,7 +686,6 @@ internal class CustomConnectorManagementUiTest : ComposeRuleFixture {
             )
             continueButton.assertIsEnabled()
         }
-    }
 
     private fun singleArrayField(payload: JsonObject, arrayKey: String, fieldKey: String): String? =
         payload[arrayKey]?.jsonArray?.single()?.jsonObject?.get(fieldKey)?.jsonPrimitive?.content
@@ -711,8 +695,6 @@ internal class CustomConnectorManagementUiTest : ComposeRuleFixture {
         if (scroll) target.performScrollTo()
         target.performClick()
     }
-
-    private fun clickBack() = desc("Back").performClick()
 
     private fun pressBack() =
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }

@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
+import ai.okou.android.completeOnExit
 import ai.okou.android.resolvePalette
 import android.content.Intent
 import androidx.activity.ComponentActivity
@@ -209,10 +210,7 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
             val pending = connecting and hasClickAction() and inSheet
             compose.waitUntilAtLeastOneExists(pending, 5_000)
             compose.onNode(pending).assertIsNotEnabled().assertIsFocused()
-            assertEquals(
-                1,
-                compose.onAllNodes(connecting and inSheet).fetchSemanticsNodes().size,
-            )
+            assertEquals(1, compose.onAllNodes(connecting and inSheet).fetchSemanticsNodes().size)
             compose.onNode(card1 and connecting).assertExists()
             compose.onNode(card2 and connecting).assertDoesNotExist()
         }
@@ -918,7 +916,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 sendEntered.complete(Unit)
                 sendRelease.await()
             }
-            try {
+            completeOnExit(sendRelease) {
                 render(api, store)
                 openManage()
                 requestFocus("Continue")
@@ -926,8 +924,6 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 compose.waitUntil(5_000) { sendEntered.isCompleted }
                 waitForText("Sending…")
                 text("Sending…").assertIsNotEnabled().assertIsFocused()
-            } finally {
-                sendRelease.complete(Unit)
             }
         }
     }

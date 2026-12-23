@@ -159,5 +159,173 @@ class WorkspaceSearchCardExcerptTest {
         }
     }
 
+    @Test
+    fun previewShowsOnlyReadableTextAndKeepsHiddenHitsOnTheOriginalBlock() {
+        val source =
+            "Intro\n\n```html-preview\n<style>.hero { color:red }</style><p>Roadmap</p>" +
+                "<script>notify()</script><p hidden>Draft</p>\n```"
+        val visible = source.match("Roadmap")
+        assertEquals(
+            SearchMessageExcerpt("Roadmap", listOf(0..6), visible),
+            workspaceSearchMessageExcerpt(source, listOf(visible), htmlPreviewEnabled = true),
+        )
+        for (keyword in listOf("hero", "notify", "Draft")) {
+            val hidden = source.match(keyword)
+            val excerpt =
+                workspaceSearchMessageExcerpt(source, listOf(hidden), htmlPreviewEnabled = true)
+            assertEquals(SearchMessageExcerpt("Roadmap", emptyList(), hidden), excerpt)
+            assertEquals(
+                "1",
+                parseSearchMarkdown(source)
+                    .workspaceSearchReadingBlock(checkNotNull(excerpt.sourceRange))
+                    ?.first,
+            )
+        }
+    }
+
+    @Test
+    fun nestedPreviewKeepsTheIndexedOccurrenceAfterDecodingAndCollapsingSpaces() {
+        val source =
+            "> ~~~html-preview\r\n> <p title='Sales'>📈 Sales &amp;\r\n>    Sales</p>\r\n> ~~~"
+        val matches = Regex("Sales").findAll(source).map { it.range }.toList()
+        val text = "📈 Sales & Sales"
+        val selected = listOf(matches.first(), matches.last())
+        val excerpt = workspaceSearchMessageExcerpt(source, selected, htmlPreviewEnabled = true)
+        assertEquals(SearchMessageExcerpt(text, listOf(11..15), matches.last()), excerpt)
+        assertEquals(
+            "0/0",
+            parseSearchMarkdown(source)
+                .workspaceSearchReadingBlock(checkNotNull(excerpt.sourceRange))
+                ?.first,
+        )
+        for (hidden in listOf(matches.first(), source.match("amp"))) {
+            assertEquals(
+                SearchMessageExcerpt(text, emptyList(), hidden),
+                workspaceSearchMessageExcerpt(source, listOf(hidden), htmlPreviewEnabled = true),
+            )
+        }
+    }
+
+    @Test
+    fun aLaterVisibleMatchWinsOverHiddenPreviewText() {
+        val preview = "```html-preview\n<details><summary>Plan</summary>Draft</details>\n```"
+        val source = "$preview\n\nReview **Draft** now."
+        val matches = Regex("Draft").findAll(source).map { it.range }.toList()
+        val excerpt = workspaceSearchMessageExcerpt(source, matches, htmlPreviewEnabled = true)
+        assertEquals(
+            SearchMessageExcerpt("Review Draft now.", listOf(7..11), matches.last()),
+            excerpt,
+        )
+        assertEquals(
+            "1",
+            parseSearchMarkdown(source)
+                .workspaceSearchReadingBlock(checkNotNull(excerpt.sourceRange))
+                ?.first,
+        )
+    }
+
+    @Test
+    fun visiblePreviewAfterHiddenCssUsesItsOwnBlockAndOriginalLineOffsets() {
+        val first =
+            "```html-preview\n<style>.draft{display:none}</style><p>Plan</p><p class='draft'>发布</p>\n```"
+        val second = "1. ~~~html-preview\r\n   <p>📅 &#x26;\r\n\r\n    发布</p>\r\n   ~~~"
+        val source = "$first\n\n$second"
+        val matches = Regex("发布").findAll(source).map { it.range }.toList()
+        val excerpt = workspaceSearchMessageExcerpt(source, matches, htmlPreviewEnabled = true)
+        assertEquals(SearchMessageExcerpt("📅 & 发布", listOf(5..6), matches.last()), excerpt)
+        assertEquals(
+            "1/0/0",
+            parseSearchMarkdown(source)
+                .workspaceSearchReadingBlock(checkNotNull(excerpt.sourceRange))
+                ?.first,
+        )
+        assertEquals(
+            SearchMessageExcerpt("Plan", emptyList(), null),
+            workspaceSearchMessageExcerpt(first, emptyList(), htmlPreviewEnabled = true),
+        )
+    }
+
+    @Test
+    fun chartLabelsKeepTheirPositionsInDisplayOrder() {
+        val source =
+            "```html-preview\n<svg><defs><text id='a'>Sales</text></defs>" +
+                "<text hidden>Sales</text><text>Q4</text><use href='#a'/><use href='#a'/></svg>\n```"
+        val matches = Regex("Sales").findAll(source).map { it.range }.toList()
+        assertEquals(
+            SearchMessageExcerpt("Q4 Sales Sales", listOf(3..7, 9..13), matches.first()),
+            workspaceSearchMessageExcerpt(source, matches, htmlPreviewEnabled = true),
+        )
+    }
+
+    @Test
+    fun chartCdataMapsTheLiteralLabelWithoutItsDelimiters() {
+        val source =
+            "~~~html-preview\n<p hidden>Sales</p><svg><text><![CDATA[Q4 &amp;\nSales]]></text></svg>\n~~~"
+        val text = "Q4 &amp; Sales"
+        val matches = Regex("Sales").findAll(source).map { it.range }.toList()
+        assertEquals(
+            SearchMessageExcerpt(text, listOf(text.match("Sales")), matches.last()),
+            workspaceSearchMessageExcerpt(source, matches, htmlPreviewEnabled = true),
+        )
+        val delimiter = source.match("CDATA")
+        assertEquals(
+            SearchMessageExcerpt(text, emptyList(), delimiter),
+            workspaceSearchMessageExcerpt(source, listOf(delimiter), htmlPreviewEnabled = true),
+        )
+    }
+
+    @Test
+    fun onlyTheDecodedPartOfAnEntityIsExcludedFromTheHighlight() {
+        val source = "~~~html-preview\n<p>&copy2026 &notin; Roadmap</p>\n~~~"
+        val matches =
+            listOf(source.match("copy2026"), source.match("notin"), source.match("Roadmap"))
+        val text = "©2026 ∉ Roadmap"
+        assertEquals(
+            SearchMessageExcerpt(
+                text,
+                listOf(text.match("2026"), text.match("Roadmap")),
+                matches.first(),
+            ),
+            workspaceSearchMessageExcerpt(source, matches, htmlPreviewEnabled = true),
+        )
+    }
+
+    @Test
+    fun aTextlessPreviewContributesNoMarkupEvenWhenItIsTheOnlyContext() {
+        val image = "```html-preview\n<img src='chart.png'>\n```"
+        val hidden = image.match("chart")
+        for (context in listOf("", "Report")) {
+            assertEquals(
+                SearchMessageExcerpt(context, emptyList(), hidden),
+                workspaceSearchMessageExcerpt(
+                    "$image\n\n$context",
+                    listOf(hidden),
+                    htmlPreviewEnabled = true,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun onlyClosedEnabledAndAcceptedPreviewFencesReplaceCode() {
+        val html = "<p class='hero'>Roadmap</p>"
+        val preview = "```html-preview\n$html\n```"
+        val rejected = "<script>hero()</script>"
+        for ((source, body, enabled) in
+            listOf(
+                Triple(preview, html, false),
+                Triple(preview.replace("html-preview", "html"), html, true),
+                Triple(preview.replace("html-preview", "html-preview example"), html, true),
+                Triple(preview.removeSuffix("```"), html, true),
+                Triple(preview.replace(html, rejected), rejected, true),
+            )) {
+            val range = source.match("hero")
+            assertEquals(
+                SearchMessageExcerpt(body, listOf(body.match("hero")), range),
+                workspaceSearchMessageExcerpt(source, listOf(range), enabled),
+            )
+        }
+    }
+
     private fun String.match(term: String): IntRange = checkNotNull(Regex(term).find(this)).range
 }

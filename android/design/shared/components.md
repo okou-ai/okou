@@ -34,8 +34,11 @@ in the
   independent accessibility focus.
 - **Returning to a control:** Restore the reading position in either mode.
   References to restoring button or row focus throughout this specification
-  apply to keyboard and D-pad navigation. In touch mode leave the original and
-  fallback actions unfocused, including after refresh or window recreation.
+  apply to keyboard and D-pad navigation. Use the input mode when the control
+  is ready to receive focus, even if it changed while a panel was open or a
+  request was pending. In touch mode leave the original and fallback actions
+  unfocused, including after refresh or window recreation. Switching back to
+  the keyboard later must not replay a completed return.
   If the user drags the list while results load or refresh, keep their new
   reading position when the data arrives.
   An overlay still handles Back and an editor can still receive input focus.
@@ -218,8 +221,12 @@ while the glyph or label that identifies the control keeps `4.5:1`.
   pane, end-aligned in two panes). Status badges use `bodySmall` with a `7dp`
   dot (`5dp` gap): `Primary` for enabled/running/connected, `OnSurfaceVariant`
   for paused/completed, `Error` for actionable account errors. Use Material 3
-  `PrimaryTabRow` for equal-width primary tabs with `Primary` indicator and
-  default arrow-key navigation.
+  primary tabs with equal widths and a `Primary` indicator. If the widest
+  label needs more than its share, let the row scroll horizontally. Cap each
+  tab at the viewport width and let longer labels wrap. Keep the selected tab
+  visible when the window or text size changes. Left and Right move focus
+  and selection in visual order, wrapping at either end. Home and End select
+  and focus the first and last tabs in reading order.
 
 ### Inline text actions
 

@@ -661,13 +661,11 @@ class ArtifactService(
     suspend fun cacheUploadedVisual(reference: ChatAttachmentReference, file: File) {
         val cacheKey =
             when (fileArtifactKind(reference.contentType, reference.filename)) {
-                ArtifactKind.Image -> {
-                    val key = uploadedAttachmentImageKey(reference.id)
-                    val retained = images.retainLocalFile(key, file)
-                    key.takeIf {
-                        retained || images.cachedBitmap(images.uploadedPreviewKey(it)) != null
+                // A successful upload also authorizes the staged image if cache warming fails.
+                ArtifactKind.Image ->
+                    uploadedAttachmentImageKey(reference.id).also {
+                        images.retainLocalFile(it, file)
                     }
-                }
                 ArtifactKind.Video -> {
                     val key = uploadedAttachmentVideoPosterKey(reference.id)
                     val retained = images.retainLocalVideoPoster(key, file)

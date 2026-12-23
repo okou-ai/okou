@@ -13,6 +13,7 @@ import ai.okou.android.CONNECTOR_STRAVA_ACCOUNT
 import ai.okou.android.CONNECTOR_STRAVA_MOBILE_URL
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouTheme
+import ai.okou.android.withFixtureScope
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.ActivityNotFoundException
@@ -76,7 +77,6 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -645,8 +645,7 @@ internal class NativeAuthorizationSheetTest {
         try {
             compose.activityRule.scenario.recreate()
             ConnectorApiFixture().use { fixture ->
-                val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-                try {
+                withFixtureScope(SupervisorJob() + Dispatchers.Main.immediate) { scope ->
                     val authorization =
                         CustomConnectorAuthorization(
                             service = fixture.service,
@@ -702,8 +701,6 @@ internal class NativeAuthorizationSheetTest {
                         }
                     }
                     block { visible = it }
-                } finally {
-                    scope.cancel()
                 }
             }
         } finally {
@@ -715,7 +712,7 @@ internal class NativeAuthorizationSheetTest {
         initialState: Lifecycle.State,
         exercise:
             (ConnectorApiFixture, ConnectorModel, LifecycleHost, MutableState<Boolean>) -> Unit,
-    ) {
+    ): Unit =
         ConnectorApiFixture().use { fixture ->
             val owner = compose.runOnUiThread {
                 LifecycleHost().apply { lifecycle.currentState = initialState }
@@ -742,7 +739,6 @@ internal class NativeAuthorizationSheetTest {
                 exercise(fixture, model, owner, open)
             }
         }
-    }
 
     private fun awaitOverview(fixture: ConnectorApiFixture, model: ConnectorModel, count: Int) {
         compose.waitUntil("connector overview read $count to settle", 10_000) {
@@ -805,12 +801,11 @@ internal class NativeAuthorizationSheetTest {
             }
         }
 
-    private fun awaitCondition(description: String, predicate: () -> Boolean) {
+    private fun awaitCondition(description: String, predicate: () -> Boolean) =
         compose.waitUntil(description, 10_000) {
             shadowOf(Looper.getMainLooper()).idle()
             compose.runOnIdle(predicate)
         }
-    }
 
     private fun runSheetScenario(
         authorizer: GoogleNativeAuthorizer? = null,

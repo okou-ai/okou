@@ -989,10 +989,17 @@ Android CI, capture runs and signed APK builds use the same private R2 bucket
 as Rust sccache. Cache steps use the existing repository variables
 `R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
 `R2_SECRET_ACCESS_KEY`. Gradle dependency archives are stored at
-`android-gradle-dependencies/dependencies-v1/<os>-<arch>/<wrapper-hash>.tar.zst`,
+`android-gradle-dependencies/dependencies-v2/<os>-<arch>/<wrapper-hash>.tar.zst`,
 and the bucket expires objects under `android-gradle-dependencies/` after 14
 days via an R2 Object Lifecycle Rule. Gradle resolves additional dependencies
 online when build scripts change.
+
+The archive includes the Wrapper, Maven files and metadata. To speed up Gradle
+initialization it also includes the pinned Gradle version's Kotlin DSL scripts
+and accessors, plus plugin classpath transforms marked with
+`transformed/.gradle-instrumented-classpath.marker`. Check this internal layout
+when upgrading Gradle. Gradle generates missing entries normally. Other
+transforms, incremental state and local task outputs stay out of the archive.
 
 Both APK workflows run `resolve-r2-cache-credentials` outside `production`
 to read the repository settings before the environment overrides them.
@@ -1001,8 +1008,8 @@ outputs. Release Please shares this job with Runner image builds. The
 Android restore step decrypts and masks both keys before starting the cache
 client. Signing and update publication keep their own credentials.
 
-Only instrumentation shard 0 on a successful main push refreshes the Wrapper,
-Maven files and metadata. Publication reuses the restore-time `GRADLE_INPUTS`
+Only instrumentation shard 0 on a successful main push refreshes the archive.
+Publication reuses the restore-time `GRADLE_INPUTS`
 fingerprint passed through `steps.gradle-r2.outputs.inputs`, so generated build
 files (such as `android/.gradle/`) cannot trigger redundant refreshes. It
 validates the archive with the same checks as readers before uploading it with
@@ -1014,7 +1021,12 @@ tar entry and zstd frame before unpacking into `~/.gradle`. When a seed's
 unpacks the compatible warm seed and schedules a refresh on main. When a seed is
 at least 7 days old (half of the 14-day lifecycle TTL) or its `LastModified`
 timestamp is unavailable, restore unpacks the warm seed and schedules a refresh
-so active seeds renew before expiration. Restore and publish steps log numeric
+so active seeds renew before expiration. On either refresh path the publishing
+shard restores only the Wrapper and Maven dependencies. Its build regenerates
+initialization outputs so obsolete plugin versions do not accumulate. Other
+readers reuse the initialization outputs if the version directory is absent.
+
+Restore and publish steps log numeric
 per-phase timing diagnostics (`helper_ms` on CI and capture runs, `transfer_ms`,
 `extract_ms`, `archive_ms`, `validate_ms`, `upload_ms`, `total_ms`, `bytes`, and
 `files`) without exposing object URLs, keys or credentials. If no seed exists,
@@ -1049,7 +1061,7 @@ cache pushes (`OKOU_GRADLE_REMOTE_CACHE_PUSH=false`, appended after
 `start-gradle-proxy`; the proxy itself stays unchanged). Both the proxy and
 `gmd-avd-v1` snapshot authorization start only when `commit_sha` is verified as
 an ancestor of `main` or the head of a non-Dependabot repository branch
-(unverified/fork targets fall back to pre-target read-only `dependencies-v1` and
+(unverified/fork targets fall back to pre-target read-only `dependencies-v2` and
 `node-jni-v1` restores that exit before target code executes, plus a cold managed
 device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
@@ -1155,7 +1167,7 @@ cannot install or upgrade to the APK, even on a 64-bit processor. Earlier
 clients may still offer the update because discovery checks the app version
 and minimum SDK.
 
-Release Please, the manual APK workflow and the PR smoke test use the
+Release Please, manual builds and the PR smoke test use the
 [shared native build](#ci-and-distribution). Local builds without prepared
 libraries run `:app:buildReleaseNode` as part of `:app:assembleRelease`.
 Before signing, the shared APK builder runs `scripts/check-release-node.py`
@@ -1220,6 +1232,40 @@ or conflicting mappings block update discovery. The job then uploads
 `okou-android-X.Y.Z.apk` to that release. The compatibility gate recognizes
 publication only after the APK upload completes. Store processing is not part
 of this distribution path.
+
+### Google Play internal testing
+
+For each Android release, `publish-android-play` runs in parallel with
+`publish-android`. Both jobs use the tagged commit, full Git history and the
+same native libraries. The Play job builds and signs `:app:bundlePlay` and
+uploads its own verified R8 mapping to Sentry. The website APK and rollback
+dashboard can finish independently if the Play job fails.
+
+Each job posts its own message to the Slack release channel and updates it
+with the result and elapsed time. A successful AAB job confirms that Google
+Play accepted the internal release. Processing can continue afterward.
+
+Set `GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER` and `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL`
+in the GitHub `production` environment. Use Workload Identity Federation for
+main pushes to Release Please and a service account with app read and test
+track release access for `ai.okou.android`. Google Play requires an initial
+manual upload before [API edits](https://developers.google.com/android-publisher/edits).
+
+The job verifies the uploaded bundle's version code and SHA-256, then commits
+a `completed` release directly to all eligible internal testers. No manual
+rollout is needed. Tester membership and other tracks stay unchanged.
+An existing draft, an unfinished rollout, an equal or newer version code
+on the internal track, or an active review blocks publication.
+
+In Play Console, open **Testing → Internal testing** and check the active
+version against the release tag and job's version code. Verify the update
+with an enrolled account once Google Play finishes processing the release.
+
+If the job fails, check the internal track and App Bundle Explorer before
+rerunning it. Play may have published the release even if the commit response
+was lost. If the code already exists, inspect that bundle in the Console.
+Otherwise resolve the conflict and rerun only the failed Play job. To fix
+a build that testers already installed, ship a higher version code.
 
 ### Manual website APK or Play AAB
 
@@ -1459,7 +1505,7 @@ Android reads the draft before retrying or clearing. A match with the
 attempted document confirms the save. A match with the previous document
 keeps the original work pending. Identical unversioned writes cannot be
 distinguished.
-If the server draft contains forwarded runs, annotations or other parts the
+If the server draft contains forwarded runs or other parts the
 ordinary composer cannot edit, Android pauses sync for that draft to avoid
 a partial overwrite.
 The full server draft remains available on Web,
@@ -1469,10 +1515,12 @@ failure or an HTTP 408, 429 or 5xx response. It retries only while the draft
 saved to disk is still current. A valid `Retry-After` overrides the default
 three-second delay before each retry. A new edit stops further retries of
 the old version without canceling a PATCH already in flight.
-Opening a draft or receiving a `draftChanged` event for the active editor
-triggers a refresh. Android processes queued refreshes before starting
-another write, including retries and post-send clears. It still records the
-receipt of any save already in flight.
+Opening a draft triggers a refresh. The workspace routes `draftChanged`
+events to the composer. It refreshes the matching draft if it belongs to
+New Chat, the active thread or a thread with a locally tracked draft.
+Android processes queued refreshes before starting another write, including
+retries and post-send clears. It still records the receipt of any save
+already in flight.
 
 A change to a reference can move the caret to its boundary
 even when the visible label stays the same. Sending and clearing a saved draft

@@ -216,6 +216,7 @@ fun ConversationLinkText(
     findPath: String? = null,
     // Off where the label is already a reference chip, as in a message the user typed.
     chatIcon: Boolean = true,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val formulas =
         remember(text) { text.getStringAnnotations(ConversationMathAnnotation, 0, text.length) }
@@ -229,6 +230,7 @@ fun ConversationLinkText(
             modifier,
             alignment,
             chatIcon = chatIcon,
+            onTextLayout = onTextLayout,
         )
         return
     }
@@ -260,6 +262,7 @@ fun ConversationLinkText(
             alignment = alignment,
             math = inline,
             chatIcon = chatIcon,
+            onTextLayout = onTextLayout,
         )
     }
 }
@@ -337,6 +340,7 @@ private fun ConversationFormattedText(
     alignment: TextAlign? = null,
     math: Map<AnnotatedString.Range<String>, InlineTextContent> = emptyMap(),
     chatIcon: Boolean = true,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val parsedLinks =
         remember(text, key, actions != null) {
@@ -396,6 +400,7 @@ private fun ConversationFormattedText(
             textAlign = alignment,
             onTextLayout = {
                 plainLayout = it
+                onTextLayout?.invoke(it)
                 match?.onTextLayout?.invoke(it)
             },
         )
@@ -555,6 +560,7 @@ private fun ConversationFormattedText(
             inlineContent = inlineContent,
             onTextLayout = {
                 layout = it
+                onTextLayout?.invoke(it)
                 match?.onTextLayout?.invoke(it)
             },
         )
@@ -642,6 +648,7 @@ private fun ConversationFormattedText(
         inlineContent = inlineContent,
         onTextLayout = {
             layout = it
+            onTextLayout?.invoke(it)
             match?.onTextLayout?.invoke(it)
         },
     )

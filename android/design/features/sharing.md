@@ -50,7 +50,10 @@ and reading anchor on exit.
   automation inputs, and visible persisted replies (excluding drafts, sending,
   queued, streaming, rejected, revoked, intermediate work, and legacy
   completion-only replies). `Select all` covers history present when selection
-  opened without pulling in later arrivals.
+  opened without pulling in later arrivals. Skip messages containing
+  [one-run attachments](conversation.md#sent-attachments) or file parts
+  without a safe display target, including the preceding prompt when
+  sharing a reply. A snapshot includes whole messages.
 - Messages stay as they stand in the chat. Each becomes one `>= 48dp` toggle row
   named by its speaker and text, with the round `22dp` iOS selection mark in the
   avatar's place: filled with a check when selected, an outline when not. A
@@ -75,12 +78,17 @@ future messages.
   literal without uploading workspace files; keep private internal context,
   run provenance, and source identifiers hidden; show full wrapping trigger
   subjects (and workflow brief/name above attachment-only workflow triggers);
-  label annotated images with `.annotated.png` (matching the shared PNG without
-  altering the chat attachment).
+  show the same rendered image filename as the conversation.
 - **Inline Options:** With ChatForms enabled, show the visible choice as
   read-only text. Keep link labels and image descriptions without adding
   hidden destinations. The selection affects the local preview only. Sharing
   includes the original message with all choices and internal card fields.
+- **Static HTML previews:** In both sharing flows, show completed assistant
+  `html-preview` blocks in place using the
+  [conversation's static HTML rules](conversation-content.md#code-and-diagrams).
+  Keep Preview read-only. Show source for user examples, ordinary code, and
+  disabled or unavailable previews. The snapshot retains the original content
+  so each viewer's own setting controls the shared page.
 - **Creation & transitions:** `Create link` reconciles uncertain outcomes using
   the original share ID, selection, and audience under [shared write
   rules](../shared/state-and-feedback.md#write-results-and-reconciliation) . On
@@ -138,6 +146,9 @@ future messages.
   messages that keep their place as they become toggles, `Only me` default,
   snapshot scope, the panel after a created link, and child `Manage
 access` Back.
+- Open `Share reply` and `Share conversation` → `Preview` with an assistant
+  visual between two paragraphs. Verify its position, scroll past it, and
+  check that disabling HTML previews shows the source in the same place.
 - Verify Artifact link prefetching, audience + role transitions (`Invited
 people` ↔ `Workspace` ↔ `Anyone with the link`), uncertain-save
   `Last confirmed access` recovery, `Open with` confirmation-gated Android

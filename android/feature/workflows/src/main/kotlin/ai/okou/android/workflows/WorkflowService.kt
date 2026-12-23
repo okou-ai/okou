@@ -3,8 +3,10 @@ package ai.okou.android.workflows
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.workflows.ChatWorkflowAutomations
+import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequest
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.workflows.RecordComposerWorkflowUseRequest
+import ai.okou.android.api.generated.workflows.SkillImportSession
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequest
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequest
 import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
@@ -99,6 +101,10 @@ internal interface WorkflowOperations : ComposerWorkflowService {
         request: UpdateWorkflowAccessRequest,
     ): WorkflowAccess
 
+    suspend fun createImport(request: CreateSkillImportSessionRequest): SkillImportSession
+
+    suspend fun importedSkills(sessionId: String): Workflows
+
     suspend fun workflows(): Workflows
 
     suspend fun workflow(id: String): WorkflowDetail
@@ -161,6 +167,13 @@ private class HttpWorkflowOperations(private val transport: ApiTransport) : Work
         id: String,
         request: UpdateWorkflowAccessRequest,
     ): WorkflowAccess = transport.write(service) { updateWorkflowAccess(it, id, request) }
+
+    override suspend fun createImport(
+        request: CreateSkillImportSessionRequest,
+    ): SkillImportSession = transport.write(service) { createSkillImportSession(it, request) }
+
+    override suspend fun importedSkills(sessionId: String): Workflows =
+        transport.read(service) { importedSkills(it, sessionId) }
 
     override suspend fun workflows(): Workflows =
         transport.read(service) { workflows(it, WorkflowsQuery()) }

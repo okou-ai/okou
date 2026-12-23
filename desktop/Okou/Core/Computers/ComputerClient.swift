@@ -51,7 +51,7 @@ public enum ComputerFailure: LocalizedError {
   public var errorDescription: String? {
     switch self {
     case .denied: "Access denied. Check your workspace and sharing permissions."
-    case .unsupported: "Update Okou on the remote computer to use Remote Desktop."
+    case .unsupported: "Update Okou on the remote computer to use this feature."
     case .disconnected: "The remote connection ended. Check your network and reconnect."
     case .invalidVideo:
       "Couldn’t display the remote screen. Check Screen Recording on that computer."
@@ -110,7 +110,7 @@ public struct ComputerClient: Sendable {
   }
 
   enum Purpose: Sendable {
-    case desktop, dashboard
+    case desktop, terminal, dashboard
   }
 
   func offer(for computer: RemoteComputer, purpose: Purpose = .desktop) async throws
@@ -119,14 +119,14 @@ public struct ComputerClient: Sendable {
     let service: String
     let refresh: Bool
     switch purpose {
-    case .desktop:
-      guard computer.supportsDesktop else { throw ComputerFailure.unsupported }
+    case .desktop, .terminal:
+      let supported = purpose == .desktop ? computer.supportsDesktop : computer.supportsTerminal
+      guard supported else { throw ComputerFailure.unsupported }
       let policy = try await request(
         ApiRoutes.orgReverification, as: OrganizationReverification.self)
       if policy.required { try await reverify() }
       refresh = policy.required
-      // Owner Control tickets authorize interactive streams separately. A desktop
-      // must still open when the computer does not advertise resource monitoring.
+      // Both interactive modes obtain their own stream grant after the handshake.
       service = "svc:meta"
     case .dashboard:
       guard computer.supportsResources else { throw ComputerFailure.unsupported }
@@ -147,12 +147,14 @@ public struct ComputerClient: Sendable {
     return offer
   }
 
-  func authorize(host: String, session: UUID) async throws -> ComputerStreamGrant {
+  func authorize(host: String, session: UUID, operation: ComputerChannel.Operation) async throws
+    -> ComputerStreamGrant
+  {
     try await request(
       ApiRoutes.nodeV3AuthorizeStream,
       body: .object([
         "connectionId": .string(host), "sessionId": .string(session.uuidString.lowercased()),
-        "operation": .string("desktop"),
+        "operation": .string(operation.rawValue),
       ]), as: ComputerStreamGrant.self)
   }
 }

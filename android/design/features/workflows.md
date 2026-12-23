@@ -61,13 +61,27 @@ visible and manageable with its existing permissions.
   (`OkouAttentionLabel`: a `warning` glyph before words in the text colour), as
   iOS marks "Reconnect required". Amber is never a status colour; it stays for a
   primary commit.
-- **Fixed header & `New`:** Place a `>= 48dp` header row at the top of the
+- **Fixed catalog actions:** Place a `>= 48dp` header row at the top of the
   `Workflows` body (`Only me`, `Workspace shared`, or `Workflows` while
-  loading) with a trailing `+ New` `TextButton` whose words end at the `16dp` page edge
-  that stays fixed across loading, empty, failure, and content states (disabled
-  during cold start until ready). On zero keyword matches, replace header and
-  rows with the search empty state + clear-query action, restoring `New` when
-  cleared.
+  loading) with trailing `Import skills` and `+ New` text buttons. The last
+  action's words end at the `16dp` page edge. Wrap at narrow widths or large
+  text sizes. Keep both actions across loading, empty, failure and content
+  states, disabled until ready. With no keyword matches, replace the header and
+  rows with the search empty state and clear-query action.
+- **Import skills:** Open a scrollable dialog with Claude Code and Codex
+  choices. Explain that the member should paste the sensitive instructions
+  only into their own desktop session. Create a session on explicit copy.
+  A second copy uses the same unexpired session. Keep Close available during
+  a request. Never display the instructions or put them in saved state.
+  Show waiting feedback after copy and the names of confirmed imports as
+  they arrive. Refresh the catalog and read results again on return. A desktop
+  import also refreshes the open directory and active command suggestions
+  after the dialog closes. Recheck command IDs before recording recent use
+  because a private import can override a shared name. After expiry keep
+  showing results and offer a new copy. A failed copy leaves the
+  previous results intact. Retry a failed result read without copying again.
+  Changing providers, closing or leaving the workspace forgets the selection
+  and credential. Reopening starts fresh.
 - **Detail layout:** Tapping any workflow row opens workflow detail directly
   (full screen on phone, detail pane on wide screens; [250ms
   slide-over](../shared/motion.md#page-transitions-and-predictive-back) for

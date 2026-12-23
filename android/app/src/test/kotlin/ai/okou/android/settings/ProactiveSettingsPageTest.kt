@@ -2,28 +2,22 @@ package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.DefaultModelApiFixture
-import ai.okou.android.MainActivity
-import ai.okou.android.MainActivityComposeFixture
+import ai.okou.android.MainActivityFixture
 import ai.okou.android.ProactiveSettingsApiFixture
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
+import ai.okou.android.assertDisplayed
+import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.focus
-import ai.okou.android.node
 import ai.okou.android.openChatListSettings
 import ai.okou.android.press
 import ai.okou.android.releaseLatches
 import ai.okou.android.str
 import ai.okou.android.testPreferences
-import ai.okou.android.text
-import ai.okou.android.waitDesc
-import ai.okou.android.waitExists
-import ai.okou.android.waitGone
-import ai.okou.android.waitIdle
 import ai.okou.android.withKeyboardInput
 import android.icu.util.TimeZone
 import android.os.Looper
@@ -47,7 +41,6 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
@@ -59,10 +52,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -81,10 +71,8 @@ class ProactiveSettingsTestApplication : TestOkouApplication() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = ProactiveSettingsTestApplication::class)
-internal class ProactiveSettingsPageTest : MainActivityComposeFixture {
-    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
+internal class ProactiveSettingsPageTest : MainActivityFixture() {
     private val app
         get() = compose.activity.application as ProactiveSettingsTestApplication
 
@@ -115,8 +103,7 @@ internal class ProactiveSettingsPageTest : MainActivityComposeFixture {
                     desc("Settings").assertIsDisplayed()
                 },
             ) {
-                text(title).assertIsDisplayed()
-                text("These settings apply in “Workspace A”.").assertIsDisplayed()
+                assertDisplayed(text(title), text("These settings apply in “Workspace A”."))
                 awaitFixtureRead("morning-brief")
                 text("Morning Brief").assertDoesNotExist()
                 release.countDown()
@@ -242,8 +229,7 @@ internal class ProactiveSettingsPageTest : MainActivityComposeFixture {
                 trigger.focusAndEnter()
                 fixture.suggestionsEligible = false
                 confirmFocusedShanghaiTimezone()
-                node(switchMatcher("Suggestions")).assertDoesNotExist()
-                node(morning).assertDoesNotExist()
+                assertMissing(node(switchMatcher("Suggestions")), node(morning))
                 release.countDown()
                 waitForNode(morning).assertIsFocused()
             }
@@ -262,7 +248,7 @@ internal class ProactiveSettingsPageTest : MainActivityComposeFixture {
     fun rejectedTimezoneRestoresTheRowAndTheNextSelectionClearsFeedback() {
         app.preferenceWrite = { update, save ->
             if (update.timezone == kathmandu) {
-                throw ApiFailure.Http(400, "BAD_REQUEST", null, null)
+                throw httpError(400, "BAD_REQUEST")
             }
             save().also { app.proactive.morningNeedsTimezone = false }
         }
@@ -286,7 +272,7 @@ internal class ProactiveSettingsPageTest : MainActivityComposeFixture {
             save().also {
                 app.proactive.morningNeedsTimezone = false
                 if (writes.incrementAndGet() == 1) {
-                    throw ApiFailure.Http(409, "CONFLICT", null, null)
+                    throw httpError(409, "CONFLICT")
                 }
             }
         }
@@ -386,41 +372,36 @@ internal class ProactiveSettingsPageTest : MainActivityComposeFixture {
     }
 
     @Test
-    fun partialSuggestionsSheetFocusesFirstOptionOnlyInKeyboardMode() {
-        compose.withKeyboardInput {
-            app.proactive.cardsEnabled = true
-            openProactive()
-            waitForNode(hasText("Partially enabled")).performClick()
-            text("Turn both on").assertIsDisplayed().assertIsFocused()
-        }
+    fun partialSuggestionsSheetFocusesFirstOptionOnlyInKeyboardMode() = compose.withKeyboardInput {
+        app.proactive.cardsEnabled = true
+        openProactive()
+        waitForNode(hasText("Partially enabled")).performClick()
+        text("Turn both on").assertIsDisplayed().assertIsFocused()
     }
 
     private fun withKeyboardProactiveReturn(
         beforeEnter: () -> Unit = {},
         afterReturn: () -> Unit = {},
         block: () -> Unit,
-    ) {
-        compose.withKeyboardInput {
-            openOverview()
-            beforeEnter()
-            val entry = text(title).performScrollTo().focus()
-            val entryBounds = entry.assertIsFocused().bounds()
-            entry.press(Key.Enter)
-            block()
-            desc("Back").performClick()
-            entry.assertIsFocused().assertIsDisplayed()
-            assertEquals(entryBounds, entry.bounds())
-            afterReturn()
-        }
+    ) = compose.withKeyboardInput {
+        openOverview()
+        beforeEnter()
+        val entry = text(title).performScrollTo().focus()
+        val entryBounds = entry.assertIsFocused().bounds()
+        entry.press(Key.Enter)
+        block()
+        desc("Back").performClick()
+        entry.assertIsFocused().assertIsDisplayed()
+        assertEquals(entryBounds, entry.bounds())
+        afterReturn()
     }
 
-    private fun awaitFixtureRead(name: String) {
+    private fun awaitFixtureRead(name: String) =
         compose.waitUntil("$name request reaches the fixture", 10_000) {
             // The cache read resumes on Android's main looper, outside the Compose test clock.
             shadowOf(Looper.getMainLooper()).idle()
             name in app.proactive.reads
         }
-    }
 
     private fun confirmFocusedShanghaiTimezone() {
         timezoneChoice("Shanghai (UTC+8)").assertIsFocused().press(Key.Enter)

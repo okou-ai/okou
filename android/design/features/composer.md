@@ -159,15 +159,20 @@ quotes exist, and `Send`), keeping the shared composer card frame.
 ## Draft persistence
 
 Existing chats store individual drafts (text, inline mentions, quotes,
-attachments); Home New Chat and Project New Chat share one workspace new-chat
-draft (entry point chooses default destination; reopening restores chosen
+attachments). Home New Chat and Project New Chat share one workspace new-chat
+draft (entry point chooses default destination, reopening restores chosen
 destination). Retain input, selection, scroll, and keyboard across resize,
 Back, and returns.
 
+- **Visualization choices** stay on this Android device with the local draft.
+  Keep them through chat switches, reopen and changes to the shared draft from
+  another device. Fork choices last only while the fork editor is open.
+  Changing or clearing a choice never writes a shared draft.
 - **First-send handoff:** When the first message establishes a chat, move any
-  follow-up text, recording, or file/camera pick into that new chat unless the
-  chat already has a draft or the user started editing from another New Chat
-  entry; on creation failure, keep follow-up edits with the restored draft.
+  follow-up text, visualization choices, recording, or file/camera pick into
+  that chat unless it already has a draft or the user started editing from
+  another New Chat entry. Leave independent workspace content in New Chat.
+  On creation failure, keep follow-up edits with the restored draft.
 - **Indicators & sync:** Update list draft indicators on meaningful local edits
   (pending/queued sends do not count as drafts). Persist locally and sync
   text, inline references, editable quotes, uploaded files, and voice clips
@@ -182,10 +187,16 @@ Back, and returns.
   untouched if a quote range is invalid or only one of the range and event
   ID is present. Reject invalid source links and malformed MCP client details
   in either message, even when keeping the source as additional context.
+- **Foreground reconnect:** Silently refresh the open chat or shared New Chat
+  draft once its context is ready. Show remote changes in an untouched editor
+  and preserve newer local input and pending saves. Skip For You and fork
+  editors. A reconnect alone does not refresh inactive drafts.
 
 ### References from another device
 
-Restore references in place in the message and in each quote note. Show
+Restore references in place in the message and in each quote note. Use the
+same [icon and type](../shared/foundations.md#inline-references) as in the sent
+message, including separate file and folder labels. Follow the type with
 artifacts and templates by their saved title, workspace files and folders as
 `@path`, and skills as `/name`. Use the [inline mention](#at-sign-mention-suggestions)
 highlight, selection and deletion behavior. A bound skill does not open workflow
@@ -196,18 +207,15 @@ When inserting a workflow command or follow-up, only matching
 plain text counts as already inserted. Spaces in a reference title do not
 separate a command from that reference. Keep any same-label reference intact.
 Typing the same label as ordinary text does not select a resource. If a
-refresh binds that text to a reference without changing the visible text,
+refresh binds that text to a reference without changing the underlying text,
 keep focus in the current editor and snap the caret or selection to the
-reference boundaries. If the user picks a workflow from `+` during that
-refresh, insert the command at the same boundary, keeping the reference
-intact. Keep pending keystrokes on the refreshed bindings
+reference boundaries. Keep pending keystrokes on the refreshed bindings
 when the text is unchanged. If a refresh replaces the text before an edit
 is committed, show the replacement and discard edits to the previous text.
 This also applies inside a quote note and between quotes when the quoted
 passages and their order stay the same. If a refreshed reference replaces
 a pending `/` or `@` query, dismiss its popup
-or full-screen picker and return focus to the editor. Workflows (including
-those opened from `+`), mentions and dictation stay with the editor where
+or full-screen picker and return focus to the editor. Workflows, mentions and dictation stay with the editor where
 they started. If a refresh rebuilds the quote editors, dismiss the picker
 and never apply a pending selection or transcript to a different note.
 
@@ -279,13 +287,37 @@ a card with `All photos` and `Choose Files`, and, while the draft holds
 anything, `Clear draft` in a card of its own. The app asks for no photo
 permission, so the strip shows no recent photos; `All photos` opens the system
 picker. Workflows are reached by typing `/`.
+[`Visualization`](#visualization) follows as a value row; For You omits it.
 
 `Model` appears here only in a window too narrow and too short for the
-composer's own model mark. Its pages run inside the same panel using
+composer's own model mark. Its pages and `Visualization` run inside the same
+panel using
 [compact horizontal transitions](../shared/motion.md#adaptive-panel-transitions)
 (Back steps one level; drag/scrim dismisses directly and restores draft,
 captured cursor, and keyboard or `+` focus). Route active conversation
 Snackbars over the open panel without shifting content.
+
+### Visualization
+
+In new chats, replies and forks, open `Visualization` (`bar_chart`) for the
+current message: two grouped lists with trailing checks, as the model page marks
+its own, in one scrolling page. Under `Output format`, choose one of `No preference`,
+`Presentation`, `Website`, `Spreadsheet` and `Report`. Under `Chart types`, check
+any combination. Apply each change to this draft immediately. `Clear selections`
+removes both choices. Opening, choosing or leaving never submits the message.
+
+Show the selected format and charts in selection order above the composer, on a
+flat `ComposerFill` row: a single-line `labelLarge` action with `bar_chart` and
+a separate `close` action.
+Ellipsize overflow while announcing all choices. Tap the summary to edit and
+return directly to the composer. When the row would crowd the editor above the
+keyboard, keep the summary in Chat options and announce it on `+`.
+
+A preference alone cannot enable Send. Only submission attaches the current
+choices to a message. Free the editor immediately and keep the saved choice
+until acceptance. Reopen it if the app exits before confirmation. Retry sends
+the same message. If the user picks or clears a preference in the meantime,
+keep that change even if the next selection matches the submitted one.
 
 ### Per-chat settings
 
@@ -363,8 +395,14 @@ per type filling unused slots up to 6 total, Projects before Chats per tier) in
 the shared popup (`20dp` `folder`, `message-square` or `monitor` icon, `labelLarge` title,
 full-screen sheet fallback when tight).
 
-Inserts `@Title` inline with `SecondaryContainer` / `OnSecondaryContainer`
-Medium highlight ([color exceptions](../shared/foundations.md#color-exceptions)).
+Keep the bound `@Title` token in the draft. Show the shared
+[inline reference](../shared/foundations.md#inline-references) in its place,
+including in text between quotes and notes below them. Use the same
+[symbols and types as the sent message](conversation.md#structured-feedback-and-inline-references).
+Match the bubble’s filled reference and foreground colors in each editor. Keep the
+selection and caret visible as text scrolls or wraps. Typing or pasting the
+same text leaves it unbound. Copy and cut preserve the
+editable text without the display prefix.
 Arrow keys cross the token in one press, taps snap to boundaries, Backspace at
 end deletes the whole reference, partial IME edits convert safely to plain
 text, and reference-only messages are sendable.
@@ -401,7 +439,10 @@ clipboard/drag grants survive slow uploads or cold start).
   width, `4:3` single image `<= 180dp` tall, 2-column grid
   `<= 160dp` each for multiple images with `8dp` bottom-start `GIF` badges and
   merged `Animated image` TalkBack state descriptions on animated images,
-  followed by files).
+  followed by files). Use the [sent attachment rules](conversation.md#sent-attachments)
+  from the first pending bubble through delivery and reopening. For a
+  structured send, show only files included in its message. Resolve local
+  bytes by the displayed file ID.
 - **Limits & failures:** `512 MiB` per file. Temporary upload errors show
   `Waiting to upload` during bounded retry; exhaustion shows inline `Error`
   `Upload failed · Retry` (or `Choose file again` if unreadable). Disable
@@ -467,13 +508,28 @@ Show `Queue` (`24dp` icon + upper-end `Primary`/`OnPrimary` numeric `Badge`,
 automation triggers are queued. Opens the shared adaptive Queue panel (fixed
 height across edits, `clock` icon, up to two-line summary, trailing `x`
 skip button (`Skip this automation`) in one grouped card with inset dividers,
-`No queued items` when empty). Skipping a trigger removes it
+`No queued items` when empty). While Queue is open, show the conversation
+Snackbar in the panel. Opening or closing Queue preserves the current message
+and its remaining time. Skipping a trigger removes it
 optimistically (`Couldn’t skip the automation.` on failure); `Stop` takes the
 send position in the [composer](#input-layout) (`Couldn’t stop the task.` on
 failure).
 
 ## Verification
 
+- Check chart-only, multiple charts, edit, clear, switching and reopen.
+  Verify no shared draft write for choices alone and no choices in body
+  saves, including during a late read or write. Check accepted and rejected
+  sends, exit before confirmation, repeated picks, explicit clear and retry.
+  Verify keyboard return and reachable Send at 200%.
+
+- Check that a local upload stays visible through delivery and that an
+  annotated message only shows the marked copy, including after a retry.
+
+- Check short and wrapped references with the keyboard open, at narrow widths
+  and with large fonts. Check the fill and selection after theme changes.
+  Verify scrolling, caret and selection, composition,
+  copy, whole-reference deletion and reachable Send in each editor.
 - Verify regular vs. compact composer bounds, IME inset tracking, voice tap and
   hold-to-record circular reveal (including RTL and 60s cap), and quoted
   passages with multi-quote scrolling.

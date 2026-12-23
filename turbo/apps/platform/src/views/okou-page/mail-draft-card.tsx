@@ -16,9 +16,9 @@ import {
   type MailDraftSignals,
 } from "../../signals/chat-page/mail-draft.ts";
 import {
-  activeSidebarMailDraftId$,
+  activePanelMailDraftId$,
   openThreadMailDraft$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+} from "../../signals/chat-page/panel-coordinator.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { useMailReconnect } from "./use-mail-reconnect.ts";
 
@@ -262,7 +262,7 @@ function DeletedMailDraftCard({
 function MailDraftCardState({ signals }: MailDraftCardProps) {
   const { t } = useTranslation();
   const draftLoadable = useLastLoadable(signals.draft$);
-  const selectedMailDraftId = useGet(activeSidebarMailDraftId$);
+  const selectedMailDraftId = useGet(activePanelMailDraftId$);
   const openSidebar = useSet(openThreadMailDraft$);
   const { connectorIcon, reconnect, reconnectDisabled, reconnecting } =
     useMailReconnect(
@@ -304,7 +304,7 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
       return $.chat.mail.noSubjectPlain;
     });
   const openDraft = () => {
-    openSidebar(signals);
+    openSidebar(signals.threadId, signals.mailDraftId);
   };
   const content = (
     <MailDraftCardContent

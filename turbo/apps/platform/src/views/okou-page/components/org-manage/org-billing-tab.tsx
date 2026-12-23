@@ -73,7 +73,6 @@ import {
   billingMigrationSubPage$,
   billingMigrationTargetTier$,
   buyCreditsScrollRef$,
-  openBillingMigrationSubPage$,
   setBillingSubPage$,
   lockedTarget$,
   selectedTarget$,
@@ -1809,7 +1808,6 @@ function UsagePackPricingFlowContent({
   const migrationOpen = useGet(billingMigrationSubPage$);
   const migrationTargetTier = useGet(billingMigrationTargetTier$);
   const setBillingSubPage = useSet(setBillingSubPage$);
-  const openMigrationPage = useSet(openBillingMigrationSubPage$);
   const dismissPlans = useSet(dismissBillingPlans$);
   const modeLoadable = useLastLoadable(billingPricingMode$);
   if (modeLoadable.state === "loading") {
@@ -1853,7 +1851,6 @@ function UsagePackPricingFlowContent({
         onBack={() => {
           setBillingSubPage(true, "billing_settings");
         }}
-        onSelect={openMigrationPage}
       />
     );
   }

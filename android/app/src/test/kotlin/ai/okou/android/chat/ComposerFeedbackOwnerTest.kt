@@ -4,9 +4,9 @@ import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.HISTORY_RUN
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
+import ai.okou.android.api.httpError
 import ai.okou.android.testConfirmedChat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -20,13 +20,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     private val chat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Planning")
     private val serverTarget = ServerDraftTarget(CHAT_PERSONAL)
@@ -34,11 +29,10 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         ComposerFeedbackSelection("Original assistant", CHAT_EVENT, ComposerFeedbackRange(0, 18))
     private val thread = testConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
     private val reply =
-        HistoryMessage(
-            CHAT_EVENT,
-            HISTORY_RUN,
-            HistoryRole.Assistant,
-            listOf(HistoryBlock(HistoryBlockKind.Text, "Original assistant answer")),
+        testReply(
+            "Original assistant answer",
+            id = CHAT_EVENT,
+            runId = HISTORY_RUN,
             sourceSeqId = 3,
         )
 

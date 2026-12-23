@@ -18,7 +18,7 @@ interface IndexedDbTransactionDetails {
   readonly transaction_mode: IDBTransactionMode;
 }
 
-type TrackIndexedDbRequest = <TResult>(
+export type TrackIndexedDbRequest = <TResult>(
   request: Promise<TResult>,
 ) => Promise<TResult>;
 

@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.ui.R as UiR
@@ -63,6 +64,9 @@ import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 private const val TestWebOrigin = "https://app.okou.ai"
 private const val TestApiOrigin = "https://api.okou.ai"
@@ -77,8 +81,6 @@ internal val politeLiveRegion: SemanticsMatcher =
 
 internal fun batchRow(vararg texts: String): SemanticsMatcher =
     texts.fold(batchRow) { acc, text -> acc and hasText(text) }
-
-internal fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
 
 internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
     val layouts = mutableListOf<TextLayoutResult>()
@@ -144,6 +146,8 @@ internal object TestMailAttachmentHost : MailAttachmentHost {
     }
 }
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = MailTestApplication::class)
 abstract class MailReviewPanelFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -202,12 +206,13 @@ abstract class MailReviewPanelFixture {
             block()
         }
 
-    protected fun Fixture.stageFirst(draft: MailDraft, gate: CompletableDeferred<Unit>? = null) {
-        compose.runOnIdle {
-            if (gate != null) firstDraftReadGate = gate
-            setFirstDraft(draft)
-            invalidateFirstDraft()
-        }
+    protected fun Fixture.stageFirst(
+        draft: MailDraft,
+        gate: CompletableDeferred<Unit>? = null,
+    ): Unit = compose.runOnIdle {
+        if (gate != null) firstDraftReadGate = gate
+        setFirstDraft(draft)
+        invalidateFirstDraft()
     }
 
     protected fun openBatch() {
@@ -623,7 +628,7 @@ open class MailDraftServiceFixture(
         reads += id
         beforeGet(id)
         readFailure?.let { throw it }
-        return draftFor(id) ?: throw ApiFailure.Http(404, null, null, null)
+        return draftFor(id) ?: throw httpError(404)
     }
 
     override suspend fun getBatch(id: String): MailDraftBatch {

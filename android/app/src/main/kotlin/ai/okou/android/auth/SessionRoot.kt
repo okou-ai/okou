@@ -4,6 +4,7 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalWorkspaceFeedbackRequest
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouApp
@@ -26,6 +27,7 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.UpdateToolbarContent
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.WorkspaceFeedbackRequest
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.OrganizationRole
@@ -194,6 +196,12 @@ internal fun SessionRoot(
         val cached = state.opening as? OpeningWorkspace.Cached
         val entries = state.ready?.entries ?: state.opening.entryModels()
         val identity = ready?.identity ?: state.opening?.identity
+        val switchFailureId = notificationSwitchFailureId?.takeUnless {
+            state.signingOut ||
+                state.stage == SessionStage.SignIn ||
+                state.stage == SessionStage.UpdateRequired ||
+                state.stage == SessionStage.AccessRemoved
+        }
         val activeComposer =
             ready?.composer
                 ?: opened?.composer
@@ -499,7 +507,15 @@ internal fun SessionRoot(
                                     ?.toUiColorPalette() ?: OkouColorPalette.DEFAULT
                             },
                         )
+                    val switchFailure = switchFailureId?.let { id ->
+                        val message = stringResource(R.string.auth_switch_workspace_failed)
+                        val dismiss by rememberUpdatedState(dismissNotificationSwitchFailure)
+                        remember(id, message) {
+                            WorkspaceFeedbackRequest(message) { dismiss(id) }
+                        }
+                    }
                     CompositionLocalProvider(
+                        LocalWorkspaceFeedbackRequest provides switchFailure,
                         LocalConversationMathRenderer provides mathRenderer,
                         LocalConversationCardModelsPending provides
                             (ready == null && cached != null),
@@ -525,20 +541,14 @@ internal fun SessionRoot(
                 )
             }
         }
-        if (
-            notificationSwitchFailureId != null &&
-                !state.signingOut &&
-                state.stage != SessionStage.SignIn &&
-                state.stage != SessionStage.UpdateRequired &&
-                state.stage != SessionStage.AccessRemoved
-        ) {
+        if (identity == null && switchFailureId != null) {
             val snackbar = remember { SnackbarHostState() }
             PaneFeedbackFailure(
                 snackbar,
-                notificationSwitchFailureId,
+                switchFailureId,
                 stringResource(R.string.auth_switch_workspace_failed),
             ) {
-                dismissNotificationSwitchFailure(notificationSwitchFailureId)
+                dismissNotificationSwitchFailure(switchFailureId)
             }
             Box(
                 Modifier.fillMaxSize().safeDrawingPadding(),

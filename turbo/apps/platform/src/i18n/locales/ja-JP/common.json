@@ -185,26 +185,6 @@
       "zoomIn": "Zoom 内",
       "zoomOut": "Zoom アウト"
     },
-    "annotation": {
-      "attach": "マークを添付",
-      "draftOnly": "マークは下書きに残ります。送信するまで変更できます",
-      "inkLabel": "色 {{color}}",
-      "notePlaceholder": "何を変えますか？",
-      "open": "注釈",
-      "preparingCopy": "{{filename}} のマーク付きコピーを準備しています",
-      "redo": "やり直す",
-      "removeMark": "マークを削除",
-      "retryCopy": "{{filename}} のマーク付きコピーを再試行",
-      "subtitle_other": "{{count}} 件のマーク",
-      "textPlaceholder": "ここに入力",
-      "tools": {
-        "arrow": "矢印",
-        "box": "矩形",
-        "pen": "手描き",
-        "text": "テキスト"
-      },
-      "undo": "元に戻す"
-    },
     "attachments": {
       "cancelUpload": "アップロードをキャンセル {{filename}}",
       "download": "{{filename}} をダウンロード",
@@ -1197,12 +1177,10 @@
       "starting": "開始中…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} が作業中",
       "handBack": "操作を戻す",
       "handBackMessage": "ブラウザでの操作が終わりました。続けてください。",
       "memberInControl": "あなたが操作中",
-      "takeOver": "操作を代わる",
-      "takeOverMessage": "ブラウザの操作を引き継ぎました。お返しするまで使わないでください。"
+      "takeOver": "操作を代わる"
     },
     "reclaimHint_one": "パネル表示中は保持し、{{formattedCount}} 分間操作がないと解放します。",
     "reclaimHint_other": "パネル表示中は保持し、{{formattedCount}} 分間操作がないと解放します。",
@@ -1994,6 +1972,7 @@
         "sample": "新郎新婦にメッセージを残し、挙式日入りの写真を保存できる結婚式用フォトブースを作ってください。",
         "title": "クリスマスフォトブース"
       },
+      "cardPrompt": "このクリスマスデザインをアレンジしてください。作成する前に、変更したい点を聞いてください。{{url}}",
       "cards": "カードを作る",
       "fill": "例を入力",
       "fireworks": {
@@ -5206,6 +5185,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "変更なし",
+    "cleanHint": "このフォルダ内の変更がここに表示されます。",
+    "closePreview": "プレビューを閉じる",
+    "count": "{{n}} ファイル",
+    "diff": "差分",
+    "empty": "テキストの変更なし",
+    "emptyFile": "空のファイル",
+    "failed": "変更を読み込めません",
+    "failedHint": "パネルを閉じて開き直してください。",
+    "file": "ファイル",
+    "folderHint": "このプロジェクトで利用できる接続済みフォルダはありません。",
+    "largeHint": "コンピュータで変更を確認してください。",
+    "noCommits": "コミットなし",
+    "noPreview": "プレビューできないファイルです",
+    "notRepository": "Git リポジトリではありません",
+    "offline": "コンピューターに接続できません",
+    "offlineHint": "コンピュータを再接続するか、フォルダのアクセス権を確認してください。",
+    "repositoryHint": "Git リポジトリ内のフォルダを選択してください。",
+    "resize": "変更ファイル一覧の高さを調整",
+    "review": "{{name}} の変更を確認",
+    "staged": "ステージ済み",
+    "title": "{{name}} の変更",
+    "tooLarge": "変更が多すぎます",
+    "unstaged": "未ステージ",
+    "unsupported": "Okou Node を更新してください",
+    "untracked": "未追跡"
+  },
   "projects": {
     "back": "戻る",
     "clearLocalFolder": "フォルダをクリア",
@@ -5901,12 +5908,6 @@
         "sectionTitle": "チャット"
       },
       "debug": {
-        "capture": {
-          "disabled": "障害者",
-          "enabled_one": "次回の {{count}} の実行で有効になります",
-          "enabled_other": "次回の {{count}} の実行に対して有効になります",
-          "title": "ネットワーク本体をキャプチャする"
-        },
         "indexedDb": {
           "countExplanation": "件数は読み取り専用トランザクションで取得し、レコード本体は読み取りません。",
           "description": "ローカルの IndexedDB チャットキャッシュのレコード件数を確認します。",

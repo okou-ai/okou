@@ -71,7 +71,7 @@ const dummy = FeatureSwitchKey.Dummy;
 const threePointTiming = FeatureSwitchKey.ArtifactThreePointTiming;
 
 describe("/api/feature-switches", () => {
-  it("defaults template usage to staff and respects the member's override in each workspace", async () => {
+  it("enables template usage by default and respects workspace-specific member overrides", async () => {
     const key = FeatureSwitchKey.TemplateUsage;
     const memberId = newUser();
     const staffOrg = createUniqueStaffOrgIdFixture();
@@ -80,6 +80,8 @@ describe("/api/feature-switches", () => {
     await update({ [key]: false });
 
     signIn(memberId, newOrg());
+    await expect(effective(key)).resolves.toBeTruthy();
+    await update({ [key]: false });
     await expect(effective(key)).resolves.toBeFalsy();
     await update({ [key]: true });
     await expect(effective(key)).resolves.toBeTruthy();

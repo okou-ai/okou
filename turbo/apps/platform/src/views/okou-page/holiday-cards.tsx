@@ -6,8 +6,11 @@ import {
   DialogTrigger,
   useMediaQuery,
 } from "@okouai/ui";
+import { useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
+import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
+import { holidayDialogChanged$ } from "../../signals/okou-page/website-motion-preview.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import { TEMPLATE_CARD } from "./template-card.tsx";
 
@@ -17,30 +20,66 @@ export function holidayAsset(file: string) {
   );
 }
 
-// North Pole Post design IDs, in display order.
+const editorUrl = platformStaticAssetUrl(
+  "views/okou-page/assets/christmas-cards-f9e5ca1033e7/index.html",
+);
+
+function studioCard(id: number, title: string) {
+  return {
+    id,
+    title,
+    cover: holidayAsset(`post/${String(id)}.webp`),
+    height: 720,
+  };
+}
+
+function workshopCard(
+  id: number,
+  title: string,
+  layout: "portrait" | "landscape" = "portrait",
+) {
+  const cover = new URL(
+    `/web/assets/christmas/workshop-362d5ad6d021/card-${String(id)}.webp`,
+    editorUrl,
+  ).href;
+  return { id, title, cover, height: layout === "landscape" ? 360 : 720 };
+}
+
+// The Cards tab of Christmas Workshop, in gallery order. The old Studio
+// editor used ID 21 for a different design, so covers need their own source.
 const designs = [
-  [8, "The Holiday Issue"],
-  [2, "A Little Snow"],
-  [3, "Bear Hugs"],
-  [21, "Kitten Post"],
-  [11, "On the Tree"],
-  [0, "The Tree Incident"],
-  [5, "Jingle Disco"],
-  [4, "After Dark"],
-  [6, "The Bookshop"],
-  [16, "Christmas Express"],
-  [10, "Sleigh Bells"],
-  [12, "Gingerbread Duo"],
-  [19, "Elf of the Year"],
-  [14, "Stocking Stuffers"],
-  [15, "Reindeer Cam"],
-  [17, "The Nutcracker"],
-  [1, "Santa’s IOU"],
-  [9, "Santa’s Secret"],
-  [7, "Sweater Weather"],
+  studioCard(16, "Christmas express"),
+  studioCard(19, "Elf of the year"),
+  studioCard(15, "Reindeer cam"),
+  studioCard(0, "The tree incident"),
+  studioCard(2, "A little snow"),
+  studioCard(8, "The holiday issue"),
+  workshopCard(13, "Deck the halls"),
+  studioCard(5, "Jingle disco"),
+  studioCard(11, "On the tree"),
+  studioCard(3, "Bear hugs"),
+  studioCard(7, "Sweater weather"),
+  studioCard(1, "Santa’s IOU"),
+  studioCard(17, "The nutcracker"),
+  studioCard(6, "The bookshop"),
+  studioCard(14, "Stocking stuffers"),
+  studioCard(12, "Gingerbread duo"),
+  studioCard(4, "After dark"),
+  studioCard(9, "Santa’s secret"),
+  workshopCard(21, "Winter wishes", "landscape"),
+  workshopCard(26, "Candy cane greeting", "landscape"),
+  workshopCard(31, "Christmas cheer", "landscape"),
+  workshopCard(20, "The carol club"),
+  studioCard(10, "Sleigh bells"),
 ] as const;
 
-export function HolidayCards() {
+export function HolidayCards({
+  signals,
+}: {
+  readonly signals: ComposerSignals;
+}) {
+  const bindCard = useSet(signals.taskChips.home.bindHolidayCard$);
+  const dialogChanged = useSet(holidayDialogChanged$);
   const { t } = useTranslation();
   const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
   const make = t(($) => {
@@ -50,10 +89,10 @@ export function HolidayCards() {
     <section aria-label={make} className="mt-3">
       <h3 className="mb-3 text-base font-medium">{make}</h3>
       <div className="grid grid-cols-3 gap-2 @md:gap-4">
-        {designs.map(([id, title]) => {
+        {designs.map(({ id, title, cover, height }) => {
           return (
             <div key={id}>
-              <Dialog>
+              <Dialog onOpenChange={dialogChanged}>
                 <DialogTrigger
                   aria-label={`${make} · ${title}`}
                   render={<Button variant="quiet" className={TEMPLATE_CARD} />}
@@ -61,9 +100,9 @@ export function HolidayCards() {
                   <span className="relative block overflow-hidden rounded-xl bg-muted">
                     <img
                       alt=""
-                      src={holidayAsset(`post/${String(id)}.webp`)}
-                      width={600}
-                      height={800}
+                      src={cover}
+                      width={540}
+                      height={height}
                       loading="lazy"
                       className="h-auto w-full group-hover/tile:scale-[1.04] motion-safe:transition-transform motion-safe:duration-300"
                     />
@@ -93,7 +132,14 @@ export function HolidayCards() {
                   </DialogTitle>
                   <iframe
                     title={title}
-                    src={holidayAsset(`post/index.html?card=${String(id)}`)}
+                    ref={bindCard}
+                    src={`${editorUrl}?card=${String(id)}`}
+                    data-card-prompt={t(
+                      ($) => {
+                        return $.chat.holidayTemplates.cardPrompt;
+                      },
+                      { url: cover },
+                    )}
                     sandbox="allow-scripts allow-same-origin allow-downloads"
                     referrerPolicy="no-referrer"
                     className="min-h-0 w-full flex-1 border-0"

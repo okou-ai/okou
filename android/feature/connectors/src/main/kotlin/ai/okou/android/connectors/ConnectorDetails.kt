@@ -14,6 +14,8 @@ import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.PaneReadFeedback
+import ai.okou.android.PaneReadSnackbarHost
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
@@ -26,6 +28,7 @@ import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.WorkspaceDetailMaxContentWidth
 import ai.okou.android.WorkspaceDetailTopBar
+import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
@@ -138,6 +141,8 @@ fun ConnectorDetails(
     val entry = detail?.entry ?: preview
     val inset = workspaceDetailHorizontalInset(wide)
     val topPadding = workspaceDetailTopPadding(wide)
+    val detailSnackbar = remember { SnackbarHostState() }
+    WorkspaceFeedbackTimeout(detailSnackbar)
     val showSkeleton =
         entry == null &&
             detailFailure == null &&
@@ -152,6 +157,7 @@ fun ConnectorDetails(
                 )
             }
             ConnectorDetailEmptyBody(
+                snackbar = detailSnackbar,
                 detailFailure = detailFailure,
                 detailUnavailable = detailUnavailable,
                 wide = wide,
@@ -241,7 +247,6 @@ fun ConnectorDetails(
                 detail?.methods?.any { it.id == displayedAccount.authMethod } == true)
     val color = MaterialTheme.colorScheme
     val unnamedAccount = stringResource(R.string.connector_account)
-
     fun dismissPanel() {
         if (busy || !model.customAuthorization.canDismiss) return
         val previous = panel
@@ -263,7 +268,6 @@ fun ConnectorDetails(
             }
         }
     }
-
     fun openEditCustom() {
         val definition = customDefinition ?: return
         if (!definition.canEdit || definition.integrationManaged || !actionsEnabled || busy) return
@@ -271,7 +275,6 @@ fun ConnectorDetails(
         model.dismissAction()
         onEditCustom()
     }
-
     fun openShareSheet() {
         val definition = customDefinition ?: return
         val mode = definition.access?.takeIf { it.owner }?.mode ?: return
@@ -282,7 +285,6 @@ fun ConnectorDetails(
         shareDraftMode = null
         panel = ConnectorPanel.Share
     }
-
     fun openDeleteDialog() {
         val definition = customDefinition ?: return
         if (definition.access?.owner != true || !actionsEnabled || busy) return
@@ -290,13 +292,11 @@ fun ConnectorDetails(
         model.dismissAction()
         deleteSessionName = definition.displayName
     }
-
     fun returnFromRename(editor: ConnectorRenameEditor) {
         model.closeRename(editor)
         model.dismissAction()
         restoreActionFocus = renameFocus
     }
-
     fun closePostConnectNaming(editor: ConnectorRenameEditor) {
         model.closeRename(editor)
         model.dismissAction()
@@ -307,7 +307,6 @@ fun ConnectorDetails(
             addFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
-
     val confirmingDisconnect = disconnectImpact != null
     val accountNotice = state.accounts.notice().takeIf { hasAccountContent }
     val detailNotice =
@@ -318,7 +317,6 @@ fun ConnectorDetails(
             )
             .takeUnless { detailUnavailable }
     val serviceNotices = listOfNotNull(detailNotice, accountNotice)
-
     val authorization = action?.authorization
     LaunchedEffect(authorization) {
         if (
@@ -361,7 +359,6 @@ fun ConnectorDetails(
         restoreMoreFocus = false
         if (showsMoreCustom) moreFocus.restoreFocusIfKeyboard(inputMode)
     }
-
     LaunchedWhenInteractive(panel, postConnectNamingEditor, busy) {
         if (panel == ConnectorPanel.NameAccount && postConnectNamingEditor == null) {
             if (!busy) model.dismissAction()
@@ -372,7 +369,6 @@ fun ConnectorDetails(
             }
         }
     }
-
     val confirmedAccount = account?.takeIf { state.accounts.data != null }
     val confirmedAccountLabel = confirmedAccount?.label()
     val confirmedAccountDisplayName = confirmedAccount?.let { it.displayName.orEmpty() }
@@ -460,13 +456,17 @@ fun ConnectorDetails(
             null -> Unit
         }
     }
-
     val earlyEmptyBody =
         entry == null &&
             panel != ConnectorPanel.Share &&
             !confirmingDelete &&
             (detailFailure != null || startupRecovery != null)
-
+    val paneSnackbar = detailSnackbar.takeIf {
+        panel == null && renameEditor == null && !confirmingDelete
+    }
+    if (paneSnackbar != null && entry != null) {
+        PaneReadFeedback(paneSnackbar, announcements, serviceNotices, policyFailureErrors)
+    }
     Column(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
         if (!wide && onBack != null) {
             WorkspaceDetailTopBar(
@@ -492,6 +492,7 @@ fun ConnectorDetails(
         }
         if (earlyEmptyBody) {
             ConnectorDetailEmptyBody(
+                snackbar = paneSnackbar,
                 detailFailure = detailFailure,
                 detailUnavailable = detailUnavailable,
                 wide = wide,
@@ -502,10 +503,7 @@ fun ConnectorDetails(
                 modifier = Modifier.weight(1f).fillMaxWidth().pageBottomInset(),
             )
         } else {
-            Box(
-                Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.TopCenter,
-            ) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 Column(
                     Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
                         .fillMaxWidth()
@@ -689,7 +687,6 @@ fun ConnectorDetails(
                                 accountFocus.restoreFocusIfKeyboard(inputMode)
                             }
                         }
-
                         if (detailUnavailable) {
                             ContentReadFeedback(R.string.connector_load_failed)
                         } else if (!hasAccountContent) {
@@ -743,20 +740,17 @@ fun ConnectorDetails(
                         ConnectorDetailSkeleton()
                     }
                 }
-                if (panel == null && renameEditor == null && !confirmingDelete && entry != null) {
-                    ConnectorReadFeedbackHost(
-                        serviceNotices,
-                        announcements,
+                if (paneSnackbar != null) {
+                    PaneReadSnackbarHost(
+                        paneSnackbar,
                         Modifier.align(Alignment.BottomCenter)
                             .pageBottomInset()
                             .padding(bottom = 8.dp),
-                        extraErrors = policyFailureErrors,
                     )
                 }
             }
         }
     }
-
     if (manualRenameEditor != null) {
         ConnectorRenameSheet(
             manualRenameEditor,
@@ -1020,7 +1014,6 @@ fun ConnectorDetails(
             }
         }
     }
-
     if (deleteSessionName != null) {
         val connectorName = customDefinition?.displayName ?: checkNotNull(deleteSessionName)
         CustomConnectorDeleteDialog(
@@ -1038,7 +1031,6 @@ fun ConnectorDetails(
             },
         )
     }
-
     if (disconnectImpact != null && account != null) {
         ConnectorDisconnectDialog(
             account,
@@ -1059,6 +1051,7 @@ fun ConnectorDetails(
 
 @Composable
 private fun ConnectorDetailEmptyBody(
+    snackbar: SnackbarHostState?,
     detailFailure: ConnectorReadFailure?,
     detailUnavailable: Boolean,
     wide: Boolean,
@@ -1069,10 +1062,7 @@ private fun ConnectorDetailEmptyBody(
     modifier: Modifier = Modifier,
 ) {
     val pane = Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
-    Box(
-        modifier.testTag("connector-detail"),
-        contentAlignment = Alignment.TopCenter,
-    ) {
+    Box(modifier.testTag("connector-detail"), contentAlignment = Alignment.TopCenter) {
         val body = pane.fillMaxWidth().padding(horizontal = inset)
         when {
             detailFailure != null ->
@@ -1085,6 +1075,12 @@ private fun ConnectorDetailEmptyBody(
                 )
             startupRecovery != null && !wide -> Box(body) { startupRecovery() }
             showSkeleton -> ConnectorDetailSkeleton(body.padding(top = topPadding))
+        }
+        if (snackbar != null) {
+            PaneReadSnackbarHost(
+                snackbar,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+            )
         }
     }
 }

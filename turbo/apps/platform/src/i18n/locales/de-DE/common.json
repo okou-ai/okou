@@ -185,27 +185,6 @@
       "zoomIn": "Vergrößern",
       "zoomOut": "Herauszoomen"
     },
-    "annotation": {
-      "attach": "Markierungen anhängen",
-      "draftOnly": "Markierungen bleiben im Entwurf — bis zum Senden änderbar",
-      "inkLabel": "Farbe {{color}}",
-      "notePlaceholder": "Was soll sich ändern?",
-      "open": "Markieren",
-      "preparingCopy": "Markierte Kopie von {{filename}} wird vorbereitet",
-      "redo": "Wiederholen",
-      "removeMark": "Markierung entfernen",
-      "retryCopy": "Markierte Kopie von {{filename}} erneut erstellen",
-      "subtitle_one": "{{count}} Markierung",
-      "subtitle_other": "{{count}} Markierungen",
-      "textPlaceholder": "Hier eingeben",
-      "tools": {
-        "arrow": "Pfeil",
-        "box": "Rechteck",
-        "pen": "Zeichnen",
-        "text": "Text"
-      },
-      "undo": "Rückgängig"
-    },
     "attachments": {
       "cancelUpload": "Hochladen abbrechen {{filename}}",
       "download": "{{filename}} herunterladen",
@@ -1201,12 +1180,10 @@
       "starting": "Wird gestartet…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} arbeitet",
       "handBack": "Zurückgeben",
       "handBackMessage": "Ich bin im Browser fertig. Bitte mach weiter.",
       "memberInControl": "Du hast die Kontrolle",
-      "takeOver": "Übernehmen",
-      "takeOverMessage": "Ich habe den Browser übernommen. Bitte nutze ihn nicht, bis ich ihn zurückgebe."
+      "takeOver": "Übernehmen"
     },
     "reclaimHint_one": "Bleibt bei offenem Panel; Freigabe nach {{formattedCount}} Minute Inaktivität.",
     "reclaimHint_other": "Bleibt bei offenem Panel; Freigabe nach {{formattedCount}} Minuten Inaktivität.",
@@ -2000,6 +1977,7 @@
         "sample": "Erstelle eine Hochzeitsfotobox mit Grüßen an das Brautpaar und Fotostreifen mit Hochzeitsdatum.",
         "title": "Weihnachtsfotobox"
       },
+      "cardPrompt": "Hilf mir, dieses Weihnachtsmotiv anzupassen. Frag mich zuerst, was ich ändern möchte. {{url}}",
       "cards": "Karte gestalten",
       "fill": "Beispiel einfügen",
       "fireworks": {
@@ -5232,6 +5210,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "Keine Änderungen",
+    "cleanHint": "Änderungen in diesem Ordner werden hier angezeigt.",
+    "closePreview": "Vorschau schließen",
+    "count": "Dateien · {{n}}",
+    "diff": "Diff",
+    "empty": "Keine Textänderungen",
+    "emptyFile": "Leere Datei",
+    "failed": "Änderungen nicht lesbar",
+    "failedHint": "Schließe dieses Panel und öffne es erneut.",
+    "file": "Datei",
+    "folderHint": "Für dieses Projekt ist kein verbundener Ordner verfügbar.",
+    "largeHint": "Überprüfe die Änderungen auf deinem Computer.",
+    "noCommits": "Noch keine Commits",
+    "noPreview": "Keine Dateivorschau verfügbar",
+    "notRepository": "Kein Git-Repository",
+    "offline": "Computer nicht erreichbar",
+    "offlineHint": "Verbinde deinen Computer erneut oder prüfe den Ordnerzugriff.",
+    "repositoryHint": "Wähle einen Ordner in einem Git-Repository.",
+    "resize": "Höhe der Dateiliste ändern",
+    "review": "Änderungen in {{name}} ansehen",
+    "staged": "Vorgemerkt",
+    "title": "Änderungen in {{name}}",
+    "tooLarge": "Zu viele Änderungen",
+    "unstaged": "Nicht vorgemerkt",
+    "unsupported": "Okou Node aktualisieren",
+    "untracked": "Unversioniert"
+  },
   "projects": {
     "back": "Zurück",
     "clearLocalFolder": "Ordner entfernen",
@@ -5931,12 +5937,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Deaktiviert",
-          "enabled_one": "Für {{count}} kommende Ausführung aktiviert",
-          "enabled_other": "Für {{count}} kommende Ausführungen aktiviert",
-          "title": "Netzwerk-Bodys erfassen"
-        },
         "indexedDb": {
           "countExplanation": "Die Zählung verwendet schreibgeschützte Transaktionen und liest keine Datensatzinhalte.",
           "description": "Datensatzanzahlen im lokalen IndexedDB-Chat-Cache prüfen.",

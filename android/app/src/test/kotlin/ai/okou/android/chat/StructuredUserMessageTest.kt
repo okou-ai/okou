@@ -14,7 +14,7 @@ import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVari
 import ai.okou.android.foryou.ForYouCard
 import ai.okou.android.foryou.ForYouDirectionTarget
 import ai.okou.android.foryou.SuggestionContent
-import ai.okou.android.historyEventWire
+import ai.okou.android.testHistoryEvent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -51,9 +51,8 @@ class StructuredUserMessageTest {
         id: String = "f1",
         name: String = "brief.pdf",
         mime: String = "application/pdf",
-        extra: String = "",
     ) =
-        """{"type":"file","fileId":"$id","filenameSnapshot":${JsonPrimitive(name)},"contentType":"$mime"$extra}"""
+        """{"type":"file","fileId":"$id","filenameSnapshot":${JsonPrimitive(name)},"contentType":"$mime"}"""
 
     private fun fb(quote: String = "Quote", note: String = "", src: String? = null) =
         """{"type":"feedback","quote":${JsonPrimitive(quote)}${if (src != null) ""","source":$src""" else ""},"note":[$note]}"""
@@ -88,13 +87,52 @@ class StructuredUserMessageTest {
     private fun partsMsg(vararg parts: String, type: String = "input.prompt") =
         message(eventParts(*parts, type = type))
 
-    private fun assertRoundTrip(event: HistoryEvent, label: String = "") {
+    @Test
+    fun reloadExposesOnlyRecognizedVisualizationChoicesAndNeverTheDefaultReport() {
+        fun context(value: String) = """{"type":"additional_info","text":${JsonPrimitive(value)}}"""
+        val legacy = "# Visualization\n- Preferred output format: report"
+        val charts = "$legacy\n- Preferred chart types: line, future, bar, line"
+        val explicit =
+            "# Visualization Selection\n- User-selected output format: report\n- User-selected chart types: pie, secret"
+        val body = txt("Show quarterly results")
+        assertNull(partsMsg(context(legacy), body).visualization)
+        assertEquals(
+            VisualizationSelection(
+                charts = listOf(VisualizationChart.Line, VisualizationChart.Bar),
+            ),
+            partsMsg(context(charts), body).visualization,
+        )
+        val event =
+            eventParts(
+                context("Private notes\n\n$charts\n\n$explicit\n\nOther private context"),
+                body,
+            )
+        val restored = message(HistoryEvent.decode(event.archiveJson()))
+        assertEquals(
+            VisualizationSelection(VisualizationOutput.Report, listOf(VisualizationChart.Pie)),
+            restored.visualization,
+        )
+        assertEquals("Show quarterly results", restored.blocks.single().text)
+        assertNull(
+            partsMsg(
+                    context(charts),
+                    context("# Visualization Selection\n- User-selected output format: unknown"),
+                    body,
+                )
+                .visualization,
+        )
+        assertNull(
+            partsMsg(context("Unrelated\n- User-selected chart types: bar"), body).visualization,
+        )
+        assertNull(partsMsg(txt(explicit)).visualization)
+    }
+
+    private fun assertRoundTrip(event: HistoryEvent, label: String = "") =
         assertEquals(
             label,
             event.archiveJson(),
             HistoryEvent.decode(event.archiveJson()).archiveJson(),
         )
-    }
 
     private fun assertSummary(parts: String, summary: String) {
         assertEquals(parts, summary, partsMsg(parts).blocks.userSummaryText())
@@ -321,26 +359,90 @@ class StructuredUserMessageTest {
     }
 
     @Test
+    fun renderedPngMatchesOlderHistoryAndKeepsItsIdentityThroughJournalReplay() {
+        val file = filePart("marked", "review.annotated.png", "image/png")
+        val document = """{"version":1,"parts":[$file]}"""
+        val pending = pendingText("", "input", "sort", Json.decodeFromString(document))
+        val restored =
+            Json.decodeFromString(
+                PendingText.serializer(),
+                Json.encodeToString(PendingText.serializer(), pending),
+            )
+        val sent = message(event(document))
+        val projected = optimisticMessage(restored.preview(sending = true))
+        assertEquals(sent.blocks, projected.blocks)
+        val older =
+            """{"type":"file","fileId":"original","filenameSnapshot":"review","contentType":"image/jpeg","annotatedFileId":"marked"}"""
+        val stored = Json.parseToJsonElement("""{"version":1,"parts":[$older]}""")
+        assertEquals(sent.blocks, projectUserMessageBlocks(stored))
+        val block = sent.blocks.single()
+        assertEquals("review.annotated.png", sent.blocks.userSummaryText())
+        assertEquals(
+            ChatAttachmentReference("marked", "review.annotated.png", "image/png"),
+            block.attachment,
+        )
+        assertEquals(block.attachment?.filename, block.sharedFilename())
+    }
+
+    @Test
+    fun structuredPendingBubbleUsesOnlyTheFilesInTheSend() {
+        val parts = """${wsSkill("review")},${filePart("marked", "review.png", "image/png")}"""
+        val document = """{"version":1,"parts":[$parts]}"""
+        val original = ChatAttachmentReference("original", "review.jpg", "image/jpeg")
+        val pending =
+            pendingText("Review", "input", "sort", Json.decodeFromString(document))
+                .copy(attachmentReferences = listOf(original))
+        val blocks = optimisticMessage(pending.preview(sending = true)).blocks
+        assertEquals(message(event(document)).blocks.userSummaryText(), blocks.userSummaryText())
+        assertEquals(
+            listOf(ChatAttachmentReference("marked", "review.png", "image/png")),
+            blocks.mapNotNull { it.attachment },
+        )
+    }
+
+    @Test
+    fun redactionWithoutACopyLeavesOnlyTheFilename() {
+        val marks =
+            """{"marks":[{"id":"cover","shape":"redact","rect":{"x":0.1,"y":0.2,"width":0.6,"height":0.3}}]}"""
+        val file =
+            """{"type":"file","fileId":"original","filenameSnapshot":"plan.jpg","contentType":"image/jpeg","annotations":$marks}"""
+        val document = """{"version":1,"parts":[$file]}"""
+        val projected = projectUserMessageBlocks(Json.parseToJsonElement(document))
+        val input = event(document)
+        val history =
+            projectHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(input),
+                    HistoryCursor(input.id, input.seqId),
+                ),
+            )
+        for (blocks in listOf(projected, history.messages.single().blocks)) {
+            val block = blocks.single()
+            assertEquals("plan.jpg", block.title)
+            assertNull(block.attachment)
+            assertEquals("", block.text)
+        }
+        assertTrue(conversationShareRows(history).isEmpty())
+    }
+
+    @Test
     fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
-        val original =
-            filePart("original", ".photo", "image/jpeg", ""","annotatedFileId":"marked"""")
+        val original = filePart("photo", "first.png", "image/png")
         val first = message(eventParts(original, id = "first", seq = 1))
         val second =
             message(
-                eventParts(filePart("marked", "updated.png", "image/png"), id = "second", seq = 2),
+                eventParts(filePart("photo", "updated.png", "image/png"), id = "second", seq = 2),
             )
-        assertEquals(".photo", first.blocks.userSummaryText())
         val rows = listOf(ConversationMessage(second), ConversationMessage(first))
         assertEquals(
-            ".photo.annotated.png",
+            "first.png",
             second.blocks.single().sharedFilename(rows.sharedAttachmentNames()),
         )
         assertEquals(
             "updated.png",
             second.blocks.single().sharedFilename(rows.take(1).sharedAttachmentNames()),
         )
-        val invalid = partsMsg(original.replace("\"marked\"", "123")).blocks.single()
-        assertNull(invalid.attachment)
     }
 
     @Test
@@ -383,7 +485,7 @@ class StructuredUserMessageTest {
                     txt(" using "),
                     """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Notes"}""",
                     txt(" and "),
-                    """{"type":"template","titleSnapshot":"Brief","template":{"type":"document","selection":{"slug":"brief"}}}""",
+                    """{"type":"template","titleSnapshot":"Brief","template":{"type":"document","selection":{"documentTemplateId":"brief"}}}""",
                     """{"type":"future_note","payload":{"keep":true}}""",
                 )
                 .joinToString(",")
@@ -418,9 +520,10 @@ class StructuredUserMessageTest {
             ),
             fb.note.map { it.kind },
         )
-        assertTrue(
-            fb.note.filter { it.kind == HistoryBlockKind.Reference }.all { it.isInlineReference },
-        )
+        assertEquals(HistoryInlineReference.Artifact(artifactId), fb.note[1].inlineReference)
+        assertEquals(HistoryInlineReference.Project(projectId), fb.note[3].inlineReference)
+        assertEquals(HistoryInlineReference.Chat(CHAT_IN_PROJECT), fb.note[5].inlineReference)
+        assertTrue(fb.note[7].inlineReference is HistoryInlineReference.Template)
         assertEquals(
             "Original line\nUpdate Report for Launch using Notes and Brief",
             projected.blocks.userSummaryText(),
@@ -484,7 +587,8 @@ class StructuredUserMessageTest {
             eventParts(
                 txt("Compare "),
                 proj("Android Core"),
-                txt(" rollout"),
+                txt(" rollout on "),
+                """{"type":"remote_device","deviceId":"$projectId","nameSnapshot":"Mac","chromeProfiles":[{"profileId":"$artifactId","name":"Office"}]}""",
                 id = "77777777-7777-4777-8777-777777777777",
                 seq = 2,
             )
@@ -508,7 +612,7 @@ class StructuredUserMessageTest {
             transcript.messages[0].blocks.userSummaryText(),
         )
         assertEquals(
-            "Compare Android Core rollout",
+            "Compare Android Core rollout on Mac · Office",
             transcript.messages[1].blocks.userSummaryText(),
         )
 
@@ -521,7 +625,9 @@ class StructuredUserMessageTest {
         )
         assertEquals("", browse[0].text)
         assertFalse(browse[0].attachmentOnly)
-        assertEquals("Compare Android Core rollout", browse[1].text)
+        assertEquals("Compare Android Core rollout on Mac · Office", browse[1].text)
+        assertEquals(inlineEvent.id, find("Office").single().id)
+        assertTrue(find(projectId).isEmpty())
         assertEquals(
             "Fix save permission Avoid restoring denied access. Apply Design Spec",
             browse[2].text,
@@ -642,13 +748,11 @@ class StructuredUserMessageTest {
         seq: Long = 1,
         type: String = "input.prompt",
     ) =
-        HistoryEvent.decode(
-            historyEventWire(
-                id,
-                seq,
-                type = type,
-                payload = """{"userMessage":$userMessageJson}""",
-            ),
+        testHistoryEvent(
+            id,
+            seq,
+            type = type,
+            payload = """{"userMessage":$userMessageJson}""",
         )
 
     private fun message(event: HistoryEvent) =

@@ -5,7 +5,7 @@ import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
+import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
 import { db$ } from "../external/db";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { env } from "../../lib/env";

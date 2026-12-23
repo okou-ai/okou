@@ -642,7 +642,7 @@ private fun MutableList<FindPassage>.appendUserFindPassages(
             block.isInlineUserContent() -> {
                 if (inlineBodyIndex < 0) inlineBodyIndex = bodyIndex
                 inline.append(
-                    if (block.kind == HistoryBlockKind.Text) block.text else block.title.orEmpty(),
+                    if (block.kind == HistoryBlockKind.Text) block.text else block.referenceLabel(),
                 )
             }
             block.kind == HistoryBlockKind.Feedback -> {

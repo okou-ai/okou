@@ -185,26 +185,6 @@
       "zoomIn": "放大",
       "zoomOut": "縮小"
     },
-    "annotation": {
-      "attach": "新增標註",
-      "draftOnly": "標註只留在草稿裡，傳送前都可以改",
-      "inkLabel": "{{color}}墨跡",
-      "notePlaceholder": "想改哪裡？",
-      "open": "標註",
-      "preparingCopy": "正在產生 {{filename}} 的標註副本",
-      "redo": "重做",
-      "removeMark": "刪除標註",
-      "retryCopy": "重新產生 {{filename}} 的標註副本",
-      "subtitle_other": "{{count}} 處標註",
-      "textPlaceholder": "在這裡輸入",
-      "tools": {
-        "arrow": "箭頭",
-        "box": "方框",
-        "pen": "畫筆",
-        "text": "文字"
-      },
-      "undo": "撤銷"
-    },
     "attachments": {
       "cancelUpload": "取消上傳 {{filename}}",
       "download": "下載 {{filename}}",
@@ -1197,12 +1177,10 @@
       "starting": "正在啟動…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} 正在工作",
       "handBack": "交還",
       "handBackMessage": "我在瀏覽器裡操作完了，請繼續。",
       "memberInControl": "你正在操作",
-      "takeOver": "接管",
-      "takeOverMessage": "我先接管瀏覽器，在我交還之前請不要操作它。"
+      "takeOver": "接管"
     },
     "reclaimHint_one": "面板開啟時保留，閒置 {{formattedCount}} 分鐘後回收。",
     "reclaimHint_other": "面板開啟時保留，閒置 {{formattedCount}} 分鐘後回收。",
@@ -1994,6 +1972,7 @@
         "sample": "製作婚禮拍照亭，讓賓客拍完照後給新人留言，再下載印有婚禮日期的照片條。",
         "title": "聖誕拍照亭"
       },
+      "cardPrompt": "請幫我客製化這款聖誕設計，先問我想改哪些地方，再開始製作。{{url}}",
       "cards": "製作賀卡",
       "fill": "填入範例",
       "fireworks": {
@@ -5206,6 +5185,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "無變更",
+    "cleanHint": "這個資料夾裡的變更會顯示在這裡。",
+    "closePreview": "關閉預覽",
+    "count": "{{n}} 個檔案",
+    "diff": "Diff",
+    "empty": "沒有文字變更",
+    "emptyFile": "空白檔案",
+    "failed": "無法讀取變更",
+    "failedHint": "請關閉面板後重新開啟。",
+    "file": "檔案",
+    "folderHint": "這個專案沒有可用的關聯資料夾。",
+    "largeHint": "請在電腦上查看變更。",
+    "noCommits": "尚無提交",
+    "noPreview": "檔案無法使用、過大或為二進位檔案",
+    "notRepository": "非 Git 目錄",
+    "offline": "電腦未連線或無權存取",
+    "offlineHint": "請重新連線電腦或檢查資料夾存取權限。",
+    "repositoryHint": "請選擇 Git 儲存庫中的資料夾。",
+    "resize": "調整變更檔案清單高度",
+    "review": "查看 {{name}} 的變更",
+    "staged": "已暫存",
+    "title": "{{name}} · 專案變更",
+    "tooLarge": "變更過多，無法預覽",
+    "unstaged": "未暫存",
+    "unsupported": "請更新 Okou Node 以查看變更",
+    "untracked": "未追蹤"
+  },
   "projects": {
     "back": "返回",
     "clearLocalFolder": "清除資料夾",
@@ -5901,12 +5908,6 @@
         "sectionTitle": "聊天"
       },
       "debug": {
-        "capture": {
-          "disabled": "已關閉",
-          "enabled_one": "已對接下來 {{count}} 次執行啟用",
-          "enabled_other": "已對接下來 {{count}} 次執行啟用",
-          "title": "抓取網路請求內容"
-        },
         "indexedDb": {
           "countExplanation": "計數使用只讀事務，不會讀取記錄內容。",
           "description": "檢視本機 IndexedDB 聊天快取中的記錄數量。",

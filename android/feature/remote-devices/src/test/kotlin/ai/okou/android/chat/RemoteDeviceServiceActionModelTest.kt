@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
 import ai.okou.android.chat.RemoteDeviceActionModel.CardState
 import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
@@ -152,7 +153,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         withFixture { fixture ->
             val execReq = noFollowupService()
             fixture.setExecPolicy()
-            fixture.beforeServiceGrant = { throw httpError(404, "Not found") }
+            fixture.beforeServiceGrant = { throw httpError(404, message = "Not found") }
             fixture.activate(execReq)
             fixture.allow(execReq)
             assertEquals(Status.Unavailable, fixture.status(execReq))
@@ -303,7 +304,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.activate(execReq)
             assertEquals(0, fixture.directoryChangedCallbacks)
 
-            fixture.readDirectory = { throw httpError(503, retryAfterSeconds = 0) }
+            fixture.readDirectory = { throw httpError(503, retryAfter = 0) }
             fixture.allow(execReq)
             assertEquals(1, fixture.serviceGrants.size)
             assertEquals(1, fixture.directoryChangedCallbacks)
@@ -490,7 +491,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                         staleBgRead.await()
                         fixture.unifiedDirectory(granted = false, services = unifiedPolicies())
                     }
-                    failNowRead -> throw httpError(400, "Bad request")
+                    failNowRead -> throw httpError(400, message = "Bad request")
                     else -> fixture.unifiedDirectory(granted = true)
                 }
             }
@@ -498,14 +499,12 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
 
             // Complete the 204 write; its immediate refresh fails with 400 while bg read is
             // Loading.
-            writeGate.complete(Unit)
-            runCurrent()
+            runStep { writeGate.complete(Unit) }
 
             // Now complete the stale bg read; because directoryInvalidated was set, a fresh read
             // runs immediately and resolves Allowed.
             failNowRead = false
-            staleBgRead.complete(Unit)
-            runCurrent()
+            runStep { staleBgRead.complete(Unit) }
 
             assertEquals(Status.Allowed, fixture.status(macReq))
             assertEquals(1, fixture.serviceGrants.size)
@@ -526,8 +525,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         // Activating and cancelling sibling cardB must emit zero updates to cardA.
         fixture.model.activate(cardB)
         fixture.model.cancel(cardB)
-        fixture.model.deactivate(cardB)
-        runCurrent()
+        runStep { fixture.model.deactivate(cardB) }
         assertEquals(baselineCount, emissions.size)
 
         // Failing cardA's follow-up then receiving an authoritative history receipt reconciles
@@ -581,8 +579,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             // Activating and immediately deactivating before the queued refresh starts must not
             // stick directoryStatus at Loading or issue a directory read.
             fixture.model.activate(macReq)
-            fixture.model.deactivate(macReq)
-            runCurrent()
+            runStep { fixture.model.deactivate(macReq) }
             assertEquals(DirectoryStatus.Initial, fixture.directoryStatus)
             assertEquals(0, fixture.directoryReads)
 
@@ -601,8 +598,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
 
             fixture.directoryChanges.emit(Unit)
             fixture.model.deactivate(macReq)
-            grantGate.complete(Unit)
-            runCurrent()
+            runStep { grantGate.complete(Unit) }
 
             assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
             assertEquals(Status.Allowed, fixture.status(macReq))

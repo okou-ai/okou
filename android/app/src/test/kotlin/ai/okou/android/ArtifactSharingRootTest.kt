@@ -3,7 +3,6 @@ package ai.okou.android
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -32,14 +31,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun saveConfirmsTheCompletedWriteOnceAfterReturningFromThePicker() {
@@ -252,8 +247,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         holdPath("/chat-file/download", finishDownload) { downloadStarted.countDown() }
         withSaveDestination(finishDownload) { destination, uri ->
             pickDocument(Activity.RESULT_OK, Intent().setData(uri))
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitMainIdle {
                 downloadStarted.count == 0L
             }
             compose.openChatListSettings()
@@ -539,9 +533,8 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     private fun shareCacheFiles(cache: File = shareCacheDir()): Set<String> =
         cache.list()?.toSet().orEmpty()
 
-    private fun awaitShareCacheClean(prior: Set<String>, cache: File = shareCacheDir()) {
+    private fun awaitShareCacheClean(prior: Set<String>, cache: File = shareCacheDir()) =
         compose.waitUntil(10_000) { shareCacheFiles(cache) == prior }
-    }
 
     private fun awaitCancelledBeforeDisposal(
         activity: Activity,
@@ -549,18 +542,16 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         priorCopies: Set<String>,
         release: CountDownLatch,
         leave: () -> Unit,
-    ) {
-        compose.runWithManualClock {
-            leave()
-            release.countDown()
-            var launched: Intent? = null
-            compose.waitUntil(10_000) {
-                compose.runOnUiThread { compose.mainClock.scheduler.runCurrent() }
-                launched = shadowOf(activity).nextStartedActivity
-                launched != null || shareCacheFiles(cache) == priorCopies
-            }
-            assertNull(launched)
+    ) = compose.runWithManualClock {
+        leave()
+        release.countDown()
+        var launched: Intent? = null
+        compose.waitUntil(10_000) {
+            compose.runOnUiThread { compose.mainClock.scheduler.runCurrent() }
+            launched = shadowOf(activity).nextStartedActivity
+            launched != null || shareCacheFiles(cache) == priorCopies
         }
+        assertNull(launched)
     }
 
     private fun stubChecklistAsFile(

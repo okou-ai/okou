@@ -61,7 +61,6 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -77,16 +76,13 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -112,7 +108,6 @@ open class ComposerReceiveContentApplication : ComposerRootApplication() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(
     sdk = [35],
@@ -125,9 +120,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         val uri = registerExternalFile("com.external.ui.paste", "pasted.png")
         val input = openFocusedInput("Keep this draft")
         input.performTextInputSelection(TextRange(5, 9))
-
         pasteClip(input, imageClip(uri))
-
         val attachment = awaitUploadedAttachment("pasted.png")
         assertEquals("pasted.png", attachment.filename)
         assertEquals("image/png", attachment.contentType)
@@ -154,22 +147,18 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
                     ClipData.Item("Please review"),
                 )
                 .apply { addItem(ClipData.Item(pdfUri)) }
-
         pasteClip(input, mixed)
-
         val pdfAttachment = awaitUploadedAttachment("spec.pdf")
         input.assertTextContains("Please review")
         assertEquals("Please review", draftText())
         assertEquals("spec.pdf", pdfAttachment.filename)
         assertEquals("application/pdf", pdfAttachment.contentType)
-
         val singleItemMixed =
             ClipData(
                 ClipDescription("single-mixed", arrayOf("text/plain", "image/png")),
                 ClipData.Item(" — Photo caption", null, captionUri),
             )
         pasteClip(input, singleItemMixed)
-
         val imageAttachment = awaitUploadedAttachment("caption.png")
         assertEquals("image/png", imageAttachment.contentType)
         input.assertTextContains("Please review — Photo caption")
@@ -183,10 +172,8 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
             Uri.parse(
                 "content://${compose.activity.application.packageName}.chat-attachments/secret.png",
             )
-
         openFocusedInput()
         val connection = compose.runOnIdle { focusedInputConnection(compose.activity) }
-
         assertTrue(
             compose.runOnIdle {
                 connection.commitImage(
@@ -197,7 +184,6 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
             },
         )
         assertFalse(compose.runOnIdle { connection.commitImage(unsafeUri, "unsafe") })
-
         awaitUploadedAttachment("sticker.png")
         assertEquals(1, checkNotNull(editor).uiState.value.attachments(ComposerTarget()).size)
     }
@@ -213,7 +199,6 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
             )
         val input = openFocusedInput("Notes: ")
         val node = input.fetchSemanticsNode()
-
         compose.runOnIdle {
             assertTrue(
                 dispatchDropOnNode(
@@ -224,7 +209,6 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
                 ),
             )
         }
-
         awaitUploadedAttachment("dropped.pdf")
         input.assertTextContains("Notes: ")
         assertEquals("Notes: ", draftText())
@@ -243,9 +227,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
                 contentResolver = compose.activity.contentResolver,
             )
         val input = openFocusedInput()
-
         pasteClip(input, ClipData.newRawUri("photo", uri))
-
         val attachment = awaitUploadedAttachment("photo.png")
         assertEquals("photo.png", attachment.filename)
         assertEquals("image/png", attachment.contentType)
@@ -255,7 +237,6 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
     fun hardwareCtrlVPastesMediaOnlyClipAndAttachesImage() {
         val uri = registerExternalFile("com.external.ui.ctrlv", "shortcut.png")
         openFocusedInput("Draft")
-
         compose.activity.clipboardManager().setPrimaryClip(imageClip(uri))
         compose.runOnIdle {
             val composeView = findAndroidComposeView(compose.activity.window.decorView)
@@ -283,7 +264,6 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
             assertTrue(composeView.dispatchKeyEvent(ctrlV(KeyEvent.ACTION_DOWN)))
             composeView.dispatchKeyEvent(ctrlV(KeyEvent.ACTION_UP))
         }
-
         val attachment = awaitUploadedAttachment("shortcut.png")
         assertEquals("shortcut.png", attachment.filename)
         assertEquals("image/png", attachment.contentType)
@@ -341,29 +321,19 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         )
 }
 
-@RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = TestOkouApplication::class,
-)
-internal class ChatComposerReceiveContentLockTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
+internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
     @Test
     fun lockedComposerLeavesDroppedRichContentUntouchedAndAddsNoAttachment() {
         val target = ComposerTarget()
         val uri =
             registerFile("com.external.ui.locked", "locked.pdf", "application/pdf", "pdfbytes")
-
         withComposer { model ->
             compose.setOkouContent {
                 ChatComposerField(model = model, target = target, editAvailable = false)
             }
             val node = tag("message_input").assertIsNotEnabled().fetchSemanticsNode()
-
             compose.runOnIdle {
                 assertFalse(
                     dispatchDropOnNode(
@@ -386,7 +356,6 @@ internal class ChatComposerReceiveContentLockTest : ComposeRuleFixture {
         val target = ComposerTarget()
         val uri = registerFile("com.external.ui.unlock", "unlocked.png", "image/png", "pngbytes")
         var editable by mutableStateOf(false)
-
         withComposer { model ->
             compose.setOkouContent {
                 ChatComposerField(model = model, target = target, editAvailable = editable)
@@ -419,13 +388,11 @@ internal class ChatComposerReceiveContentLockTest : ComposeRuleFixture {
             mutableStateOf<PendingComposerEntry?>(
                 PendingComposerEntry("entry-locked", PendingComposerEntryKind.TakePhoto),
             )
-
         fun awaitIdle(condition: () -> Boolean) =
             waitIdle(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 condition()
             }
-
         withComposer { model ->
             compose.setOkouContent {
                 CompositionLocalProvider(LocalDestinationInteractive provides true) {
@@ -444,13 +411,11 @@ internal class ChatComposerReceiveContentLockTest : ComposeRuleFixture {
                     WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
                 }
             }
-
             // Locked composer (!editingEnabled) consumes the entry without showing
             // cameraUnavailable.
             awaitIdle { "entry-locked" in handled }
             compose.waitForIdle()
             assertNull(snackbar.currentSnackbarData)
-
             // Editable composer with no attachmentPicker matches PickPhotos/PickFiles fallback.
             compose.runOnIdle {
                 editable = true
@@ -461,7 +426,6 @@ internal class ChatComposerReceiveContentLockTest : ComposeRuleFixture {
             compose.waitForIdle()
             assertNull(snackbar.currentSnackbarData)
             tag("message_input").assertIsFocused()
-
             // Editable composer whose picker reports no camera hardware shows cameraUnavailable.
             compose.runOnIdle {
                 picker =
@@ -488,7 +452,6 @@ internal class ChatComposerReceiveContentLockTest : ComposeRuleFixture {
         val uri = Uri.parse("content://com.external.ui.noattach/file.png")
         shadowOf(compose.activity.contentResolver)
             .registerInputStream(uri, "pngbytes".byteInputStream())
-
         withComposer(withAttachments = false) { model ->
             compose.setOkouContent { ChatComposerField(model = model, target = target) }
             val input = tag("message_input").assertIsDisplayed()
@@ -522,7 +485,6 @@ internal class ChatComposerReceiveContentLockTest : ComposeRuleFixture {
         val secondTarget = ComposerTarget(threadId = "thread-2")
         var activeTarget by mutableStateOf(firstTarget)
         var mounted by mutableStateOf(true)
-
         withComposer { model ->
             compose.setOkouContent {
                 if (mounted) {
@@ -530,7 +492,6 @@ internal class ChatComposerReceiveContentLockTest : ComposeRuleFixture {
                 }
             }
             compose.waitUntil(5_000) { model.uiState.value.journal != null }
-
             val input = tag("message_input").assertIsDisplayed()
             input.performClick()
             val firstConnection = compose.runOnIdle { focusedInputConnection(compose.activity) }
@@ -545,7 +506,6 @@ internal class ChatComposerReceiveContentLockTest : ComposeRuleFixture {
                 assertEquals("Draft A", model.uiState.value.entry(firstTarget).text)
                 assertEquals("", model.uiState.value.entry(secondTarget).text)
             }
-
             input.performClick()
             val secondConnection = compose.runOnIdle { focusedInputConnection(compose.activity) }
             compose.runOnIdle {
@@ -604,29 +564,24 @@ internal class ComposerTextControllerTest {
             ComposerInlineMention(0, 6, ComposerMentionTarget.Chat("chat-local", "Local"))
         val remoteMention =
             ComposerInlineMention(0, 9, ComposerMentionTarget.Project("proj-1", "Research"))
-
         withOpenedComposer(target) { model ->
             model.edit(target, ComposerInlineContent("@Local hi", listOf(localMention)))
             val editor = JournalEditor(TextFieldState())
             editor.hydrate("@Local hi", null, TextRange(9))
             val controller = ComposerTextController(editor, model, target)
             val transform = controller.inputTransformationFor(branchShortWindow = false)
-
             editor.state.edit {
                 append("!")
                 with(transform) { transformInput() }
             }
             assertEquals(listOf(localMention), controller.liveMentions(listOf(localMention)))
-
             // Simulate external draft replacement arriving before synchronize() runs.
             model.edit(target, ComposerInlineContent("@Research remote", listOf(remoteMention)))
             editor.adoptExternal("@Research remote", TextRange(16))
-
             assertEquals(listOf(remoteMention), controller.liveMentions(listOf(remoteMention)))
             controller.synchronize()
             assertEquals("@Research remote", model.uiState.value.entry(target).text)
             assertEquals(listOf(remoteMention), model.uiState.value.mentions(target))
-
             // A subsequent user edit must base mentions on the externally adopted draft.
             editor.state.edit {
                 append("!")
@@ -649,7 +604,6 @@ internal class ComposerTextControllerTest {
             editor.hydrate("@re", null, TextRange(3))
             val controller = ComposerTextController(editor, model, target)
             val transform = controller.inputTransformationFor(false)
-
             editor.state.edit {
                 append("s")
                 with(transform) { transformInput() }
@@ -657,7 +611,6 @@ internal class ComposerTextControllerTest {
             model.edit(target, remote)
             controller.synchronize()
             assertEquals(remote, model.uiState.value.inlineContent(target))
-
             editor.state.edit {
                 append("!")
                 with(transform) { transformInput() }
@@ -688,7 +641,6 @@ internal class ComposerTextControllerTest {
             editor.hydrate(text, null, TextRange(5))
             val controller = ComposerTextController(editor, model, target)
             val transform = controller.inputTransformationFor(false)
-
             editor.state.edit {
                 replace(4, 5, "")
                 selection = TextRange(4)
@@ -701,7 +653,6 @@ internal class ComposerTextControllerTest {
             model.edit(target, bound(refreshed))
             editor.adoptExternal(text, TextRange(10))
             controller.synchronize()
-
             assertEquals(
                 ComposerInlineContent("$label!", listOf(ComposerInlineMention(0, 5, refreshed))),
                 model.uiState.value.inlineContent(target),
@@ -715,14 +666,12 @@ internal class ComposerTextControllerTest {
         val topic = ComposerMentionTarget.Chat("chat-topic", "Topic")
         val initialMention = ComposerInlineMention(0, 6, topic)
         val shiftedMention = ComposerInlineMention(1, 7, topic)
-
         withOpenedComposer(target) { model ->
             model.edit(target, ComposerInlineContent("@Topic", listOf(initialMention)))
             val editor = JournalEditor(TextFieldState())
             editor.hydrate("@Topic", null, TextRange(6))
             val controller = ComposerTextController(editor, model, target)
             val transform = controller.inputTransformationFor(branchShortWindow = false)
-
             // Typing before an existing mention shifts it both before and after synchronize()
             // even while collectAsStateWithLifecycle() still holds stale pre-edit mentions.
             editor.state.edit {
@@ -731,10 +680,8 @@ internal class ComposerTextControllerTest {
                 with(transform) { transformInput() }
             }
             assertEquals(listOf(shiftedMention), controller.liveMentions(listOf(initialMention)))
-
             controller.synchronize()
             assertEquals(listOf(shiftedMention), controller.liveMentions(listOf(initialMention)))
-
             // Breaking a mention and retyping identical text must not revive stale mentions.
             editor.state.edit {
                 replace(4, 4, "x")
@@ -746,7 +693,6 @@ internal class ComposerTextControllerTest {
                 emptyList<ComposerInlineMention>(),
                 controller.liveMentions(listOf(initialMention)),
             )
-
             editor.state.edit {
                 replace(0, length, "@Topic")
                 selection = TextRange(6)
@@ -757,7 +703,6 @@ internal class ComposerTextControllerTest {
                 emptyList<ComposerInlineMention>(),
                 controller.liveMentions(listOf(initialMention)),
             )
-
             // Programmatic mention insertion updates liveMentions immediately before
             // recomposition.
             controller.applyEdit(
@@ -786,7 +731,6 @@ internal class ComposerTextControllerTest {
             assertEquals(TextRange(7), editor.selection)
             val bound = model.uiState.value.inlineContent(target)
             assertEquals(listOf(ComposerInlineMention(0, 6, topic)), bound.mentions)
-
             editor.select(TextRange(6, 0))
             controller.applyEdit(checkNotNull(controller.snapshot()).replaceSelection("@Topic"))
             assertEquals(text, editor.text)
@@ -805,22 +749,19 @@ internal class ComposerTextControllerTest {
                     dispatcher,
                 )
             val owners = ViewModelStore()
-            Dispatchers.setMain(dispatcher)
-            try {
-                val model = createComposerModel(owners, store, withAttachments = true)
-                model.open(target)
-                advanceUntilIdle()
-                assertNotNull(model.uiState.value.journal)
-                test(model)
-            } finally {
+            withTestMain(dispatcher) {
                 try {
-                    owners.clear()
-                    runCurrent()
+                    val model = createComposerModel(owners, store, withAttachments = true)
+                    model.open(target)
+                    advanceUntilIdle()
+                    assertNotNull(model.uiState.value.journal)
+                    test(model)
                 } finally {
                     try {
-                        withContext(NonCancellable) { store.close() }
+                        owners.clear()
+                        runCurrent()
                     } finally {
-                        Dispatchers.resetMain()
+                        withContext(NonCancellable) { store.close() }
                     }
                 }
             }
@@ -935,11 +876,7 @@ private fun focusedInputConnection(
         checkNotNull(activity.window.decorView.findFocus()).onCreateInputConnection(editorInfo),
     )
 
-private fun InputConnection.commitImage(
-    uri: Uri,
-    label: String = "img",
-    flags: Int = 0,
-): Boolean =
+private fun InputConnection.commitImage(uri: Uri, label: String = "img", flags: Int = 0): Boolean =
     commitContent(
         InputContentInfo(uri, ClipDescription(label, arrayOf("image/png")), null),
         flags,

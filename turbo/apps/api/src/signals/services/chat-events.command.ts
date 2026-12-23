@@ -79,7 +79,6 @@ import {
   chatEvents,
   type ChatEventAttachFileMetadata,
 } from "@okouai/db/schema/chat-event";
-import { chatNetworkBodyCaptures } from "@okouai/db/schema/chat-network-body-capture";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { command } from "ccstate";
 import {
@@ -177,7 +176,7 @@ import {
   hasChatRunSourceAnnotation,
   projectUserMessage,
   repairUserMessageText,
-  userMessagePhysicalFiles,
+  userMessageFileParts,
   withChatRunSourceAnnotation,
   type ChatRunSourceAnnotation,
   withServerSourceAnnotation,
@@ -225,8 +224,6 @@ interface NormalSendBody {
   readonly cloudBrowserEnabled?: boolean;
   readonly clientEventId?: string;
   readonly revokesEventId?: string;
-  /** Ask the input's run to capture network bodies; gated at run creation. */
-  readonly captureNetworkBodies?: boolean;
 }
 interface RecallSendBody {
   readonly threadId: string;
@@ -694,11 +691,11 @@ interface AttachmentObject {
   readonly owned: PrivateAttachmentRecord | null;
 }
 interface AttachmentLookup {
-  readonly file: ReturnType<typeof userMessagePhysicalFiles>[number];
+  readonly file: ReturnType<typeof userMessageFileParts>[number];
   result?: Awaited<ReturnType<typeof settleIncludingAbort<AttachmentObject>>>;
 }
 interface IncomingAttachmentRecords {
-  readonly files: ReturnType<typeof userMessagePhysicalFiles>;
+  readonly files: ReturnType<typeof userMessageFileParts>;
   readonly voiceIds: readonly string[];
   readonly rows: ReturnType<
     typeof settleIncludingAbort<Map<string, AttachmentRecord>>
@@ -712,7 +709,7 @@ const startIncomingAttachmentRecords$ = command(
     owner: { readonly orgId: string; readonly userId: string },
     signal: AbortSignal,
   ): IncomingAttachmentRecords | undefined => {
-    const files = userMessagePhysicalFiles(userMessage);
+    const files = userMessageFileParts(userMessage);
     const voiceIds = userMessage.parts.flatMap((part) => {
       return part.type === "voice"
         ? part.clips.map((clip) => {
@@ -1082,7 +1079,6 @@ function normalSendInputFacts(
     id: event.id,
     userMessage: event.userMessage,
     modelSelection: event.modelSelection,
-    captureNetworkBodies: Boolean(args.body.captureNetworkBodies),
     ...(args.projectReferences?.length
       ? { projectReferences: args.projectReferences }
       : {}),
@@ -1647,28 +1643,6 @@ function normalSendBasePublication(
     after,
   };
 }
-function normalSendCaptureWrites(
-  args: NormalSendArgs,
-  input: NormalInputPlan,
-  previous?: string,
-) {
-  const { thread, event } = input;
-  const writes: NormalChatInputWrite[] = [];
-  let after = previous;
-  if (args.body.captureNetworkBodies) {
-    writes.push({
-      name: "normal_send_capture",
-      statement: normalChatInputInsertSql(
-        chatNetworkBodyCaptures,
-        { chatEventId: event.id, chatThreadId: thread.threadId },
-        normalChatInputWriteGate(after),
-        sql`(chat_event_id) DO NOTHING`,
-      ),
-    });
-    after = "normal_send_capture";
-  }
-  return { writes, after };
-}
 function normalSendAssetWrites(
   args: NormalSendArgs,
   input: NormalInputPlan,
@@ -1780,8 +1754,7 @@ function normalSendPreparedPublication(
 ) {
   const thread = input.thread;
   const base = normalSendBasePublication(args, input);
-  const capture = normalSendCaptureWrites(args, input, base.after);
-  const assets = normalSendAssetWrites(args, input, capture.after);
+  const assets = normalSendAssetWrites(args, input, base.after);
   const source = input.relationSource;
   const relation =
     source && source.threadId !== thread.threadId
@@ -1815,7 +1788,6 @@ function normalSendPreparedPublication(
       threadLock: base.threadPublication?.lock,
       threadWrite: base.threadPublication?.write,
       writes: [
-        ...capture.writes,
         ...assets.writes,
         ...normalSendFinalWrites(args, input, claimId, assets.after),
       ],

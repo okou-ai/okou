@@ -186,28 +186,6 @@
       "zoomIn": "Ampliar zoom",
       "zoomOut": "Reduzir zoom"
     },
-    "annotation": {
-      "attach": "Anexar marcações",
-      "draftOnly": "As marcações ficam no rascunho — você pode alterá-las até enviar",
-      "inkLabel": "Cor {{color}}",
-      "notePlaceholder": "O que deve mudar?",
-      "open": "Anotar",
-      "preparingCopy": "Preparando a cópia com marcações de {{filename}}",
-      "redo": "Refazer",
-      "removeMark": "Remover marcação",
-      "retryCopy": "Tentar novamente a cópia com marcações de {{filename}}",
-      "subtitle_one": "{{count}} marcação",
-      "subtitle_many": "{{count}} marcações",
-      "subtitle_other": "{{count}} marcações",
-      "textPlaceholder": "Digite aqui",
-      "tools": {
-        "arrow": "Seta",
-        "box": "Retângulo",
-        "pen": "Desenhar",
-        "text": "Texto"
-      },
-      "undo": "Desfazer"
-    },
     "attachments": {
       "cancelUpload": "Cancelar envio de {{filename}}",
       "download": "Baixar {{filename}}",
@@ -1210,12 +1188,10 @@
       "starting": "Iniciando…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} está trabalhando",
       "handBack": "Devolver",
       "handBackMessage": "Terminei no navegador. Pode continuar.",
       "memberInControl": "Você está no controle",
-      "takeOver": "Assumir",
-      "takeOverMessage": "Assumi o controle do navegador. Não use até eu devolver."
+      "takeOver": "Assumir"
     },
     "reclaimHint_one": "Mantido com o painel aberto; liberado após {{formattedCount}} minuto ocioso.",
     "reclaimHint_many": "Mantido com o painel aberto; liberado após {{formattedCount}} minutos ociosos.",
@@ -2018,6 +1994,7 @@
         "sample": "Crie uma cabine de casamento para deixar mensagens aos noivos e baixar fotos com a data da cerimônia.",
         "title": "Cabine de fotos de Natal"
       },
+      "cardPrompt": "Ajude a personalizar este modelo de Natal. Antes de começar, pergunte o que quero mudar. {{url}}",
       "cards": "Criar cartão",
       "fill": "Usar exemplo",
       "fireworks": {
@@ -5283,6 +5260,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "Sem alterações",
+    "cleanHint": "As alterações nesta pasta aparecerão aqui.",
+    "closePreview": "Fechar prévia",
+    "count": "Arquivos · {{n}}",
+    "diff": "Diff",
+    "empty": "Sem alterações de texto",
+    "emptyFile": "Arquivo vazio",
+    "failed": "Falha na leitura",
+    "failedHint": "Feche e reabra este painel para tentar novamente.",
+    "file": "Arquivo",
+    "folderHint": "Não há uma pasta conectada disponível para este projeto.",
+    "largeHint": "Confira as alterações no computador.",
+    "noCommits": "Nenhum commit ainda",
+    "noPreview": "Prévia indisponível",
+    "notRepository": "Não é um repositório Git",
+    "offline": "Computador indisponível",
+    "offlineHint": "Reconecte o computador ou verifique o acesso à pasta.",
+    "repositoryHint": "Escolha uma pasta em um repositório Git.",
+    "resize": "Ajustar altura da lista de arquivos",
+    "review": "Ver alterações em {{name}}",
+    "staged": "Preparados",
+    "title": "Alterações em {{name}}",
+    "tooLarge": "Muitas alterações",
+    "unstaged": "Não preparados",
+    "unsupported": "Atualize o Okou Node",
+    "untracked": "Não rastreados"
+  },
   "projects": {
     "back": "Voltar",
     "clearLocalFolder": "Limpar pasta",
@@ -5988,13 +5993,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Desativado",
-          "enabled_one": "Ativado por mais {{count}} execução",
-          "enabled_many": "Ativado por mais {{count}} execuções",
-          "enabled_other": "Ativado por mais {{count}} execuções",
-          "title": "Capturar corpos das requisições de rede"
-        },
         "indexedDb": {
           "countExplanation": "A contagem usa transações somente leitura e não lê o conteúdo dos registros.",
           "description": "Inspecione a contagem de registros no cache local de chat do IndexedDB.",

@@ -61,7 +61,7 @@ internal fun WorkspaceToolbarActionsHost(state: WorkspaceState, frame: Workspace
     }
     if (namePresentation?.restoreCreationFocus == true) {
         LaunchedWhenInteractive(namePresentation) {
-            chrome.chatFilterFocus.requestFocus()
+            chrome.chatFilterFocus.restoreFocusIfKeyboard(state.platform.returnInputMode)
             namePresentation.finishCreationFocus()
         }
     }
@@ -93,7 +93,7 @@ internal fun WorkspaceProfileButtonHost(state: WorkspaceState) {
     LaunchedWhenInteractive(chrome.restoreSettingsFocus) {
         if (chrome.restoreSettingsFocus) {
             chrome.restoreSettingsFocus = false
-            chrome.settingsFocus.requestFocus()
+            chrome.settingsFocus.restoreFocusIfKeyboard(state.platform.returnInputMode)
         }
     }
 }
@@ -114,7 +114,7 @@ internal fun WorkspaceSearchButtonHost(state: WorkspaceState, frame: WorkspaceFr
     LaunchedWhenInteractive(frame.chatFromWorkflows, chrome.restoreSearchFocus) {
         if (chrome.restoreSearchFocus) {
             chrome.restoreSearchFocus = false
-            chrome.searchEntryFocus.requestFocus()
+            chrome.searchEntryFocus.restoreFocusIfKeyboard(state.platform.returnInputMode)
         }
     }
 }

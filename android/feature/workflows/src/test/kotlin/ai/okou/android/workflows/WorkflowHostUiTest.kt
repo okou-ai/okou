@@ -1,7 +1,10 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.OkouTheme
 import ai.okou.android.PaneFeedback
+import ai.okou.android.PaneFeedbackError
+import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.api.generated.workflows.WorkflowAccess
 import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
@@ -19,9 +22,9 @@ import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.WorkflowTab
+import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.InputMode
@@ -45,9 +48,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import java.time.LocalDate
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -160,7 +163,56 @@ class WorkflowHostUiTest {
     }
 
     @Test
-    fun workflowDetailHostRetiresConnectionNoticeOnScopeExitAndResetsSnackbarOnAnnouncementsChange() {
+    fun importCopiesSensitiveInstructionsAndRetriesResultsWithoutACreate() {
+        val service = WorkflowModelTestFixture.Service()
+        val imports = WorkflowImports(service, { true }, { throw it }, {})
+        service.startImport = { importSession("clip") }
+        service.results = { error("offline") }
+        imports.open()
+        compose.setContent { OkouTheme { WorkflowImportDialog(imports) } }
+        compose.onNodeWithText("Codex").performClick()
+        compose.onNodeWithText("Copy instructions").performClick()
+        compose.onNodeWithText("Couldn’t refresh imported skills.").assertExists()
+        compose.runOnIdle {
+            val clip =
+                checkNotNull(
+                    compose.activity.getSystemService(ClipboardManager::class.java).primaryClip,
+                )
+            assertTrue(
+                clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true,
+            )
+            val text = clip.getItemAt(0).text.toString()
+            assertTrue(text.contains("temporary-clip"))
+            assertTrue(text.contains("~/.codex/skills/"))
+            service.startImport = { throw AssertionError("unexpected renewal") }
+            service.results = { listOf(service.summary) }
+        }
+        compose.onNodeWithText("temporary-clip", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("Release review").assertExists()
+        compose.onNodeWithText("Copy again").assertIsEnabled()
+    }
+
+    @Test
+    fun resumedImportDialogShowsCompletedSkillsEvenAfterUploadExpiry() {
+        val service = WorkflowModelTestFixture.Service()
+        var now = java.time.Instant.parse("2026-10-01T09:00:00Z")
+        val imports = WorkflowImports(service, { true }, { throw it }, {}, { now })
+        service.startImport = { importSession("expired", now) }
+        service.results = { listOf(service.summary) }
+        imports.open()
+        runBlocking {
+            imports.copy {}
+            now = now.plusSeconds(61)
+        }
+        compose.setContent { OkouTheme { WorkflowImportDialog(imports) } }
+        compose.onNodeWithText("Session expired. Copy new instructions to continue.").assertExists()
+        compose.onNodeWithText("Release review").assertExists()
+        compose.onNodeWithText("Copy instructions").assertIsEnabled()
+    }
+
+    @Test
+    fun workflowDetailRetiresConnectionNoticesWithoutResettingAnIndependentFailure() {
         val detail =
             testWorkflowDetail(
                 description = "Check releases",
@@ -173,7 +225,7 @@ class WorkflowHostUiTest {
             mutableStateOf(WorkflowState().copy(detail = detail, connectionsFailure = firstFailure))
         val tab = mutableStateOf(WorkflowTab.Automations)
         val announcements = mutableStateOf(PaneReadAnnouncements())
-        val observedSnackbars = mutableListOf<SnackbarHostState>()
+        val switchFailure = mutableStateOf<FeedbackReceipt<String>?>(null)
         val positions = List(WorkflowTab.entries.size) { LazyListState() }
         compose.setContent {
             OkouTheme {
@@ -191,10 +243,15 @@ class WorkflowHostUiTest {
                     useError = null,
                     detailReadAnnouncements = announcements.value,
                     detailPaneFeedback = { errors, snackbar ->
-                        if (observedSnackbars.lastOrNull() !== snackbar) {
-                            observedSnackbars.add(snackbar)
-                        }
-                        PaneFeedback(errors)
+                        val failure =
+                            switchFailure.value?.let { receipt ->
+                                PaneFeedbackError(receipt.order) {
+                                    PaneFeedbackFailure(snackbar, receipt, receipt.value) {
+                                        switchFailure.value = null
+                                    }
+                                }
+                            }
+                        PaneFeedback(errors + failure, snackbar)
                     },
                     onBack = {},
                     onUse = { _, _ -> },
@@ -215,12 +272,22 @@ class WorkflowHostUiTest {
         // Returning to Automations must not re-announce the retired round.
         compose.runOnIdle { tab.value = WorkflowTab.Automations }
         connectionError.assertDoesNotExist()
-        // Replacing detailReadAnnouncements for the same workflowId resets detailSnackbar and
-        // replays.
-        val firstSnackbar = observedSnackbars.last()
+        // A new read owner attaches to the same workflow during a separate switch error.
+        val message = "Couldn’t switch workspaces."
+        compose.runOnIdle {
+            tab.value = WorkflowTab.Instructions
+            switchFailure.value = FeedbackReceipt(message)
+        }
+        val switchError = compose.onNodeWithText(message).assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(2_000)
         compose.runOnIdle { announcements.value = PaneReadAnnouncements() }
+        compose.mainClock.advanceTimeBy(1_000)
+        switchError.assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(2_500)
+        switchError.assertDoesNotExist()
+        // The new owner can still report its connection failure on the applicable tab.
+        compose.runOnIdle { tab.value = WorkflowTab.Automations }
         connectionError.assertIsDisplayed()
-        assertNotSame(firstSnackbar, observedSnackbars.last())
     }
 
     private fun withModel(test: (WorkflowModel) -> Unit) {

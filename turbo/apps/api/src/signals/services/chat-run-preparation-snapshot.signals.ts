@@ -8,7 +8,6 @@ import {
   chatEvents,
 } from "@okouai/db/schema/chat-event";
 import { chatEventSequences } from "@okouai/db/schema/chat-event-sequence";
-import { chatNetworkBodyCaptures } from "@okouai/db/schema/chat-network-body-capture";
 import {
   memberMemories,
   memoryVersions,
@@ -159,39 +158,6 @@ function buildPreparationTables(
       .limit(1),
   );
   return { occupancy, head };
-}
-
-function pickedPromptColumns(
-  head: ReturnType<typeof buildPreparationTables>["head"],
-  hasCapacity: SQL,
-  owner: Parameters<typeof platformTaskThreadCondition>[0],
-  requestInput?: EnqueuedChatInputFacts,
-) {
-  // These policies apply only to prompts with capacity to launch.
-  const hasPromptCapacity = and(
-    hasCapacity,
-    eq(head.eventType, "input.prompt"),
-  );
-  const storedCapture = exists(
-    new QueryBuilder()
-      .select({ id: chatNetworkBodyCaptures.chatEventId })
-      .from(chatNetworkBodyCaptures)
-      .where(eq(chatNetworkBodyCaptures.chatEventId, head.id)),
-  );
-  const capture = requestInput
-    ? sql`CASE WHEN ${eq(head.id, requestInput.id)}
-        THEN ${requestInput.captureNetworkBodies} ELSE ${storedCapture} END`
-    : storedCapture;
-  return {
-    promptHistory: pickedPromptHistory(head, hasCapacity),
-    isPlatformTaskThread:
-      sql`CASE WHEN ${hasPromptCapacity} THEN ${platformTaskThreadCondition(owner)}
-        ELSE false END`.mapWith(pgBooleanDecoder),
-    captureNetworkBodies:
-      sql`CASE WHEN ${hasPromptCapacity} THEN ${capture} ELSE false END`.mapWith(
-        pgBooleanDecoder,
-      ),
-  };
 }
 
 const promptHistorySchema = zEnum([
@@ -355,6 +321,16 @@ function preparationSnapshotQuery(
       .from(activeAgentRuns)
       .where(eq(activeAgentRuns.chatThreadId, claim.chatThreadId)),
   );
+  const isPlatformTaskThread = sql`CASE WHEN ${and(
+    hasCapacity,
+    eq(head.eventType, "input.prompt"),
+  )}
+    THEN ${platformTaskThreadCondition({
+      threadId: claim.chatThreadId,
+      orgId: claim.orgId,
+      userId: owner.userId,
+    })}
+    ELSE false END`.mapWith(pgBooleanDecoder);
   const runnerCandidates = requestInput
     ? sql`CASE WHEN ${and(
         hasCapacity,
@@ -386,16 +362,8 @@ function preparationSnapshotQuery(
       currentProject: currentProjectColumns,
       projectReferences: pickedProjectReferences(head, hasCapacity),
       head: headFields,
-      ...pickedPromptColumns(
-        head,
-        hasCapacity,
-        {
-          threadId: claim.chatThreadId,
-          orgId: claim.orgId,
-          userId: owner.userId,
-        },
-        requestInput,
-      ),
+      promptHistory: pickedPromptHistory(head, hasCapacity),
+      isPlatformTaskThread,
     })
     .from(occupancy)
     .leftJoin(head, sql`true`)
@@ -476,7 +444,6 @@ function materializePreparationSnapshot(
       promptHistory,
       isPlatformTaskThread: row.isPlatformTaskThread,
       hasWorkspace: row.hasWorkspace,
-      captureNetworkBodies: row.captureNetworkBodies,
       ...pickedProjectFacts(
         thread.projectId,
         row.currentProject,
@@ -636,7 +603,6 @@ export function materializeEnqueuedChatPreparation(
           modelSelection: null,
           requiredOfficialWorkflowIds: null,
         },
-        captureNetworkBodies: input.captureNetworkBodies,
         projectReferences: [],
       },
       input.chatThreadId,

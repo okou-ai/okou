@@ -25,7 +25,10 @@ import {
   computerUseSessionHostsContract,
   deviceNodeContract,
 } from "../contracts/computer-use";
-import { userPreferencesContract } from "../contracts/user-preferences";
+import {
+  userPreferencesContract,
+  userPreferencesSchema,
+} from "../contracts/user-preferences";
 import { emailSubscriptionContract } from "../contracts/email-subscription";
 import { apiErrorSchema } from "../contracts/api-error";
 import { androidUpgradeRequiredSchema } from "../contracts/android-client-compatibility";
@@ -132,6 +135,7 @@ import {
   workflowsDetailContract,
   workflowVisibilityContract,
 } from "../contracts/workflows";
+import { skillImportSessionsContract } from "../contracts/skill-import";
 import { connectorCatalogContract } from "../contracts/connector-catalog";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
@@ -856,6 +860,19 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "UpdateWorkflowAccessRequest",
     response: "WorkflowAccess",
     route: workflowVisibilityContract.updateAccess,
+  },
+  {
+    domain: "workflows",
+    name: "createSkillImportSession",
+    request: "CreateSkillImportSessionRequest",
+    response: "SkillImportSession",
+    route: skillImportSessionsContract.create,
+  },
+  {
+    domain: "workflows",
+    name: "importedSkills",
+    response: "ImportedSkills",
+    route: skillImportSessionsContract.listSkills,
   },
   {
     domain: "workflows",
@@ -1634,8 +1651,11 @@ export interface KotlinTypeBinding {
   readonly direction: "input" | "output";
   /** Native response projection. Route validation still uses the full schema. */
   readonly readSchema?: ZodType;
-  /** Raw transport/cache envelopes retain all JSON members; their consumer owns decoding. */
-  readonly representation?: "raw-object";
+  /**
+   * Raw envelopes retain all JSON members for their consumer. Sensitive responses
+   * use regular classes so toString never prints credentials.
+   */
+  readonly representation?: "raw-object" | "sensitive";
   /** Reuse this input schema in request DTOs while preserving request encoding. */
   readonly reusableInput?: boolean;
   /** Reuse precisely this output shape when the same schema appears inside another DTO. */
@@ -2550,6 +2570,25 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     domain: "workflows",
+    name: "CreateSkillImportSessionRequest",
+    schema: skillImportSessionsContract.create.body,
+    direction: "input",
+  },
+  {
+    domain: "workflows",
+    name: "SkillImportSession",
+    representation: "sensitive",
+    schema: skillImportSessionsContract.create.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "workflows",
+    name: "ImportedSkills",
+    schema: skillImportSessionsContract.listSkills.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "workflows",
     name: "WorkspaceWorkflowAutomations",
     schema: workflowAutomationsContract.listWorkspace.responses[200],
     direction: "output",
@@ -3331,6 +3370,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "settings",
     name: "UserPreferences",
     schema: userPreferencesContract.get.responses[200],
+    readSchema: userPreferencesSchema,
     direction: "output",
   },
   {

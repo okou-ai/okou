@@ -17,7 +17,6 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -34,9 +33,9 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
-class MainActivityTest {
+internal class MainActivityTest : MainActivityComposeFixture {
     @get:Rule
-    val compose =
+    override val compose =
         createAndroidComposeRule<MainActivity>(ComposeUiTestConfig(inputMode = InputMode.Keyboard))
 
     @Test
@@ -46,8 +45,8 @@ class MainActivityTest {
         val auth = app.authentication as TestAuthentication
         compose.runOnIdle { auth.account.value = NativeAccount("other-user", "other@okou.test") }
         compose.openChatListSettings()
-        compose.onNodeWithText("Account and security").performScrollTo()
-        compose.onNodeWithText("other@okou.test").assertDoesNotExist()
+        text("Account and security").performScrollTo()
+        text("other@okou.test").assertDoesNotExist()
         val email = "account@example.com"
         compose.runOnIdle { auth.account.value = NativeAccount("user-a", email) }
         assertEquals(
@@ -60,8 +59,8 @@ class MainActivityTest {
                 .lineCount,
         )
         // Sign out is on the Settings home page, in the destructive colour, as on iOS.
-        compose.onNodeWithText("Appearance").assertExists()
-        val signOut = compose.onNodeWithText("Sign out")
+        text("Appearance").assertExists()
+        val signOut = text("Sign out")
         signOut.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
         signOut.assertIsFocused()
         val destructive = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
@@ -75,8 +74,8 @@ class MainActivityTest {
                 .color,
         )
         signOut.performClick()
-        compose.onNodeWithText("Sign out of Okou?").assertIsDisplayed()
-        compose.onNodeWithText("Cancel").performClick()
+        text("Sign out of Okou?").assertIsDisplayed()
+        text("Cancel").performClick()
         signOut.assertIsFocused()
         compose.runOnIdle { assertTrue(auth.state.value.session?.active == true) }
     }
@@ -94,12 +93,11 @@ class MainActivityTest {
             }
         }
         compose.openChatListSettings()
-        compose.onNodeWithText("Sign out").performScrollTo().performClick()
-        compose.onNodeWithText(app.getString(R.string.settings_sign_out_body)).assertIsDisplayed()
-        compose.onNode(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
-        compose.waitUntilExactlyOneExists(hasText("Choose a workspace"), 5_000)
-        compose.onNodeWithText("Account and security").assertDoesNotExist()
-        compose.onNodeWithText(app.getString(R.string.auth_signing_out)).assertDoesNotExist()
+        text("Sign out").performScrollTo().performClick()
+        text(app.getString(R.string.settings_sign_out_body)).assertIsDisplayed()
+        node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
+        waitExists(hasText("Choose a workspace"), 5_000)
+        assertMissing(text("Account and security"), text(app.getString(R.string.auth_signing_out)))
         assertEquals(other.session, auth.state.value.session)
     }
 
@@ -108,14 +106,14 @@ class MainActivityTest {
         val app = compose.activity.application as TestOkouApplication
         val auth = app.authentication as TestAuthentication
         compose.runOnIdle { auth.state.value = AuthenticationState(failed = true) }
-        compose.onNodeWithText(app.getString(R.string.auth_unavailable)).assertIsDisplayed()
-        compose.onNodeWithText("Sign out").assertDoesNotExist()
+        text(app.getString(R.string.auth_unavailable)).assertIsDisplayed()
+        text("Sign out").assertDoesNotExist()
         compose.runOnIdle {
             auth.initializeAction = { auth.state.value = testAuthenticationState() }
         }
-        compose.onNodeWithText(app.getString(UiR.string.okou_retry)).performClick()
+        text(app.getString(UiR.string.okou_retry)).performClick()
         compose.openChatListSettings()
-        compose.onNodeWithText("Account and security").performScrollTo().assertIsDisplayed()
+        text("Account and security").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -127,7 +125,7 @@ class MainActivityTest {
         val email = "account@example.com"
         val signingOut = app.getString(R.string.auth_signing_out)
         val failed = app.getString(R.string.auth_sign_out_failed)
-        try {
+        completeOnExit(response) {
             compose.runOnIdle {
                 auth.account.value = NativeAccount("user-a", email)
                 auth.signOutAction = {
@@ -136,23 +134,19 @@ class MainActivityTest {
                 }
             }
             compose.openChatListSettings()
-            compose.onNodeWithText("Sign out").performScrollTo().performClick()
-            compose.onNode(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
-            compose.onNodeWithText(signingOut).assertIsDisplayed()
-            compose.onNodeWithText(email).assertDoesNotExist()
-            compose.onNodeWithText("Sign out").assertDoesNotExist()
+            text("Sign out").performScrollTo().performClick()
+            node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
+            text(signingOut).assertIsDisplayed()
+            assertMissing(text(email), text("Sign out"))
             compose.activityRule.scenario.recreate()
-            compose.onNodeWithText(signingOut).assertIsDisplayed()
-
+            text(signingOut).assertIsDisplayed()
             response.complete(Unit)
-            compose.waitUntilExactlyOneExists(hasText(failed), 5_000)
-            compose.onNodeWithText(failed).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Account and security").performScrollTo().assertIsDisplayed()
+            waitExists(hasText(failed), 5_000)
+            text(failed).performScrollTo().assertIsDisplayed()
+            text("Account and security").performScrollTo().assertIsDisplayed()
             compose.onAllNodesWithText(email)[0].assertExists()
-            compose.onNodeWithText("Sign out?").assertDoesNotExist()
-            compose.onNodeWithText("Appearance").assertExists()
-        } finally {
-            response.complete(Unit)
+            text("Sign out?").assertDoesNotExist()
+            text("Appearance").assertExists()
         }
     }
 
@@ -160,14 +154,14 @@ class MainActivityTest {
     @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight")
     fun pastelPaletteKeepsSettingsAndDialogActionsReadable() {
         compose.openChatListSettings()
-        compose.onNodeWithText("Color theme").performScrollTo().performClick()
-        compose.onNode(isSelectable() and hasText("Deep lagoon")).assertIsDisplayed()
-        val choice = compose.onNode(isSelectable() and hasText("Cotton sky"))
+        text("Color theme").performScrollTo().performClick()
+        node(isSelectable() and hasText("Deep lagoon")).assertIsDisplayed()
+        val choice = node(isSelectable() and hasText("Cotton sky"))
         choice.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         choice.assertDoesNotExist()
         val colors = resolvePalette(OkouColorPalette.COTTON_SKY, dark = false)
         fun readable(value: String) {
-            val node = compose.onNodeWithText(value, useUnmergedTree = true)
+            val node = text(value, useUnmergedTree = true)
             node.performScrollTo()
             val foreground = node.textLayoutResult().layoutInput.style.color
             val surface = colors.surface
@@ -180,7 +174,7 @@ class MainActivityTest {
         readable("Account and security")
         readable("Cotton sky")
         readable("English")
-        compose.onNodeWithText("Language").performScrollTo().performClick()
+        text("Language").performScrollTo().performClick()
         readable("日本語")
     }
 
@@ -188,25 +182,20 @@ class MainActivityTest {
     @Config(sdk = [28])
     fun applicationLanguageChangesUseTheNativeCompatibilityPathAndRecreateTheList() {
         try {
-            compose.onNodeWithContentDescription("Chats").assertExists()
+            desc("Chats").assertExists()
             compose.openChatListSettings()
-            compose.onNodeWithText("Language").performScrollTo().performClick()
-            compose
-                .onNodeWithText("日本語")
-                .performScrollTo()
-                .performSemanticsAction(SemanticsActions.OnClick)
+            text("Language").performScrollTo().performClick()
+            text("日本語").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
             compose.waitForIdle()
             compose.activityRule.scenario.recreate()
-            compose.onNodeWithText("設定").assertExists()
+            text("設定").assertExists()
             assertEquals(
                 "ja",
                 LocaleManagerCompat.getApplicationLocales(compose.activity)[0]?.language,
             )
             assertEquals("en", LocaleManagerCompat.getSystemLocales(compose.activity)[0]?.language)
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            compose
-                .onNodeWithContentDescription(compose.activity.getString(R.string.chat_list_title))
-                .assertExists()
+            desc(compose.activity.getString(R.string.chat_list_title)).assertExists()
         } finally {
             compose.runOnUiThread { resetApplicationLocale() }
         }

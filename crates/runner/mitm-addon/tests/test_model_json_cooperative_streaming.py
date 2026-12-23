@@ -9,7 +9,6 @@ import body_decoding
 import flow_metadata_keys as metadata_keys
 import mitm_addon
 import response_streaming
-import stream_capture
 import usage
 from tests.body_decode_helpers import encode_buffered_fixture_body
 from tests.deferred_callback_helpers import cancel_on_next_loop_turn
@@ -60,7 +59,6 @@ async def test_small_wire_callback_yields_before_complete_document_usage(
         assert await heartbeat == (True, None, [])
         # Even fully inspected selected fields remain private until EOF validation.
         assert metadata_keys.MODEL_PROVIDER_USAGE not in flow.metadata
-        assert stream_capture.captured_response_stream_body(flow) is None
         assert response_streaming.streamed_response_size(flow) == len(wire)
         assert response_stream(flow)(b"") == b""
         assert mitm_addon.response(flow) is None

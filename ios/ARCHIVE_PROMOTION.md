@@ -22,64 +22,60 @@ history at the pinned main ancestor: up to 32 iOS-changing commits and the lates
 change to each other native input path. Partial Git fetches avoid downloading
 unrelated historical blobs. No matching executed tests retains the full native
 path.
-A main merge group with changed iOS inputs also builds an **unsigned device
-Release archive**, with locked Swift packages and no production credentials.
-GitHub normally runs Swift package tests, simulator validation and device
-compilation in separate parallel jobs. Eligible team PRs on main may
-dispatch the [Mac worker](../ops/ios-simulator-runner/README.md).
-The default offloads only simulator tests for a single PR. Full native mode
-also accepts up to two verified predecessors under the
-[queue policy](../ops/ios-simulator-runner/README.md#queue-verification).
-The worker runs SwiftLint, builds test products, runs both packages and
-creates the unsigned archive for the exact queue commit.
-The parent grants one matching child on runner 21 up to 20 seconds to accept.
-Missing pickup or verified infrastructure failure permits one hosted attempt.
-Compiler, lint and test failures block publication. Release evidence resolution,
-signing and release delivery stay on GitHub.
-Hosted simulator build/tests retain a 30-minute limit. Package tests and device
-compilation retain 15-minute limits. Measure the complete required iOS path,
-including staging, publication,
-and the final gate. The merge queue has a 30-minute check-response window. The
-simulator checkout retains bounded queue ancestry (32 commits; the current squash queue
-merges at most five entries); the
-archive builder needs only its own commit. Only release-only groups install an
-R2 client on macOS to resolve potential prior evidence.
-Cheap change detection selects the native jobs while the existing script
-regressions run independently on Linux. Both archive publication and the required
-gate still require those script checks to succeed. Detection and gate checkouts
-contain only their executed scripts; detection retains the bounded Git ancestry.
-The hosted simulator job captures its actual toolchain once and checks historical
-evidence before downloading build caches or source artifacts. A verified hit
-skips those downloads, compilation, simulator startup, and App tests within the
-same job. A miss continues normally in that job; package tests and device
-archive builds retain their independent parallel paths. Native execution resolves
-locked dependencies and compiles before booting the explicit simulator, waits
-for `simctl bootstatus`, and then runs the built tests.
 
-The Ubuntu publisher requires either a verified `build-native-mini` receipt
-for lint, both test suites and the archive or successful Linux lint and the
-separate native producers, including exactly one simulator result.
-It verifies job and step success, exact producer attempts,
-complete source and toolchain fingerprints, and the archive checksum.
-The full worker importer also validates the unsigned archive in isolation
-before exposing it to the publisher. The same provenance checks apply when
-a later release consumes stored inputs.
+Change detection selects tests from the **whole merge group**. Ordinary queue
+entries run SwiftLint, Swift package tests and simulator validation. They
+neither build nor publish a Release archive. Only the squash entry whose
+subject starts with `chore: release` and whose own diff changes
+`ios/version.txt` requires a device archive. Each entry has its own required
+check. A later entry in the same group does not repeat an earlier release's
+archive build.
 
-A release-only merge group performs no native work when a published archive and
-its test record already match its complete input fingerprint. A queued commit
-titled as a release starts one macOS resolver. It captures the actual toolchain
-and verifies readiness, the manifest, the archive checksum, and the test evidence
-with their builder provenance. Only that verified decision leaves the lint,
-package, simulator, archive, and publication jobs skipped, and the required gate
-accepts those skips for no other reason. The title only selects the attempt: the
-classifier still examines the **whole group's diff**, not its branch name or
-last commit. Other merge groups never start the resolver or wait for it.
+Eligible ordinary PRs on main can use the
+[Mac worker](../ops/ios-simulator-runner/README.md). The default offloads
+simulator tests for a single PR. Full native mode runs SwiftLint and both
+test suites and accepts up to two verified queue predecessors. Linux checks
+the worker identity, toolchain and input fingerprints. The parent grants one
+matching child on runner 21 up to 20 seconds to accept. Missing pickup or
+verified infrastructure failure permits one hosted attempt. Compiler, lint
+and test failures block the required check.
 
-A missing record selects the complete native path in the same run, where
-simulator tests can still reuse a matching test record. When the queue entry that
-introduced these inputs is still validating ahead of the group, the resolver
-waits for its publication instead of repeating its build and tests; the group
-cannot merge before that entry. A failed or undecided resolver starts nothing.
+After an ordinary first-attempt merge group passes its required checks,
+`ci-gate-ios` compares the simulator and Swift package inputs. It uploads
+one unzipped JSON receipt to GitHub Actions for seven days. The receipt
+binds the repository, queue commit, run, attempt, normalized test fingerprint
+and actual toolchain. Ordinary entries need no publication credentials.
+Reruns can include producers from earlier attempts and do not issue receipts.
+
+For a queued iOS release, GitHub builds an unsigned device Release archive
+alongside the hosted checks. When the **whole group** contains only recognized
+release metadata, standalone Swift package tests start immediately. The App
+job checks published evidence in R2, then looks for a matching GitHub receipt.
+A pending predecessor has up to 90 seconds during the parallel build to land
+on main. Missing or expired evidence runs the full App build and simulator
+tests on the simulator runner. Mixed groups keep the parallel App build and
+always run both suites.
+
+A receipt name only selects candidates. The reader reconstructs the exact
+JSON from the release inputs and the successful main queue run, matches its
+SHA-256 against GitHub's raw artifact digest and checks that the commit landed
+on main. It verifies the original test steps and recomputes the fingerprint
+from the original commit. The publisher repeats verification for the selected
+run before persisting the evidence in R2. Promotion remains independent of
+GitHub artifact retention.
+
+Script checks run independently on Linux. The Ubuntu publisher requires
+all selected checks, Linux lint, both hosted test jobs and the archive build
+to succeed. It verifies job and step success, producer attempts, complete
+source and toolchain fingerprints, and the archive checksum. The final
+`ci-gate-ios` requires both archive jobs to pass on an iOS release and
+both to be skipped otherwise. The same provenance checks apply at promotion.
+
+Hosted simulator build/tests retain a 30-minute limit. Package tests and
+device compilation retain 15-minute limits. Measure the complete required
+iOS path through the final gate. The merge queue has a 30-minute check
+window. Detection and release validation use 32 commits of queue ancestry
+for up to five squash entries. The archive builder needs only its own commit.
 
 The classifier's conservative allowlist accepts release manifest versions, configured package changelogs,
 simple version files, package.json top-level versions, configured JSON extra-files
@@ -97,8 +93,8 @@ normalized, so the archive and its tests share one identity across release
 versions. The marketing version reaches the product only as
 `CFBundleShortVersionString` bundle metadata; compiled code, resources, and
 symbols are identical across versions. Promotion stamps that metadata together
-with the build number, so an archive compiled before a version bump is the
-archive of the release that follows it.
+with the build number. An earlier release with identical normalized inputs
+can already own the immutable readiness record.
 Dirty or untracked promotion inputs and `Local.xcconfig` are rejected.
 
 Test records preserve repository, builder commit, run ID, and **run attempt**.
@@ -271,9 +267,8 @@ The main signing/export prerequisite passed in
 [run 37862058239](https://github.com/okou-ai/okou/actions/runs/37862058239) at commit
 `3e0f689475709a63a8ed534d11f34e583e8ac3f6`. That proves the local distribution
 export path, not App Store Connect acceptance or installation of this pipeline's
-first promoted build. The first merge group running this protocol has no
-matching evidence, so it runs full tests and seeds the immutable records. No
-pre-protocol proof artifacts are eligible for promotion.
+first promoted build. Only the queued iOS release can seed the immutable
+records. Pre-protocol proof artifacts are ineligible for promotion.
 
 ## Verification without Apple access
 
@@ -286,8 +281,8 @@ node --test ios/scripts/testflight.test.mjs
 
 Promotion tests invoke the real CLI with temporary Git repositories and files;
 only external R2/GitHub commands are replaced. They cover differing builder/main
-SHAs, release reuse of a prior archive and its tests, waiting for a queued
-builder, missing evidence/full tests, mixed groups, input
+SHAs, test-only predecessors, release builds, verified evidence reuse,
+missing evidence, mixed groups, input
 invalidation, independent native-job provenance and input agreement, bounded
 queue ancestry, immutable readiness, checksums, missing objects, and safe
 extraction. Generated archive placeholders test the protocol, not native

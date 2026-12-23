@@ -39,7 +39,7 @@ import {
   openSettingsBillingPlansDialog$,
 } from "../../../signals/okou-page/settings/settings-dialog.ts";
 import { isOrgAdmin$ } from "../../../signals/org.ts";
-import { pageSignal$ } from "../../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../../signals/utils.ts";
 import { ImageModelLogo } from "./image-model-logo.tsx";
 import { ProBadge } from "./model-provider-picker.tsx";
@@ -197,12 +197,12 @@ function useImageModelUpgrade(
   const admin = useLoadable(isOrgAdmin$);
   const openBillingPlans = useSet(openSettingsBillingPlans$);
   const openBillingPlansDialog = useSet(openSettingsBillingPlansDialog$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return () => {
     if (admin.state === "hasData" && admin.data) {
       if (composer) {
         detach(
-          openBillingPlansDialog("model_selection", pageSignal),
+          openBillingPlansDialog("model_selection", viewSignal),
           Reason.DomCallback,
         );
       } else {

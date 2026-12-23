@@ -79,6 +79,62 @@ class WorkspaceFeedbackTimingTest {
     }
 
     @Test
+    fun aDirectPanelFailurePreemptsAResultAndWaitsBehindAnEarlierFailure() {
+        val snackbar = SnackbarHostState()
+        val fail = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme { WorkspaceFeedbackHost(snackbar, Modifier) }
+            LaunchedEffect(snackbar) { snackbar.showFeedbackResult("Saved") }
+            if (fail.value) {
+                LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Could not open") }
+                LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Could not refresh") }
+            }
+        }
+        val result = compose.onNodeWithText("Saved").assertIsDisplayed()
+        compose.runOnIdle { fail.value = true }
+        val first = compose.onNodeWithText("Could not open").assertIsDisplayed()
+        val second = compose.onNodeWithText("Could not refresh")
+        result.assertDoesNotExist()
+        second.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(5_300)
+        first.assertDoesNotExist()
+        second.assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(5_300)
+        second.assertDoesNotExist()
+        result.assertDoesNotExist()
+    }
+
+    @Test
+    fun failureInterruptsTheForkActionAndPrecedesAWaitingResult() {
+        val snackbar = SnackbarHostState()
+        val fail = mutableStateOf(false)
+        var outcome: SnackbarResult? = null
+        compose.setContent {
+            OkouTheme { WorkspaceFeedbackHost(snackbar, Modifier) }
+            LaunchedEffect(snackbar) {
+                outcome = snackbar.showFeedbackAction("New chat created", "Open")
+            }
+            LaunchedEffect(snackbar) { snackbar.showFeedbackResult("Copied") }
+            if (fail.value) {
+                LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Could not switch") }
+            }
+        }
+        val open = compose.onNodeWithText("Open").assertIsDisplayed()
+        val copied = compose.onNodeWithText("Copied")
+        copied.assertDoesNotExist()
+        compose.runOnIdle { fail.value = true }
+        val failure = compose.onNodeWithText("Could not switch").assertIsDisplayed()
+        open.assertDoesNotExist()
+        copied.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(SnackbarResult.Dismissed, outcome) }
+
+        compose.mainClock.advanceTimeBy(5_300)
+        failure.assertDoesNotExist()
+        copied.assertIsDisplayed()
+        open.assertDoesNotExist()
+    }
+
+    @Test
     fun aSuccessThatYieldsToAnErrorDoesNotAppearAgain() {
         val snackbar = SnackbarHostState()
         val result = mutableStateOf<FeedbackReceipt<String>?>(FeedbackReceipt("Copied"))

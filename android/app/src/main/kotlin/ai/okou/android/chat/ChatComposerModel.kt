@@ -15,13 +15,27 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
-class ChatComposerModel(
+internal class ComposerMentions(
+    val current: () -> ComposerMentionSource,
+    val changes: Flow<ComposerMentionSource>,
+)
+
+internal class ComposerSendActions(
+    val showOutgoingActivity: (threadId: String, sortEventId: String) -> Unit,
+    val acknowledgeOutgoingActivity: (sortEventId: String?) -> Unit,
+    val refreshAfterSendFailure: (sortEventId: String?, rejected: Boolean) -> Unit,
+    val invalidateProjectMetadata: () -> Unit,
+    val retainChat: (ProvisionalChat) -> Unit,
+    val restoreChats: (List<ProvisionalChat>) -> Unit,
+    val missingAcceptedChats: Flow<String>,
+)
+
+class ChatComposerModel
+internal constructor(
     service: ChatComposerService?,
     private val store: ComposerJournalStore,
     private val identity: WorkspaceIdentity,
@@ -30,24 +44,13 @@ class ChatComposerModel(
     accepted: (String) -> Unit,
     recovery: AssistantRecoveryModel? = null,
     history: ConversationHistoryModel? = recovery?.history,
-    private val chatList: ChatListModel? = null,
+    sendActions: ComposerSendActions? = null,
     onMessageAccepted: () -> Unit = {},
-    projectExpansion: ProjectExpansionModel? = null,
+    internal val mentionSource: ComposerMentions? = null,
     internal val workflowCatalog: WorkflowRepository? = null,
 ) : ViewModel() {
     internal val acceptsAttachments = service?.attachmentService != null
     internal val canStageAttachments = service == null || service.attachmentService != null
-    internal val mentionSource =
-        chatList
-            ?.uiState
-            ?.map { it.projects to it.confirmedThreads }
-            ?.distinctUntilChanged()
-            ?.map { (projects, chats) -> composerMentionSource(projects, chats) }
-            ?.distinctUntilChanged()
-
-    internal fun currentMentionSource(): ComposerMentionSource =
-        chatList?.uiState?.value?.let { composerMentionSource(it.projects, it.confirmedThreads) }
-            ?: ComposerMentionSource()
 
     internal val workspaceStorageKey = identity.workspaceStorageKey()
     internal val attachmentPickerKey =
@@ -63,7 +66,7 @@ class ChatComposerModel(
             accepted,
             recovery,
             history,
-            chatList,
+            sendActions,
             workflowCatalog,
             onMessageAccepted,
         )
@@ -72,7 +75,17 @@ class ChatComposerModel(
             ?: service?.voiceService
     private val owner = store.attach(identity, connection)
 
+    private var resumedTarget: ComposerTarget? = null
+
     internal fun draftChanged(id: String) = owner.draftChanged(connection, id)
+
+    internal fun draftChanged(changes: ChatChanges) {
+        val resyncId =
+            if (changes.resync) owner.resyncDraft(connection, replyFork ?: resumedTarget) else null
+        for (id in changes.draftTargets) {
+            if (id != resyncId) draftChanged(id)
+        }
+    }
 
     internal fun isVoiceAuthorized(): Boolean = connection.current()
 
@@ -122,13 +135,6 @@ class ChatComposerModel(
     }
 
     init {
-        if (chatList != null && projectExpansion != null)
-            viewModelScope.reconcileWorkspaceProjectChildren(
-                this,
-                chatList,
-                projectExpansion,
-                connection::current,
-            )
         if (history != null)
             viewModelScope.launch {
                 history.uiState.collect { state ->
@@ -196,7 +202,13 @@ class ChatComposerModel(
     }
 
     fun open(target: ComposerTarget) {
+        // A fork sheet covers the resumed editor without reopening it on dismissal.
+        if (target.fork == null) resumedTarget = target
         owner.open(connection, target)
+    }
+
+    internal fun pause(target: ComposerTarget) {
+        if (resumedTarget == target) resumedTarget = null
     }
 
     internal suspend fun prefillNew(prefix: String): ComposerPrefillResult =
@@ -245,6 +257,11 @@ class ChatComposerModel(
         content: ComposerInlineContent,
         blockId: String? = null,
     ) = owner.edit(connection, target, content, blockId)
+
+    internal fun editVisualization(
+        target: ComposerTarget,
+        change: (VisualizationSelection) -> VisualizationSelection,
+    ) = owner.editVisualization(connection, target, change)
 
     internal fun addFeedback(
         target: ComposerTarget,
@@ -322,23 +339,10 @@ class ChatComposerModel(
     internal fun selectDestination(target: ComposerTarget, destination: DraftSendDestination) =
         owner.selectDestination(connection, target, destination)
 
-    internal fun observeProjectDraftRecovery(
-        target: ComposerTarget,
-        chats: ChatListModel,
-        active: () -> Boolean,
-        onRecovered: () -> Unit,
-    ) = viewModelScope.launch {
-        combine(uiState, chats.uiState) { _, list -> list }
-            .collect { list ->
-                if (active() && recoverDeletedProjectDraft(target, list)) onRecovered()
-            }
-    }
-
     internal fun recoverDeletedProjectDraft(
         target: ComposerTarget,
-        list: ChatListUiState,
-        deletingProjectId: String? = null,
-    ) = owner.recoverDeletedProjectNewChat(connection, target, list, deletingProjectId)
+        isDeleted: (String) -> Boolean,
+    ) = owner.recoverDeletedProjectNewChat(connection, target, isDeleted)
 
     internal fun showFirstSendFeedbackFor(targetKey: String?) =
         connection.showFirstSendFeedbackFor(targetKey)

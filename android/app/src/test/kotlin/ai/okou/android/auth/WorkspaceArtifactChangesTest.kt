@@ -20,6 +20,7 @@ import ai.okou.android.chatEventWire
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.rowEventTail
+import ai.okou.android.setChatHistory
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,13 +31,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
     private val query = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
     private val targeted = ChatChanges(artifactThreads = setOf(CHAT_PERSONAL))
@@ -212,7 +208,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 ) {
                     jsonResponse("""{"items":[]}""")
                 }
-                api.setHistoryEvents(CHAT_PERSONAL, listOf(historyEventWire(id, 42)))
+                api.setChatHistory(historyEventWire(id, 42))
                 source.invalidate(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
                 chats.history.uiState.first { it.confirmation?.cursor?.seqId == 42L }
                 catalog.first { it.relatedChats.confirmed?.rows()?.isEmpty() == true }
@@ -320,7 +316,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 ArtifactApiFixture,
                 ConversationShareApiFixture,
             ) -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api).apply { install() }
             val sharing = ConversationShareApiFixture(api)
@@ -336,5 +332,4 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 exercise(session, api, fixture, sharing)
             }
         }
-    }
 }

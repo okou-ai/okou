@@ -1,28 +1,26 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.bounds
+import ai.okou.android.completeOnExit
 import ai.okou.android.connectors.MemberConfirmationCallback
 import ai.okou.android.connectors.MemberConfirmationForm
 import ai.okou.android.focus
-import ai.okou.android.node
+import ai.okou.android.politeLiveRegion
 import ai.okou.android.press
 import ai.okou.android.resolvePalette
-import ai.okou.android.tag
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
-import ai.okou.android.waitGone
 import ai.okou.android.withKeyboardInput
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -34,7 +32,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -49,7 +46,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -69,15 +65,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-internal abstract class ConversationActionCardTestFixture : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+internal abstract class ConversationActionCardTestFixture : ActivityComposeFixture() {
     private val store = ViewModelStore()
     protected val api = RecordingChatComposerService()
     protected val switches = MutableStateFlow(FeatureSwitchSnapshot())
@@ -85,13 +78,8 @@ internal abstract class ConversationActionCardTestFixture : ComposeRuleFixture {
     protected val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
     protected val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
     protected val openableCard = hasTestTag("elicitation-action-card") and hasClickAction()
-    protected val politeLiveRegion =
-        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
-    @After
-    fun dispose() {
-        compose.runOnUiThread { store.clear() }
-    }
+    @After fun dispose(): Unit = compose.runOnUiThread { store.clear() }
 
     @Composable
     protected fun RenderQaBlocks(blocks: List<HistoryBlock>) {
@@ -166,9 +154,8 @@ internal abstract class ConversationActionCardTestFixture : ComposeRuleFixture {
 
     protected fun await(label: String) = await(hasText(label))
 
-    protected fun await(matcher: SemanticsMatcher) {
+    protected fun await(matcher: SemanticsMatcher) =
         compose.waitUntilAtLeastOneExists(matcher, 5_000)
-    }
 
     /** A form's card puts its status and its source on one line. */
     protected fun awaitSubmitted() = await(hasText("Response submitted", substring = true))
@@ -182,23 +169,18 @@ internal abstract class ConversationActionCardTestFixture : ComposeRuleFixture {
     protected fun withHeldSend(block: () -> Unit) {
         val release = CompletableDeferred<Unit>()
         api.send = { release.await() }
-        try {
+        completeOnExit(release) {
             block()
-        } finally {
-            release.complete(Unit)
         }
     }
 
-    protected fun resync(cards: ConversationActionCards, before: () -> Unit = {}) {
+    protected fun resync(cards: ConversationActionCards, before: () -> Unit = {}): Unit =
         compose.runOnIdle {
             before()
             cards.onChatChanges(ChatChanges(resync = true))
         }
-    }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 internal class MemberConfirmationElicitationCardTest : ConversationActionCardTestFixture() {
     private val request = memberConfirmationFixtureRequest()
     private val backend = FakeMemberConfirmationBackend()
@@ -215,10 +197,8 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             form
         }
         render { ElicitationActionCard(target) }
-        try {
+        completeOnExit(gate) {
             block()
-        } finally {
-            gate.complete(Unit)
         }
     }
 
@@ -398,7 +378,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
 
     @Test
     fun loadFailureUsesSupportingColorAndRecoversOnResyncWithoutManualRetry() {
-        backend.onRead = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0L) }
+        backend.onRead = { _, _ -> throw httpError(503, retryAfter = 0L) }
         val cards = render { ElicitationActionCard(request) }
         await("Couldn’t load this request.")
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
@@ -416,7 +396,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
 
     @Test
     fun notFoundLoadRendersUnavailableActionCard() {
-        backend.onRead = { _, _ -> throw ApiFailure.Http(404, null, null, null) }
+        backend.onRead = { _, _ -> throw httpError(404) }
         render { ElicitationActionCard(request) }
         await("Action unavailable")
         tag("conversation_unavailable_action_card").assertIsDisplayed()
@@ -550,8 +530,6 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConversationOptionsCardTest : ConversationActionCardTestFixture() {
     private fun awaitConfirmEnabled() = await(hasTestTag("options-action-confirm") and isEnabled())
 
@@ -689,7 +667,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
 
     @Test
     fun readFailureShowsNoteWhileKeepingControlsUsable() {
-        api.observe = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0) }
+        api.observe = { _, _ -> throw httpError(503, retryAfter = 0) }
         renderOptions()
         await("Couldn’t check this request. You can still submit.")
         text("Couldn’t check this request. You can still submit.").assert(politeLiveRegion)
@@ -699,7 +677,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
 
     @Test
     fun unavailableOptionsRecoverAndDismissThePickerOnRenewedAccessLoss() {
-        api.observe = { _, _ -> throw ApiFailure.Http(404, null, "Not found", null) }
+        api.observe = { _, _ -> throw httpError(404, message = "Not found") }
         val cards = renderOptions()
         awaitTag("conversation_unavailable_action_card")
         tag("options-action-card").assertDoesNotExist()
@@ -707,7 +685,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         await("Choose outreach angle")
         tag("options-action-selector").performClick()
         await("Opens with mutual context")
-        resync(cards) { api.observe = { _, _ -> throw ApiFailure.Http(410, null, null, null) } }
+        resync(cards) { api.observe = { _, _ -> throw httpError(410) } }
         await("Action unavailable")
         assertMissing(text("Opens with mutual context"), tag("options-action-card"))
         compose.runOnIdle {

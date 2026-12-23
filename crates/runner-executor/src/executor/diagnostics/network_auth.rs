@@ -201,9 +201,8 @@ async fn read_provider_network_auth_failure(
         return Ok(None);
     }
 
-    // A bounded suffix may start inside a row. Only complete JSONL rows written
-    // by the proxy can supply evidence; an unfinished suffix cannot establish
-    // the latest outcome, and captured bodies are never interpreted.
+    // The bounded read can start mid-row. Only complete proxy records
+    // establish the latest authentication outcome.
     let mut classified = None;
     for line in bytes
         .split_inclusive(|byte| *byte == b'\n')

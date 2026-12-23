@@ -153,11 +153,18 @@ function AccountSearch({
           !busy
         }
         onOpenChange={(next, { reason }) => {
-          setOpen(next);
-          // Typing or pasting already starts a search with the new text.
+          // A value change already owns its request, including the loadable.
           if (next && reason !== "input-change" && roles && !input.trim()) {
-            choose(input);
+            detach(
+              change(
+                { open: true, value: input, suggestOnFocus: true },
+                signal,
+              ),
+              Reason.DomCallback,
+            );
+            return;
           }
+          setOpen(next);
         }}
         openOnInputClick
         onValueChange={(value) => {

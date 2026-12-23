@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
 import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
+import ai.okou.android.api.httpError
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.state.WorkflowTab
 import java.nio.charset.CharacterCodingException

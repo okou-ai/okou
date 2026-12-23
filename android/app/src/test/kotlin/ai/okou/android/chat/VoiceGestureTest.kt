@@ -7,13 +7,9 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
+import ai.okou.android.bounds
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
-import ai.okou.android.node
 import ai.okou.android.runWithManualClock
-import ai.okou.android.tag
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -52,7 +48,6 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -80,15 +75,10 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         createAndroidComposeRule<ComponentActivity>(
             ComposeUiTestConfig(TestMotionDurationScale(scale)),
         )
-
     private var recording by mutableStateOf<VoiceCapture?>(null)
-
     private val requests = mutableListOf<Boolean>()
-
     private var hides = 0
-
     private var inset by mutableIntStateOf(0)
-
     private val keyboard =
         object : SoftwareKeyboardController {
             override fun show() = error("The action button should never reopen the keyboard")
@@ -127,8 +117,6 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         if (expectedHides != null) assertEquals(expectedHides, hides)
     }
 
-    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
     private fun SemanticsNodeInteraction.touchDown() = performTouchInput { down(center) }
 
     private fun SemanticsNodeInteraction.touchUp() = performTouchInput { up() }
@@ -163,11 +151,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
                 LocalPlatformAnimationScale provides scale,
             ) {
                 Box(Modifier.fillMaxSize().padding(bottom = inset.dp), Alignment.BottomEnd) {
-                    ComposerMicButton(
-                        capture = { recording },
-                        request = request,
-                        enabled = true,
-                    )
+                    ComposerMicButton(capture = { recording }, request = request, enabled = true)
                 }
             }
         }
@@ -223,7 +207,6 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             return tag("surface").captureToImage().toPixelMap()
         }
         fun PixelMap.at(x: Int, y: Int) = this[x * width / 200, y * height / 200]
-
         val start = frame(0f)
         assertEquals(Color.Black, start.at(142, 160))
         assertEquals(Color.Red, start.at(137, 160))
@@ -337,7 +320,6 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         val popupMic = tag("voice_overlay_mic")
         assertEquals(LayoutDirection.Rtl, popupMic.fetchSemanticsNode().layoutInfo.layoutDirection)
         assertCenterNear(popupMic, origin)
-
         // Drive the gesture from the rendered labels, independently of the hit-test model.
         val textCenter = textRes(R.string.voice_text).screenCenter()
         val sendCenter = textRes(UiR.string.composer_send).screenCenter()
@@ -380,7 +362,6 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         val left = Offset(40f, 345f) * density
         var center by mutableStateOf(Offset(280f, 345f) * density)
         val hold = VoiceHold(capture, keyboard) { center }
-
         // A direction change can finish layout between long-press acceptance and popup placement.
         center = left
         setThemedContent { VoiceOverlay(hold) }

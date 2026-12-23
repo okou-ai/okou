@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,24 +18,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class WorkspacePagePredictiveBackTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
     private val back = DirectNavigationEventInput()
     private var page by mutableIntStateOf(0)
     private var hostWidth by mutableStateOf(400.dp)
@@ -212,9 +205,8 @@ internal class WorkspacePagePredictiveBackTest : ComposeRuleFixture {
         return frame[(frame.width * x).toInt(), frame.height / 2]
     }
 
-    private fun assertRed(color: Color) {
+    private fun assertRed(color: Color) =
         assertTrue("Expected the red preview, saw $color", isRed(color))
-    }
 
     private fun isRed(color: Color): Boolean =
         color.red > 0.75f && color.green < 0.1f && color.blue < 0.1f

@@ -6,15 +6,9 @@ import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advanceFrame
-import ai.okou.android.desc
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.JournalEditor
-import ai.okou.android.tag
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
-import ai.okou.android.waitExists
-import ai.okou.android.waitIdle
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.TextFieldState
@@ -58,11 +52,8 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
             ComposeUiTestConfig(TestMotionDurationScale(scale)),
         )
     @get:Rule val temporary = TemporaryFolder()
-
     private val restoration = StateRestorationTester(compose)
-
     private val interactive = mutableStateOf(true)
-
     private val opened = mutableListOf<ChatAttachmentReference>()
 
     private fun uuid() = UUID.randomUUID().toString()
@@ -159,12 +150,11 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     }
 
     // Flush layout after each frame so the paused host measures the transition as it draws.
-    private fun advanceVoiceFrames() {
+    private fun advanceVoiceFrames() =
         repeat(5) {
             advanceFrame()
             compose.waitForIdle()
         }
-    }
 
     @Test
     @OptIn(ExperimentalTestApi::class)
@@ -247,7 +237,6 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                     )
                     assertEquals(full.bottom, mid.bottom, 0f)
                 }
-
                 show(false)
                 assertIntermediate("closing")
                 compose
@@ -256,13 +245,11 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 compose.mainClock.advanceTimeBy(300)
                 delete.assertDoesNotExist()
                 assertEquals(0f, bounds().height, 0f)
-
                 show(true)
                 assertIntermediate("opening")
                 compose.mainClock.advanceTimeBy(300)
                 assertEquals(full, bounds())
                 delete.assertIsDisplayed()
-
                 scale.floatValue = 0f
                 show(false)
                 delete.assertDoesNotExist()
@@ -299,11 +286,9 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
             val delete = desc("Remove voice draft")
             val disabledPlay = play.assertIsNotEnabled().captureToImage().asAndroidBitmap()
             val disabledDelete = delete.assertIsNotEnabled().captureToImage().asAndroidBitmap()
-
             compose.runOnIdle { interactive.value = false }
             assertTrue(disabledPlay.sameAs(play.captureToImage().asAndroidBitmap()))
             assertTrue(disabledDelete.sameAs(delete.captureToImage().asAndroidBitmap()))
-
             compose.runOnIdle {
                 val _ = result.complete("")
             }
@@ -404,15 +389,11 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 // The transition layer hides the actions in the merged tree while drawing them.
                 fun firstIcon(label: String) =
                     compose
-                        .onAllNodesWithContentDescription(
-                            label,
-                            useUnmergedTree = true,
-                        )[0]
+                        .onAllNodesWithContentDescription(label, useUnmergedTree = true)[0]
                         .captureToImage()
                         .asAndroidBitmap()
                 val playable = firstIcon("Play voice recording")
                 val convertible = firstIcon("To text")
-
                 compose.runOnIdle { interactive.value = false }
                 play.assertDoesNotExist()
                 convert.assertCountEquals(0)
@@ -568,7 +549,6 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 restoration.emulateSavedInstanceStateRestore()
                 waitExists(hasText("Preview unavailable"))
                 compose.runOnIdle { assertTrue(opened.isEmpty()) }
-
                 compose
                     .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
                     .performSemanticsAction(SemanticsActions.Dismiss)

@@ -94,6 +94,7 @@ fun ViewerActionFeedbackOverlay(
     @StringRes feedback: Int?,
     snackbar: SnackbarHostState?,
     modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier.padding(bottom = LocalViewerCountHeight.current),
@@ -106,14 +107,17 @@ fun ViewerActionFeedbackOverlay(
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shape = RoundedCornerShape(OkouRadius.control),
             ) {
-                Text(
-                    stringResource(feedback),
-                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics {
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        stringResource(feedback),
+                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    action?.invoke()
+                }
             }
         }
         if (snackbar != null) ArtifactActionFeedback(snackbar)

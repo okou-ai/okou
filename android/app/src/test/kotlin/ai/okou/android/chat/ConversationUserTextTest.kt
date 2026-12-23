@@ -1,10 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.buildAnnotatedString
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -38,28 +36,20 @@ class ConversationUserTextTest {
     }
 
     @Test
-    fun theWordsStayAsTypedAndANamedReferenceIsSetApart() {
-        val text =
-            userMessageText(
-                listOf(
-                    HistoryBlock(HistoryBlockKind.Text, "Compare "),
-                    HistoryBlock(
-                        HistoryBlockKind.Reference,
-                        """{"type":"chat_thread","threadId":"$CHAT_PERSONAL","titleSnapshot":"Launch plan"}""",
-                        title = "Launch plan",
-                    ),
-                    HistoryBlock(HistoryBlockKind.Text, " **now**"),
-                ),
-                SpanStyle(fontWeight = FontWeight.Medium),
-            )
-        assertEquals("Compare Launch plan **now**", text.text)
-        val name = text.spanStyles.single()
-        assertEquals("Launch plan", text.text.substring(name.start, name.end))
-        assertTrue(name.item.fontWeight == FontWeight.Medium)
+    fun aNamedChatOrProjectOpensAndOtherReferencesDoNot() {
+        fun path(reference: HistoryInlineReference) =
+            HistoryBlock(HistoryBlockKind.Reference, "", "Name", inlineReference = reference)
+                .referencePath()
+        assertEquals("/chats/$CHAT_PERSONAL", path(HistoryInlineReference.Chat(CHAT_PERSONAL)))
+        assertEquals("/projects/p", path(HistoryInlineReference.Project("p")))
+        assertEquals(null, path(HistoryInlineReference.Artifact("a")))
     }
 
-    private fun links(text: String): List<String> =
-        userMessageText(listOf(HistoryBlock(HistoryBlockKind.Text, text)), SpanStyle()).let {
+    private fun links(text: String): List<String> = buildAnnotatedString {
+        appendTyped(text)
+    }
+        .let {
+            assertEquals(text, it.text)
             it.getStringAnnotations(ConversationLinkAnnotation, 0, it.length).map { link ->
                 link.item
             }

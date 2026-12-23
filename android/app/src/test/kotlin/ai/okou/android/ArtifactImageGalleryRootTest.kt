@@ -51,14 +51,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h850dp", application = ChatListApplication::class)
+@Config(qualifiers = "en-rUS-w400dp-h850dp")
 internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     @OptIn(DelicateCoilApi::class)
     @Test
@@ -228,7 +225,6 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         openHubItem(opening.title, filter = "Images", awaitImg = true)
         val openingPreview = artifactModel.observePreview(opening.id)
         val original = compose.runOnIdle { checkNotNull(originalImage(opening.id)).source }
-
         listOf(neighbor, distant).forEach { pageTo(it.title) }
         // The fitted bitmap may stay cached after the original leaves the pager window.
         waitIdle { original.pin()?.use { false } ?: true }
@@ -389,7 +385,6 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             val openingOffset = rowOffset(list, opened)
             opened.performClick()
             waitExists(hasTestTag("artifact_preview_title") and hasText(opening.title))
-
             val refreshStarted = CountDownLatch(1)
             fixture.removedCatalogIds = emptySet()
             fixture.beforeCatalog = { request ->
@@ -408,9 +403,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 opened.assertIsDisplayed().assertIsNotFocused()
             }
             releaseRefresh.countDown()
-            compose.waitUntil("resource catalog refresh finished", 8_000) {
-                compose.runOnIdle { catalog.value.reading == null }
-            }
+            waitIdle("resource catalog refresh finished", 8_000) { catalog.value.reading == null }
             val refreshed = catalog.value
             val refreshedRows = refreshed.page?.items.orEmpty()
             assertTrue(
@@ -435,7 +428,6 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val openingOffset = rowOffset(list, opened)
         opened.performClick()
         awaitImage(opening.title)
-
         RuntimeEnvironment.setQualifiers("en-rUS-w400dp-h280dp")
         recreate()
         waitDesc("Back to chat resources")
@@ -546,7 +538,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 down(center)
                 moveBy(Offset(-width * 0.35f, 0f))
             }
-            compose.onNode(current).assertIsDisplayed()
+            node(current).assertIsDisplayed()
             // The bar belongs to the settled page too.
             heading.assertTextEquals(fixture.checklist.title)
             releaseSummary.countDown()
@@ -554,7 +546,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text
             }
             val prepared = model.observePreview(fixture.summary.id).value?.content
-            compose.onNode(current).assertIsDisplayed()
+            node(current).assertIsDisplayed()
             // The moving neighbor is visible, but its actions belong to the settled page.
             text("val next = true", useUnmergedTree = true).assertIsDisplayed()
             desc("Copy code", useUnmergedTree = true).assertDoesNotExist()
@@ -562,7 +554,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 moveBy(Offset(-width * 0.40f, 0f))
                 up()
             }
-            waitExists(hasContentDescription(fixture.summary.title))
+            waitDesc(fixture.summary.title)
             waitIdle {
                 val visit = checkNotNull(model.previewVisit)
                 visit.entries[visit.selectedIndex].source == fixture.summary.id
@@ -614,7 +606,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Check the release notes", partial = true)
         failPath("/api/artifacts/catalog", 403)
         resumeArtifactRoute()
-        waitExists(hasTestTag("artifact_catalog"))
+        waitTag("artifact_catalog")
         tag("image_viewer_pager").assertDoesNotExist()
     }
 

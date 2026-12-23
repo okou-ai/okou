@@ -8,6 +8,10 @@ import android.view.KeyEvent
 import android.view.View
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -21,18 +25,13 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
 private const val POPUP_TAG = "composer-workflow-popup"
-
 private const val SEARCH_TAG = "composer-workflow-search"
-
 private const val OPTIONS_BTN = "chat-options-button"
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
@@ -41,21 +40,15 @@ private const val OPTIONS_BTN = "chat-options-button"
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     private val mentionPopup = hasTestTag("composer-mention-popup")
-
     private val mentionSearch = hasTestTag("composer-mention-search")
-
     private val mentionResearch = hasContentDescription("Research, Project")
-
     private val mentionPersonal = hasContentDescription("Personal chat, chat")
-
-    private fun shown(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
 
     private fun absentTags(vararg names: String) = names.forEach { tag(it).assertDoesNotExist() }
 
-    private fun await(label: String) = compose.waitUntilExactlyOneExists(hasText(label), 8_000)
+    private fun await(label: String) = waitExists(hasText(label), 8_000)
 
-    private fun awaitNode(matcher: SemanticsMatcher) =
-        compose.waitUntilExactlyOneExists(matcher, 8_000)
+    private fun awaitNode(matcher: SemanticsMatcher) = waitExists(matcher, 8_000)
 
     private fun awaitClick(label: String) {
         await(label)
@@ -83,7 +76,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         if (personal) awaitClick("Personal chat") else text("New Message").performClick()
         val input = hasTestTag("message_input") and isEnabled()
         awaitNode(input)
-        return compose.onNode(input)
+        return node(input)
     }
 
     private fun awaitRecentLoaded() {
@@ -93,13 +86,12 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         }
     }
 
-    private fun dispatchImeInset(visibleHeightDp: Int, decorView: () -> View) {
+    private fun dispatchImeInset(visibleHeightDp: Int, decorView: () -> View): Unit =
         compose.runOnIdle {
             val decor = decorView()
             val height = decor.height - with(compose.density) { visibleHeightDp.dp.roundToPx() }
             dispatchImeInsets(decor, height, visible = true)
         }
-    }
 
     @Test
     fun composerWorkflowSuggestionsTakeBackBeforeTheConversation() {
@@ -113,7 +105,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val back = PredictiveBackGesture(compose)
         back.start()
         assertEquals(bounds, conversation.bounds())
-        compose.onNodeWithTag("chat_list", useUnmergedTree = true).assertDoesNotExist()
+        tag("chat_list", useUnmergedTree = true).assertDoesNotExist()
         popup.assertIsDisplayed()
         back.commit()
         popup.assertDoesNotExist()
@@ -128,7 +120,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         await(emptyTranscript)
         val inputMatcher = hasTestTag("message_input") and isEnabled()
         awaitNode(inputMatcher)
-        val input = compose.onNode(inputMatcher)
+        val input = node(inputMatcher)
         input.performClick().performTextInput("/rel")
         await("/release-check")
         tag("chat_input_card").performTouchInput { click(Offset(centerX, 2f)) }
@@ -146,7 +138,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         await("Workflows are temporarily unavailable")
         input.assertTextContains("/missing").performTextReplacement("Ordinary message")
         absentTags(POPUP_TAG)
-        compose.onNodeWithContentDescription("Send").performClick()
+        desc("Send").performClick()
         awaitConversation { app.fixture.inputs.size == 1 }
         assertEquals(
             "Ordinary message",
@@ -179,7 +171,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             absentTags(POPUP_TAG)
             assertTrue(app.fixture.inputs.isEmpty())
             assertTrue(workflows.recentWrites.isEmpty())
-            compose.onNodeWithContentDescription("Send").performClick()
+            desc("Send").performClick()
             awaitConversation { sendStarted.count == 0L }
             assertTrue(app.fixture.inputs.isEmpty())
             assertTrue(workflows.recentWrites.isEmpty())
@@ -209,10 +201,10 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         input.performTextInputSelection(TextRange(end + 1))
         absentTags(POPUP_TAG)
         input.performTextInputSelection(TextRange(end))
-        shown("/release-check")
+        assertDisplayed("/release-check")
         input.performTextInput("s")
         input.assertTextContains("/release-checks\nKeep this line")
-        shown("No matching workflows")
+        assertDisplayed("No matching workflows")
     }
 
     @Test
@@ -263,10 +255,8 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         search.performTextReplacement("")
         await("Recently used")
         val searchBounds = search.bounds()
-        compose
-            .onNode(inDialog(hasScrollToIndexAction()))
-            .performScrollToNode(hasText("/weekly-plan"))
-        shown("/weekly-plan")
+        node(inDialog(hasScrollToIndexAction())).performScrollToNode(hasText("/weekly-plan"))
+        assertDisplayed("/weekly-plan")
         assertEquals(searchBounds, search.bounds())
         search.performClick().performTextInput("daily")
         await("/daily-digest")
@@ -288,8 +278,8 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val searchTag = hasTestTag(SEARCH_TAG)
         val inlineTag = hasTestTag(POPUP_TAG)
         awaitNode(searchTag or inlineTag)
-        compose.onNode(inlineTag).assertDoesNotExist()
-        compose.onNode(searchTag).assertIsDisplayed().assertTextContains("rel")
+        node(inlineTag).assertDoesNotExist()
+        node(searchTag).assertIsDisplayed().assertTextContains("rel")
         awaitNode(inDialog(hasText("/release-check")))
         compose.runOnIdle {
             val dialog = ShadowDialog.getLatestDialog()
@@ -303,7 +293,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         input.performTextReplacement("Run /dai")
         val daily = inDialog(hasText("/daily-digest"))
         awaitNode(daily)
-        compose.onNode(daily).performClick()
+        node(daily).performClick()
         absentTags(SEARCH_TAG)
         input.assertTextContains("Run /daily-digest ")
     }
@@ -328,9 +318,9 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             }
         }
         releaseLatches(release) {
-            compose.onNodeWithContentDescription("Chat actions").performClick()
+            desc("Chat actions").performClick()
             text("Manage chat").performClick()
-            compose.onNode(hasText("Mark as read") or hasText("Mark as unread")).performClick()
+            node(hasText("Mark as read") or hasText("Mark as unread")).performClick()
             compose.waitUntil(8_000) { requested.count == 0L }
             input.performClick().assertIsFocused()
             // 190 dp above the keyboard leaves the capsule composer too little room for the inline
@@ -342,13 +332,13 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             release.countDown()
             val feedback = hasText("Couldn’t update the read status.")
             awaitNode(feedback)
-            compose.onNode(inDialog(feedback)).assertIsDisplayed()
-            compose.onNode(search).assertExists()
-            compose.onNode(inDialog(hasContentDescription("Back"))).performClick()
-            compose.onNode(search).assertDoesNotExist()
+            node(inDialog(feedback)).assertIsDisplayed()
+            node(search).assertExists()
+            node(inDialog(hasContentDescription("Back"))).performClick()
+            node(search).assertDoesNotExist()
             val convFeedback = feedback and hasAnyAncestor(hasTestTag("conversation_feedback"))
             awaitNode(convFeedback)
-            compose.onNode(convFeedback).assertIsDisplayed()
+            node(convFeedback).assertIsDisplayed()
             input.assertTextContains("Run /rel").assertIsFocused()
         }
     }
@@ -364,10 +354,9 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         node(mentionPopup).assertIsDisplayed()
         node(mentionPersonal).assertDoesNotExist()
         node(mentionResearch).performClick()
-        input.assertTextContains("Read @Research later")
+        input.assertRawDraft("Read @Research later")
         node(mentionPopup).assertDoesNotExist()
         sendButton().performClick()
-
         awaitConversation { app.fixture.inputs.size == 1 }
         val document = app.fixture.inputs.values.single().getValue("userMessage").jsonObject
         val parts = document.getValue("parts").jsonArray.map { it.jsonObject }
@@ -394,14 +383,15 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             pressKey(Key.DirectionDown)
             pressKey(Key.Enter)
         }
-        input.assertIsFocused().assertTextContains("@$title ")
+        input.assertIsFocused().assertRawDraft("@$title ")
+        val visualEnd = input.textLayoutResult().layoutInput.text.length - 1
         fun pressAndCheckCaret(key: Key, offset: Int) {
             input.performKeyInput { pressKey(key) }
             assertEquals(TextRange(offset), input.selectionRange())
         }
-        pressAndCheckCaret(Key.DirectionLeft, "@$title".length)
+        pressAndCheckCaret(Key.DirectionLeft, visualEnd)
         pressAndCheckCaret(Key.DirectionLeft, 0)
-        pressAndCheckCaret(Key.DirectionRight, "@$title".length)
+        pressAndCheckCaret(Key.DirectionRight, visualEnd)
         input.performKeyInput { pressKey(Key.Backspace) }
         input.assertTextEquals(" ")
         node(mentionPopup).assertDoesNotExist()
@@ -418,7 +408,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         waitExists(mentionPersonal, 8_000)
         input.performTextInputSelection(TextRange(1, 4))
         node(mentionPopup).assertDoesNotExist()
-
         input.performTextReplacement("/rel")
         waitExists(hasText("/release-check"), 8_000)
         node(mentionPopup).assertDoesNotExist()
@@ -449,13 +438,12 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         node(mentionSearch).assertDoesNotExist()
         input.assertIsFocused().assertTextContains(draft)
         assertEquals(caret, input.selectionRange())
-
         input.performTextReplacement("@rese")
         val option = inDialog(mentionResearch)
         waitExists(option, 8_000)
         node(option).performClick()
         node(mentionSearch).assertDoesNotExist()
-        input.assertTextContains("@Research ")
+        input.assertRawDraft("@Research ")
     }
 
     @Test
@@ -471,7 +459,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         awaitConversation { model.uiState.value.entry(target).text == "@re" }
         input.performSemanticsAction(SemanticsActions.RequestFocus)
         waitExists(mentionResearch, 8_000)
-
         val draft = "Compare Report"
         val artifact = ComposerMentionTarget.Artifact(CHAT_PROJECT, "Report")
         val binding = ComposerInlineMention(8, draft.length, artifact)
@@ -479,13 +466,16 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         compose.runOnIdle { model.open(target) }
         awaitConversation { model.uiState.value.mentions(target) == listOf(binding) }
         waitGone(mentionPopup, 8_000)
-        input.assertIsFocused().assertTextContains(draft)
+        input.assertIsFocused().assertRawDraft(draft)
+        input
+            .assertTextContains("Artifact", substring = true)
+            .assertTextContains("Report", substring = true)
         input.performTextInputSelection(TextRange(binding.start))
         input.performTextInput("/rel")
         awaitClick("/release-check")
         input.performTextInput("this ")
         val inserted = "/release-check this "
-        input.assertTextContains("Compare ${inserted}Report")
+        input.assertRawDraft("Compare ${inserted}Report")
         assertEquals(
             listOf(binding.shiftedBy(inserted.length)),
             model.uiState.value.mentions(target),
@@ -506,7 +496,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         awaitConversation { model.uiState.value.entry(target).text == label }
         input.performSemanticsAction(SemanticsActions.RequestFocus)
         waitExists(mentionSearch, 8_000)
-
         val folder = ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, "Research", "directory")
         val binding = ComposerInlineMention(0, label.length, folder)
         app.fixture.drafts[path] = plainDraftDocument(label, mentions = listOf(binding))
@@ -514,7 +503,10 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         awaitConversation { model.uiState.value.mentions(target) == listOf(binding) }
         waitGone(mentionSearch, 8_000)
         input.assertIsFocused().performTextInput("!")
-        input.assertTextContains("$label!")
+        input.assertRawDraft("$label!")
+        input
+            .assertTextContains("Folder", substring = true)
+            .assertTextContains(label, substring = true)
         assertEquals(listOf(binding), model.uiState.value.mentions(target))
     }
 
@@ -523,10 +515,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     fun narrowDarkComposerKeepsAnAccessibleCandidateAtLargeTextSize() =
         withTestFontScale(2f, recreate = { recreate() }) { verifyVisibleMention(dark = true) }
 
-    @Test
-    fun lightComposerRendersTheBoundMentionInline() {
-        verifyVisibleMention(dark = false)
-    }
+    @Test fun lightComposerRendersTheBoundMentionInline() = verifyVisibleMention(dark = false)
 
     @Test
     fun selectionFromThePreviousFramePreservesAReplacedDraft() {
@@ -565,7 +554,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             val send = sendButton()
             captureOwners()
             awaitConversation { editor?.uiState?.value?.journal != null }
-
             val auto = modelMark("Okou")
             input.performClick()
             waitExists(modelMark("GPT 5.6 Sol") and isEnabled(), 8_000)
@@ -576,7 +564,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             clickPickerBack()
             waitGone(picker, 8_000)
             node(auto).assertIsEnabled()
-
             val first = "The first message"
             val next = "Draft while sending"
             val updated = "Draft after receipt"
@@ -589,7 +576,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             desc(app.getString(R.string.voice_record)).assertIsDisplayed().assertIsEnabled()
             input.assertIsDisplayed().assertIsEnabled().performTextReplacement(next)
             send.assertIsNotEnabled()
-
             app.sendGate.countDown()
             awaitConversation {
                 listRequested.count == 0L &&
@@ -607,15 +593,18 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                 updated,
                 editor?.uiState?.value?.entry(ComposerTarget(pending.threadId))?.text,
             )
-
             releaseList.countDown()
-            waitExists(hasText("New conversation"), 10_000)
+            waitExists(hasText("New conversation"))
             waitExists(auto and isEnabled(), 8_000)
             input.assertIsDisplayed().assertIsEnabled().assertTextContains(updated)
             send.assertIsEnabled()
             assertEquals(1, app.fixture.created.size)
             assertEquals(1, app.fixture.inputs.size)
         }
+    }
+
+    private fun SemanticsNodeInteraction.assertRawDraft(expected: String) {
+        assertEquals(expected, fetchSemanticsNode().config[SemanticsProperties.InputText].text)
     }
 
     private fun verifyVisibleMention(dark: Boolean) {
@@ -625,13 +614,26 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         // iOS suggestion rows: a body line with 8 dp above and below, never under the 48 dp target.
         node(mentionResearch).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         node(mentionResearch).performClick()
-        input.assertIsDisplayed().assertTextContains("@Research ")
+        input.assertIsDisplayed().assertRawDraft("@Research ")
         val text = input.textLayoutResult().layoutInput.text
-        val span = text.spanStyles.single { it.start == 0 && it.end == "@Research".length }
+        assertTrue(text.text.contains("Project"))
+        assertTrue(text.text.contains("Research"))
+        val span = text.spanStyles.single { it.start == 0 && it.end == text.length - 1 }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
-        assertEquals(colors.secondaryContainer, span.item.background)
-        assertEquals(colors.onSecondaryContainer, span.item.color)
+        assertEquals(Color.Unspecified, span.item.background)
+        assertEquals(colors.onPrimaryContainer, span.item.color)
         assertEquals(FontWeight.Medium, span.item.fontWeight)
+        val fill = colors.primaryContainer
+        assertTrue(input.captureToImage().toPixelMap().containsColor(fill, tolerance = .01f))
+        input.performTextInputSelection(TextRange(0, "@Research ".length))
+        val selection = colors.primary.copy(alpha = if (dark) .20f else .30f)
+        val selected = selection.compositeOver(fill)
+        assertTrue(input.captureToImage().toPixelMap().containsColor(selected, tolerance = .01f))
+        val ink = span.item.color.luminance()
+        val background = selected.luminance()
+        val contrast = (maxOf(ink, background) + .05f) / (minOf(ink, background) + .05f)
+        assertTrue("Selected reference text contrast was $contrast", contrast >= 4.5f)
+        input.assertRawDraft("@Research ")
     }
 
     private fun openMentionComposer(name: String = "New Message"): SemanticsNodeInteraction {

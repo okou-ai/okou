@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.40](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.39...runner-remote-v0.37.40) (2026-12-23)
+
+
+### Refactoring
+
+* **runner:** remove http header and body capture from network logs ([#58978](https://github.com/okou-ai/okou/issues/58978)) ([371bd82](https://github.com/okou-ai/okou/commit/371bd82682bd6faf4f44267b83af02f34b3250d6))
+
 ## [0.37.39](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.38...runner-remote-v0.37.39) (2026-12-23)
 
 ## [0.37.38](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.37...runner-remote-v0.37.38) (2026-12-23)

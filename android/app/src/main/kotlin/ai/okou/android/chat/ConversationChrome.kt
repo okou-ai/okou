@@ -11,6 +11,7 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.isAtLeastMediumWindowWidth
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberTaglineDraw
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -39,6 +41,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -50,10 +53,7 @@ import kotlin.random.Random
 internal val ChatPressRipple = ripple(enableHoverIndication = false, enableFocusIndication = false)
 
 @Composable
-internal fun ConversationToolbarActionsButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+internal fun ConversationToolbarActionsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     OkouFloatingIconButton(
         icon = UiR.drawable.okou_ic_more_vert,
         contentDescription = stringResource(R.string.chat_actions),
@@ -114,6 +114,7 @@ internal fun ConversationToolbarActions(
             if (dismissToken > 0) menu = false
         }
         val focus = actionsFocus ?: remember { FocusRequester() }
+        val inputMode = LocalInputModeManager.current
         if (renameFocus != null) RestoreRenameOriginFocus(renameFocus, focus, onRenameFocusFinished)
         var keyboardFocused by remember { mutableStateOf(false) }
         var restoreFocus by remember { mutableStateOf(false) }
@@ -123,7 +124,6 @@ internal fun ConversationToolbarActions(
                     thread?.id in listState.value.pendingRowActions
                 }
             }
-
         Box {
             ConversationToolbarActionsButton(
                 onClick = {
@@ -215,7 +215,7 @@ internal fun ConversationToolbarActions(
         LaunchedWhenInteractive(menu, restoreFocus) {
             if (!menu && restoreFocus) {
                 restoreFocus = false
-                focus.requestFocus()
+                focus.restoreFocusIfKeyboard(inputMode)
             }
         }
     }

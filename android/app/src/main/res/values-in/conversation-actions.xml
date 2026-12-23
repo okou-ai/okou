@@ -22,6 +22,7 @@
     <string name="gmail_run_attachment_review">Okou akan mengunduh file ini dari Gmail dan melanjutkan di obrolan ini. Salinan pribadi hanya tersedia untuk proses berikutnya, maksimal 24 jam.</string>
     <string name="gmail_run_attachment_submitted">File telah dikirim untuk satu proses.</string>
     <string name="gmail_run_attachment_title">Baca lampiran Gmail?</string>
+    <string name="gmail_run_attachment_scope">Hanya untuk proses ini</string>
     <string name="gmail_run_attachment_unavailable">File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB).</string>
     <string name="gmail_run_attachment_from">Dari: %1$s</string>
 </resources>

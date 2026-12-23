@@ -1,11 +1,8 @@
+import { updatePanelParams$ } from "../route.ts";
 import { command, computed, state, type Command } from "ccstate";
-import { currentChatThreadId$ } from "../chat-thread-list.ts";
+
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { logger } from "../log.ts";
-import { detachedNavigateTo$, searchParams$ } from "../route.ts";
-import { ROUTES } from "../route-paths.ts";
-import { withoutThreadMailParams } from "./thread-mail-location.ts";
-import { SIDEBAR_PARAM } from "./chat-thread-pane-navigation.ts";
 import {
   createChatPanelSignals,
   ensureThreadDraft$,
@@ -87,6 +84,7 @@ function createChatThreadPaneSignals(
         throw new Error("chat pane did not derive its panel");
       }
       set(setPane$, { kind: "thread", thread });
+
       return thread;
     },
   );
@@ -112,41 +110,14 @@ const leftPane = createChatThreadPaneSignals(
 );
 const rightPane = createChatThreadPaneSignals(setCurrentRightPane$);
 
-/**
- * Only the chat page shows thread panes. Every other page releases both
- * panels in its setup; the chat page keeps, replaces or clears each pane by
- * the thread it shows.
- */
-export const clearChatThreadPanes$ = command(({ set }) => {
+export const clearPageThread$ = command(({ set }) => {
   set(leftPane.clear$);
+});
+export const clearPanelThread$ = command(({ set }) => {
   set(rightPane.clear$);
 });
-
-export const unloadRightThread$ = command(({ get, set }) => {
-  const currentRightThread = get(currentRightThread$);
-  if (currentRightThread) {
-    set(currentRightThread.sidebar.dismiss$);
-  }
-  set(rightPane.clear$);
-  const params = get(searchParams$);
-  const next =
-    params.get("mailThread") === currentRightThread?.threadId
-      ? withoutThreadMailParams(params)
-      : new URLSearchParams(params);
-  if (!next.has(SIDEBAR_PARAM)) {
-    return;
-  }
-  const mainThreadId = get(currentChatThreadId$);
-  if (!mainThreadId) {
-    return;
-  }
-  next.delete(SIDEBAR_PARAM);
-  // Closing navigates, the mirror of loadRightThread$. The route reload is
-  // what ends this pane's setup, so no pane-local cancellation is needed.
-  set(detachedNavigateTo$, ROUTES.chat, {
-    pathParams: { threadId: mainThreadId },
-    searchParams: next,
-  });
+export const unloadRightThread$ = command(({ set }) => {
+  set(updatePanelParams$, new URLSearchParams());
 });
 
 const resolvePaneThread$ = command(
@@ -178,8 +149,7 @@ const resolvePaneThread$ = command(
   },
 );
 
-// Every path that ends a pane setup goes through the router, so the route
-// signal is the pane's setup lifetime.
+// The main chat belongs to the route. Side Chat has a shorter panel lifetime.
 const setupPaneThread$ = command(
   async (
     { set },
@@ -195,15 +165,8 @@ const setupPaneThread$ = command(
       threadId,
       draftOwner: set(ensureThreadDraft$, threadId),
     });
-    set(thread.mail.prepareLocation$, parentSignal);
-    await set(
-      resolvePaneThread$,
-      {
-        thread,
-        initialEventId,
-      },
-      parentSignal,
-    );
+
+    await set(resolvePaneThread$, { thread, initialEventId }, parentSignal);
   },
 );
 

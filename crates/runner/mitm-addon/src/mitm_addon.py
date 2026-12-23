@@ -1075,7 +1075,6 @@ def _requestheaders_after_authority(
                     classification=classification,
                     metadata_snapshot=metadata_snapshot,
                     request_end_stream=request_end_stream,
-                    capture_body=bool(sandbox_info.get("captureNetworkBodies", False)),
                     aws_sigv4_buffered_fallback=aws_sigv4_body_check,
                 )
             _admit_buffered_aws_sigv4_request(
@@ -1101,10 +1100,7 @@ def _requestheaders_after_authority(
             connector_diagnostics.record_allow_context(flow, classification)
         request_classification.cache_classification(flow, classification)
         _start_request_timing(flow)
-        request_streaming.configure_request_stream(
-            flow,
-            capture_body=bool(classification.sandbox_info.get("captureNetworkBodies", False)),
-        )
+        request_streaming.configure_request_stream(flow)
         return None
 
     if (
@@ -1116,7 +1112,6 @@ def _requestheaders_after_authority(
             classification=classification,
             metadata_snapshot=metadata_snapshot,
             request_end_stream=request_end_stream,
-            capture_body=bool(classification.sandbox_info.get("captureNetworkBodies", False)),
             aws_sigv4_buffered_fallback=None,
         )
 
@@ -1136,7 +1131,6 @@ def _reject_managed_openrouter_request(
     upload = managed_upload.get(flow)
     if upload is None or not callable(flow.request.stream):
         flow.request.stream = False
-    flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] = True
     flow.metadata[metadata_keys.FIREWALL_BILLABLE] = False
     flow_metadata.set_firewall_decision(
         flow.metadata, "BLOCK", error="managed_openrouter_request_rejected"
@@ -1226,7 +1220,6 @@ def _authorize_managed_upload(
         classification=classification,
         metadata_snapshot={},
         request_end_stream=False,
-        capture_body=classification.sandbox_info.get("captureNetworkBodies") is True,
         aws_sigv4_buffered_fallback=None,
         managed_policy=managed_openrouter.policy_for_sandbox(classification.sandbox_info),
     )
@@ -1245,7 +1238,6 @@ def _reject_buffered_allowed_request_body(
     """Record and terminate an allowed request rejected by buffered body admission."""
     _start_request_timing(flow)
     prepare_firewall_metadata(flow, classification.firewall_allow, classification.sandbox_info)
-    flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] = True
     flow_metadata.set_firewall_decision(flow.metadata, "ALLOW", error=error)
     log_proxy_entry(
         flow_metadata.proxy_log_path(flow.metadata),
@@ -1420,7 +1412,6 @@ async def _try_firewall_request_stream_from_headers(
     classification: request_classification.FirewallAllow,
     metadata_snapshot: dict[str, object],
     request_end_stream: bool | None,
-    capture_body: bool,
     aws_sigv4_buffered_fallback: request_body_admission.RequestBodyHeaderCheck | None,
     managed_policy: managed_openrouter.PresetPolicy | None = None,
 ) -> None:
@@ -1519,11 +1510,7 @@ async def _try_firewall_request_stream_from_headers(
             request_end_stream=request_end_stream is True,
         )
         if flow.response is None:
-            request_streaming.configure_request_stream(
-                flow,
-                capture_body=capture_body,
-                inspect_body=usage.needs_connector_request_body_inspection(flow),
-            )
+            request_streaming.configure_request_stream(flow)
             if managed_policy is not None:
                 upload = managed_upload.get(flow)
                 if upload is None or not callable(flow.request.stream):
@@ -1810,14 +1797,11 @@ async def request(flow: http.HTTPFlow) -> None:
         # transport ownership until its drain or terminal response boundary.
         if flow.error is not None:
             managed_openrouter.release_from_flow(flow)
-        elif managed_upload.get(flow) is not None:
-            flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] = True
         _release_early_request_preparation(flow)
         return
 
     try:
-        if request_streaming.streamed_request_size(flow) is not None:
-            flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] = True
+        request_streaming.finish_request_inspection(flow)
 
         try:
             preparation = custom_http.prepare(flow, registry_path=get_registry_path())
@@ -2015,7 +1999,7 @@ async def request(flow: http.HTTPFlow) -> None:
 
 
 def responseheaders(flow: http.HTTPFlow) -> None:
-    """Install response stream buffering and incremental body parsers."""
+    """Set up response forwarding, byte counts and usage inspection."""
     # Invalidate cached firewall credentials on 401/403 before response headers
     # stream downstream so an immediate client retry (or aborted error body)
     # observes the cleared cache and force-refresh marker.
@@ -2365,7 +2349,7 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
             status_code=original_status or 0,
             latency_ms=latency_ms,
             request_size=request_size,
-            response_size=0,
+            response_size=response_streaming.streamed_response_size(flow) or 0,
             error=error_msg,
         )
 

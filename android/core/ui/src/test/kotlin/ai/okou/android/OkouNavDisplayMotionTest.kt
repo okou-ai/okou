@@ -465,11 +465,11 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
 
     private fun assertPopSuppressesSupersededPage2() {
         navigateAndAwait(0)
-        compose.mainClock.advanceTimeBy(64)
+        compose.mainClock.advanceTimeBy(MidSlideMillis)
         val midFrame = capturePixels()
         assertDimmedRed(midFrame.sample(0.35f), 0.75f..1.0f, maxGreen = 0.05f)
         assertEquals(Color.Blue, midFrame.sample(0.95f))
-        compose.mainClock.advanceTimeBy(256)
+        compose.mainClock.advanceTimeBy(WholeSlideMillis)
         val endFrame = capturePixels()
         assertEquals(Color.Red, endFrame.sample())
         assertEquals(Color.Red, endFrame.sample(0.95f))

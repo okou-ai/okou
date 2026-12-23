@@ -14,6 +14,7 @@ import ai.okou.android.TestChatBackend
 import ai.okou.android.TestChatService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.TestRealtimeService
+import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferHttpException
@@ -33,21 +34,24 @@ import ai.okou.android.api.generated.ProjectSnapshotVariant1
 import ai.okou.android.api.generated.ProjectSnapshotVariant1ProjectsItem
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceRealtime
 import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.chat.ChatRowAction as Action
 import ai.okou.android.chatEventWire
+import ai.okou.android.completeOnExit
 import ai.okou.android.historyEventWire
 import ai.okou.android.push.AndroidNotificationReconciler
+import ai.okou.android.runStep
 import ai.okou.android.testConfirmedChat
+import ai.okou.android.testHistoryEvent
+import ai.okou.android.testModel
+import ai.okou.android.withTestMain
 import android.database.SQLException
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -73,10 +77,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.junit.After
@@ -125,9 +127,6 @@ private fun chatSnapshot(
     eventId: String? = HISTORY_LAST_EVENT,
     seqId: Long? = 18,
 ) = ChatSnapshotVariant1(url, 60, eventId, seqId)
-
-private fun httpError(code: Int, errorCode: String? = null, retryAfterSeconds: Long? = null) =
-    ApiFailure.Http(code, errorCode, null, retryAfterSeconds)
 
 private fun lostResponse(message: String = "Response lost") =
     ApiFailure.Network(IOException(message))
@@ -367,6 +366,8 @@ private fun ChatListUiState.actionsFor(threadId: String, projectId: String? = nu
         rowActions(row, g, g.threads.indexOf(row))
     }
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
 internal abstract class ChatListModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
     private val caches = mutableListOf<ChatCacheStore>()
@@ -399,7 +400,7 @@ internal abstract class ChatListModelTestFixture {
     protected fun historyCheckpoint(id: String) =
         HistoryCheckpoint(
             id,
-            listOf(HistoryEvent.decode(historyEventWire(thread = id))),
+            listOf(testHistoryEvent(thread = id)),
             HistoryCursor(HISTORY_LAST_EVENT, 37),
         )
 
@@ -515,20 +516,15 @@ internal abstract class ChatListModelTestFixture {
     protected val newerReadAt = "2026-11-13T00:00:01.000Z"
     protected val nextTerminalId = "88888888-8888-4888-8888-888888888889"
 
-    protected fun TestScope.advance(ms: Long) {
-        advanceTimeBy(ms)
-        runCurrent()
-    }
-
     protected fun TestScope.assertAtBoundary(
         ms: Long,
         before: Int,
         after: Int? = null,
         count: () -> Int,
     ) {
-        advance(ms - 1)
+        advanceAndRun(ms - 1)
         assertEquals(before, count())
-        advance(1)
+        advanceAndRun(1)
         if (after != null) assertEquals(after, count())
     }
 
@@ -558,7 +554,7 @@ internal abstract class ChatListModelTestFixture {
         }
 
         override suspend fun historySnapshot(threadId: String): Nothing =
-            throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+            throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
 
         override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
             beforeHistoryRows()
@@ -662,29 +658,23 @@ internal abstract class ChatListModelTestFixture {
         monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
         wallMillis: () -> Long = System::currentTimeMillis,
         onNotificationsMayBeRead: ((Long) -> Unit)? = null,
-    ): ChatListModel =
-        ViewModelProvider(
-            store,
-            viewModelFactory {
-                initializer {
-                    workspaceCache = store.openChatCache(chatCache, workspace, authorized)
-                    ChatListModel(
-                        service = object : ChatListService by service {},
-                        historyService = service,
-                        cache = workspaceCache,
-                        projectCache = workspaceCache,
-                        historyCache = workspaceCache,
-                        workspace,
-                        authorized,
-                        onFailure,
-                        dispatcher,
-                        monotonicMillis = monotonicMillis,
-                        wallMillis = wallMillis,
-                        onNotificationsMayBeRead = onNotificationsMayBeRead,
-                    )
-                }
-            },
-        )[ChatListModel::class.java]
+    ): ChatListModel = store.testModel {
+        workspaceCache = store.openChatCache(chatCache, workspace, authorized)
+        ChatListModel(
+            service = object : ChatListService by service {},
+            historyService = service,
+            cache = workspaceCache,
+            projectCache = workspaceCache,
+            historyCache = workspaceCache,
+            workspace,
+            authorized,
+            onFailure,
+            dispatcher,
+            monotonicMillis = monotonicMillis,
+            wallMillis = wallMillis,
+            onNotificationsMayBeRead = onNotificationsMayBeRead,
+        )
+    }
 
     internal suspend fun TestScope.withMainDispatcher(
         vararg stores: ViewModelStore,
@@ -693,8 +683,7 @@ internal abstract class ChatListModelTestFixture {
         block: suspend (TestDispatcher) -> Unit,
     ) {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
-        try {
+        withTestMain(dispatcher) {
             try {
                 block(dispatcher)
             } finally {
@@ -712,8 +701,6 @@ internal abstract class ChatListModelTestFixture {
                     }
                 }
             }
-        } finally {
-            Dispatchers.resetMain()
         }
     }
 
@@ -1150,8 +1137,6 @@ internal abstract class ChatListModelTestFixture {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListModelTest : ChatListModelTestFixture() {
     private suspend fun TestScope.verifyDiskHistoryCleared(
         service: TestChatBackend,
@@ -1218,7 +1203,7 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
                     model.history.uiState.first { it.phase == HistoryPhase.Ready }.transcript,
                 )
                 assertEquals(position, model.history.restoreReadingAnchor(CHAT_PERSONAL))
-                try {
+                completeOnExit(response) {
                     if (localRequest) {
                         runRowAction(model, Action.Delete)
                         assertNotNull(deletion)
@@ -1235,8 +1220,6 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
                     assertTrue(model.state.threads.isEmpty())
                     assertNull(model.history.uiState.value.transcript)
                     assertNull(model.history.restoreReadingAnchor(CHAT_PERSONAL))
-                } finally {
-                    response.complete(Unit)
                 }
                 advanceUntilIdle()
             }
@@ -1447,7 +1430,7 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
                 advanceTimeBy(2_999)
                 assertEquals(1, reads)
                 assertEquals(CHAT_PERSONAL, model.state.threads.first().id)
-                advance(1)
+                advanceAndRun(1)
                 assertEquals(2, reads)
                 assertEquals(baseline, model.state.threadIds())
                 model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
@@ -1475,8 +1458,8 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             source.beforeEvents = {
                 reads.add(testScheduler.currentTime - startedAt)
                 when (reads.size) {
-                    1 -> throw httpError(503, retryAfterSeconds = 30)
-                    2 -> throw httpError(503, retryAfterSeconds = 1)
+                    1 -> throw httpError(503, retryAfter = 30)
+                    2 -> throw httpError(503, retryAfter = 1)
                     else -> Unit
                 }
             }
@@ -1490,7 +1473,7 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             assertEquals(listOf(0L, 1_000L, 2_000L), reads)
             assertTrue(model.state.confirmedThread(CHAT_PERSONAL).archived)
             assertEquals(Phase.Ready, model.state.listPhase)
-            advance(28_000)
+            advanceAndRun(28_000)
             assertEquals(listOf(0L, 1_000L, 2_000L), reads)
         }
 
@@ -1508,8 +1491,7 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
                 }
             },
         ) { service, model ->
-            model.retainAcceptedNewChats(listOf(preview), restored = true)
-            runCurrent()
+            runStep { model.retainAcceptedNewChats(listOf(preview), restored = true) }
             assertEquals(listOf(preview), model.state.acceptedNewChats)
             service.listRead = { EmptyChatEvents }
             refreshList(model)
@@ -1524,6 +1506,68 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             assertTrue(model.state.threads.any { it.id == preview.threadId })
             assertTrue(model.state.acceptedNewChats.isEmpty())
             assertEquals(2, detailReads)
+        }
+    }
+
+    @Test
+    fun delayedMissingChatReceiptReachesTheReplacementAfterTheOlderEditorDetaches() {
+        val detail = deferred<ThreadDetail>()
+        val started = gate()
+        refreshedModelTest(
+            setup = {
+                detailRead = {
+                    started.complete(Unit)
+                    detail.await()
+                }
+            },
+        ) { _, chats ->
+            val store =
+                ComposerJournalStore(
+                    ApplicationProvider.getApplicationContext(),
+                    temporary.newFolder(),
+                    StandardTestDispatcher(testScheduler),
+                )
+            val old = ViewModelStore()
+            val replacement = ViewModelStore()
+            val target = ComposerTarget(projectId = CHAT_PROJECT)
+            val thread = ComposerTarget(threadId = CHAT_IN_PROJECT)
+            val journal =
+                ComposerJournal(
+                    format = 3,
+                    entries = mapOf(target.key to ComposerEntry(createdThreadId = CHAT_IN_PROJECT)),
+                    drafts = mapOf(thread.key to EditableComposerDraft("Keep the follow-up")),
+                )
+            fun attach(owner: ViewModelStore) =
+                ChatComposerModel(
+                        null,
+                        store,
+                        identity,
+                        { true },
+                        {},
+                        {},
+                        sendActions = chats.composerSendActions(),
+                    )
+                    .also { owner.put("composer", it) }
+            try {
+                store.persist(identity, journal).await()
+                attach(old)
+                started.await()
+                val current = attach(replacement)
+                old.clear()
+                runCurrent()
+                assertEquals(CHAT_IN_PROJECT, current.uiState.value.entry(target).createdThreadId)
+                assertEquals(CHAT_IN_PROJECT, chats.state.acceptedNewChats.single().threadId)
+                reject(detail, httpError(404))
+                assertTrue(chats.state.acceptedNewChats.isEmpty())
+                assertNull(current.uiState.value.entry(target).createdThreadId)
+                val restored = store.load(identity).journal
+                assertNull(restored.entries[target.key]?.createdThreadId)
+                assertEquals("Keep the follow-up", restored.drafts.getValue(thread.key).text)
+            } finally {
+                old.clear()
+                replacement.clear()
+                store.close()
+            }
         }
     }
 
@@ -1555,8 +1599,7 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
         verifyDiskHistoryCleared(service, preview.threadId, CHAT_PERSONAL, position) { model ->
             assertEquals(listOf(CHAT_PERSONAL), model.state.threadIds())
             val id = preview.threadId
-            model.retainAcceptedNewChats(listOf(preview), restored = true)
-            runCurrent()
+            runStep { model.retainAcceptedNewChats(listOf(preview), restored = true) }
             assertEquals(1, detailReads)
             replacement = chatSnapshot(seqId = 40)
             refreshList(model)
@@ -1869,8 +1912,6 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
     @Test
     fun relaunchRestoresUnreadAndAnInFlightRefreshCannotUndoALocalRead() = runTest {
@@ -1909,16 +1950,14 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             val original = unreadModel(originalStore, cache, service, dispatcher) { 1_000_000L }
             refreshAll(original)
             assertEquals(initial, original.state.indicators)
-            originalStore.clear()
-            runCurrent()
+            runStep { originalStore.clear() }
             cache.close()
             val relaunched =
                 unreadModel(relaunchedStore, cache(root, dispatcher), service, dispatcher) {
                     1_010_000L
                 }
             relaunched.refresh()
-            relaunched.selectFilter(Filter.Unread)
-            runCurrent()
+            runStep { relaunched.selectFilter(Filter.Unread) }
             val restored = relaunched.state
             assertEquals(Phase.Loading, restored.indicatorsPhase)
             assertNull(restored.indicators)
@@ -2103,7 +2142,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
     }
 
     private inner class ReopenedChatService(private val applyUndo: Boolean = false) : Service() {
-        private val reply = HistoryEvent.decode(historyEventWire(type = "run.completed"))
+        private val reply = testHistoryEvent(type = "run.completed")
         val unread = mutableSetOf(CHAT_PERSONAL)
         var beforeIndicatorResponse: suspend () -> Unit = {}
 
@@ -2272,8 +2311,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             source.statusRead = { olderRead.await() }
             refreshIndicators(model)
             model.markAllRead()
-            model.markAllRead()
-            runCurrent()
+            runStep { model.markAllRead() }
             val pending = model.state
             assertEquals(1, submissions)
             assertTrue(pending.markingAllRead)
@@ -2312,8 +2350,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
                 readWrite = { _, _ -> outstanding.await() }
             },
         ) { source, model ->
-            model.markAllRead()
-            runCurrent()
+            runStep { model.markAllRead() }
             runRowAction(model, Action.MarkRead)
             assertFalse(model.isUnread())
             source.statusRead = { EmptyIndicators }
@@ -2350,8 +2387,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
                 markAllReadWrite = { write.await() }
             },
         ) { _, model ->
-            model.markAllRead()
-            runCurrent()
+            runStep { model.markAllRead() }
             assertTrue(model.state.markingAllRead)
             notificationReads.clear()
             authorized = false
@@ -2377,8 +2413,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
                 }
             },
         ) { _, model ->
-            model.markAllRead()
-            runCurrent()
+            runStep { model.markAllRead() }
             val failed = model.state
             assertFalse(failed.markingAllRead)
             assertEquals(1, failed.markAllReadFailures.size)
@@ -2438,8 +2473,6 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
     private fun archiveTest(
         setup: ArchiveService.() -> Unit = {},
@@ -2468,7 +2501,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             runRowAction(model, Action.Archive)
             events.add(chatEventWire(id = HISTORY_LAST_EVENT, seq = 18, kind = "archived"))
             refreshList(model)
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(1, writes)
             assertTrue(model.singleThread.archived)
             model.state.assertRowIdle(checkUndo = true)
@@ -2493,8 +2526,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
         ) { source, model ->
             source.statusRead = { indicators.await() }
             model.performRowAction(CHAT_PERSONAL, Action.Archive)
-            model.performRowAction(CHAT_IN_PROJECT, Action.Archive)
-            runCurrent()
+            runStep { model.performRowAction(CHAT_IN_PROJECT, Action.Archive) }
             release(firstArchive, settle = true)
             val undo = model.state.rowUndo
             assertEquals(Phase.Loading, model.state.indicatorsPhase)
@@ -2574,7 +2606,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             val offer = archiveForUndo(model)
             undoRow(model, offer)
             assertEquals(1, inverseWrites)
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(2, inverseWrites)
             assertFalse(model.state.thread(CHAT_PERSONAL).archived)
             advanceUntilIdle()
@@ -2718,11 +2750,9 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                 model.performRowAction(CHAT_PERSONAL, Action.Delete)
                 if (status != 400) {
                     readbackStarted.await()
-                    try {
+                    completeOnExit(releaseReadback) {
                         assertEquals(if (status == 204) null else position, model.restoreAnchor())
                         assertEquals(status == 204, model.history.uiState.value.transcript == null)
-                    } finally {
-                        releaseReadback.complete(Unit)
                     }
                 }
                 advanceUntilIdle()
@@ -2957,7 +2987,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             refreshList(model)
             assertEquals(ChatListReadFailure.Retrying, model.state.listReadFailure)
             events.add(renamedEvent(19, "Newer title", HISTORY_LAST_EVENT))
-            advance(3_000)
+            advanceAndRun(3_000)
             val settled = model.state
             assertEquals(Phase.Ready, settled.listPhase)
             assertEquals("Newer title", settled.threads.single().title)
@@ -2995,7 +3025,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                         deleteWrite = { _, _ -> response.await() }
                     }
             withRefreshedModel(source, authorized = { authorized }, settle = true) { model ->
-                try {
+                completeOnExit(response) {
                     runRowAction(model, action)
                     val pending = model.state
                     val readsBeforeRetirement = reads
@@ -3005,8 +3035,6 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                     release(response, settle = true)
                     assertSame(pending, model.state)
                     assertEquals(readsBeforeRetirement, reads)
-                } finally {
-                    response.complete(Unit)
                 }
             }
         }
@@ -3135,8 +3163,6 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
     private val otherProject = "bcf53013-dfc9-4136-9de3-d3d070d8c488"
 
@@ -3237,9 +3263,9 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             model.deleteProject(CHAT_PROJECT)
             release(response)
             assertEquals(1, source.deleteIds.size)
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(2, source.deleteIds.size)
-            advance(3_000)
+            advanceAndRun(3_000)
             val failed = model.state
             val feedback = failed.projectList.deleteFeedback.single()
             val eventId = source.deleteIds.distinct().single()
@@ -3285,12 +3311,11 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertTrue(model.state.projects.isEmpty())
             model.activityForegroundChanged(false)
             response.complete(Unit)
-            advance(6_000)
+            advanceAndRun(6_000)
             assertTrue(model.state.projectList.pendingDeletes.isEmpty())
             assertEquals(3, source.deleteIds.size)
             assertEquals(1, source.deleteIds.distinct().size)
-            model.activityForegroundChanged(true)
-            runCurrent()
+            runStep { model.activityForegroundChanged(true) }
             val state = model.state
             assertEquals(CHAT_PROJECT, state.projectList.deleteFeedback.singleOrNull()?.projectId)
             assertEquals(CHAT_PROJECT, state.projects.single().id)
@@ -3317,7 +3342,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertEquals(1, source.deleteIds.size)
             source.projectReadUnavailable = false
             source.chatReadUnavailable = false
-            advance(3_000)
+            advanceAndRun(3_000)
             assertProjectDeletedAndSettled(model.state)
         }
 
@@ -3338,7 +3363,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             deleteProject(model)
             assertEquals(1, source.deleteIds.size)
             source.projectReadUnavailable = false
-            advance(3_000)
+            advanceAndRun(3_000)
             val synced = model.state
             assertEquals(listOf(otherProject), synced.projectIds)
             assertFalse(synced.projectList.isDeleting(CHAT_PROJECT))
@@ -3395,7 +3420,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertEquals(CHAT_PROJECT, waiting.confirmedThread(CHAT_IN_PROJECT).projectId)
             assertTrue(waiting.projectList.isDeleting(CHAT_PROJECT))
             source.chatReadUnavailable = false
-            advance(3_000)
+            advanceAndRun(3_000)
             val regrouped = model.state
             val outside = regrouped.group()
             assertEquals(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT), outside.threads.map { it.id })
@@ -3563,7 +3588,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
         var attempts = 0
         source.deleteResponse = {
             when (++attempts) {
-                1 -> throw httpError(429, retryAfterSeconds = 5)
+                1 -> throw httpError(429, retryAfter = 5)
                 2 -> throw httpError(503)
                 else -> error("Should short-circuit after feed receipt")
             }
@@ -3577,22 +3602,22 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertEquals(1, otherDeletes.size)
             assertEquals(setOf(CHAT_PROJECT), model.state.projectList.pendingDeletes.keys)
             assertTrue(model.state.projects.none { it.id == otherProject })
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(1, source.deleteIds.size)
-            advance(2_000)
+            advanceAndRun(2_000)
             assertEquals(2, source.deleteIds.size)
             assertEquals(1, source.deleteIds.distinct().size)
             // Normal sync observes the deletion receipt during the second retry wait.
             source.publishDeletion(source.deleteIds.first())
             refreshMetadata(model)
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(2, source.deleteIds.size)
             assertProjectDeletedAndSettled(model.state)
         }
         orgTest(
             setup = {
                 archiveResponse = { _, _ ->
-                    throw httpError(429, retryAfterSeconds = 8L * 24 * 60 * 60)
+                    throw httpError(429, retryAfter = 8L * 24 * 60 * 60)
                 }
                 deleteResponse = {
                     publishDeletion(seqId(27))
@@ -3642,9 +3667,24 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
+    @Test
+    fun onlyAnAuthoritativeProjectAbsenceCanRecoverADraftDuringCatchUp() {
+        val empty = ProjectListUiState(source = ChatListSource.Network, phase = Phase.Ready)
+        assertTrue(empty.isDeletedForDraft(CHAT_PROJECT))
+        assertFalse(empty.copy(source = ChatListSource.Cache).isDeletedForDraft(CHAT_PROJECT))
+        assertFalse(empty.copy(phase = Phase.Loading).isDeletedForDraft(CHAT_PROJECT))
+        for (phase in
+            listOf(
+                ProjectCreatePhase.Creating,
+                ProjectCreatePhase.Checking,
+                ProjectCreatePhase.Unconfirmed,
+            )) {
+            val creating = ProjectCreation(CHAT_PROJECT, "Research", phase, null)
+            assertFalse(empty.copy(creation = creating).isDeletedForDraft(CHAT_PROJECT))
+        }
+    }
+
     private fun researchProjectService() =
         Service().apply {
             projectSnapshotRead = { singleProjectSnapshot("Research") }
@@ -3687,13 +3727,11 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
             },
         ) { _, model ->
             runCurrent()
-            model.createProject(" Research ", fromThreadId = CHAT_PERSONAL)
-            runCurrent()
+            runStep { model.createProject(" Research ", fromThreadId = CHAT_PERSONAL) }
             val creation = checkNotNull(model.state.projectList.creation)
             assertEquals(ProjectCreatePhase.Checking, creation.phase)
             assertTrue(model.state.projects.isEmpty())
-            model.createProject("Another project")
-            runCurrent()
+            runStep { model.createProject("Another project") }
             assertEquals(listOf("POST" to creation.id), calls)
             advanceUntilIdle()
             assertEquals(
@@ -3803,7 +3841,7 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
             setup = {
                 createProjectWrite = { _, _, _ ->
                     attempts++
-                    throw httpError(429, retryAfterSeconds = 0L)
+                    throw httpError(429, retryAfter = 0L)
                 }
                 projectDetailRead = {
                     lookups++
@@ -3974,8 +4012,7 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
                 assertNull(model.state.projectRenameRejection)
                 assertEquals(replacementProjects, replacement.state.projectList)
             } finally {
-                replacementStore.clear()
-                runCurrent()
+                runStep { replacementStore.clear() }
             }
         }
     }
@@ -4294,8 +4331,6 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListPinModelTest : ChatListModelTestFixture() {
     private val outsideFirst = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
     private val outsideSecond = "33333333-3333-4333-8333-333333333333"
@@ -4396,7 +4431,7 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
             runRowAction(model, Action.MovePinDown, first)
             events.add(pinEvent(HISTORY_LAST_EVENT, 23, first, pinOrder = "a1V"))
             refreshList(model)
-            advance(3_000)
+            advanceAndRun(3_000)
             val confirmed = model.state
             assertEquals(listOf("a1V", "a1V"), requested)
             assertEquals(listOf(middle, first, last), confirmed.threadIds())
@@ -4472,13 +4507,12 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
             assertEquals("a0", partial.thread(submitted).pinOrder)
             readUnavailable = true
             model.refreshList()
-            model.dismissRowActionFailure(failure)
-            runCurrent()
+            runStep { model.dismissRowActionFailure(failure) }
             val retrying = model.state
             assertEquals(ChatListReadFailure.Retrying, retrying.listReadFailure)
             assertEquals("a0", retrying.thread(submitted).pinOrder)
             readUnavailable = false
-            advance(3_000)
+            advanceAndRun(3_000)
             val recovered = model.state
             assertEquals(Phase.Ready, recovered.listPhase)
             assertEquals("a0", recovered.thread(submitted).pinOrder)
@@ -4713,8 +4747,6 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture() {
     @Test
     fun earlierUnreadReadbackCannotUndoAReadWithoutAPreviousWatermark() {
@@ -4849,8 +4881,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
         // Successful detail retry supersedes a read-cursor denial started during backoff.
         checkCursorDenial(retained = true) { model, service ->
             service.detail = { throw httpError(503) }
-            model.history.invalidateDetail(CHAT_PERSONAL)
-            runCurrent()
+            runStep { model.history.invalidateDetail(CHAT_PERSONAL) }
             assertEquals(Phase.Loading, model.history.uiState.value.detailPhase)
             val held = service.holdNextDetail {
                 assertTrue(model.performRowAction(CHAT_PERSONAL, Action.MarkUnread))
@@ -4871,8 +4902,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
         // Read-cursor check during backoff cannot hide a later detail denial.
         checkCursorDenial(retained = false) { model, service ->
             service.detail = { throw httpError(503) }
-            model.history.invalidateDetail(CHAT_PERSONAL)
-            runCurrent()
+            runStep { model.history.invalidateDetail(CHAT_PERSONAL) }
             val held = service.holdNextDetail {
                 assertTrue(model.performRowAction(CHAT_PERSONAL, Action.MarkUnread))
             }
@@ -5052,7 +5082,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
             },
         ) { source, model, firstReadback, unreadSnapshot ->
             assertEquals(1, unreadWrites)
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(2, unreadWrites)
             source.statusRead = unreadSnapshot
             complete(firstReadback, unreadSnapshot())
@@ -5086,7 +5116,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
             runRowAction(model, Action.MarkRead)
             assertFalse(model.isUnread())
             confirmedReadAt = CHAT_DATE
-            advance(3_000)
+            advanceAndRun(3_000)
             val settled = model.state
             assertEquals(1, writes)
             assertTrue(settled.isUnread(CHAT_PERSONAL))
@@ -5147,8 +5177,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
                 readResponse.await()
                 captured
             }
-            realtime.invalidate(ChatChanges(list = true))
-            runCurrent()
+            runStep { realtime.invalidate(ChatChanges(list = true)) }
             assertEquals(initialReads + 1, reads)
             release(writeResponse)
             release(readResponse)
@@ -5241,7 +5270,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
                     1,
                     2,
                     4 -> throw httpError(503)
-                    3 -> throw httpError(429, retryAfterSeconds = 5)
+                    3 -> throw httpError(429, retryAfter = 5)
                     else -> EmptyIndicators
                 }
             }
@@ -5258,9 +5287,9 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
             model.selectFilter(Filter.Unread)
             assertAtBoundary(5_000, 3, 4) { attempts.size }
             assertEquals(listOf(0L, 3_000L, 4_000L, 9_000L), attempts)
-            advance(5_999)
+            advanceAndRun(5_999)
             assertEquals(4, attempts.size)
-            advance(1)
+            advanceAndRun(1)
             assertEquals(listOf(0L, 3_000L, 4_000L, 9_000L, 15_000L), attempts)
             assertEquals(emptyMap<String, String>(), model.state.displayUnreadAt)
             assertNull(model.state.indicatorsRefreshFailureOrder)
@@ -5268,8 +5297,6 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() {
     private val thirdChat = "88888888-8888-4888-8888-888888888888"
     private val threadIds = listOf(CHAT_PERSONAL, CHAT_IN_PROJECT, thirdChat)
@@ -5407,7 +5434,7 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
             assertTrue(failed.isUnread(CHAT_IN_PROJECT))
             assertEquals(Action.MarkRead, failed.failedRowAction?.action)
             assertEquals(3, service.indicatorRequests)
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(3, service.reads.size)
             complete(service.reads[2], EmptyIndicators)
             assertEquals(Phase.Ready, model.state.indicatorsPhase)
@@ -5422,8 +5449,7 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
             startSharedReadVerification(model, service)
             runRowAction(model, Action.MarkRead, thirdChat)
             assertEquals(threadIds.toSet(), service.writes.toSet())
-            store.clear()
-            runCurrent()
+            runStep { store.clear() }
             val retired = model.state
             assertEquals(2, service.finishedIndicatorRequests)
             complete(service.reads[1], EmptyIndicators)
@@ -5444,8 +5470,7 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
             assertEquals(true, model.singleConfirmed.muted)
             assertNull(model.state.pendingRowActions[CHAT_PERSONAL])
             assertEquals(Phase.Loading, model.state.indicatorsPhase)
-            store.clear()
-            runCurrent()
+            runStep { store.clear() }
             val retired = model.state
             assertEquals(1, finishedIndicatorReads)
             complete(response, EmptyIndicators)
@@ -5556,8 +5581,7 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
             model.activityForegroundChanged(false)
             refreshAll(model)
             assertEquals(0, projectReads)
-            model.activityForegroundChanged(true)
-            runCurrent()
+            runStep { model.activityForegroundChanged(true) }
             val state = model.state
             assertEquals(1, projectReads)
             assertEquals(Phase.Failed, state.projectsPhase)
@@ -5588,22 +5612,18 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
                 }
             }
             val returnedUnread = mapOf(CHAT_PERSONAL to CHAT_DATE)
-            try {
+            completeOnExit(releaseCancelledIndicator) {
                 refreshAll(model)
                 model.assertPhases(list = Phase.Loading, indicators = Phase.Loading)
-                model.activityForegroundChanged(false)
-                runCurrent()
+                runStep { model.activityForegroundChanged(false) }
                 assertEquals(setOf("list", "indicators"), cancelled)
                 assertEquals(cached.threads, model.state.threads)
                 assertEquals(cached.indicators, model.state.indicators)
                 service.listRead = { EmptyChatEvents }
                 service.statusRead = { Indicators(emptyMap(), returnedUnread) }
-                model.activityForegroundChanged(true)
-                runCurrent()
+                runStep { model.activityForegroundChanged(true) }
                 assertEquals(Phase.Ready, model.state.listPhase)
                 assertEquals(cached.indicators, model.state.indicators)
-            } finally {
-                releaseCancelledIndicator.complete(Unit)
             }
             runCurrent()
             assertEquals(Phase.Ready, model.state.indicatorsPhase)
@@ -5623,12 +5643,11 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
             runRowAction(model, Action.Archive)
             assertTrue(readbackStarted.isCompleted)
             model.activityForegroundChanged(false)
-            model.activityForegroundChanged(true)
-            runCurrent()
+            runStep { model.activityForegroundChanged(true) }
             assertEquals(Phase.Loading, model.state.listPhase)
             assertFalse(model.state.confirmedThread(CHAT_PERSONAL).archived)
             service.beforeEvents = {}
-            reject(readback, httpError(503, retryAfterSeconds = 60))
+            reject(readback, httpError(503, retryAfter = 60))
             assertEquals(Phase.Ready, model.state.listPhase)
             assertTrue(model.state.confirmedThread(CHAT_PERSONAL).archived)
         }
@@ -5650,8 +5669,7 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
             assertEquals(Phase.Loading, model.state.indicatorsPhase)
             model.activityForegroundChanged(false)
             service.statusRead = { Indicators(emptyMap(), updatedUnread) }
-            model.activityForegroundChanged(true)
-            runCurrent()
+            runStep { model.activityForegroundChanged(true) }
             assertEquals(Phase.Loading, model.state.indicatorsPhase)
             assertEquals(initialUnread, model.state.displayUnreadAt)
             complete(writeReadback, EmptyIndicators)
@@ -5664,7 +5682,7 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
     fun hiddenListSupportsExplicitThreadAndSearchCatchUpWithoutAutomaticReads() =
         refreshedModelTest { service, model ->
             model.listVisibilityChanged(false)
-            service.listRead = { throw httpError(503, retryAfterSeconds = 60) }
+            service.listRead = { throw httpError(503, retryAfter = 60) }
             assertEquals(ThreadResolution.ReadFailed, model.resolveThread(CHAT_IN_PROJECT))
             assertEquals(Phase.Ready, model.state.listPhase)
             service.listRead = { EmptyChatEvents }
@@ -5721,8 +5739,7 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
             assertImmediate {
                 refreshAll(model)
                 assertTrue(model.state.canMarkAllRead())
-                model.markAllRead()
-                runCurrent()
+                runStep { model.markAllRead() }
             }
             for (action in listOf(Action.Mute, Action.Archive)) {
                 assertImmediate { runRowAction(model, action) }
@@ -5735,23 +5752,18 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
             assertImmediate { runRowAction(model, Action.Delete) }
             assertImmediate { deleteProject(model) }
             // Ably read-cursor invalidation triggers debounced reconcile (350L).
-            updates.foreground(true)
-            runCurrent()
+            runStep { updates.foreground(true) }
             triggers.clear()
-            realtime.invalidate(ChatChanges(readCursor = true))
-            runCurrent()
+            runStep { realtime.invalidate(ChatChanges(readCursor = true)) }
             assertEquals(
                 listOf(AndroidNotificationReconciler.ABLY_RECONCILE_DEBOUNCE_MILLIS),
                 triggers,
             )
-            updates.foreground(false)
-            runCurrent()
+            runStep { updates.foreground(false) }
         }
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
     @Test
     fun listRetriesUseTheDesignScheduleAndResetAfterSuccess() {
@@ -5806,7 +5818,7 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             }
             refreshList(model)
             assertFalse(model.state.listRetryProgressVisible)
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(2, subsequentAttempts)
             assertEquals(Phase.Ready, model.state.listPhase)
         }
@@ -5823,8 +5835,8 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
                 if (fail) {
                     listAttempts.add(testScheduler.currentTime - startedAt)
                     when (listAttempts.size) {
-                        1 -> throw httpError(503, retryAfterSeconds = 1)
-                        2 -> throw httpError(429, retryAfterSeconds = 0)
+                        1 -> throw httpError(503, retryAfter = 1)
+                        2 -> throw httpError(429, retryAfter = 0)
                         3 -> throw httpError(503)
                     }
                 }
@@ -5834,9 +5846,9 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
                 if (fail) {
                     indicatorAttempts.add(testScheduler.currentTime - startedAt)
                     when (indicatorAttempts.size) {
-                        1 -> throw httpError(503, retryAfterSeconds = 2)
-                        2 -> throw httpError(429, retryAfterSeconds = 0)
-                        3 -> throw httpError(503, retryAfterSeconds = -1)
+                        1 -> throw httpError(503, retryAfter = 2)
+                        2 -> throw httpError(429, retryAfter = 0)
+                        3 -> throw httpError(503, retryAfter = -1)
                     }
                 }
                 EmptyIndicators
@@ -5849,17 +5861,17 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             assertEquals(listOf(0L, 1_000L, 1_000L), listAttempts)
             assertEquals(listOf(0L), indicatorAttempts)
             assertNotNull(model.state.listRefreshFailureOrder)
-            advance(1_000)
+            advanceAndRun(1_000)
             assertEquals(listOf(0L, 2_000L, 2_000L), indicatorAttempts)
             // Only Unread depends on this read, so the inbox does not report it.
             assertNull(model.state.indicatorsRefreshFailureOrder)
-            advance(1_999)
+            advanceAndRun(1_999)
             assertEquals(3, listAttempts.size)
             assertEquals(3, indicatorAttempts.size)
-            advance(1)
+            advanceAndRun(1)
             assertEquals(listOf(0L, 1_000L, 1_000L, 4_000L), listAttempts)
             assertNull(model.state.listRefreshFailureOrder)
-            advance(1_000)
+            advanceAndRun(1_000)
             assertEquals(listOf(0L, 2_000L, 2_000L, 5_000L), indicatorAttempts)
         }
     }
@@ -5886,7 +5898,7 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
                     page()
                 }
                 statusRead = {
-                    if (++indicatorAttempts == 1) throw httpError(503, retryAfterSeconds = 18)
+                    if (++indicatorAttempts == 1) throw httpError(503, retryAfter = 18)
                     if (failing) throw httpError(503)
                     Indicators(emptyMap(), unread)
                 }
@@ -5898,46 +5910,43 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             assertEquals(Phase.Loading, model.state.indicatorsPhase)
             advanceTimeBy(1_000)
             model.selectFilter(Filter.Archived)
-            model.selectFilter(Filter.Unread)
-            runCurrent()
+            runStep { model.selectFilter(Filter.Unread) }
             assertEquals(1, attempts)
             assertEquals(1, indicatorAttempts)
             model.listVisibilityChanged(false)
             assertNull(model.state.listReadFailure)
             assertEquals(Phase.Idle, model.state.indicatorsPhase)
             advanceTimeBy(4_000)
-            model.listVisibilityChanged(true)
-            runCurrent()
+            runStep { model.listVisibilityChanged(true) }
             assertEquals(2, attempts)
             assertEquals(2, indicatorAttempts)
             model.assertPhases(list = Phase.Ready, indicators = Phase.Ready)
             assertEquals(unread, model.state.displayUnreadAt)
-            advance(20_000)
+            advanceAndRun(20_000)
             assertEquals(2, attempts)
             assertEquals(2, indicatorAttempts)
             // Reopening after backoff starts restarts backoff while keeping confirmed unread.
             failing = true
             refreshAll(model)
-            advance(6_000)
+            advanceAndRun(6_000)
             assertEquals(5, attempts)
             assertEquals(5, indicatorAttempts)
             assertEquals(Phase.Loading, model.state.indicatorsPhase)
             assertTrue(model.state.listRetryProgressVisible)
             model.listVisibilityChanged(false)
-            advance(60_000)
+            advanceAndRun(60_000)
             assertEquals(5, attempts)
             assertEquals(5, indicatorAttempts)
             assertEquals(Phase.Ready, model.state.indicatorsPhase)
             assertFalse(model.state.listRetryProgressVisible)
             assertEquals(unread, model.state.displayUnreadAt)
-            model.listVisibilityChanged(true)
-            runCurrent()
+            runStep { model.listVisibilityChanged(true) }
             assertEquals(6, attempts)
             assertEquals(6, indicatorAttempts)
             assertFalse(model.state.listRetryProgressVisible)
             assertEquals(unread, model.state.displayUnreadAt)
             failing = false
-            advance(3_000)
+            advanceAndRun(3_000)
             model.assertPhases(list = Phase.Ready, indicators = Phase.Ready)
         }
     }
@@ -5952,7 +5961,7 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             service.projectEventsRead = {
                 if (failing) {
                     projectAttempts.add(testScheduler.currentTime)
-                    if (projectAttempts.size == 1) throw httpError(429, retryAfterSeconds = 5)
+                    if (projectAttempts.size == 1) throw httpError(429, retryAfter = 5)
                 }
                 EmptyProjectEvents
             }
@@ -5972,25 +5981,24 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             failing = true
             val start = testScheduler.currentTime
             refreshAll(model)
-            realtime.invalidate(ChatChanges(list = true, indicators = true))
-            runCurrent()
-            advance(2_999)
+            runStep { realtime.invalidate(ChatChanges(list = true, indicators = true)) }
+            advanceAndRun(2_999)
             assertEquals(listOf(start), projectAttempts)
             assertEquals(listOf(start), indicatorAttempts)
             model.assertPhases(indicators = Phase.Loading, projects = Phase.Loading)
             assertEquals(confirmed.projects, model.state.projects)
             assertEquals(confirmed.threads, model.state.threads)
             assertEquals(unread, model.state.displayUnreadAt)
-            advance(1)
+            advanceAndRun(1)
             assertEquals(listOf(start, start + 3_000), indicatorAttempts)
             assertEquals(listOf(start), projectAttempts)
-            advance(2_000)
+            advanceAndRun(2_000)
             assertEquals(listOf(start, start + 5_000), projectAttempts)
             model.assertPhases(indicators = Phase.Loading, projects = Phase.Ready)
-            advance(1_000)
+            advanceAndRun(1_000)
             assertEquals(Phase.Loading, model.state.indicatorsPhase)
             assertEquals(unread, model.state.displayUnreadAt)
-            advance(9_000)
+            advanceAndRun(9_000)
             assertEquals(listOf(0L, 3_000L, 6_000L, 12_000L), indicatorAttempts.map { it - start })
             assertEquals(Phase.Ready, model.state.indicatorsPhase)
             assertEquals(emptyMap<String, String>(), model.state.displayUnreadAt)
@@ -6028,7 +6036,7 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             assertFalse(model.isUnread())
             assertNull(model.state.failedRowAction)
             assertEquals(Phase.Ready, model.state.indicatorsPhase)
-            advance(6_000)
+            advanceAndRun(6_000)
             assertEquals(3, attempts)
         }
     }
@@ -6039,12 +6047,12 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             var attempts = 0
             service.listRead = { throw httpError(if (++attempts <= 3) 503 else 403) }
             refreshList(model)
-            advance(6_000)
+            advanceAndRun(6_000)
             assertTrue(model.state.listRetryProgressVisible)
-            advance(6_000)
+            advanceAndRun(6_000)
             assertEquals(ChatListReadFailure.NeedsRetry, model.state.listReadFailure)
             assertFalse(model.state.listRetryProgressVisible)
-            advance(60_000)
+            advanceAndRun(60_000)
             assertEquals(4, attempts)
         }
     }
@@ -6256,16 +6264,14 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             assertEquals("Newest", model.singleThread.title)
             complete(superseded, oldSnapshot)
             assertEquals("Newest", model.singleThread.title)
-            model.renameThread(CHAT_PERSONAL, "Local rename")
-            runCurrent()
+            runStep { model.renameThread(CHAT_PERSONAL, "Local rename") }
             assertTrue(renameEventId.isCompleted)
             complete(current, newSnapshot)
             assertEquals("Newest", model.singleThread.title)
             release(renameResponse, settle = true)
             assertNull(model.state.failedRowAction)
             assertEquals("Other device", model.singleThread.title)
-            store.clear()
-            runCurrent()
+            runStep { store.clear() }
             cache.withLease {
                 val saved = checkNotNull(it.load()).checkpoint
                 assertEquals(ChatCursor(seqId(105), 105), saved.snapshotCursor)
@@ -6339,7 +6345,7 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             assertEquals(Phase.Failed, model.state.listPhase)
             assertNull(model.state.listRefreshFailureOrder)
             assertTrue(model.state.threads.isEmpty())
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(Phase.Loading, model.state.listPhase)
             assertFalse(model.state.listRetryProgressVisible)
             complete(recovery, EmptyChatEvents)
@@ -6352,8 +6358,8 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             setup = {
                 listRead = {
                     when (++attempts) {
-                        1 -> throw httpError(503, retryAfterSeconds = 0)
-                        2 -> throw httpError(503, retryAfterSeconds = 1)
+                        1 -> throw httpError(503, retryAfter = 0)
+                        2 -> throw httpError(503, retryAfter = 1)
                         3 -> throw httpError(503)
                     }
                     page()
@@ -6365,7 +6371,7 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             assertEquals(ChatListReadFailure.Retrying, model.state.listReadFailure)
             assertNull(model.state.confirmedAt)
             assertFalse(model.state.listRetryProgressVisible)
-            advance(6_000)
+            advanceAndRun(6_000)
             assertEquals(4, attempts)
             assertEquals(Phase.Ready, model.state.listPhase)
             assertTrue(model.state.threads.isNotEmpty())
@@ -6399,7 +6405,7 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             model.selectFilter(Filter.Unread)
             failing = true
             refreshAll(model)
-            advance(6_000)
+            advanceAndRun(6_000)
             assertEquals(3, listAttempts)
             assertEquals(3, indicatorAttempts)
             val list = checkNotNull(model.state.listRefreshFailureOrder)

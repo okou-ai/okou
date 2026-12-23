@@ -1,5 +1,5 @@
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
-import type { ArtifactPreviewKind } from "../../signals/chat-page/thread-sidebar.ts";
+import type { ArtifactPreviewKind } from "../../signals/chat-page/thread-panel.ts";
 import {
   byteFormats$,
   monthDayTimeFormat$,

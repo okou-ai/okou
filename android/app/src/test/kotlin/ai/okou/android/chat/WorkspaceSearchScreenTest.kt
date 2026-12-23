@@ -6,8 +6,6 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
-import ai.okou.android.advanceFrame
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.assertDisplayed
@@ -15,18 +13,15 @@ import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.focus
-import ai.okou.android.node
+import ai.okou.android.politeLiveRegion
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.SearchResultAnchor
-import ai.okou.android.tag
 import ai.okou.android.testConfirmedChat
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
 import ai.okou.android.withTestFontScale
@@ -46,7 +41,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -94,6 +88,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
     protected val animationScale = mutableFloatStateOf(1f)
     @get:Rule
@@ -261,8 +257,6 @@ internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -680,10 +674,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         resultText("Chats").assert(hasCount("Results: 1"))
         compose.runOnIdle {
             artifacts =
-                ready(
-                    List(5) { artifactHit("file-$it", "Launch $it") },
-                    nextCursor = "next",
-                )
+                ready(List(5) { artifactHit("file-$it", "Launch $it") }, nextCursor = "next")
         }
         resultText("Artifacts").assert(hasCount("At least 5 results"))
         assertEquals(before, chips())
@@ -705,8 +696,6 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
     @Test
     fun topMatchesDistinguishAndroidPhonesFromComputers() {
@@ -1228,6 +1217,10 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
                 ),
             )
         var workflows by mutableStateOf<SearchRead<SearchWorkflowHit>>(SearchRead.Failed)
+        fun setChats(next: ChatListUiState) = compose.runOnIdle { chats = next }
+        fun setMessages(next: SearchRead<SearchMessageHit>) = compose.runOnIdle {
+            remote = remote.copy(messages = next)
+        }
         setSearchContent(
             search,
             state = { chats },
@@ -1244,28 +1237,17 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         advance(280)
         text("Loading chats…").assertIsDisplayed()
         failure.assertDoesNotExist()
-        compose.runOnIdle {
-            chats = ChatListUiState(listReadFailure = ChatListReadFailure.NeedsRetry)
-        }
-        failure
-            .assertIsDisplayed()
-            .assert(
-                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
-            )
-        retry.assertDoesNotExist()
-        text("Loading chats…").assertDoesNotExist()
-        partial.assertDoesNotExist()
-        compose.runOnIdle { chats = ChatListUiState(confirmedAt = 1) }
+        setChats(ChatListUiState(listReadFailure = ChatListReadFailure.NeedsRetry))
+        failure.assertIsDisplayed().assert(politeLiveRegion)
+        assertMissing(retry, text("Loading chats…"), partial)
+        setChats(ChatListUiState(confirmedAt = 1))
         failure.assertIsDisplayed()
         text("No results").assertDoesNotExist()
         all.assertIsSelected()
         query.assertTextContains("Missing")
-        compose.runOnIdle {
-            chats = chats.copy(listReadFailure = ChatListReadFailure.NeedsRetry)
-        }
+        setChats(chats.copy(listReadFailure = ChatListReadFailure.NeedsRetry))
         typeTab("Chats").performClick()
-        text("Try another search.").assertDoesNotExist()
-        partial.assertDoesNotExist()
+        assertMissing(text("Try another search."), partial)
         compose.runOnIdle {
             chats = chats.copy(listReadFailure = null)
             remote = remoteResults("Missing", messages = ready(), artifacts = ready())
@@ -1279,65 +1261,43 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         val emptyMessages = text("Recent messages may take time to appear in search.")
         val emptyArt = tag("content-empty-illustration")
         val loading = text("Searching messages…")
-        compose.runOnIdle {
-            remote = remote.copy(messages = ready(refresh = SearchRefresh.Scheduled))
-        }
+        setMessages(ready(refresh = SearchRefresh.Scheduled))
         typeTab("Messages").performClick()
         advance(320)
-        emptyMessages.assertDoesNotExist()
-        emptyArt.assertDoesNotExist()
-        loading.assertDoesNotExist()
-        compose.runOnIdle {
-            remote = remote.copy(messages = ready(refresh = SearchRefresh.Reading))
-        }
+        assertMissing(emptyMessages, emptyArt, loading)
+        setMessages(ready(refresh = SearchRefresh.Reading))
         emptyMessages.assertDoesNotExist()
         advance(280)
         loading
             .assertIsDisplayed()
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
-        compose.runOnIdle {
-            remote = remote.copy(messages = ready(refresh = SearchRefresh.Failed))
-        }
-        emptyMessages.assertDoesNotExist()
+        setMessages(ready(refresh = SearchRefresh.Failed))
         failure.assertIsDisplayed()
-        partial.assertDoesNotExist()
-        loading.assertDoesNotExist()
+        assertMissing(emptyMessages, partial, loading)
         typeTab("Chats").performClick()
         partial.assertDoesNotExist()
         typeTab("Messages").performClick()
         failure.assertIsDisplayed()
-        compose.runOnIdle { remote = remote.copy(messages = ready()) }
-        emptyMessages.assertIsDisplayed()
-        emptyArt.assertIsDisplayed()
+        setMessages(ready())
+        assertDisplayed(emptyMessages, emptyArt)
         partial.assertDoesNotExist()
-        compose.runOnIdle {
-            remote = remote.copy(messages = ready(refresh = SearchRefresh.Reading))
-        }
+        setMessages(ready(refresh = SearchRefresh.Reading))
         // A young refresh keeps the confirmed empty state; once it shows, it stands in its place.
         loading.assertDoesNotExist()
-        emptyMessages.assertIsDisplayed()
-        emptyArt.assertIsDisplayed()
+        assertDisplayed(emptyMessages, emptyArt)
         advance(280)
         loading.assertIsDisplayed()
-        emptyMessages.assertDoesNotExist()
-        emptyArt.assertDoesNotExist()
-        failure.assertDoesNotExist()
-        compose.runOnIdle {
-            remote = remote.copy(messages = ready(refresh = SearchRefresh.Failed))
-        }
-        emptyMessages.assertDoesNotExist()
-        emptyArt.assertDoesNotExist()
+        assertMissing(emptyMessages, emptyArt, failure)
+        setMessages(ready(refresh = SearchRefresh.Failed))
         failure.assertIsDisplayed()
-        partial.assertDoesNotExist()
-        loading.assertDoesNotExist()
+        assertMissing(emptyMessages, emptyArt, partial, loading)
         typeTab("Messages").assertIsSelected()
         query.assertTextContains("Missing")
-        compose.runOnIdle { remote = remote.copy(messages = ready()) }
+        setMessages(ready())
         emptyMessages.assertIsDisplayed()
         failure.assertDoesNotExist()
-        compose.runOnIdle { remote = remote.copy(messages = SearchRead.AccessLost) }
-        emptyMessages.assertDoesNotExist()
-        partial.assertDoesNotExist()
+        setMessages(SearchRead.AccessLost)
+        assertMissing(emptyMessages, partial)
     }
 
     @Test

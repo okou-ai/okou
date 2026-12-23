@@ -56,8 +56,11 @@ function messageArtifactRequests(threadId: string, signal: AbortSignal) {
   };
 }
 
-/** Cards, a sidebar and the lightbox in a chat share the same per-link read. */
-export function createMessageArtifactDetails(threadId: string) {
+/** Each owner deduplicates its own per-link reads. */
+export function createMessageArtifactDetails(
+  threadId: string,
+  mode: "live" | "snapshot" = "live",
+) {
   const requests$ = state<ReturnType<typeof messageArtifactRequests> | null>(
     null,
   );
@@ -71,7 +74,9 @@ export function createMessageArtifactDetails(threadId: string) {
         if (!requests || !isPreviewableChatUrl(url)) {
           return null;
         }
-        get(artifactCatalogRevision$);
+        if (mode === "live") {
+          get(artifactCatalogRevision$);
+        }
         return await requests.detail(get(apiClient$), url);
       });
       // Only the open preview's action bar subscribes to the viewing chat's selected Drive account.

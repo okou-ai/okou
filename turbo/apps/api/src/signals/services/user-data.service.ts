@@ -11,8 +11,7 @@ import {
   themePreferenceSchema,
   userLocaleSchema,
   type UpdateUserPreferencesRequest,
-  type UserPreferencesResponse,
-  updateUserPreferencesRequestSchema,
+  type UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
 import { presentationOutputFormatSchema } from "@okouai/api-contracts/validators/presentation-output-format";
 import type {
@@ -35,6 +34,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { isValidTimeZone } from "../utils";
+
 interface UserScopedQuery {
   readonly orgId: string;
   readonly userId: string;
@@ -48,23 +48,11 @@ function parseSendMode(value: unknown): SendMode {
   return value === "cmd-enter" ? "cmd-enter" : "enter";
 }
 
-/**
- * The chat artifacts panel no longer opens on its own, so this preference is
- * retired: reads always answer `false`. Writes are no longer accepted.
- *
- * Rollout fallback. Surface: installed native readers of
- * `GET /api/user-preferences`. The web client floor already excludes the App
- * builds that read it, but iOS and Android register this response. Gate: a
- * native compatibility proof for each registered client; then remove this
- * constant and the contract field together.
- */
-const RETIRED_CHAT_RESOURCES_PREFERENCE = false;
-
 export function userPreferences({
   orgId,
   userId,
-}: UserScopedQuery): Computed<Promise<UserPreferencesResponse>> {
-  return computed(async (get): Promise<UserPreferencesResponse> => {
+}: UserScopedQuery): Computed<Promise<UserPreferences>> {
+  return computed(async (get): Promise<UserPreferences> => {
     const db = get(db$);
     const [joined] = await db
       .select({
@@ -75,8 +63,6 @@ export function userPreferences({
         theme: orgMembersMetadata.theme,
         colorTheme: orgMembersMetadata.colorTheme,
         forYouCoverId: orgMembersMetadata.forYouCoverId,
-        captureNetworkBodiesRemaining:
-          orgMembersMetadata.captureNetworkBodiesRemaining,
         presentationFormat: orgMembersMetadata.presentationFormat,
         headVersionId: memberMemories.headVersionId,
       })
@@ -99,11 +85,9 @@ export function userPreferences({
       supportedLocales: [...SUPPORTED_USER_LOCALES],
       sendMode: parseSendMode(joined?.sendMode),
       cloudBrowserEnabledByDefault: true,
-      chatResourcesEnabledByDefault: RETIRED_CHAT_RESOURCES_PREFERENCE,
       theme: themePreferenceSchema.nullable().parse(joined?.theme ?? null),
       colorTheme: colorThemeSchema.nullable().parse(joined?.colorTheme ?? null),
       forYouCoverId: joined?.forYouCoverId ?? null,
-      captureNetworkBodiesRemaining: joined?.captureNetworkBodiesRemaining ?? 0,
       memoryInitialized: (joined?.headVersionId ?? null) !== null,
       presentationFormat: presentationOutputFormatSchema
         .nullable()
@@ -170,38 +154,10 @@ interface UpdateUserPreferencesArgs extends UserScopedQuery {
 }
 
 type UpdateUserPreferencesResult =
-  | { readonly ok: true; readonly data: UserPreferencesResponse }
+  | { readonly ok: true; readonly data: UserPreferences }
   | { readonly ok: false; readonly message: string };
 
-function mergeUserPreferences(
-  existing: UserPreferencesResponse,
-  preferences: UpdateUserPreferencesRequest,
-): Omit<UserPreferencesResponse, "debugRunUntil"> {
-  return {
-    timezone: preferences.timezone ?? existing.timezone,
-    locale: preferences.locale ?? existing.locale,
-    supportedLocales: [...SUPPORTED_USER_LOCALES],
-    sendMode: preferences.sendMode ?? existing.sendMode,
-    cloudBrowserEnabledByDefault: true,
-    chatResourcesEnabledByDefault: RETIRED_CHAT_RESOURCES_PREFERENCE,
-    theme: preferences.theme ?? existing.theme,
-    colorTheme: preferences.colorTheme ?? existing.colorTheme,
-    forYouCoverId:
-      preferences.forYouCoverId === undefined
-        ? existing.forYouCoverId
-        : preferences.forYouCoverId,
-    captureNetworkBodiesRemaining:
-      preferences.captureNetworkBodiesRemaining ??
-      existing.captureNetworkBodiesRemaining,
-    memoryInitialized: existing.memoryInitialized,
-    presentationFormat:
-      preferences.presentationFormat ?? existing.presentationFormat,
-  };
-}
-
-function userPreferenceUpdateColumns(
-  preferences: UpdateUserPreferencesRequest,
-): Partial<typeof orgMembersMetadata.$inferInsert> {
+function userPreferenceColumns(preferences: UpdateUserPreferencesRequest) {
   return {
     ...(preferences.timezone !== undefined && {
       timezone: preferences.timezone,
@@ -220,10 +176,7 @@ function userPreferenceUpdateColumns(
     ...(preferences.presentationFormat !== undefined && {
       presentationFormat: preferences.presentationFormat,
     }),
-    ...(preferences.captureNetworkBodiesRemaining !== undefined && {
-      captureNetworkBodiesRemaining: preferences.captureNetworkBodiesRemaining,
-    }),
-  };
+  } satisfies Partial<typeof orgMembersMetadata.$inferInsert>;
 }
 
 const debugRunDurationMs = Object.freeze({
@@ -240,9 +193,10 @@ export const updateUserPreferences$ = command(
     args: UpdateUserPreferencesArgs,
     signal: AbortSignal,
   ): Promise<UpdateUserPreferencesResult> => {
+    const { orgId, userId, preferences } = args;
     if (
-      args.preferences.timezone !== undefined &&
-      !isValidTimeZone(args.preferences.timezone)
+      preferences.timezone !== undefined &&
+      !isValidTimeZone(preferences.timezone)
     ) {
       return {
         ok: false,
@@ -250,19 +204,10 @@ export const updateUserPreferences$ = command(
       };
     }
 
-    const existing = await get(
-      userPreferences({ orgId: args.orgId, userId: args.userId }),
-    );
+    const existing = await get(userPreferences({ orgId, userId }));
     signal.throwIfAborted();
 
-    const parsed = updateUserPreferencesRequestSchema.safeParse(
-      args.preferences,
-    );
-    if (!parsed.success) {
-      return { ok: false, message: "At least one preference must be provided" };
-    }
-    const preferences = parsed.data;
-    const merged = mergeUserPreferences(existing, preferences);
+    const changes = userPreferenceColumns(preferences);
     const updatedAt = nowDate();
     const debugRunUntil =
       preferences.debugRunDuration === undefined
@@ -271,39 +216,27 @@ export const updateUserPreferences$ = command(
             updatedAt.getTime() +
               debugRunDurationMs[preferences.debugRunDuration],
           );
-    const writeDb = set(writeDb$);
-    await writeDb
+    const columns = { ...changes, debugRunUntil, updatedAt };
+    await set(writeDb$)
       .insert(orgMembersMetadata)
       .values({
-        orgId: args.orgId,
-        userId: args.userId,
+        orgId,
+        userId,
         selectedModel: AUTO_SELECTED_MODEL,
-        debugRunUntil,
-        timezone: merged.timezone,
-        locale: merged.locale,
-        sendMode: merged.sendMode,
-        theme: merged.theme,
-        colorTheme: merged.colorTheme,
-        forYouCoverId: merged.forYouCoverId,
-        presentationFormat: merged.presentationFormat,
-        captureNetworkBodiesRemaining: merged.captureNetworkBodiesRemaining,
+        ...columns,
         createdAt: updatedAt,
-        updatedAt,
       })
       .onConflictDoUpdate({
         target: [orgMembersMetadata.orgId, orgMembersMetadata.userId],
-        set: {
-          ...userPreferenceUpdateColumns(preferences),
-          debugRunUntil,
-          updatedAt,
-        },
+        set: columns,
       });
     signal.throwIfAborted();
 
     return {
       ok: true,
       data: {
-        ...merged,
+        ...existing,
+        ...changes,
         debugRunUntil:
           serializeDeadline(debugRunUntil) ?? existing.debugRunUntil,
       },

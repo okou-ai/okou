@@ -114,9 +114,6 @@ export type PermissionDrawerDraftEdit =
   | ({ readonly kind: "permission-expiration" } & DraftEditArgs<
       typeof setPermissionDraftExpiration
     >)
-  | ({ readonly kind: "clear-inherited-expiration" } & DraftEditArgs<
-      typeof clearPermissionDraftInheritedExpiration
-    >)
   | ({ readonly kind: "unknown-expiration" } & DraftEditArgs<
       typeof setPermissionDraftUnknownExpiration
     >)
@@ -127,10 +124,27 @@ export type PermissionDrawerDraftEdit =
 function applyPermissionDrawerDraftEdit(
   draft: PermissionDraftIntent,
   edit: PermissionDrawerDraftEdit,
+  key: PermissionDrawerSnapshot,
 ): PermissionDraftIntent {
   switch (edit.kind) {
     case "permission-policy": {
-      return setPermissionDraftPolicy({ ...edit, draft });
+      const updated = setPermissionDraftPolicy({ ...edit, draft });
+      if (edit.policy !== "deny" || !key.grants) {
+        return updated;
+      }
+      const permissionName = edit.permissionName;
+      const category = key.metadata.categories?.categories[permissionName];
+      return category !== undefined &&
+        draft.groupExpirations[category] !== undefined
+        ? clearPermissionDraftInheritedExpiration({
+            draft: updated,
+            permissionName,
+          })
+        : setPermissionDraftExpiration({
+            draft: updated,
+            permissionName,
+            expiresIn: null,
+          });
     }
     case "connector-policy": {
       return setPermissionDraftConnectorPolicy({ ...edit, draft });
@@ -147,14 +161,17 @@ function applyPermissionDrawerDraftEdit(
     case "permission-expiration": {
       return setPermissionDraftExpiration({ ...edit, draft });
     }
-    case "clear-inherited-expiration": {
-      return clearPermissionDraftInheritedExpiration({ ...edit, draft });
-    }
     case "unknown-expiration": {
       return setPermissionDraftUnknownExpiration({ ...edit, draft });
     }
     case "unknown-policy": {
-      return setPermissionDraftUnknownPolicy({ ...edit, draft });
+      const updated = setPermissionDraftUnknownPolicy({ ...edit, draft });
+      return edit.policy === "deny" && key.grants
+        ? setPermissionDraftUnknownExpiration({
+            draft: updated,
+            expiresIn: null,
+          })
+        : updated;
     }
   }
 }
@@ -167,7 +184,9 @@ export const editPermissionDrawerDraft$ = command(
     initial?: InitialPermissionDrawerUiState,
   ) => {
     set(updatePermissionDrawerState$, key, initial, (current) => {
-      return { draft: applyPermissionDrawerDraftEdit(current.draft, edit) };
+      return {
+        draft: applyPermissionDrawerDraftEdit(current.draft, edit, key),
+      };
     });
   },
 );

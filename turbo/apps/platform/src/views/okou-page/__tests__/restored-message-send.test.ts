@@ -94,37 +94,6 @@ async function openDraft(
     },
   };
 }
-test("user-message-document-008 Sending the annotated drawing preserves the original image and its marked region", async () => {
-  const original = continuityAttachment(784, 1, "entrance.png", "image/png");
-  const annotations = {
-    marks: [
-      {
-        id: "east-entry",
-        shape: "box" as const,
-        rect: { x: 0.22, y: 0.18, width: 0.32, height: 0.4 },
-        ink: "#A81A3A",
-        note: "Widen entrance",
-      },
-    ],
-  };
-  const file = {
-    ...original,
-    annotations,
-    annotatedFileId: continuityAttachment(784, 2, "marked.png").id,
-  };
-  const part = {
-    type: "file",
-    fileId: file.id,
-    filenameSnapshot: file.filename,
-    contentType: file.contentType,
-    annotations,
-    annotatedFileId: file.annotatedFileId,
-  } as const;
-  const draft = await openDraft(784, [part], [file]);
-  await expect(findEnabledButton("Remove entrance.png")).resolves.toBeVisible();
-  expect((await draft.send()).userMessage?.parts).toContainEqual(part);
-});
-
 test("user-message-document-011 Templates embedded in the draft and in quoted feedback reach the run in order", async () => {
   const deck = {
     type: "template",

@@ -21,12 +21,14 @@ import ai.okou.android.designsystem.components.content.OkouPlayMark
 import ai.okou.android.designsystem.components.content.OkouPreviewState
 import ai.okou.android.designsystem.components.content.OkouResultCard
 import ai.okou.android.designsystem.components.content.OkouResultTile
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,9 +39,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -150,8 +155,9 @@ internal fun ChatMessageAttachments(
         for (run in remember(attachments) { attachments.pictureRuns() }) {
             val index = run.first
             val file = attachments[index]
+            val focus = remember(file.id) { FocusRequester() }
             val action =
-                Modifier.clip(ResultShape).attachmentAction(
+                Modifier.clip(ResultShape).focusRequester(focus).attachmentAction(
                     messageId,
                     run,
                     attachments,
@@ -170,10 +176,10 @@ internal fun ChatMessageAttachments(
                     },
                 ) { offset ->
                     val picture = attachments[index + offset]
-                    AttachmentTile(picture, images, threadId, localFiles[picture.id])
+                    AttachmentTile(picture, images, threadId, localFiles[picture.id], focus)
                 }
             } else if (file.artifactKind().isPicture) {
-                AttachmentTile(file, images, threadId, localFiles[file.id], action)
+                AttachmentTile(file, images, threadId, localFiles[file.id], focus, action)
             } else {
                 val result = remember(file) { fileResult(file.filename, file.resolvedType()) }
                 OkouResultCard(
@@ -196,6 +202,28 @@ private fun List<ChatAttachmentReference>.pictureRuns(): List<IntRange> = buildL
                 this@pictureRuns[index].artifactKind() == ArtifactKind.Image &&
                 this@pictureRuns[previous.last].artifactKind() == ArtifactKind.Image
         if (joins) set(lastIndex, previous.first..index) else add(index..index)
+    }
+}
+
+/** A file that can only be named, such as one shared with a single run. */
+@Composable
+internal fun ChatAttachmentLabel(block: HistoryBlock) {
+    Column(
+        Modifier.widthIn(max = OkouControl.mediaTileWidth)
+            .semantics(mergeDescendants = true) {}
+            .background(LocalOkouColors.current.cardFill, ResultShape)
+            .padding(OkouSpace.md),
+    ) {
+        Text(
+            block.title ?: stringResource(R.string.history_reference),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        if (block.runOnly)
+            Text(
+                stringResource(R.string.gmail_run_attachment_scope),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
     }
 }
 
@@ -239,7 +267,11 @@ private fun Modifier.attachmentAction(
 }
 
 /** What an attachment's picture shows, from the staged file until the uploaded one can be read. */
-private class AttachmentPicture(val state: OkouPreviewState, val isAnimated: Boolean)
+private class AttachmentPicture(
+    val state: OkouPreviewState,
+    val isAnimated: Boolean,
+    val failed: Boolean = false,
+)
 
 @Composable
 private fun rememberAttachmentPicture(
@@ -251,11 +283,14 @@ private fun rememberAttachmentPicture(
 ): AttachmentPicture {
     val isVideo = file.artifactKind() == ArtifactKind.Video
     var localFailed by remember(localFile) { mutableStateOf(false) }
-    val hasLocal = localFile != null && !localFailed
+    val source = remember(file) { file.attachmentPreviewId() }
+    val hasLocal =
+        localFile != null &&
+            !localFailed &&
+            (isVideo || images == null || images.canUseUploadedVisual(source))
     val remote =
         if (images == null) null
         else {
-            val source = remember(file) { file.attachmentPreviewId() }
             val request =
                 remember(threadId, source, width) { InlineImageRequest(threadId, source, width) }
             images.visibleImageState(request, fetch = !hasLocal)
@@ -280,11 +315,16 @@ private fun rememberAttachmentPicture(
         val painter = rememberAsyncImagePainter(model, onError = { localFailed = true })
         return AttachmentPicture(OkouPreviewState.Image(painter), localAnimated && !isVideo)
     }
+    val failed = !isVideo && remote?.status?.failed == true
     val loading = images != null && (remote == null || remote.status == InlineImageStatus.Loading)
     return AttachmentPicture(
         if (loading) OkouPreviewState.Loading
-        else OkouPreviewState.Placeholder(UiR.drawable.okou_ic_circle_arrow_down),
+        else
+            OkouPreviewState.Placeholder(
+                if (failed) UiR.drawable.okou_ic_update else UiR.drawable.okou_ic_circle_arrow_down,
+            ),
         isAnimated = false,
+        failed = failed,
     )
 }
 
@@ -295,6 +335,7 @@ private fun AttachmentTile(
     images: InlineArtifactImages?,
     threadId: String,
     localFile: File?,
+    focus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     val isVideo = file.artifactKind() == ArtifactKind.Video
@@ -302,6 +343,8 @@ private fun AttachmentTile(
     val picture = rememberAttachmentPicture(file, images, threadId, localFile, width)
     val state =
         when (picture.state) {
+            is OkouPreviewState.Placeholder if picture.failed ->
+                stringResource(MediaR.string.artifact_image_load_failed)
             OkouPreviewState.Loading -> stringResource(R.string.result_loading_preview)
             is OkouPreviewState.Placeholder -> stringResource(R.string.result_download_preview)
             is OkouPreviewState.Image ->
@@ -315,6 +358,20 @@ private fun AttachmentTile(
         },
     ) {
         OkouResultTile(picture.state, isVideo = isVideo)
+        if (picture.failed && images != null) {
+            val inputMode = LocalInputModeManager.current
+            val retry = stringResource(UiR.string.okou_retry)
+            // Lies over the tile's own refresh glyph; the rest of the tile opens the viewer.
+            IconButton(
+                onClick = {
+                    focus.restoreFocusIfKeyboard(inputMode)
+                    images.retryFailedThumbnails(file.attachmentPreviewId())
+                },
+                modifier =
+                    Modifier.align(Alignment.Center).semantics { contentDescription = retry },
+                enabled = LocalDestinationInteractive.current,
+            ) {}
+        }
         if (picture.isAnimated) AttachmentAnimatedBadge()
     }
 }

@@ -93,7 +93,11 @@ TalkBack wording).
   without assuming a selection. Use the saved title and step text for a
   [workflow recap](conversation-cards.md#workflow-recaps). For a closed
   Mermaid diagram, show `Mermaid` or nearby prose. Keep card JSON, IDs,
-  previews and diagram source out of excerpts. Ordinary code stays searchable.
+  option previews and diagram source out of excerpts.
+  For a closed [HTML preview](conversation-content.md), use the same visible
+  text as Copy reply and Find messages. A textless preview can use nearby
+  prose. Regular HTML examples, interrupted fences, disabled previews and
+  rejected documents stay searchable as code.
   Highlight only the visible occurrence, preferring a later readable match
   over a hidden one. A hidden-only hit opens the matching message without
   emphasizing unrelated text.
@@ -148,9 +152,10 @@ TalkBack wording).
   row titles share one edge, and that the loading row stands on it.
 - Verify `Top match` ranking, heading counts (`N+`), partial-failure
   notices, and artifact catalog denial propagation across `All` and `Artifacts`.
-- Search for a picker label, a workflow step and a diagram node. Check the
-  excerpt and jump target when a word occurs only in card metadata and when
-  it also appears in a later paragraph or ordinary code block.
+- Search for a picker label, a workflow step, a diagram node and an HTML
+  preview heading. Check the highlight and jump target when a word appears
+  only in hidden content and when it also appears in visible text. Verify
+  the same HTML result with previews turned off.
 - Verify wide-pane hub persistence, dirty workflow and custom connector editor
   discard guards, and focus restoration across phones and two-pane layouts at
   `200%` font scale.

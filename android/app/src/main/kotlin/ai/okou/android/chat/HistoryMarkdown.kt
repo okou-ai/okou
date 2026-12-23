@@ -160,6 +160,7 @@ internal class ReplyMarkdown(
     readOnlyImageLabel: String? = null,
     messageId: String? = null,
     readOnlyOptions: OptionsText? = null,
+    readOnlyHtmlPreview: Boolean = false,
 ) {
     private val gmailAttachment =
         if (
@@ -196,7 +197,7 @@ internal class ReplyMarkdown(
                     ),
                 readOnlyImageLabel = readOnlyImageLabel,
                 timeFormat = timeFormat,
-                htmlPreview = actionContext?.htmlPreviewEnabled == true,
+                htmlPreview = readOnlyHtmlPreview || actionContext?.htmlPreviewEnabled == true,
             )
     }
     private val recap = blocks.singleOrNull()?.kind == HistoryBlockKind.WorkflowRecap
@@ -282,6 +283,7 @@ internal fun rememberReplyMarkdown(
     beforeParsedLayout: (() -> Unit)?,
     readOnlyImageLabel: String? = null,
     readOnlyOptions: OptionsText? = null,
+    readOnlyHtmlPreview: Boolean = false,
 ): Pair<ReplyMarkdown, Boolean> {
     val timeFormat =
         if (blocks.any { it.kind == HistoryBlockKind.Text && it.text.mayContainMarkdownTime() })
@@ -299,6 +301,7 @@ internal fun rememberReplyMarkdown(
         interactiveLinks,
         showCode,
         readOnlyImageLabel,
+        readOnlyHtmlPreview,
     ) {
         rememberCurrentMarkdownLayout(
             HistoryMarkdownLayoutInput(
@@ -325,6 +328,7 @@ internal fun rememberReplyMarkdown(
                 readOnlyImageLabel = input.readOnlyImageLabel,
                 messageId = messageId,
                 readOnlyOptions = input.readOnlyOptions,
+                readOnlyHtmlPreview = readOnlyHtmlPreview,
             )
         }
     }
@@ -348,6 +352,7 @@ internal fun HistoryMarkdown(
     readOnlyLabels: Boolean = false,
     onHighlightedContainer: Boolean = false,
     readOnlyOptions: OptionsText? = null,
+    readOnlyHtmlPreview: Boolean = false,
 ) {
     val readOnlyImageLabel = if (readOnlyLabels) artifactImageLabel() else null
     val (layout, current) =
@@ -363,6 +368,7 @@ internal fun HistoryMarkdown(
             beforeParsedLayout,
             readOnlyImageLabel,
             readOnlyOptions,
+            readOnlyHtmlPreview,
         )
     layout.Content(
         0,

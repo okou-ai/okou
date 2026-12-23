@@ -21,7 +21,6 @@ import android.os.Looper
 import android.text.format.DateFormat
 import android.view.inputmethod.InputConnection
 import android.webkit.WebView
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -55,7 +54,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -84,17 +82,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
-internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
 
     @Test
     fun restoredSearchPreviewCanCloseWhileWaitingForTheWorkspace() {
@@ -249,13 +242,11 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
                         loading.assertIsDisplayed()
                         back.assertIsFocused()
 
-                        compose.waitUntil(10_000) {
-                            shadowOf(Looper.getMainLooper()).idle()
+                        waitMainIdle {
                             fixture.requestedSiteGrants.isNotEmpty()
                         }
                         grantResponse.countDown()
-                        compose.waitUntil(10_000) {
-                            shadowOf(Looper.getMainLooper()).idle()
+                        waitMainIdle {
                             owner.observePreview(fixture.slides.id).value?.content is
                                 ArtifactContent.HostedPresentation
                         }
@@ -394,14 +385,12 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
                 .assertTextContains(clock)
         }
         fun prompt(id: String, sequence: Long, parts: String, day: LocalDate) =
-            HistoryEvent.decode(
-                historyEventWire(
-                    id = id,
-                    seq = sequence,
-                    type = "input.prompt",
-                    payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
-                    createdAt = day.atTime(12, 0).atZone(zone).toInstant().toString(),
-                ),
+            testHistoryEvent(
+                id = id,
+                seq = sequence,
+                type = "input.prompt",
+                payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
+                createdAt = day.atTime(12, 0).atZone(zone).toInstant().toString(),
             )
         val file =
             """{"type":"file","fileId":"42","filenameSnapshot":"Launch Checklist.txt","contentType":"text/plain"}"""
@@ -464,16 +453,14 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
     @Test
     fun findKeepsTheTurnListUntilImeCommitAndRestoresFocusOnClear() {
         val prompt =
-            HistoryEvent.decode(
-                historyEventWire(
-                    id = "77777777-7777-4777-8777-777777777777",
-                    seq = 36,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]}}""",
-                ),
+            testHistoryEvent(
+                id = "77777777-7777-4777-8777-777777777777",
+                seq = 36,
+                type = "input.prompt",
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]}}""",
             )
-        val visit = findVisit(listOf(prompt, HistoryEvent.decode(historyEventWire())))
+        val visit = findVisit(listOf(prompt, testHistoryEvent()))
         val ime = TestImeController()
         setSearchContent(ime) { ConversationFind(visit) {} }
         val query = tag("conversation_find_query").assertIsFocused()
@@ -497,7 +484,7 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
     }
 
     @Test
-    fun revokedFavoriteLosesItsTitleWhileSearchTextIsStillComposing() {
+    fun revokedFavoriteLosesItsTitleWhileSearchTextIsStillComposing(): Unit =
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api)
             fixture.favoriteIds = setOf(fixture.checklist.id, fixture.summary.id)
@@ -508,8 +495,6 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
                 WorkspaceHubStandalone(
                     initialType = WorkspaceSearchType.Artifacts,
                     artifacts = model,
-                    listWidth = null,
-                    onClose = {},
                 )
             }
             tag("artifact_type_filter").performClick()
@@ -533,7 +518,6 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
             text(fixture.summary.title).assertIsDisplayed()
             query.assertTextContains("bu").assertIsFocused()
         }
-    }
 
     @Test
     fun artifactsShowCommittedResultsWhileTheImeOffersSuggestionsForTheSameText() {
@@ -564,8 +548,6 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
                         WorkspaceHubStandalone(
                             initialType = WorkspaceSearchType.Artifacts,
                             artifacts = model,
-                            listWidth = null,
-                            onClose = {},
                         )
                     }
 
@@ -708,7 +690,7 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
         skeletonHeight: Dp,
         installGate: (ChatListApiFixture, ArtifactApiFixture, CountDownLatch) -> Unit,
         awaitReady: () -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
             val fixture = createFixture(api).apply { install() }
             val gate = CountDownLatch(1)
@@ -743,7 +725,6 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
                 }
             }
         }
-    }
 
     private fun awaitVideoPlayReady() {
         waitDesc("Play")

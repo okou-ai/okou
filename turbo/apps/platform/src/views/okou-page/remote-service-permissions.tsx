@@ -25,7 +25,7 @@ import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
 import { now } from "../../lib/time.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   controlPolicy,
   deviceAccessAllowed,
@@ -108,7 +108,7 @@ export function ServiceChoices({
   inline,
 }: DeviceProps & { readonly inline?: boolean }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
   const save = useSet(updateRemoteDeviceAccess$);
   const time = now();

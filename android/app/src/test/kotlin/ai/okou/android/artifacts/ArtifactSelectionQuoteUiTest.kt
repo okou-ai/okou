@@ -7,7 +7,6 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.CURRENT_COMPOSER_JOURNAL_FORMAT
 import ai.okou.android.chat.ChatArtifactActions
@@ -29,10 +28,9 @@ import ai.okou.android.chat.ConversationLinkActions
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationTextContextMenuKeys
 import ai.okou.android.chat.EditableComposerDraft
-import ai.okou.android.chat.NoOpMagnifierShadow
 import ai.okou.android.chat.ServerDraftTarget
+import ai.okou.android.chat.TextSelectionFixture
 import ai.okou.android.chat.textDraftPart
-import ai.okou.android.clipboardManager
 import ai.okou.android.copyTable
 import ai.okou.android.hasTableCopy
 import ai.okou.android.own
@@ -41,47 +39,32 @@ import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.textLayoutResult
+import ai.okou.android.waitMainIdle
 import ai.okou.android.withViewModelStore
-import android.content.ClipData
-import android.content.ComponentName
-import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.ActivityInfo
-import android.content.pm.ApplicationInfo
 import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.contextmenu.data.ProcessTextKey
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
-import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
-import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -89,74 +72,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    application = TestOkouApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
-    shadows = [NoOpMagnifierShadow::class],
-)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ArtifactSelectionQuoteUiTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
-    private class CapturingToolbarProvider : TextContextMenuProvider {
-        var dataProvider: TextContextMenuDataProvider? = null
-            private set
-
-        private var activeSession: CompletableDeferred<Unit>? = null
-
-        override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
-            val deferred = CompletableDeferred<Unit>()
-            this.dataProvider = dataProvider
-            this.activeSession = deferred
-            try {
-                deferred.await()
-            } finally {
-                if (this.dataProvider === dataProvider) this.dataProvider = null
-                if (this.activeSession === deferred) this.activeSession = null
-            }
-        }
-
-        fun dismiss() {
-            activeSession?.complete(Unit)
-        }
-    }
-
-    private class FakeSession : TextContextMenuSession {
-        var closed: Boolean = false
-            private set
-
-        override fun close() {
-            closed = true
-        }
-    }
-
-    private fun await(condition: () -> Boolean) {
-        compose.waitUntil(5_000) {
-            shadowOf(Looper.getMainLooper()).idle()
-            condition()
-        }
-    }
-
-    private fun readMenuItems(provider: CapturingToolbarProvider): List<TextContextMenuItem> =
-        compose.runOnIdle {
-            checkNotNull(provider.dataProvider)
-                .data()
-                .components
-                .filterIsInstance<TextContextMenuItem>()
-        }
-
+internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
     private fun renderWithContextMenu(content: @Composable () -> Unit): CapturingToolbarProvider {
         val provider = CapturingToolbarProvider()
         compose.setContent {
@@ -201,27 +120,6 @@ internal class ArtifactSelectionQuoteUiTest {
         )
     }
 
-    private fun resetClipboard() {
-        compose.runOnIdle {
-            compose.activity
-                .clipboardManager()
-                .setPrimaryClip(ClipData.newPlainText("test", "__clipboard_sentinel__"))
-        }
-    }
-
-    private fun clipboardText(): String? = compose.runOnIdle {
-        compose.activity.clipboardManager().primaryClip?.getItemAt(0)?.text?.toString()
-    }
-
-    private fun awaitClipboardUpdate(): String {
-        var copied: String? = null
-        await {
-            copied = clipboardText()?.takeUnless { it == "__clipboard_sentinel__" }
-            copied != null
-        }
-        return checkNotNull(copied)
-    }
-
     private fun markdownDocumentActions(
         onOpenFullCode: (ConversationCodeTarget) -> Unit = {},
     ): ArtifactDocumentActions =
@@ -239,50 +137,8 @@ internal class ArtifactSelectionQuoteUiTest {
         )
 
     private fun awaitSyntaxHighlight(text: String) {
-        val node = compose.onNodeWithText(text, substring = true)
-        await { node.textLayoutResult().layoutInput.text.spanStyles.isNotEmpty() }
-    }
-
-    private fun longClickMenu(
-        provider: CapturingToolbarProvider,
-        text: String,
-    ): List<TextContextMenuItem> {
-        compose.onNodeWithText(text, substring = true).performTouchInput { longClick() }
-        await { provider.dataProvider != null }
-        return readMenuItems(provider)
-    }
-
-    private fun invokeMenuItem(provider: CapturingToolbarProvider, item: TextContextMenuItem) {
-        val session = FakeSession()
-        compose.runOnIdle { item.onClick.invoke(session) }
-        await { provider.dataProvider == null }
-        assertTrue(session.closed)
-    }
-
-    private fun registerProcessTextActivity(label: String) {
-        val packageName = "com.example.translate"
-        val className = "com.example.translate.TranslateActivity"
-        val component = ComponentName(packageName, className)
-        val activityInfo =
-            ActivityInfo().apply {
-                this.packageName = packageName
-                this.name = className
-                this.exported = true
-                nonLocalizedLabel = label
-                applicationInfo =
-                    ApplicationInfo().apply {
-                        this.packageName = packageName
-                        flags = ApplicationInfo.FLAG_INSTALLED
-                    }
-            }
-        val filter =
-            IntentFilter(Intent.ACTION_PROCESS_TEXT).apply {
-                addCategory(Intent.CATEGORY_DEFAULT)
-                addDataType("text/plain")
-            }
-        val packageManager = shadowOf(compose.activity.packageManager)
-        packageManager.addOrUpdateActivity(activityInfo)
-        packageManager.addIntentFilterForActivity(component, filter)
+        val node = text(text, substring = true)
+        waitMainIdle(5_000) { node.textLayoutResult().layoutInput.text.spanStyles.isNotEmpty() }
     }
 
     private fun artifactPreview(
@@ -321,9 +177,13 @@ internal class ArtifactSelectionQuoteUiTest {
         )
     }
 
-    private fun awaitTextNode(text: String, substring: Boolean = false) = await {
-        compose.onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty()
-    }
+    private fun awaitTextNode(text: String, substring: Boolean = false) =
+        waitMainIdle(5_000) {
+            compose
+                .onAllNodes(hasText(text, substring = substring))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
 
     private fun longClickQuote(
         provider: CapturingToolbarProvider,
@@ -388,7 +248,7 @@ internal class ArtifactSelectionQuoteUiTest {
     private fun withComposerModel(
         initialDrafts: Map<String, EditableComposerDraft> = emptyMap(),
         test: (ComposerApiFixture, ChatComposerModel) -> Unit,
-    ) {
+    ): Unit =
         ComposerApiFixture().use { fixture ->
             val journal = ComposerJournalStore(compose.activity, temporary.root)
             try {
@@ -422,11 +282,10 @@ internal class ArtifactSelectionQuoteUiTest {
                 runBlocking { journal.close() }
             }
         }
-    }
 
     @Test
     fun markdownPreviewPrioritizesQuoteAfterCopyAndPreservesSelectAllAndProcessText() {
-        registerProcessTextActivity("Translate")
+        registerProcessTextActivity()
         val quoted = mutableListOf<ComposerFeedbackSelection>()
         var acceptedCount = 0
         val target = recordingQuoteTarget("file-md-1", "release-plan.md", "art-md-1", quoted)
@@ -538,7 +397,7 @@ internal class ArtifactSelectionQuoteUiTest {
                     ),
             ),
         )
-        compose.onNodeWithTag("artifact_text_truncation_notice").assertIsDisplayed()
+        tag("artifact_text_truncation_notice").assertIsDisplayed()
         assertQuoteWorks("timeout", forbiddenHeader = "Showing the first")
     }
 
@@ -556,12 +415,12 @@ internal class ArtifactSelectionQuoteUiTest {
         val previewState =
             mutableStateOf(codePreview("art-rehighlight-1", "file-rehighlight-1", "kt"))
         val provider = renderArtifactPreview(previewState::value, target = { target })
-        val codeNode = compose.onNodeWithText("latencyMs", substring = true)
+        val codeNode = text("latencyMs", substring = true)
         fun highlightedTokens(): List<String> {
             val annotated = codeNode.textLayoutResult().layoutInput.text
             return annotated.spanStyles.map { annotated.text.substring(it.start, it.end) }
         }
-        await { highlightedTokens() == listOf("val", "42") }
+        waitMainIdle(5_000) { highlightedTokens() == listOf("val", "42") }
         val items = longClickMenu(provider, "latencyMs")
         val quoteItem = items.first { it.key == ConversationTextContextMenuKeys.Quote }
         // Trigger a style-only re-highlight on the same displayText while selection is active.
@@ -574,12 +433,12 @@ internal class ArtifactSelectionQuoteUiTest {
         invokeMenuItem(provider, quoteItem)
         assertEquals(1, quoted.size)
         assertEquals("latencyMs", quoted.single().quote)
-        await { highlightedTokens() == listOf("42") }
+        waitMainIdle(5_000) { highlightedTokens() == listOf("42") }
     }
 
     @Test
     fun whitespaceAndNbspOnlySelectionOmitsQuoteAndKeepsNativeItems() {
-        registerProcessTextActivity("Translate")
+        registerProcessTextActivity()
         val source = ComposerFeedbackSource.Artifact("file-ws", "notes.txt", "art-ws")
         val target = ArtifactQuoteTarget(source) { _, _ -> true }
         lateinit var capturedSelection: SelectionState
@@ -598,7 +457,7 @@ internal class ArtifactSelectionQuoteUiTest {
             )
         }
         compose.runOnIdle { capturedSelection.select(TextRange(5, 9)) }
-        await { provider.dataProvider != null }
+        waitMainIdle(5_000) { provider.dataProvider != null }
         val items = readMenuItems(provider)
         assertTrue(items.any { it.key == TextContextMenuKeys.CopyKey })
         assertTrue(items.any { it.key == TextContextMenuKeys.SelectAllKey })
@@ -636,7 +495,7 @@ internal class ArtifactSelectionQuoteUiTest {
                             ?.rememberTarget(previewState.value)
                     },
                 )
-            await { composer.uiState.value.journal != null }
+            waitMainIdle(5_000) { composer.uiState.value.journal != null }
             longClickQuote(provider, "Budget")
             assertEquals(1, closedCount)
             val target = ComposerTarget(threadId = CHAT_PERSONAL)
@@ -705,7 +564,7 @@ internal class ArtifactSelectionQuoteUiTest {
                             .also { resolvedTarget = it }
                     },
                 )
-            await { composer.uiState.value.journal != null }
+            waitMainIdle(5_000) { composer.uiState.value.journal != null }
             assertNotNull(resolvedTarget)
             longClickQuote(provider, "milestone")
             assertEquals(1, hubRequests.size)
@@ -798,7 +657,7 @@ internal class ArtifactSelectionQuoteUiTest {
                             ),
                     )
                 }
-                await {
+                waitMainIdle(5_000) {
                     (model.observePreview(fixture.checklist.id).value?.content
                             as? ArtifactContent.Text)
                         ?.markdown != null
@@ -898,7 +757,7 @@ internal class ArtifactSelectionQuoteUiTest {
             releaseLatches(holdSend) {
                 compose.runOnUiThread { composer.open(ComposerTarget()) }
                 compose.setContent { OkouTheme {} }
-                await {
+                waitMainIdle(5_000) {
                     composer.uiState.value.journal != null &&
                         composer.uiState.value.context == ComposerContext.Ready
                 }
@@ -907,7 +766,7 @@ internal class ArtifactSelectionQuoteUiTest {
                     composer.send(ComposerTarget())
                 }
                 assertTrue(sendEntered.await(5, TimeUnit.SECONDS))
-                await {
+                waitMainIdle(5_000) {
                     composer.uiState.value.journal?.entries?.values?.any {
                         it.pending?.firstInput != null
                     } == true
@@ -1003,7 +862,7 @@ internal class ArtifactSelectionQuoteUiTest {
                 if (pdfAction != null) capturedPdfAction = pdfAction
                 PreviewSurface(preview, textModifier)
             }
-            await { composer.uiState.value.journal != null }
+            waitMainIdle(5_000) { composer.uiState.value.journal != null }
             val firstModifier = checkNotNull(capturedTextModifier)
             val staleTarget = checkNotNull(capturedChatTarget)
             val stalePdfAction = checkNotNull(capturedPdfAction)
@@ -1087,10 +946,10 @@ internal class ArtifactSelectionQuoteUiTest {
             }
         }
         fun selectAllMenu(): List<TextContextMenuItem> {
-            compose.onNodeWithText("Document intro.").performScrollTo().performTouchInput {
+            text("Document intro.").performScrollTo().performTouchInput {
                 longClick()
             }
-            await { provider.dataProvider != null }
+            waitMainIdle(5_000) { provider.dataProvider != null }
             val selectAll =
                 readMenuItems(provider).single {
                     it.key == ConversationTextContextMenuKeys.SelectAll
@@ -1116,7 +975,7 @@ internal class ArtifactSelectionQuoteUiTest {
         }
         val controls =
             listOf("Kotlin", "Couldn’t render this diagram", "Showing 12 / 16 lines").map {
-                it to compose.onNodeWithText(it)
+                it to text(it)
             } + ("Diagram" to compose.onAllNodesWithText("Diagram")[0])
         for ((label, node) in controls) {
             node.performScrollTo().performTouchInput { longClick() }
@@ -1129,44 +988,28 @@ internal class ArtifactSelectionQuoteUiTest {
         // Expanded: the row that folds the source stays excluded and the source stays copyable.
         fun sourceNode(substring: String) =
             hasTestTag("conversation_code_source") and hasText(substring, substring = true)
-        fun sourceShown(substring: String) =
-            compose.onAllNodes(sourceNode(substring)).fetchSemanticsNodes().isNotEmpty()
-        val sourceRow = compose.onNodeWithText("Diagram source")
+        fun sourceShown(substring: String) = hasAny(sourceNode(substring))
+        val sourceRow = text("Diagram source")
         sourceRow.performScrollTo().performClick()
-        await { sourceShown("flowchart LR") }
+        waitMainIdle(5_000) { sourceShown("flowchart LR") }
         assertSelectAllClean()
-        fun copySelectedCode(substring: String): String {
-            resetClipboard()
-            compose.onNode(sourceNode(substring)).performScrollTo().performTouchInput {
-                longClick(Offset(16.dp.toPx(), 10.dp.toPx()))
-            }
-            await { provider.dataProvider != null }
-            val copyItem = readMenuItems(provider).single { it.key == TextContextMenuKeys.CopyKey }
-            val session = FakeSession()
-            compose.runOnIdle { copyItem.onClick.invoke(session) }
-            assertTrue(session.closed)
-            val copied = awaitClipboardUpdate()
-            provider.dismiss()
-            await { provider.dataProvider == null }
-            return copied
-        }
-        val copiedMermaid = copySelectedCode("flowchart LR")
+        val copiedMermaid = copySelectedCode(provider, "flowchart LR")
         assertTrue(copiedMermaid.isNotBlank() && validMermaid.contains(copiedMermaid))
-        val copiedCode = copySelectedCode("const val step1")
+        val copiedCode = copySelectedCode(provider, "const val step1")
         assertTrue(copiedCode.isNotBlank() && kotlinSource.contains(copiedCode))
         // Dedicated card actions continue to work.
         resetClipboard()
         compose.onAllNodesWithContentDescription("Copy code")[0].performScrollTo().performClick()
         assertEquals(kotlinSource, awaitClipboardUpdate())
         resetClipboard()
-        val table = compose.onNode(hasTableCopy).performScrollTo()
+        val table = node(hasTableCopy).performScrollTo()
         compose.runOnIdle { table.copyTable() }
         assertEquals("Column\tStatus\nBuild\tGreen", awaitClipboardUpdate())
-        compose.onNodeWithText("View full code").performScrollTo().performClick()
+        text("View full code").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(1, openedFullCode.size)
         sourceRow.performScrollTo().performClick()
-        await { !sourceShown("flowchart LR") }
+        waitMainIdle(5_000) { !sourceShown("flowchart LR") }
         sourceRow.assertExists()
     }
 
@@ -1187,10 +1030,10 @@ internal class ArtifactSelectionQuoteUiTest {
                 target = { null },
                 documentActions = markdownDocumentActions(),
             )
-        compose.onNodeWithText("Read-only intro.").performScrollTo().performTouchInput {
+        text("Read-only intro.").performScrollTo().performTouchInput {
             longClick()
         }
-        await { provider.dataProvider != null }
+        waitMainIdle(5_000) { provider.dataProvider != null }
         val items = readMenuItems(provider)
         assertTrue(items.any { it.key == TextContextMenuKeys.CopyKey })
         assertTrue(items.any { it.key == TextContextMenuKeys.SelectAllKey })

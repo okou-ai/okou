@@ -1,3 +1,4 @@
+import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { useAttachmentLink } from "./attachment-link.ts";
 import { RunActivity } from "./run-activity.tsx";
 import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
@@ -65,7 +66,7 @@ import {
   weekdayLongFormat$,
   zonedDateTimeFormat$,
 } from "../../signals/locale-formatters.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import {
@@ -184,6 +185,7 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   ChatComputersAction,
+  ProjectGitAction,
   DesktopChatThreadMoreMenu,
   ChatThreadMutedButton,
 } from "./chat-thread-header-actions.tsx";
@@ -227,10 +229,7 @@ import {
   fastModeEnabled,
   type RunModelChange,
 } from "../../signals/chat-page/run-model-changes.ts";
-import {
-  toggleRunWorkExpanded$,
-  type RunWorkSection,
-} from "../../signals/chat-page/run-work-folding.ts";
+import type { RunWorkSection } from "../../signals/chat-page/run-work-folding.ts";
 import {
   idleRunFinished$,
   idleThinkingIndicatorsShown$,
@@ -263,16 +262,14 @@ import type {
   HeaderWorkflowAutomationEntry,
 } from "../../signals/chat-page/header-automation-menu.ts";
 import {
-  activeThreadSidebar$,
+  openQueuePanel$,
+  threadToolLocation$,
   openThreadAutomations$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
-import type { ThreadSidebarSignals } from "../../signals/chat-page/thread-sidebar.ts";
-import { ThreadSidebarSlot } from "./thread-sidebar.tsx";
-import { openQueueDrawer$ } from "../../signals/queue-page/queue-drawer-state.ts";
+} from "../../signals/chat-page/panel-coordinator.ts";
+import type { ThreadPanelSignals } from "../../signals/chat-page/thread-panel.ts";
 import {
   closeChatThreadEmojiMenu$,
-  emojiMenuThreadId$,
-  emojiMenuTitle$,
+  emojiMenu$,
   openChatThreadEmojiMenu$,
 } from "../../signals/okou-page/sidebar-state.ts";
 import { Link } from "../router/link.tsx";
@@ -299,12 +296,11 @@ import {
   WorkflowAutomationCard,
   type WorkflowAutomationCardRow,
 } from "../workflows-page/workflow-automation-card.tsx";
-import {
-  renameChatThread$,
-  type EnrichedChatEvent,
-  type ChatEventGroup,
-  type UserMessageRenderDocument,
-  type UserMessageRenderPart,
+import type {
+  EnrichedChatEvent,
+  ChatEventGroup,
+  UserMessageRenderDocument,
+  UserMessageRenderPart,
 } from "../../signals/chat-page/chat-event.ts";
 import type { ChatInputEvent } from "../../signals/chat-page/chat-event-types.ts";
 import { retryUserMessage$ } from "../../signals/chat-page/send-raw-event.ts";
@@ -342,11 +338,7 @@ import type {
   ChatPanelSignals,
   ThinkingIndicators,
 } from "../../signals/chat-page/chat-panel-signals.ts";
-import {
-  applyChatThreadEmoji,
-  removeChatThreadEmoji,
-  CHAT_THREAD_EMOJI_OPTIONS,
-} from "../../signals/chat-page/chat-thread-title.ts";
+import { CHAT_THREAD_EMOJI_OPTIONS } from "../../signals/chat-page/chat-thread-title.ts";
 import {
   chatThreadEmojiActiveCategory$,
   chatThreadEmojiGroups$,
@@ -363,12 +355,16 @@ import {
   setChatThreadEmojiQuery$,
   type ChatThreadEmojiItem,
 } from "../../signals/chat-page/chat-thread-emoji.ts";
-import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
+import {
+  changeThreadEmoji$,
+  openRenameChatThreadDialogForThreadId$,
+} from "../../signals/chat-page/chat-thread-rename.ts";
 import { ChatComposer } from "./chat-composer.tsx";
 import { ComposerCapabilityTray } from "./composer-capability-tray.tsx";
 import { RAIL_ITEM_ENTER, railItemEnterDelay } from "./composer-rail.tsx";
 import {
   ModelProviderPicker,
+  useExplicitModelSelectionChange,
   type ModelProviderSelection,
 } from "./components/model-provider-picker.tsx";
 import { ChatFeedbackSelection } from "./chat-feedback-selection.tsx";
@@ -395,6 +391,8 @@ import { orgPlanCapabilitiesFromBilling } from "../../signals/okou-page/org-plan
 import {
   currentLeftPane$,
   currentRightPane$,
+  unloadRightThread$,
+  currentRightThread$,
 } from "../../signals/chat-page/chat-thread-panes.ts";
 import type { ChatThreadPaneState } from "../../signals/chat-page/chat-thread-pane-state.ts";
 import { setChatKeyboardScrollRoot$ } from "../../signals/chat-page/chat-keyboard.ts";
@@ -480,7 +478,7 @@ export function AutomationMenuButton({
 }) {
   const { t } = useTranslation();
   const openAutomationSidebar = useSet(openThreadAutomations$);
-  const sidebarTarget = useGet(thread.sidebar.target$);
+  const sidebarTarget = useGet(threadToolLocation$);
 
   return (
     <ChatHeaderIconButton
@@ -497,9 +495,11 @@ export function AutomationMenuButton({
       })}
       usage={{
         kind: "sidebar",
-        pressed: sidebarTarget?.type === "automations",
+        pressed:
+          sidebarTarget.threadId === thread.threadId &&
+          sidebarTarget.type === "automations",
         onClick: () => {
-          openAutomationSidebar(thread);
+          openAutomationSidebar(thread.threadId);
         },
       }}
     />
@@ -518,12 +518,12 @@ export function ChatThreadHeaderTitle({
   const openRenameChatThreadDialog = useSet(
     openRenameChatThreadDialogForThreadId$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   function openRenameDialog(event: ReactMouseEvent<HTMLSpanElement>) {
     event.preventDefault();
     detach(
-      openRenameChatThreadDialog(thread.threadId, pageSignal),
+      openRenameChatThreadDialog(thread.threadId, viewSignal),
       Reason.DomCallback,
     );
   }
@@ -569,8 +569,10 @@ export function SettledChatThreadActions({
 }
 
 function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
+  const side = useGet(currentRightThread$) === thread;
+  const close = useSet(unloadRightThread$);
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const sharingPhase = useGet(thread.sharing.phase$);
   const startSharing = useSet(thread.sharing.start$);
   if (sharingPhase !== "idle") {
@@ -601,7 +603,7 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
               kind: "action",
               onClick: () => {
                 detach(
-                  startSharing(pageSignal),
+                  startSharing(viewSignal),
                   Reason.DomCallback,
                   "start shared thread selection",
                 );
@@ -609,76 +611,52 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
             }}
           />
           <ChatResourcesButton thread={thread} />
+          <ProjectGitAction thread={thread} />
           <ChatComputersAction thread={thread} />
           <DesktopChatThreadMoreMenu thread={thread} />
+          {side && (
+            <ChatHeaderIconButton
+              thread={thread}
+              icon={<X size={18} />}
+              label={t(($) => {
+                return $.actions.close;
+              })}
+              usage={{
+                kind: "action",
+                onClick: () => {
+                  close();
+                },
+              }}
+            />
+          )}
         </div>
       </SettledChatThreadActions>
     </ChatPageHeader>
   );
 }
 
-function useChatThreadEmojiMenuActions({
-  threadId,
-  title,
-}: {
-  threadId: string;
-  title: string | null | undefined;
-}) {
-  const emojiMenuThreadId = useGet(emojiMenuThreadId$);
-  const emojiMenuTitle = useGet(emojiMenuTitle$);
+function useChatThreadEmojiMenuActions(threadId: string) {
+  const menu = useGet(emojiMenu$);
   const openChatThreadEmojiMenu = useSet(openChatThreadEmojiMenu$);
-  const closeChatThreadEmojiMenu = useSet(closeChatThreadEmojiMenu$);
-  const renameChatThread = useSet(renameChatThread$);
-  const pageSignal = useGet(pageSignal$);
-  const open = emojiMenuThreadId === threadId;
-
-  function closeMenu() {
-    closeChatThreadEmojiMenu();
-  }
-
-  function selectEmoji(nextEmoji: string) {
-    const activeThreadId = emojiMenuThreadId;
-    if (!activeThreadId) {
-      return;
+  const closeMenu = useSet(closeChatThreadEmojiMenu$);
+  const [change, changeEmoji] = useLoadableSet(changeThreadEmoji$);
+  const viewSignal = useViewSignal();
+  const open = menu?.threadId === threadId;
+  function selectEmoji(emoji: string | null) {
+    if (open && change.state !== "loading") {
+      detach(changeEmoji(threadId, emoji, viewSignal), Reason.DomCallback);
     }
-    detach(
-      (async () => {
-        await renameChatThread(
-          {
-            threadId: activeThreadId,
-            title: applyChatThreadEmoji(emojiMenuTitle ?? title, nextEmoji),
-          },
-          pageSignal,
-        );
-        closeMenu();
-      })(),
-      Reason.DomCallback,
-    );
   }
-
-  function clearEmoji() {
-    const activeThreadId = emojiMenuThreadId;
-    if (!activeThreadId) {
-      return;
-    }
-    const nextTitle = removeChatThreadEmoji(emojiMenuTitle ?? title);
-    if (!nextTitle) {
-      closeMenu();
-      return;
-    }
-    detach(
-      (async () => {
-        await renameChatThread(
-          { threadId: activeThreadId, title: nextTitle },
-          pageSignal,
-        );
-        closeMenu();
-      })(),
-      Reason.DomCallback,
-    );
-  }
-
-  return { open, openChatThreadEmojiMenu, closeMenu, selectEmoji, clearEmoji };
+  return {
+    open,
+    openChatThreadEmojiMenu,
+    closeMenu,
+    selectEmoji,
+    clearEmoji: () => {
+      selectEmoji(null);
+    },
+    busy: change.state === "loading",
+  };
 }
 
 function ChatThreadEmojiMenuButton({
@@ -691,8 +669,14 @@ function ChatThreadEmojiMenuButton({
   title: string | null | undefined;
 }) {
   const { t } = useTranslation();
-  const { open, openChatThreadEmojiMenu, closeMenu, selectEmoji, clearEmoji } =
-    useChatThreadEmojiMenuActions({ threadId, title });
+  const {
+    open,
+    openChatThreadEmojiMenu,
+    closeMenu,
+    selectEmoji,
+    clearEmoji,
+    busy,
+  } = useChatThreadEmojiMenuActions(threadId);
 
   return (
     <Popover
@@ -748,7 +732,7 @@ function ChatThreadEmojiMenuButton({
           {getShortcutLabel("shift+f2")}
         </kbd>
       </TooltipHint>
-      <PopoverContent align="start" className="w-80 p-0">
+      <PopoverContent align="start" className="w-80 p-0" aria-busy={busy}>
         <ChatThreadEmojiPicker
           hasEmoji={Boolean(emoji)}
           onSelect={selectEmoji}
@@ -962,7 +946,7 @@ function ChatThreadEmojiPicker({
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const query = useGet(chatThreadEmojiQuery$);
   const setQuery = useSet(setChatThreadEmojiQuery$);
   const groups = useLastResolved(chatThreadEmojiGroups$) ?? null;
@@ -986,7 +970,7 @@ function ChatThreadEmojiPicker({
       <ChatThreadEmojiCategoryRail
         categories={categories}
         onSelect={(key) => {
-          jumpToCategory(key, pageSignal);
+          jumpToCategory(key, viewSignal);
         }}
       />
       <div
@@ -1602,17 +1586,17 @@ function headerWorkflowAutomationRows(
 function HeaderWorkflowAutomationCard({
   entry,
   headerAutomations,
-  threadSidebar,
+  threadPanel,
 }: {
   entry: HeaderWorkflowAutomationEntry;
   headerAutomations: HeaderAutomationSignals;
-  threadSidebar: ThreadSidebarSignals;
+  threadPanel: ThreadPanelSignals;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const editor = useGet(threadSidebar.editingAutomation$);
-  const closeEditor = useSet(threadSidebar.closeEditingAutomation$);
-  const setEditingAutomation = useSet(threadSidebar.setEditingAutomation$);
+  const viewSignal = useViewSignal();
+  const editor = useGet(threadPanel.editingAutomation$);
+  const closeEditor = useSet(threadPanel.closeEditingAutomation$);
+  const setEditingAutomation = useSet(threadPanel.setEditingAutomation$);
   const [runningLoadable, runNow] = useLoadableSet(headerAutomations.runNow$);
   const dateTimeFormat = useGet(mediumDateTimeFormat$);
   const timeFormat = useGet(timeFormat$);
@@ -1680,7 +1664,7 @@ function HeaderWorkflowAutomationCard({
                 disabled={running}
                 onClick={() => {
                   detach(
-                    runNow(automation.id, pageSignal),
+                    runNow(automation.id, viewSignal),
                     Reason.DomCallback,
                     "run header workflow automation now",
                   );
@@ -1794,7 +1778,7 @@ function HeaderAutomationEditForm({
   onCancel,
 }: HeaderAutomationEditorProps & { readonly onCancel: () => void }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [loadable, updateAutomation] = useLoadableSet(headerAutomations.save$);
   const saving = loadable.state === "loading";
   return (
@@ -1821,7 +1805,7 @@ function HeaderAutomationEditForm({
             const schedule = scheduleFromHeaderAutomationForm(automation, form);
             if (schedule) {
               detach(
-                updateAutomation({ automationId, schedule }, pageSignal),
+                updateAutomation({ automationId, schedule }, viewSignal),
                 Reason.DomCallback,
                 "update header workflow schedule automation",
               );
@@ -1834,7 +1818,7 @@ function HeaderAutomationEditForm({
             : buildGmailNewMessageEventConfig(form, automation.eventConfig);
           if (eventConfig) {
             detach(
-              updateAutomation({ automationId, eventConfig }, pageSignal),
+              updateAutomation({ automationId, eventConfig }, viewSignal),
               Reason.DomCallback,
               label
                 ? "update header workflow Gmail label automation"
@@ -2071,7 +2055,7 @@ function HeaderAutomationSidebar({
   thread,
   onClose,
 }: {
-  thread: ChatPanelSignals;
+  thread: ToolPanel;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -2153,7 +2137,7 @@ function HeaderAutomationSidebar({
                   key={entry.automation.id}
                   entry={entry}
                   headerAutomations={thread.headerAutomations}
-                  threadSidebar={thread.sidebar}
+                  threadPanel={thread.panel}
                 />
               );
             })}
@@ -2247,58 +2231,31 @@ function ChatThreadPane({
   );
 }
 
-function ChatThreadArea({
-  leftPane,
-  rightPane,
-}: {
-  leftPane: ChatThreadPaneState;
-  rightPane: ChatThreadPaneState;
-}) {
-  const setKeyboardScrollRoot = useSet(setChatKeyboardScrollRoot$);
-
-  return (
-    <div
-      ref={setKeyboardScrollRoot}
-      className="flex w-full flex-1 min-w-0 min-h-0 bg-transparent"
-    >
-      {leftPane && <ChatThreadPane isMain pane={leftPane} />}
-      {rightPane && (
-        <>
-          <div className="w-px shrink-0 bg-divider/60" aria-hidden="true" />
-          <ChatThreadPane pane={rightPane} />
-        </>
-      )}
-    </div>
-  );
+export function SideChatPanel() {
+  const pane = useGet(currentRightPane$);
+  return pane && <ChatThreadPane pane={pane} />;
 }
 
-function ThreadAutomationsSidebarSlot({
+export function ThreadAutomationsSidebarSlot({
   thread,
 }: {
-  thread: ChatPanelSignals;
+  thread: ToolPanel;
 }) {
-  const close = useSet(thread.sidebar.close$);
+  const close = useSet(thread.panel.close$);
   return <HeaderAutomationSidebar thread={thread} onClose={close} />;
-}
-
-export function ChatThreadSidebarPane() {
-  const active = useGet(activeThreadSidebar$);
-  if (!active) {
-    return null;
-  }
-  return active.target.type === "automations" ? (
-    <ThreadAutomationsSidebarSlot thread={active.thread} />
-  ) : (
-    <ThreadSidebarSlot thread={active.thread} target={active.target} />
-  );
 }
 
 export function ChatThreadPage() {
   const leftPane = useGet(currentLeftPane$);
-  const rightPane = useGet(currentRightPane$);
+  const setKeyboardScrollRoot = useSet(setChatKeyboardScrollRoot$);
   return (
     <>
-      <ChatThreadArea leftPane={leftPane} rightPane={rightPane} />
+      <div
+        ref={setKeyboardScrollRoot}
+        className="flex w-full flex-1 min-w-0 min-h-0 bg-transparent"
+      >
+        {leftPane && <ChatThreadPane isMain pane={leftPane} />}
+      </div>
       <ChatConnectorActionConnectModal />
       <RemoteDeviceApprovalLinkDialog />
     </>
@@ -2315,10 +2272,19 @@ type RunStatusRow = "thinking-indicators" | "finished";
 
 // Only the row holding the status row reads the run's status. A status tail
 // event (such as a run error) leaves no row holding it.
-function runStatusRow(
-  thinkingIndicatorsShown: boolean,
-  runFinished: boolean,
+function useRunStatusRow(
+  thread: ChatPanelSignals | undefined,
 ): RunStatusRow | undefined {
+  // Before the first result, or when the summary request fails, show the
+  // default thinking row. A resolved false means the thread is idle.
+  const thinkingIndicatorsShown =
+    useLastResolved(
+      thread?.thinkingIndicatorsShown$ ?? idleThinkingIndicatorsShown$,
+    ) ?? true;
+  const runFinished = useLastResolved(thread?.runFinished$ ?? idleRunFinished$);
+  if (!thread) {
+    return undefined;
+  }
   if (thinkingIndicatorsShown) {
     return "thinking-indicators";
   }
@@ -2530,9 +2496,8 @@ function createRunWorkSectionControl(
   };
 }
 
-// One transcript row. It renders again only when its own row model, folded
-// work state or run status changes; the list renders for added, removed or
-// reordered rows.
+// The row owns its model and folded work state. The list renders for added,
+// removed or reordered rows.
 function ChatThreadRow({
   row,
   thread,
@@ -2551,21 +2516,7 @@ function ChatThreadRow({
     modelChanges,
   } = useGet(row.model$);
   const runWorkExpanded = useGet(row.runWorkExpanded$);
-  const toggleRunWorkExpanded = useSet(toggleRunWorkExpanded$);
-  // Before the first result, or when the summary request fails, show the
-  // default thinking row. A resolved false means the thread is idle.
-  const thinkingIndicatorsShown =
-    useLastResolved(
-      holdsStatusRow
-        ? thread.thinkingIndicatorsShown$
-        : idleThinkingIndicatorsShown$,
-    ) ?? true;
-  const runFinished =
-    useLastResolved(holdsStatusRow ? thread.runFinished$ : idleRunFinished$) ??
-    false;
-  const statusRow = holdsStatusRow
-    ? runStatusRow(thinkingIndicatorsShown, runFinished)
-    : undefined;
+  const toggleRunWorkExpanded = useSet(row.toggleRunWorkExpanded$);
   const firstAssistantEvent =
     group.events.find(isRenderableAssistantEvent) ?? group.events[0];
   const assistantDate =
@@ -2588,7 +2539,7 @@ function ChatThreadRow({
           runWorkExpanded,
           toggleRunWorkExpanded,
         )}
-        statusRow={statusRow}
+        holdsStatusRow={holdsStatusRow}
         statusTailEvents={
           statusTailCount ? group.events.slice(-statusTailCount) : undefined
         }
@@ -2951,11 +2902,11 @@ function ChatThreadEventsPane({ thread }: { thread: ChatPanelSignals }) {
   const loadEarlierGroupsAfterScroll = useSet(
     thread.loadEarlierGroupsAfterScroll$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const standalonePwa = isStandalonePwa();
 
   const handleScroll = () => {
-    detach(loadEarlierGroupsAfterScroll(pageSignal), Reason.DomCallback);
+    detach(loadEarlierGroupsAfterScroll(viewSignal), Reason.DomCallback);
   };
 
   // This scroll area isolates its local overlays. The masked viewport contains
@@ -3003,7 +2954,11 @@ function ChatThreadNotFound() {
   );
 }
 
-function ChatThreadFeedbackSlot({ thread }: { thread: ChatPanelSignals }) {
+export function ChatThreadFeedbackSlot({
+  thread,
+}: {
+  thread: ChatPanelSignals;
+}) {
   const sharingPhase = useGet(thread.sharing.phase$);
   if (sharingPhase !== "idle") {
     return null;
@@ -3078,7 +3033,6 @@ function ChatThreadBody({ thread }: { thread: ChatPanelSignals }) {
           <RunActivity thread={thread} />
         </ChatThreadMainContent>
       </ChatPageLayout>
-      <ChatThreadFeedbackSlot thread={thread} />
     </>
   );
 }
@@ -3120,11 +3074,11 @@ function SharedThreadCopyLinkButton({
   const { t } = useTranslation();
   const copied = useGet(session.copied$);
   const copy = useSet(session.copy$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <Button
       onClick={() => {
-        detach(copy(pageSignal), Reason.DomCallback, "copy shared thread link");
+        detach(copy(viewSignal), Reason.DomCallback, "copy shared thread link");
       }}
     >
       {copied ? <Check size={16} /> : <Copy size={16} />}
@@ -3161,7 +3115,7 @@ function ChatShareFooter({ thread }: { readonly thread: ChatPanelSignals }) {
   const sharedThreadId = useGet(thread.sharing.createdSharedThreadId$);
   const audience = useGet(thread.sharing.audience$);
   const changeAudience = useSet(thread.sharing.changeAudience$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [createLoadable, createSharedThread] = useLoadableSet(
     thread.sharing.create$,
   );
@@ -3207,7 +3161,7 @@ function ChatShareFooter({ thread }: { readonly thread: ChatPanelSignals }) {
               disabled={selectedCount === 0 || creating}
               onClick={() => {
                 detach(
-                  createSharedThread(pageSignal),
+                  createSharedThread(viewSignal),
                   Reason.DomCallback,
                   "create shared thread",
                 );
@@ -3245,7 +3199,7 @@ function ScrollToBottomButton({ thread }: { thread: ChatPanelSignals }) {
   const { t } = useTranslation();
   const awayFromBottom = useGet(thread.awayFromBottom$);
   const scrollToBottom = useSet(thread.scrollToBottom$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   // The thinking row sits at the end of the transcript, so a reader scrolled
   // away from it cannot see that the thread is still working. The button
   // carries that state instead, for exactly as long as the row would show.
@@ -3264,7 +3218,7 @@ function ScrollToBottomButton({ thread }: { thread: ChatPanelSignals }) {
         return $.chat.thread.scrollToBottom;
       })}
       onClick={() => {
-        detach(scrollToBottom(pageSignal), Reason.DomCallback);
+        detach(scrollToBottom(viewSignal), Reason.DomCallback);
       }}
       className="absolute bottom-4 left-1/2 z-20 flex h-9 w-9 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-md transition-colors hover:bg-background-hover hover:text-foreground"
     >
@@ -3545,7 +3499,7 @@ interface ServerThinkingLabel {
 function ComputerQueueLabel() {
   const { t } = useTranslation();
   const usage = useLastResolved(queueData$)?.concurrency;
-  const openQueueDrawer = useSet(openQueueDrawer$);
+  const openQueuePanel = useSet(openQueuePanel$);
   const full = usage && usage.limit > 0 && usage.available === 0;
   return (
     <p
@@ -3563,7 +3517,7 @@ function ComputerQueueLabel() {
       <button
         type="button"
         onClick={() => {
-          openQueueDrawer();
+          openQueuePanel();
         }}
         className="shrink-0 underline underline-offset-2"
       >
@@ -4173,7 +4127,7 @@ function CreditRecoveryActions({
   const [creditCheckoutLoadable, creditCheckout] =
     useLoadableSet(startCreditCheckout$);
   const openBillingPlans = useSet(openSettingsBillingPlansDialog$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const creditPurchaseOrigin = useGet(creditPurchaseOrigin$);
   const creditCheckoutPreparing =
     creditCheckoutLoadable.state === "loading" ||
@@ -4181,7 +4135,7 @@ function CreditRecoveryActions({
 
   const handleUpgradeClick = () => {
     detach(
-      openBillingPlans("chat_insufficient_credits", pageSignal),
+      openBillingPlans("chat_insufficient_credits", viewSignal),
       Reason.DomCallback,
     );
   };
@@ -4191,7 +4145,7 @@ function CreditRecoveryActions({
     newTab: boolean,
   ) => {
     detach(
-      creditCheckout(selection, newTab, "chat", pageSignal),
+      creditCheckout(selection, newTab, "chat", viewSignal),
       Reason.DomCallback,
     );
   };
@@ -4401,7 +4355,9 @@ function AssistantRecoveryModelPicker({
   recovery,
   thread,
   onSelect,
+  disabled,
 }: {
+  readonly disabled: boolean;
   readonly recovery: AssistantErrorRecovery;
   readonly thread: ChatPanelSignals;
   readonly onSelect: (selection: ModelProviderSelection) => void;
@@ -4424,6 +4380,7 @@ function AssistantRecoveryModelPicker({
     <ModelProviderPicker
       value={modelSelection}
       onChange={handleModelSelection}
+      disabled={disabled}
       placeholder={t(($) => {
         return $.chat.errors.recovery.selectModel;
       })}
@@ -4438,7 +4395,7 @@ function AssistantRecoveryDestinationAction({
   readonly recovery: AssistantErrorRecovery;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openSettings = useSet(openSettingsDialogAt$);
   if (recovery.kind === "provider-settings") {
     return (
@@ -4448,7 +4405,7 @@ function AssistantRecoveryDestinationAction({
         variant="neutral"
         className={ERROR_CARD_ACTION_CLASS}
         onClick={() => {
-          detach(openSettings("model", pageSignal), Reason.DomCallback);
+          detach(openSettings("model", viewSignal), Reason.DomCallback);
         }}
       >
         {t(($) => {
@@ -4500,19 +4457,16 @@ function AssistantRecoveryActions({
   thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
   const rootSignal = useGet(rootSignal$);
   const numberFormat = useGet(numberFormat$);
   const [retryLoadable, retry] = useLoadableSet(thread.retryAssistantError$);
   const [resetLoadable, resetAndRetry] = useLoadableSet(
     thread.resetCodexSubscriptionAndRetry$,
   );
-  const [selectModelLoadable, selectModel] = useLoadableSet(
-    thread.composer.model.setModelSelection$,
-  );
+  const { select: selectModel, selecting: selectingModel } =
+    useExplicitModelSelectionChange(thread.composer.model);
   const retrying = retryLoadable.state === "loading";
   const resetting = resetLoadable.state === "loading";
-  const selectingModel = selectModelLoadable.state === "loading";
   const actionsDisabled = retrying || resetting || selectingModel;
   const resetAction = recovery.actions.resetAndTryAgain;
   const continueAction =
@@ -4525,9 +4479,8 @@ function AssistantRecoveryActions({
       <AssistantRecoveryModelPicker
         recovery={recovery}
         thread={thread}
-        onSelect={(selection) => {
-          detach(selectModel(selection, pageSignal), Reason.DomCallback);
-        }}
+        onSelect={selectModel}
+        disabled={actionsDisabled}
       />
       {recovery.actions.tryAgain && (
         <Button
@@ -5036,7 +4989,7 @@ function assistantErrorRecoveryContent(
 function ModelSettingsButton() {
   const { t } = useTranslation();
   const openSettings = useSet(openSettingsDialogAt$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   return (
     <Button
@@ -5045,7 +4998,7 @@ function ModelSettingsButton() {
       variant="neutral"
       className={ERROR_CARD_ACTION_CLASS}
       onClick={() => {
-        detach(openSettings("model", pageSignal), Reason.DomCallback);
+        detach(openSettings("model", viewSignal), Reason.DomCallback);
       }}
     >
       {t(($) => {
@@ -5255,7 +5208,7 @@ function PagedGroupRow({
   stackFirstOnPrevious = false,
   dateDividers,
   runWorkSection,
-  statusRow,
+  holdsStatusRow,
   statusTailEvents,
 }: {
   group: ChatEventGroup;
@@ -5265,7 +5218,7 @@ function PagedGroupRow({
   stackFirstOnPrevious?: boolean;
   dateDividers: ReadonlyMap<string, ChatDateDivider>;
   runWorkSection?: RunWorkSectionControl;
-  statusRow?: RunStatusRow;
+  holdsStatusRow?: boolean;
   statusTailEvents?: readonly EnrichedChatEvent[];
 }) {
   if (group.role === "user") {
@@ -5285,7 +5238,7 @@ function PagedGroupRow({
       group={group}
       thread={thread}
       runWorkSection={runWorkSection}
-      statusRow={statusRow}
+      holdsStatusRow={holdsStatusRow}
       statusTailEvents={statusTailEvents}
     />
   );
@@ -5599,9 +5552,7 @@ function PagedUserGroup({
   );
 }
 
-// The clipboard uses the original file (including its editable message metadata),
-// not the PNG rendered for a marked image. Preserve each occurrence and the
-// last filename for a repeated ID.
+// Preserve each occurrence and the last filename for a repeated ID.
 function clipboardAttachmentsFromUserMessage(
   document: UserMessageDocument,
 ): ChatClipboardAttachment[] {
@@ -6437,7 +6388,7 @@ function UserMessageTextActions({
   runId: string | null | undefined;
 }) {
   const copyEvent = useSet(thread.copyEvent$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const sharingPhase = useGet(thread.sharing.phase$);
   if (sharingPhase !== "idle") {
     return null;
@@ -6448,7 +6399,7 @@ function UserMessageTextActions({
       showCopy={Boolean(text)}
       runId={runId}
       onCopy={() => {
-        return copyEvent({ text: text ?? "", attachments: [] }, pageSignal);
+        return copyEvent({ text: text ?? "", attachments: [] }, viewSignal);
       }}
     />
   );
@@ -6592,7 +6543,7 @@ function PagedUserMessage({
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const inputEvent = asInputChatEvent(event);
   const renderDocument = event.userMessageRenderDocument;
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openPreview = useSet(openAttachmentLightbox$);
   const copyEvent = useSet(thread.copyEvent$);
   const sharingPhase = useGet(thread.sharing.phase$);
@@ -6664,7 +6615,7 @@ function PagedUserMessage({
                     kind === "image"
                       ? { ...input, kind, sourceEventId: event.id }
                       : { ...input, kind },
-                    pageSignal,
+                    viewSignal,
                   );
                 }}
                 leading={<UserMessageDelivery eventId={event.id} />}
@@ -6684,7 +6635,7 @@ function PagedUserMessage({
                     ) {
                       return copyEvent(
                         { text: answerText(answer), attachments: [] },
-                        pageSignal,
+                        viewSignal,
                       );
                     }
                     const userMessage = renderDocument.document;
@@ -6695,7 +6646,7 @@ function PagedUserMessage({
                           clipboardAttachmentsFromUserMessage(userMessage),
                         userMessage,
                       },
-                      pageSignal,
+                      viewSignal,
                     );
                   }}
                   runId={
@@ -6722,7 +6673,7 @@ type PagedAssistantGroupProps = {
   readonly group: ChatEventGroup;
   readonly thread: ChatPanelSignals;
   readonly runWorkSection?: RunWorkSectionControl;
-  readonly statusRow?: RunStatusRow;
+  readonly holdsStatusRow?: boolean;
   readonly statusTailEvents?: readonly EnrichedChatEvent[];
 };
 
@@ -6757,21 +6708,22 @@ function useReplyPresentation(group: ChatEventGroup) {
   };
 }
 
-function RunWorkSectionContent({
+type RunWorkSectionProps = {
+  readonly group: ChatEventGroup;
+  readonly thread: ChatPanelSignals;
+  readonly section: RunWorkSectionControl;
+  readonly main: readonly EnrichedChatEvent[];
+};
+
+function RunWorkSectionActions({
   group,
   thread,
   section,
   main,
-}: {
-  group: ChatEventGroup;
-  thread: ChatPanelSignals;
-  section: RunWorkSectionControl;
-  main: readonly EnrichedChatEvent[];
-}) {
+}: RunWorkSectionProps) {
   const runUsage = useGet(thread.visibleRunUsageSignals$).find((run) => {
     return run.runId === section.runId;
   });
-  const { model } = useReplyPresentation(group);
   const resolved = useLastResolved(
     runUsage?.estimate$ ?? emptyChatRunEstimate$,
   );
@@ -6782,6 +6734,38 @@ function RunWorkSectionContent({
       ? resolved
       : undefined;
   const numberFormat = useGet(numberFormat$);
+  return (
+    <PagedGroupActions
+      group={group}
+      content={main
+        .map((event) => {
+          return event.content;
+        })
+        .join("\n\n")}
+      thread={thread}
+      shareEvents={main}
+      estimateAction={
+        estimate && (
+          <RunEstimateChip
+            estimate={estimate}
+            startTime={section.startTime}
+            numberFormat={numberFormat}
+          />
+        )
+      }
+      relatedArtifacts={section.remainingArtifactCards}
+      embedded
+    />
+  );
+}
+
+function RunWorkSectionContent({
+  group,
+  thread,
+  section,
+  main,
+}: RunWorkSectionProps) {
+  const { model } = useReplyPresentation(group);
   const showHistory =
     (section.expanded || section.stepCount === 0) &&
     section.hiddenEvents.length > 0;
@@ -6820,44 +6804,26 @@ function RunWorkSectionContent({
             mediaPreview
           />
         )}
-        <PagedGroupActions
+        <RunWorkSectionActions
           group={group}
-          content={main
-            .map((event) => {
-              return event.content;
-            })
-            .join("\n\n")}
           thread={thread}
-          shareEvents={main}
-          estimateAction={
-            estimate && (
-              <RunEstimateChip
-                estimate={estimate}
-                startTime={section.startTime}
-                numberFormat={numberFormat}
-              />
-            )
-          }
-          relatedArtifacts={section.remainingArtifactCards}
-          embedded
+          section={section}
+          main={main}
         />
       </div>
     </>
   );
 }
 
-function PagedRunWorkAssistantContent({
-  group,
-  thread,
-  runWorkSection: section,
-  statusRow,
-  statusTailEvents,
-}: Omit<PagedAssistantGroupProps, "animateAvatar">) {
+function PagedAssistantGroup(props: PagedAssistantGroupProps) {
+  const { group, thread, runWorkSection: section, statusTailEvents } = props;
   // Folding starts a group at every anchor. Its history contains only visible
   // assistant outputs; model switches belong to the input that opened a phase.
   const main = section ? group.events.slice(0, section.resultCount) : undefined;
+  // Keep the message elements outside the status subscription. The layout
+  // can update its tail without rendering the old Markdown tree again.
   return (
-    <>
+    <AssistantGroupLayout {...props} finalEvent={main?.at(-1)}>
       {section && main ? (
         <RunWorkSectionContent
           group={group}
@@ -6875,46 +6841,24 @@ function PagedRunWorkAssistantContent({
           thread={thread}
         />
       )}
-      {group.question || statusTailEvents?.length || statusRow !== undefined ? (
-        <div
-          data-chat-run-status-tail
-          className={CHAT_THREAD_RESPONSE_STACK_CLASS}
-        >
-          {group.question ? (
-            <ElicitationActionCard
-              signals={group.question}
-              variant="question"
-            />
-          ) : statusTailEvents?.length ? (
-            <AssistantMessages events={statusTailEvents} thread={thread} />
-          ) : statusRow !== undefined ? (
-            <RunStatusRowContent
-              thread={thread}
-              statusRow={statusRow}
-              finalEvent={
-                main?.at(-1) ??
-                group.events
-                  .filter((event) => {
-                    return event.eventType === "output.message";
-                  })
-                  .at(-1)
-              }
-            />
-          ) : null}
-        </div>
-      ) : null}
-    </>
+    </AssistantGroupLayout>
   );
 }
 
-function PagedAssistantGroup({
+function AssistantGroupLayout({
   group,
   thread,
   animateAvatar,
   runWorkSection,
-  statusRow,
+  holdsStatusRow,
   statusTailEvents,
-}: PagedAssistantGroupProps) {
+  finalEvent,
+  children,
+}: PagedAssistantGroupProps & {
+  finalEvent: EnrichedChatEvent | undefined;
+  children: ReactNode;
+}) {
+  const statusRow = useRunStatusRow(holdsStatusRow ? thread : undefined);
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const { nameLine, model } = useReplyPresentation(group);
   const first = group.events.find(isRenderableAssistantEvent);
@@ -6923,11 +6867,24 @@ function PagedAssistantGroup({
   }
   const groupElementId = `chat-event-group-${group.beginEventId}`;
   const runId = firstRunIdForEvents(group.events);
-  const usesRunWorkPresentation =
-    runWorkSection !== undefined ||
-    statusRow !== undefined ||
-    group.question !== undefined ||
-    (statusTailEvents?.length ?? 0) > 0;
+  const statusTail = group.question ? (
+    <ElicitationActionCard signals={group.question} variant="question" />
+  ) : statusTailEvents?.length ? (
+    <AssistantMessages events={statusTailEvents} thread={thread} />
+  ) : statusRow ? (
+    <RunStatusRowContent
+      thread={thread}
+      statusRow={statusRow}
+      finalEvent={
+        finalEvent ??
+        group.events
+          .filter((event) => {
+            return event.eventType === "output.message";
+          })
+          .at(-1)
+      }
+    />
+  ) : null;
 
   return (
     <div
@@ -6966,20 +6923,18 @@ function PagedAssistantGroup({
             !nameLine && CHAT_THREAD_ASSISTANT_RESPONSE_COLUMN_CLASS,
           )}
         >
-          {usesRunWorkPresentation ? (
-            <PagedRunWorkAssistantContent
-              group={group}
-              thread={thread}
-              runWorkSection={runWorkSection}
-              statusRow={statusRow}
-              statusTailEvents={statusTailEvents}
-            />
-          ) : (
-            <AssistantMessages events={group.events} thread={thread} />
-          )}
+          {children}
+          {statusTail ? (
+            <div
+              data-chat-run-status-tail
+              className={CHAT_THREAD_RESPONSE_STACK_CLASS}
+            >
+              {statusTail}
+            </div>
+          ) : null}
         </div>
       </div>
-      {!usesRunWorkPresentation ? (
+      {!runWorkSection && !statusTail ? (
         <PagedGroupActions
           group={group}
           content={group.events
@@ -7195,7 +7150,7 @@ function RelatedArtifactIcon({ kind }: { readonly kind: ArtifactKind }) {
 }
 
 function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { t } = useTranslation();
   const openArtifact = useSet(openMarkdownArtifact$);
   const previewSupported =
@@ -7246,7 +7201,7 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
         download
           ? undefined
           : () => {
-              detach(openArtifact(card, pageSignal), Reason.DomCallback);
+              detach(openArtifact(card, viewSignal), Reason.DomCallback);
             }
       }
     >
@@ -7481,7 +7436,7 @@ function PagedGroupActions({
   relatedArtifacts?: RunWorkSectionControl["remainingArtifactCards"];
   embedded?: boolean;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const copyEvent = useSet(thread.copyEvent$);
   const startForward = useSet(thread.feedback.startForward$);
   const shareMessage = useSet(thread.sharing.shareMessage$);
@@ -7496,7 +7451,7 @@ function PagedGroupActions({
   const hasContent = content.length > 0;
 
   const handleCopy = () => {
-    return copyEvent({ text: content, attachments: [] }, pageSignal);
+    return copyEvent({ text: content, attachments: [] }, viewSignal);
   };
   // Only persisted output messages can be shared; streaming text has no seqId.
   const persistedMessages = shareEvents.filter(
@@ -7522,7 +7477,7 @@ function PagedGroupActions({
                 runId,
                 forkEventId: reply.id,
               },
-              pageSignal,
+              viewSignal,
             ),
             Reason.DomCallback,
           );
@@ -7539,7 +7494,7 @@ function PagedGroupActions({
     shareEventIds.length > 0
       ? (audience: SharedThreadAudience) => {
           detach(
-            shareMessage(shareEventIds, audience, pageSignal),
+            shareMessage(shareEventIds, audience, viewSignal),
             Reason.DomCallback,
             "share chat message",
           );

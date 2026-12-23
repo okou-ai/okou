@@ -29,7 +29,6 @@ class _UnreadOverrideValue(bytes):
         raise AssertionError("method-override presence must not strip values")
 
 
-@pytest.mark.parametrize("capture_bodies", [False, True])
 @pytest.mark.parametrize(
     "override_headers",
     [
@@ -62,7 +61,6 @@ async def test_override_cannot_delete_an_audience_with_only_member_write_permiss
     mitm_ctx,
     fake_firewall_headers,
     headers,
-    capture_bodies,
     override_headers,
     auth_config,
 ):
@@ -85,7 +83,6 @@ async def test_override_cannot_delete_an_audience_with_only_member_write_permiss
                 "ask": [],
                 "unknownPolicy": "deny",
             },
-            sandbox_fields={"captureNetworkBodies": capture_bodies},
         ),
     )
     flow = real_flow(

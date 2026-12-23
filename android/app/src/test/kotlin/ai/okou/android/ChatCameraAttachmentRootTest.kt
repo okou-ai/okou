@@ -46,7 +46,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -55,8 +54,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayOutputStream
@@ -71,25 +68,19 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w411dp-h780dp-notnight",
     application = ComposerRootApplication::class,
 )
-internal class ChatCameraAttachmentRootTest : ComposeRuleFixture {
-    @get:Rule override val compose = createEmptyComposeRule()
-
+internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
     private val sampleJpeg: ByteArray by lazy {
         ByteArrayOutputStream()
             .also { out ->
@@ -243,22 +234,16 @@ internal class ChatCameraAttachmentRootTest : ComposeRuleFixture {
         owner: ViewModelStore,
         identity: WorkspaceIdentity,
         authorized: Boolean,
-    ): ChatComposerModel =
-        ViewModelProvider(
-            owner,
-            viewModelFactory {
-                initializer {
-                    ChatComposerModel(
-                        app.composerService,
-                        checkNotNull(app.journalStore),
-                        identity,
-                        { authorized },
-                        {},
-                        {},
-                    )
-                }
-            },
-        )[ChatComposerModel::class.java]
+    ): ChatComposerModel = owner.testModel {
+        ChatComposerModel(
+            app.composerService,
+            checkNotNull(app.journalStore),
+            identity,
+            { authorized },
+            {},
+            {},
+        )
+    }
 
     private fun withIsolatedComposers(
         vararg authorized: Boolean,
@@ -375,8 +360,7 @@ internal class ChatCameraAttachmentRootTest : ComposeRuleFixture {
     fun chatOptionsHidesTakePhotoWhenCameraFeatureIsAbsent() =
         withNewChatScenario(cameraAvailable = false) {
             tag("chat-options-button").performClick()
-            tag("chat-options-photos").assertIsDisplayed()
-            tag("chat-options-files").assertIsDisplayed()
+            assertDisplayed(tag("chat-options-photos"), tag("chat-options-files"))
             tag("chat-options-camera").assertDoesNotExist()
         }
 
@@ -677,7 +661,7 @@ internal class ChatCameraAttachmentRootTest : ComposeRuleFixture {
             error("Sign-out aborted")
         }
         withNewChatScenario { scenario ->
-            try {
+            completeOnExit(signOutGate) {
                 launchCameraFromOptions()
                 val requestCode = scenario.captureNextPhoto()
                 assertEquals(1, captureDirCount())
@@ -692,8 +676,6 @@ internal class ChatCameraAttachmentRootTest : ComposeRuleFixture {
                 waitMainIdle { captureDirCount() == 0 }
                 scenario.onActivity { it.assertNoNewChatAttachments(requireReady = false) }
                 assertTrue(uploadedNames.isEmpty())
-            } finally {
-                signOutGate.complete(Unit)
             }
         }
     }
@@ -824,16 +806,6 @@ internal fun ComposerRootApplication.enableAttachmentFixture(
         object : ChatComposerService by delegate {
             override val attachmentService: ChatAttachmentService = uploads
         }
-}
-
-internal fun ComposeRuleFixture.waitMainIdle(
-    timeoutMillis: Long = 10_000,
-    condition: () -> Boolean,
-) {
-    compose.waitUntil(timeoutMillis) {
-        shadowOf(Looper.getMainLooper()).idle()
-        condition()
-    }
 }
 
 internal fun ComposeRuleFixture.waitMainNode(

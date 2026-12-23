@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,6 +81,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -165,10 +167,7 @@ internal fun ConversationShareChoice(
                 avatarInset = OkouAvatarSize.message + OkouSpace.sm,
             )
         }
-        Box(
-            Modifier.size(OkouAvatarSize.message),
-            contentAlignment = Alignment.Center,
-        ) {
+        Box(Modifier.size(OkouAvatarSize.message), contentAlignment = Alignment.Center) {
             ConversationShareMark(selected)
         }
         WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
@@ -230,6 +229,7 @@ internal fun ConversationShareMessage(
     modifier: Modifier = Modifier,
     sharedNames: Map<String, String> = emptyMap(),
     optionsText: OptionsText? = null,
+    htmlPreviewEnabled: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = colors.onSurface
@@ -299,6 +299,7 @@ internal fun ConversationShareMessage(
                                 compactReply = true,
                                 readOnlyLabels = true,
                                 readOnlyOptions = optionsText,
+                                readOnlyHtmlPreview = htmlPreviewEnabled,
                             )
                         } else {
                             Text(
@@ -548,10 +549,7 @@ internal fun ConversationShareSheet(
                     UiR.string.okou_link_unavailable,
                 )
             ConversationSharePanel.Access ->
-                listOf(
-                    UiR.string.okou_link_save_failed,
-                    R.string.conversation_share_access_changed,
-                )
+                listOf(UiR.string.okou_link_save_failed, R.string.conversation_share_access_changed)
         }
     val label =
         when {
@@ -622,6 +620,18 @@ internal fun ConversationShareSheet(
             ConversationSharePanel.Review -> {
                 val markdownTimeFormat = rememberMarkdownTimeFormat()
                 val sharedNames = remember(selected) { selected.sharedAttachmentNames() }
+                val position = rememberLazyListState()
+                val host = LocalMarkdownHtmlPreview.current
+                val htmlViewport =
+                    remember(host, position) {
+                        host?.let {
+                            ConversationHtmlViewport(
+                                isScrolling = { position.isScrollInProgress },
+                                heights = it.heights,
+                                start = it::start,
+                            )
+                        }
+                    }
                 // The opening focus belongs to Preview even when the scope rows scroll away.
                 ShareAudienceOptions(
                     state.audience,
@@ -631,7 +641,12 @@ internal fun ConversationShareSheet(
                 ) { scopeChoices ->
                     LazyColumn(
                         Modifier.weight(1f, fill = false)
-                            .testTag("conversation_share_review_content"),
+                            .testTag("conversation_share_review_content")
+                            .then(
+                                if (htmlViewport == null) Modifier
+                                else Modifier.layoutBounds(htmlViewport.bounds),
+                            ),
+                        state = position,
                     ) {
                         item { scopeChoices() }
                         item {
@@ -644,6 +659,7 @@ internal fun ConversationShareSheet(
                             OkouGroupedItem(index, selected.size) {
                                 CompositionLocalProvider(
                                     LocalMarkdownTimeFormat provides markdownTimeFormat,
+                                    LocalHtmlViewport provides htmlViewport,
                                 ) {
                                     ConversationShareMessage(
                                         row.message,
@@ -652,6 +668,7 @@ internal fun ConversationShareSheet(
                                             .padding(vertical = OkouSpace.md),
                                         sharedNames = sharedNames,
                                         optionsText = optionsText,
+                                        htmlPreviewEnabled = htmlViewport != null,
                                     )
                                 }
                             }

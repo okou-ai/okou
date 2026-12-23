@@ -69,11 +69,11 @@ async function subscriptionScene(addSecond = false) {
   );
 
   const first = await fixtures.connectCodexSubscription(actor, {
-    accountId: "chatgpt-account-first",
+    accountId: randomUUID(),
   });
   const second = addSecond
     ? await fixtures.connectCodexSubscription(actor, {
-        accountId: "chatgpt-account-second",
+        accountId: randomUUID(),
       })
     : null;
   const launched = await owner.sendChatRun(actor, {

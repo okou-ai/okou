@@ -1,27 +1,23 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.ContentComposeFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.OkouTypography
+import ai.okou.android.TestBrowser
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceKeyboardInputModeManager
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.hasTableCopy
-import ai.okou.android.historyEventWire
-import ai.okou.android.node
 import ai.okou.android.resolvePalette
-import ai.okou.android.tag
-import ai.okou.android.text
+import ai.okou.android.setOkouContent
+import ai.okou.android.testHistoryEvent
 import ai.okou.android.textLayoutResult
 import android.content.ActivityNotFoundException
-import android.content.ContextWrapper
-import android.content.Intent
-import android.os.Bundle
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -29,9 +25,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,10 +52,10 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -65,24 +63,19 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h780dp", application = TestOkouApplication::class)
-internal class ConversationShareMessageTest : ComposeRuleFixture {
+internal class ConversationShareMessageTest : ContentComposeFixture() {
     private val type = OkouTypography
-    @get:Rule override val compose = createComposeRule()
 
     private fun setShareContent(
         dark: () -> Boolean = { false },
@@ -90,20 +83,18 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
         layoutDirection: LayoutDirection? = null,
         keyboardMode: Boolean = false,
         content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            val baseDensity = LocalDensity.current
-            val baseDirection = LocalLayoutDirection.current
-            val baseInputMode = LocalInputModeManager.current
-            CompositionLocalProvider(
-                LocalDensity provides
-                    if (fontScale == null) baseDensity else Density(baseDensity.density, fontScale),
-                LocalLayoutDirection provides (layoutDirection ?: baseDirection),
-                LocalInputModeManager provides
-                    if (keyboardMode) WorkspaceKeyboardInputModeManager else baseInputMode,
-            ) {
-                OkouTheme(dark = dark(), content = content)
-            }
+    ) = compose.setContent {
+        val baseDensity = LocalDensity.current
+        val baseDirection = LocalLayoutDirection.current
+        val baseInputMode = LocalInputModeManager.current
+        CompositionLocalProvider(
+            LocalDensity provides
+                if (fontScale == null) baseDensity else Density(baseDensity.density, fontScale),
+            LocalLayoutDirection provides (layoutDirection ?: baseDirection),
+            LocalInputModeManager provides
+                if (keyboardMode) WorkspaceKeyboardInputModeManager else baseInputMode,
+        ) {
+            OkouTheme(dark = dark(), content = content)
         }
     }
 
@@ -263,6 +254,66 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
     }
 
     @Test
+    fun sharePreviewRendersOnlyAssistantVisualsAndRestoresSourceWhenUnavailable() {
+        val html = "<p><strong>Roadmap</strong></p>"
+        val example = "```html-preview\n<p>Example</p>\n```"
+        val source =
+            "Before\n\n```html-preview\n$html\n```\n\n[After](https://example.org)\n\n" +
+                "```html\n<p>Code</p>\n```"
+        val prompt = shareMessage("prompt", HistoryRole.User, textBlock(example), sourceSeqId = 1)
+        val reply = shareMessage("reply", HistoryRole.Assistant, textBlock(source), sourceSeqId = 2)
+        val history =
+            HistoryTranscript(listOf(prompt, reply), HistoryExecution.Completed, workSteps = 0)
+        var host by
+            mutableStateOf<MarkdownHtmlPreviewHost?>(
+                MarkdownHtmlPreviewHost { CompletableDeferred(true) },
+            )
+        ChatListApiFixture().use { api ->
+            setShareContent {
+                val scope = rememberCoroutineScope()
+                val visit = remember {
+                    ConversationShareVisit(
+                        CHAT_PERSONAL,
+                        api.service,
+                        scope,
+                        { history },
+                        { true },
+                        { throw it },
+                        {},
+                        replyId = reply.id,
+                    )
+                }
+                LaunchedEffect(visit) { visit.prepare() }
+                CompositionLocalProvider(LocalMarkdownHtmlPreview provides host) {
+                    ConversationShareSheet(visit, "Workspace", onDone = {})
+                }
+            }
+            val list = "conversation_share_review_content"
+            val preview = "conversation_html_preview"
+            waitTag(list)
+            tag(list).performScrollToKey(prompt.id)
+            text(example).assertIsDisplayed()
+            tag(list).performScrollToKey(reply.id)
+            waitTag(preview)
+            val visual = tag(preview).assertHasNoClickAction().getUnclippedBoundsInRoot()
+            assertTrue(text("Before").getUnclippedBoundsInRoot().bottom <= visual.top)
+            assertTrue(
+                visual.bottom <=
+                    text("After").assertHasNoClickAction().getUnclippedBoundsInRoot().top,
+            )
+            text("<p>Code</p>").assertIsDisplayed()
+            text(html, substring = true).assertDoesNotExist()
+            compose.runOnIdle { host = null }
+            text(html).assertIsDisplayed()
+            tag(preview).assertDoesNotExist()
+            compose.runOnIdle { host = MarkdownHtmlPreviewHost { CompletableDeferred(false) } }
+            waitTag("conversation_code_card")
+            text(html, substring = true).assertIsDisplayed()
+            tag(preview).assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun inlineOptionsInShareUseTheOriginalBlockSelectionWithoutCardControls() {
         val json =
             PlanOptionsJson.replace("Brief", "Inactive")
@@ -280,9 +331,7 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
             )
         val card = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, "reply/1", 0))
         val optionsText = OptionsText(CHAT_PERSONAL, mapOf(card.requestId to "two"))
-        compose.setContent {
-            OkouTheme(dark = false) { ConversationShareMessage(reply, optionsText = optionsText) }
-        }
+        compose.setOkouContent { ConversationShareMessage(reply, optionsText = optionsText) }
         text("Choose").assertIsDisplayed()
         text("Plan\nLong\nHidden detail for name Chart Report {{code}}")
             .assertIsDisplayed()
@@ -318,13 +367,11 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
             )
         compose.setContent { OkouTheme(dark = false) { ConversationShareMessage(message) } }
         val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        compose.onNodeWithText("First update.").assertIsDisplayed()
-        compose.onNodeWithText("Second update.").assertIsDisplayed()
+        assertDisplayed("First update.", "Second update.")
         assertStyledText("summary.pdf", type.bodyMedium.fontSize, palette.onSurfaceVariant)
         assertStyledText("Design doc", type.bodySmall.fontSize, palette.onSurfaceVariant)
         assertStyledText("Reference", type.bodySmall.fontSize, palette.onSurfaceVariant)
-        compose.onNodeWithText("Hidden error").assertDoesNotExist()
-        compose.onNodeWithText("Hidden unsupported").assertDoesNotExist()
+        assertMissing("Hidden error", "Hidden unsupported")
     }
 
     @Test
@@ -334,7 +381,7 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
                 "user-inline",
                 HistoryRole.User,
                 textBlock("Review "),
-                referenceBlock("spec.md", inline = true),
+                referenceBlock("spec.md", HistoryInlineReference.Artifact(CHAT_PERSONAL)),
                 textBlock(" before release"),
                 referenceBlock(),
                 attachmentBlock("brief.pdf"),
@@ -378,7 +425,7 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
             }
         }
         val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        compose.onNodeWithText("Review spec.md before release").assertIsDisplayed()
+        compose.onNodeWithText("Review Artifact spec.md before release").assertIsDisplayed()
         compose.onNodeWithText("spec.md").assertDoesNotExist()
         assertStyledText("Reference", type.bodySmall.fontSize, palette.onSurfaceVariant)
         assertStyledText("brief.pdf", type.bodyMedium.fontSize, palette.onSurfaceVariant)
@@ -405,13 +452,22 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
                     "Ship on Tuesday.",
                     artifact,
                     textBlock("Check "),
-                    referenceBlock("checklist.md", inline = true),
+                    referenceBlock("checklist.md", HistoryInlineReference.Artifact(CHAT_PERSONAL)),
                     textBlock(" first."),
                 ),
                 feedbackBlock(
                     "Confirm rollback owner.",
                     artifact,
-                    textBlock("Assign to release lead."),
+                    textBlock("Assign to "),
+                    referenceBlock(
+                        "Mac",
+                        HistoryInlineReference.Computer(
+                            CHAT_PERSONAL,
+                            listOf(
+                                HistoryInlineReference.Profile(CHAT_PERSONAL, "Private profile"),
+                            ),
+                        ),
+                    ),
                 ),
                 runId = "run-6",
                 sourceSeqId = 8L,
@@ -424,7 +480,7 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
         }
         fun assertHierarchyAndColors(isDark: Boolean) {
             val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
-            assertSubstringsAbsent("launch-plan.md")
+            assertSubstringsAbsent("launch-plan.md", "Private profile")
             assertStyledText(
                 "Ship on Tuesday.",
                 type.bodyMedium.fontSize,
@@ -432,13 +488,13 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
                 useUnmergedTree = true,
             )
             assertStyledText(
-                "Check checklist.md first.",
+                "Check Artifact checklist.md first.",
                 type.bodyLarge.fontSize,
                 palette.onSurface,
                 useUnmergedTree = true,
             )
             compose
-                .onNodeWithText("Assign to release lead.", useUnmergedTree = true)
+                .onNodeWithText("Assign to Computer Mac", useUnmergedTree = true)
                 .assertIsDisplayed()
         }
         assertHierarchyAndColors(isDark = false)
@@ -461,19 +517,20 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
             )
         val blocks = projectUserMessageBlocks(document)
         val message = HistoryMessage("input", HISTORY_RUN, HistoryRole.User, blocks)
-        assertEquals("Original quote\n/review\nplan.v2.jpg", blocks.userSummaryText())
-        assertEquals("original", blocks.first().attachment?.id)
+        assertEquals("Original quote\n/review\nplan.v2.annotated.png", blocks.userSummaryText())
+        assertEquals(
+            ChatAttachmentReference("marked", "plan.v2.annotated.png", "image/png"),
+            blocks.first().attachment,
+        )
         compose.setContent { OkouTheme { ConversationShareMessage(message) } }
         for (label in
-            listOf("Review plan\nBefore publishing", "/review", "plan.v2.annotated.png")) {
-            compose
-                .onNodeWithText(label, useUnmergedTree = true)
-                .assertIsDisplayed()
-                .assertHasNoClickAction()
+            listOf("Review plan\nBefore publishing", "Skill /review", "plan.v2.annotated.png")) {
+            text(label, useUnmergedTree = true).assertIsDisplayed().assertHasNoClickAction()
         }
         assertSubstringsAbsent(
             "Original quote",
             "plan.v2.jpg",
+            "original",
             "marked",
             "redact",
             "private/SKILL.md",
@@ -488,9 +545,7 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
             val payload =
                 """{"userMessage":{"version":1,"parts":[$body,{"type":"automation","workflowName":"$name"}]}}"""
             val event =
-                HistoryEvent.decode(
-                    historyEventWire(HISTORY_RUN, 1, type = "input.automation", payload = payload),
-                )
+                testHistoryEvent(HISTORY_RUN, 1, type = "input.automation", payload = payload)
             return projectHistory(
                     HistoryCheckpoint(CHAT_PERSONAL, listOf(event), HistoryCursor(event.id, 1)),
                 )
@@ -518,8 +573,7 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
         assertTrue(layout.lineCount > 1)
         assertFalse(layout.hasVisualOverflow)
         assertSubstringsAbsent("Private source")
-        compose.onNodeWithText("Weekly report").assertIsDisplayed()
-        compose.onNodeWithText("brief.pdf").assertIsDisplayed()
+        assertDisplayed("Weekly report", "brief.pdf")
     }
 
     @Test
@@ -541,11 +595,13 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
                 OkouTheme(dark = dark) { ConversationShareMessage(message) }
             }
         }
-        val label = compose.onNodeWithText("@$path", useUnmergedTree = true)
+        val label = compose.onNodeWithText("File @$path", useUnmergedTree = true)
         val layout = label.assertIsDisplayed().assertHasNoClickAction().textLayoutResult()
         assertTrue(layout.lineCount > 1)
         assertFalse(layout.hasVisualOverflow)
-        assertTrue(layout.layoutInput.text.getLinkAnnotations(0, path.length + 1).isEmpty())
+        val content = layout.layoutInput.text
+        assertEquals("@$path", content.withoutReferenceDecorations())
+        assertTrue(content.getLinkAnnotations(0, content.length).isEmpty())
         compose.runOnIdle { dark = true }
         label.assertIsDisplayed().assertHasNoClickAction()
     }
@@ -684,22 +740,11 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
 
     @Test
     fun tappingDebugActionOpensCustomTabsAndReportsBrowserUnavailableOnFailure() {
-        val opened = mutableListOf<Intent>()
-        var failure: RuntimeException? = null
+        val browser = TestBrowser()
         var unavailableCount = 0
         compose.setContent {
-            val context = LocalContext.current
-            val launcher =
-                remember(context) {
-                    object : ContextWrapper(context) {
-                        override fun startActivity(intent: Intent, options: Bundle?) {
-                            failure?.let { throw it }
-                            opened += intent
-                        }
-                    }
-                }
             CompositionLocalProvider(
-                LocalContext provides launcher,
+                LocalContext provides browser.launcher(),
                 LocalConversationBrowserUnavailable provides { unavailableCount += 1 },
             ) {
                 OkouTheme {
@@ -712,13 +757,9 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
         val button = node(hasContentDescription("More reply actions") and hasClickAction())
         button.assertIsDisplayed().performClick()
         text("View run logs").performClick()
-        val intent = opened.single()
-        assertEquals(Intent.ACTION_VIEW, intent.action)
-        assertEquals("https://debug.okou.ai/runs/$SAMPLE_RUN_ID", intent.dataString)
-        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
-        assertNull(intent.`package`)
+        browser.assertCustomTab("https://debug.okou.ai/runs/$SAMPLE_RUN_ID")
         assertEquals(0, unavailableCount)
-        compose.runOnIdle { failure = ActivityNotFoundException("No browser") }
+        compose.runOnIdle { browser.failure = ActivityNotFoundException("No browser") }
         button.performClick()
         text("View run logs").performClick()
         assertEquals(1, unavailableCount)
@@ -746,8 +787,8 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
     private fun attachmentBlock(title: String) =
         HistoryBlock(HistoryBlockKind.Attachment, "", title = title)
 
-    private fun referenceBlock(title: String? = null, inline: Boolean = false) =
-        HistoryBlock(HistoryBlockKind.Reference, "{}", title = title, isInlineReference = inline)
+    private fun referenceBlock(title: String? = null, inline: HistoryInlineReference? = null) =
+        HistoryBlock(HistoryBlockKind.Reference, "{}", title = title, inlineReference = inline)
 
     private fun feedbackBlock(
         quote: String,
@@ -782,13 +823,7 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
         assertEquals(color, style.color)
     }
 
-    private fun sampleDebugReply() =
-        HistoryMessage(
-            id = "reply-1",
-            runId = SAMPLE_RUN_ID,
-            role = HistoryRole.Assistant,
-            blocks = listOf(HistoryBlock(HistoryBlockKind.Text, SAMPLE_TEXT)),
-        )
+    private fun sampleDebugReply() = testReply(SAMPLE_TEXT, id = "reply-1", runId = SAMPLE_RUN_ID)
 
     private fun sampleUsageResult(totalCredits: Long = 148L) =
         RunUsageResult(

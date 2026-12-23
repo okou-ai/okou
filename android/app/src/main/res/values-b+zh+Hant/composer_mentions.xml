@@ -6,5 +6,13 @@
     <string name="composer_mention_no_match">沒有符合的對話或專案</string>
     <string name="composer_mention_chat_item">%1$s，對話</string>
     <string name="composer_mention_project_item">%1$s，專案</string>
+    <string name="inline_reference_chat">聊天</string>
+    <string name="inline_reference_project">專案</string>
+    <string name="inline_reference_computer">電腦</string>
+    <string name="inline_reference_artifact">成果</string>
+    <string name="inline_reference_template">範本</string>
+    <string name="inline_reference_file">檔案</string>
+    <string name="inline_reference_folder">資料夾</string>
+    <string name="inline_reference_skill">技能</string>
     <string name="composer_suggestions_dismiss">關閉建議</string>
 </resources>

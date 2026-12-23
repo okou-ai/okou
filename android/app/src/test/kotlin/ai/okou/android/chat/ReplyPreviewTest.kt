@@ -1,19 +1,14 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitExists
-import ai.okou.android.waitIdle
 import ai.okou.android.withKeyboardInput
-import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,7 +24,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -38,26 +32,16 @@ import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h1000dp")
-internal class ReplyPreviewTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-
+internal class ReplyPreviewTest : ActivityComposeFixture() {
     private var opened: Pair<ArtifactPreviewVisit, String>? = null
-
     private var replies by mutableStateOf(emptyList<HistoryMessage>())
-
     private var restoreKey by mutableStateOf<String?>(null)
-
     private var clock by mutableStateOf(MarkdownTimeFormat(Locale.US, "UTC", "h:mm a"))
-
     private var linkRestoreKey by mutableStateOf<String?>(null)
 
     @Test
@@ -85,13 +69,11 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
             assertTrue(images.entries.take(6).all { it.isVideo })
             assertTrue(images.entries[6].isImage)
             assertEquals("latest", imageFocusReply(imageKey))
-
             compose.onNodeWithText("F").performFirstLinkClick()
             val (table, linkKey) = awaitVisit(expected, 5)
             assertEquals("F", table.entries[5].description)
             assertFalse(table.consumeInitialAutoPlay(5))
             assertTrue(linkKey.startsWith("link/latest/"))
-
             card("Fast").performClick()
             val (footer, footerKey) = awaitVisit(expected, 5)
             assertEquals("Fast", footer.entries[5].description)
@@ -120,7 +102,6 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
             val (original, originalKey) = awaitVisit(listOf(clip, chart), 0)
             assertEquals("Original clip", original.entries.first().description)
             assertTrue(originalKey != replayKey)
-
             text("Again", substring = true).performFirstLinkClick()
             val (afterCard, _) = awaitVisit(listOf(clip, chart), 0)
             assertEquals("Again", afterCard.entries.first().description)
@@ -136,7 +117,6 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
         withReply(earlier, "[Frames]($chart)") {
             text("Details").performClick()
             awaitVisit(listOf(chart, footer), 1)
-
             tag("conversation_reply_summary").performClick()
             text("Clip").performFirstLinkClick()
             awaitVisit(listOf(earlierClip, footer), 0)
@@ -148,10 +128,7 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
     fun returningAfterANewReplyFocusesTheSameLinkWhenTextAroundACardRejoins() {
         val clip = "/artifacts/recording1.mp4"
         compose.withKeyboardInput(recreate = true) {
-            withReply(
-                "Preparing",
-                "[Info](https://example.org) [Clip]($clip) [Replay]($clip)",
-            ) {
+            withReply("Preparing", "[Info](https://example.org) [Clip]($clip) [Replay]($clip)") {
                 text("Replay", substring = true).performFirstLinkClick()
                 val (visit, key) = awaitVisit(listOf(clip), 0)
                 assertEquals("Replay", visit.entries.single().description)
@@ -190,7 +167,6 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
             showReply(api, "[Full recording]($clip)", "[Excerpt]($excerpt)")
             card("Excerpt").performClick()
             val (_, key) = awaitVisit(listOf(excerpt), 0)
-
             compose.runOnIdle {
                 replies += reply("final", "Ready")
                 restoreKey = key
@@ -213,7 +189,6 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
             val (_, firstKey) = awaitVisit(clips, 0)
             card("Second").performClick()
             val (_, secondKey) = awaitVisit(clips, 1)
-
             assertTrue(firstKey != secondKey)
             compose.runOnIdle { restoreKey = firstKey }
             card("First").assertIsFocused()
@@ -247,7 +222,6 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
             tapClipAndAppend(reply("final", "[Download]($archive)"))
             val (_, key) = awaitVisit(listOf(chart, clip), 1)
             assertEquals("latest", imageFocusReply(key))
-
             compose.onNodeWithText("Download").assertIsDisplayed()
             card("Clip").performClick()
             awaitVisit(listOf(archive, chart, clip), 2)
@@ -264,7 +238,6 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
             text("Morning digest").assertIsDisplayed()
             val (_, bodyKey) = awaitVisit(listOf(chart, clip), 1)
             assertEquals("latest", imageFocusReply(bodyKey))
-
             tapClipAndAppend(reply("final", "Saved"))
             text("Saved").assertIsDisplayed()
             val (_, footerKey) = awaitVisit(listOf(chart, clip), 1)
@@ -276,10 +249,7 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
     fun escapedDestinationsKeepDistinctLinkLabelsAcrossCards() {
         val clip = "&#47;artifacts/recording1.mp4"
         val chart = "&#47;artifacts/frames0001.png"
-        withReply(
-            "Preparing",
-            "[Clip]($clip) [Replay]($clip) [Frames]($chart) [Again]($clip)",
-        ) {
+        withReply("Preparing", "[Clip]($clip) [Replay]($clip) [Frames]($chart) [Again]($clip)") {
             text("Again", substring = true).performFirstLinkClick()
             val (visit, _) =
                 awaitVisit(listOf("/artifacts/recording1.mp4", "/artifacts/frames0001.png"), 0)
@@ -337,12 +307,11 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
         latest: String,
         streaming: Boolean = false,
         block: () -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
             showReply(api, earlier, latest, streaming = streaming)
             block()
         }
-    }
 
     private fun assertRestoredLinkFocused(ancestor: SemanticsMatcher, index: Int) {
         val links =
@@ -354,13 +323,7 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
             .assertIsFocused()
     }
 
-    private fun reply(id: String, body: String) =
-        HistoryMessage(
-            id,
-            "run",
-            HistoryRole.Assistant,
-            listOf(HistoryBlock(HistoryBlockKind.Text, body)),
-        )
+    private fun reply(id: String, body: String) = testReply(body, id = id, runId = "run")
 
     private fun showReply(
         api: ChatListApiFixture,

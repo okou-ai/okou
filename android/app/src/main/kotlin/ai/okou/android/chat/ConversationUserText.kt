@@ -1,58 +1,20 @@
 package ai.okou.android.chat
 
-import ai.okou.android.designsystem.foundations.LocalOkouColors
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 
-/**
- * iOS `UserMessageInlineText`: the words as typed, with addresses that open and the chats, projects
- * and templates they name set apart in medium weight on the muted ground.
- */
-@Composable
-internal fun UserMessageText(
-    blocks: List<HistoryBlock>,
-    style: TextStyle,
-    key: String,
-    links: ConversationLinkActions?,
-) {
-    val ground = LocalOkouColors.current.tokens.muted
-    val text =
-        remember(blocks, ground) {
-            userMessageText(blocks, SpanStyle(fontWeight = FontWeight.Medium, background = ground))
-        }
-    ConversationLinkText(text, style, key, links, chatIcon = false)
-}
-
-internal fun userMessageText(blocks: List<HistoryBlock>, reference: SpanStyle): AnnotatedString =
-    buildAnnotatedString {
-        for (block in blocks) {
-            val start = length
-            if (block.kind == HistoryBlockKind.Text) {
-                append(block.text)
-                for (address in block.text.webAddresses()) {
-                    addStringAnnotation(
-                        ConversationLinkAnnotation,
-                        block.text.substring(address),
-                        start + address.first,
-                        start + address.last + 1,
-                    )
-                }
-            } else {
-                append(block.title ?: block.text)
-                addStyle(reference, start, length)
-                block.referencePath()?.let {
-                    addStringAnnotation(ConversationLinkAnnotation, it, start, length)
-                }
-            }
-        }
+/** Text the user typed, with its web addresses marked as links. */
+internal fun AnnotatedString.Builder.appendTyped(text: String) {
+    val start = length
+    append(text)
+    for (address in text.webAddresses()) {
+        addStringAnnotation(
+            ConversationLinkAnnotation,
+            text.substring(address),
+            start + address.first,
+            start + address.last + 1,
+        )
     }
+}
 
 // A typed address is linked only when it names its scheme and does not continue a word.
 private val WebAddress =
@@ -84,10 +46,10 @@ private fun String.endsWithPunctuation(): Boolean =
 private fun String.unpaired(open: Char, close: Char): Boolean =
     count { it == close } > count { it == open }
 
-private fun HistoryBlock.referencePath(): String? =
-    when (val target = (Json.parseToJsonElement(text) as? JsonObject)?.mentionTarget()) {
-        is ComposerMentionTarget.Chat -> "/chats/${target.threadId}"
-        is ComposerMentionTarget.Project -> "/projects/${target.projectId}"
+internal fun HistoryBlock.referencePath(): String? =
+    when (val reference = inlineReference) {
+        is HistoryInlineReference.Chat -> "/chats/${reference.threadId}"
+        is HistoryInlineReference.Project -> "/projects/${reference.projectId}"
         // Other references open nothing on Android yet, so they stay plain text.
         else -> null
     }

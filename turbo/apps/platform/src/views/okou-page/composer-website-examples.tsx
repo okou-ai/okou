@@ -3,6 +3,7 @@ import { useGet, useSet } from "ccstate-react";
 import { ArrowUpRight, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { BuiltinWebsiteTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
+import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import { websitePreview } from "./composer-template-catalog.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -12,7 +13,7 @@ import {
   type WebsiteExampleCategory,
   hasWebsiteExampleCopy,
 } from "../../signals/okou-page/composer-website-examples.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   bindWebsitePreviews$,
@@ -95,14 +96,7 @@ export function ComposerWebsiteExamples({
                   })}
                 </div>
               ) : catalog === null ? (
-                <p
-                  role="status"
-                  className="py-8 text-center text-sm text-muted-foreground"
-                >
-                  {t(($) => {
-                    return $.templates.loadFailed;
-                  })}
-                </p>
+                <BuiltinTemplateError />
               ) : matches.length === 0 && page ? (
                 <TemplateSearchEmpty message={copy.empty} />
               ) : matches.length === 0 ? (
@@ -241,7 +235,7 @@ function WebsiteExampleCard({
 }) {
   const preview = useSet(signals.template.previewRecommendation$);
   const choose = useSet(signals.taskChips.websiteExamples.choose$);
-  const lifetime = useGet(pageSignal$);
+  const lifetime = useViewSignal();
   const selection = websitePreview(item);
   return (
     <TemplateSuggestionCard

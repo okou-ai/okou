@@ -254,18 +254,16 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         val run = mutableStateOf("cold")
         val result = mutableStateOf<RunUsageResult?>(null)
         val zero = RunUsageResult(1, SettledRunUsage(CanonicalInteger1, 0, "settled", emptyList()))
-        compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                    Box(Modifier.background(Color.White)) {
-                        ConversationReplyActions(
-                            actions =
-                                ResolvedTurnActions(
-                                    usageRunId = run.value,
-                                    usageResult = result.value,
-                                ),
-                        )
-                    }
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                Box(Modifier.background(Color.White)) {
+                    ConversationReplyActions(
+                        actions =
+                            ResolvedTurnActions(
+                                usageRunId = run.value,
+                                usageResult = result.value,
+                            ),
+                    )
                 }
             }
         }
@@ -325,13 +323,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     @Config(qualifiers = "en-rUS-w320dp-h780dp-420dpi")
     fun usageKeepsOtherActionsInPlaceAtLargeFontScale() {
         val result = mutableStateOf<RunUsageResult?>(null)
-        val reply =
-            HistoryMessage(
-                id = "reply",
-                runId = "run",
-                role = HistoryRole.Assistant,
-                blocks = listOf(HistoryBlock(HistoryBlockKind.Text, "Ready.")),
-            )
+        val reply = testReply("Ready.", runId = "run")
         compose.setContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
@@ -384,32 +376,30 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         // animation via LocalPlatformAnimationScale.
         scale.floatValue = 1f
         val platformScale = mutableFloatStateOf(0f)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(
-                    LocalPlatformAnimationScale provides platformScale,
-                    LocalDestinationInteractive provides true,
-                ) {
-                    Box(Modifier.width(360.dp)) {
-                        ConversationCodeCard(
-                            source = source,
-                            body =
-                                ConversationCodeBody(
-                                    reader =
-                                        ConversationCodeActions(
-                                            open = null,
-                                            returning = null,
-                                            restored = {},
-                                            feedback = {},
-                                            mermaid = renderer,
-                                        ),
-                                    messageId = "msg-1",
-                                    index = 0,
-                                    restoreReply = {},
-                                ),
-                            path = "0",
-                        )
-                    }
+        compose.setOkouContent {
+            CompositionLocalProvider(
+                LocalPlatformAnimationScale provides platformScale,
+                LocalDestinationInteractive provides true,
+            ) {
+                Box(Modifier.width(360.dp)) {
+                    ConversationCodeCard(
+                        source = source,
+                        body =
+                            ConversationCodeBody(
+                                reader =
+                                    ConversationCodeActions(
+                                        open = null,
+                                        returning = null,
+                                        restored = {},
+                                        feedback = {},
+                                        mermaid = renderer,
+                                    ),
+                                messageId = "msg-1",
+                                index = 0,
+                                restoreReply = {},
+                            ),
+                        path = "0",
+                    )
                 }
             }
         }
@@ -521,12 +511,11 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             }
         }
 
-    private fun awaitLoadedByFrame(loaded: SemanticsMatcher) {
+    private fun awaitLoadedByFrame(loaded: SemanticsMatcher) =
         compose.waitUntil(8_000) {
             advanceFrame()
             hasAny(loaded)
         }
-    }
 
     private fun withInlineImageMotion(
         platformMotionScale: Float,
@@ -562,23 +551,21 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                         restored = {},
                         images = images,
                     )
-                compose.setContent {
-                    OkouTheme(dark = false) {
-                        CompositionLocalProvider(
-                            LocalPlatformAnimationScale provides platformScale,
-                            LocalDestinationInteractive provides true,
-                        ) {
-                            Box(Modifier.width(260.dp).testTag(containerTag)) {
-                                ConversationInlineImage(
-                                    alt = fixture.readyAlt,
-                                    source = source.value,
-                                    outerLink = null,
-                                    focusKey = focusKey,
-                                    artifacts = artifacts,
-                                    links = null,
-                                    find = null,
-                                )
-                            }
+                compose.setOkouContent {
+                    CompositionLocalProvider(
+                        LocalPlatformAnimationScale provides platformScale,
+                        LocalDestinationInteractive provides true,
+                    ) {
+                        Box(Modifier.width(260.dp).testTag(containerTag)) {
+                            ConversationInlineImage(
+                                alt = fixture.readyAlt,
+                                source = source.value,
+                                outerLink = null,
+                                focusKey = focusKey,
+                                artifacts = artifacts,
+                                links = null,
+                                find = null,
+                            )
                         }
                     }
                 }
@@ -606,8 +593,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
 
     private fun awaitNode(matcher: SemanticsMatcher) =
         compose.mainClock.advanceTimeUntil(500) { hasAny(matcher) }
-
-    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
 
     private fun assertAppearsFixed(sequence: Int, realtime: Boolean = true) {
         publish(sequence, realtime = realtime)
@@ -763,9 +748,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                             """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Input"}]}}"""
                         else """{"content":"Reply number $seq"}"""
                     val run = HISTORY_RUN.takeIf { prompt || completed }
-                    HistoryEvent.decode(
-                        historyEventWire(eventId(seq), seq.toLong(), threadId, type, payload, run),
-                    )
+                    testHistoryEvent(eventId(seq), seq.toLong(), threadId, type, payload, run)
                 }
             val last = rows.lastOrNull()
             return HistoryPage(rows, last?.let { HistoryCursor(it.id, it.seqId) } ?: cursor, false)
