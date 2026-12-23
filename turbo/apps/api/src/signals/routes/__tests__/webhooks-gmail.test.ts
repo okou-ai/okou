@@ -35,7 +35,6 @@ import {
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { connectorAccountRoutes } from "../connector-accounts";
@@ -455,7 +454,6 @@ async function deleteGmailAccount(admin: WorkflowAdmin, connectionId: string) {
     }),
     [200],
   );
-  await flushApiTasksForTest();
   return response.body;
 }
 
@@ -628,7 +626,6 @@ async function switchedLabelAutomation() {
     target: GMAIL_TARGET,
     connectionId: secondId,
   });
-  await flushApiTasksForTest();
   return {
     admin,
     gmail,
@@ -944,7 +941,6 @@ describe("POST /api/webhooks/gmail", () => {
       addStart.body.authorizationUrl,
       `code-${randomUUID()}`,
     );
-    await flushApiTasksForTest();
     const accounts = await listGmailAccounts(admin);
 
     expect(deleted).toStrictEqual({
@@ -994,7 +990,6 @@ describe("POST /api/webhooks/gmail", () => {
       }),
       [201],
     );
-    await flushApiTasksForTest();
 
     expect(created.body.kind).toBe("event");
     if (
@@ -1229,7 +1224,6 @@ describe("POST /api/webhooks/gmail", () => {
         [200],
       );
       completedRunIds.add(runId);
-      await flushApiTasksForTest();
     }
 
     onTestFinished(async () => {
@@ -1244,7 +1238,6 @@ describe("POST /api/webhooks/gmail", () => {
         },
       );
       const cleaned = await settleIncludingAbort(async () => {
-        await flushApiTasksForTest();
         for (let pass = 0; pass < 6; pass += 1) {
           const pending = acceptedOrder.filter((runId) => {
             return !completedRunIds.has(runId);
@@ -1553,7 +1546,6 @@ describe("POST /api/webhooks/gmail", () => {
         pushGmail(mailbox.email, historyId, issuedAtMs),
         [200],
       );
-      await flushApiTasksForTest();
       return result.body;
     };
     const read = () => {
@@ -1570,7 +1562,6 @@ describe("POST /api/webhooks/gmail", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
     };
     return { admin, runner, customerId, deliver, read, runManually };
   }
@@ -1836,7 +1827,6 @@ describe("POST /api/webhooks/gmail", () => {
         { target: GMAIL_TARGET, connectionId: secondConn.id },
         { bootstrapOrg: false, model: CLAUDE_MODEL },
       );
-      await flushApiTasksForTest();
 
       const firstAccountPush = await accept(
         pushGmail(first.email, "101"),
@@ -1848,7 +1838,6 @@ describe("POST /api/webhooks/gmail", () => {
         accept(pushGmail(second.email, "101"), [200]),
         accept(pushGmail(second.email, "101"), [200]),
       ]);
-      await flushApiTasksForTest();
 
       const sortedBodies = [concurrentA.body, concurrentB.body].sort(
         (left, right) => {
@@ -1940,7 +1929,6 @@ describe("POST /api/webhooks/gmail", () => {
       });
 
       const finalRetry = await accept(pushGmail(second.email, "101"), [200]);
-      await flushApiTasksForTest();
       expect(finalRetry.body).toStrictEqual({
         success: true,
         watchStates: 1,
@@ -2041,7 +2029,6 @@ describe("POST /api/webhooks/gmail", () => {
         oauthStart.body.authorizationUrl,
         replacementCode,
       );
-      await flushApiTasksForTest();
 
       const listedAccounts = await listGmailAccounts(admin);
       expect(emailsOf(listedAccounts.connections)).toStrictEqual([
@@ -2051,7 +2038,6 @@ describe("POST /api/webhooks/gmail", () => {
       expect(watchTokens.at(-1)).toBe(replacement.accessToken);
 
       const pushed = await accept(pushGmail(replacement.email, "101"), [200]);
-      await flushApiTasksForTest();
       expect(pushed.body).toStrictEqual({
         success: true,
         watchStates: 1,
@@ -2178,7 +2164,6 @@ describe("POST /api/webhooks/gmail", () => {
 
       currentLabelId = "Label_support_new";
       const pushed = await accept(pushGmail(mailbox.email, "102"), [200]);
-      await flushApiTasksForTest();
       expect(pushed.body).toStrictEqual({
         success: true,
         watchStates: 1,
@@ -2303,12 +2288,10 @@ describe("POST /api/webhooks/gmail", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       expect(runner.acceptedOrder).toHaveLength(1);
       const manualRunId = runner.acceptedOrder[0] ?? "";
 
       const pushed = await accept(pushGmail(mailbox.email, "101"), [200]);
-      await flushApiTasksForTest();
       expect(pushed.body).toStrictEqual({
         success: true,
         watchStates: 1,

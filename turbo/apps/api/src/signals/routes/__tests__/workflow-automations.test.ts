@@ -25,7 +25,6 @@ import {
 import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
 import { chatThreadGetRoutes } from "../chat-threads-get";
 import { githubOauthRoutes } from "../github-oauth";
@@ -2534,7 +2533,6 @@ describe("okou workflow automations execution", () => {
     actors: readonly ApiTestUser[],
     runnerGroup: string,
   ): Promise<void> {
-    await flushApiTasksForTest();
     const cleanedRunIds = new Set<string>();
     for (let round = 0; round < 5; round++) {
       const dispatches = runsApi.receivedDispatches(runnerGroup);
@@ -2559,7 +2557,6 @@ describe("okou workflow automations execution", () => {
               { authorization: `Bearer ${sandboxToken}` },
               [200],
             );
-            await flushApiTasksForTest();
             cleanedAny = true;
           }
           cleanedRunIds.add(runId);
@@ -2698,7 +2695,6 @@ describe("okou workflow automations execution", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       const before = await accept(
         automations.list({
           headers: AUTH_HEADERS,
@@ -2809,7 +2805,6 @@ describe("okou workflow automations execution", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
 
       mockNow(new Date("2026-06-28T06:10:00.000Z"));
       const updatedInterval = await accept(
@@ -2915,7 +2910,6 @@ describe("okou workflow automations execution", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       const firstThreadId = firstTrigger.body.chatThreadId;
 
       const firstEvents = await workflowsBdd.readThreadEvents(firstThreadId);
@@ -2933,7 +2927,6 @@ describe("okou workflow automations execution", () => {
         { authorization: `Bearer ${firstExec.sandboxToken}` },
         [200],
       );
-      await flushApiTasksForTest();
 
       asActor(actor);
       await accept(
@@ -2976,7 +2969,6 @@ describe("okou workflow automations execution", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       const secondThreadId = secondTrigger.body.chatThreadId;
       expect(secondThreadId).not.toBe(firstThreadId);
 

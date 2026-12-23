@@ -38,7 +38,6 @@ import { hostedLinkOrigin } from "../../../lib/link-layout";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactFavoritesRoutes } from "../artifact-favorites";
@@ -116,7 +115,6 @@ async function grantProPlan(actor: ApiTestUser): Promise<void> {
     },
     [200],
   );
-  await flushApiTasksForTest();
 }
 
 async function uploadFile(
@@ -553,7 +551,6 @@ describe("shared thread routes", () => {
 
     // A send acknowledges the queued input. The pick replaces it with the
     // Run-owned prompt, which is the event that can be shared after the pick.
-    await flushApiTasksForTest();
     const { events } = await chat.listThreadEvents(member, threadId);
     const prompt = events.find((event) => {
       return (
@@ -1134,10 +1131,6 @@ describe("artifact catalog with dispatched Runs", () => {
         mockNow(clockRestoreMs);
       }
       const errors: unknown[] = [];
-      const initialFlush = await settleIncludingAbort(flushApiTasksForTest);
-      if (!initialFlush.ok) {
-        errors.push(initialFlush.error);
-      }
       for (const entry of tracked) {
         if (entry.done) {
           continue;
@@ -1154,10 +1147,6 @@ describe("artifact catalog with dispatched Runs", () => {
         if (!cleaned.ok) {
           errors.push(cleaned.error);
         }
-      }
-      const finalFlush = await settleIncludingAbort(flushApiTasksForTest);
-      if (!finalFlush.ok) {
-        errors.push(finalFlush.error);
       }
       if (clockRestoreMs !== undefined) {
         clearMockNow();
@@ -2466,7 +2455,6 @@ describe("artifact catalog with dispatched Runs", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       await runsApi.heartbeatRunner(runnerGroup);
       const execution = await runsApi.nextReceivedExecution(runnerGroup);
       const runId = execution.runId;
@@ -2560,7 +2548,6 @@ describe("artifact catalog with dispatched Runs", () => {
         promptRow.id,
       ];
 
-      await flushApiTasksForTest();
       titlePrompts.length = 0;
 
       const shareClient = setupApp({ context, routes: sharedThreadRoutes })(
@@ -2709,7 +2696,6 @@ describe("artifact catalog with dispatched Runs", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       await runsApi.heartbeatRunner(runnerGroup);
       const execution = await runsApi.nextReceivedExecution(runnerGroup);
       const runId = execution.runId;
@@ -2835,7 +2821,6 @@ describe("artifact catalog with dispatched Runs", () => {
         data: { id: actor.orgId },
       });
       await webhooksApi.requestClerkWebhook("{}", {}, [200]);
-      await flushApiTasksForTest();
 
       context.mocks.clerk.authenticateRequest.mockResolvedValue({
         isAuthenticated: false,

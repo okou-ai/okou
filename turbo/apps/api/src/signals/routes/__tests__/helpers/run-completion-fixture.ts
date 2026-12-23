@@ -25,7 +25,6 @@ import { setupApp } from "../../../../__tests__/test-helpers";
 import { env, mockOptionalEnv, optionalEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
 import { server } from "../../../../mocks/server";
-import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../../utils";
 import { chatEventsRoutes } from "../../chat-events";
 import { meModelProvidersUpsertRoutes } from "../../me-model-providers-upsert";
@@ -156,8 +155,7 @@ export function createRunCompletionFixture(context: TestContext) {
           return record.runId === runId && record.recordType === "run-dispatch";
         });
       },
-      async completions(runId: string) {
-        await flushApiTasksForTest();
+      completions(runId: string) {
         return records.filter((record) => {
           return (
             record.runId === runId && record.recordType === "run-completion"
@@ -258,10 +256,6 @@ export function createRunCompletionFixture(context: TestContext) {
       );
       context.mocks.ably.publish.mockResolvedValue(undefined);
       const errors: unknown[] = [];
-      const initialFlush = await settleIncludingAbort(flushApiTasksForTest);
-      if (!initialFlush.ok) {
-        errors.push(initialFlush.error);
-      }
       const pendingCompletions: Promise<unknown>[] = [];
       for (const entry of tracked) {
         if (entry.done) {
@@ -304,10 +298,6 @@ export function createRunCompletionFixture(context: TestContext) {
         if (!completed.ok) {
           errors.push(completed.error);
         }
-      }
-      const finalFlush = await settleIncludingAbort(flushApiTasksForTest);
-      if (!finalFlush.ok) {
-        errors.push(finalFlush.error);
       }
       if (errors.length === 1) {
         throw errors[0];
@@ -436,7 +426,6 @@ export function createRunCompletionFixture(context: TestContext) {
       webhooksClerkApi.post({ body: "{}", extraHeaders: {} }),
       [200],
     );
-    await flushApiTasksForTest();
   }
 
   async function addPersonalClaudeProvider(actor: ApiTestUser): Promise<void> {
@@ -496,7 +485,6 @@ export function createRunCompletionFixture(context: TestContext) {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       const execution = runner.nextAccepted(beforeCount);
       const trackedEntry = tracker.track(
         actor,
@@ -524,7 +512,6 @@ export function createRunCompletionFixture(context: TestContext) {
         }),
         [200],
       );
-      await flushApiTasksForTest();
       return response.body;
     }
 

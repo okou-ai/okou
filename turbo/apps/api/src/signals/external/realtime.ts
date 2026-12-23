@@ -37,7 +37,7 @@ const ablyClient$ = computed((): Ably.Rest => {
   return new Ably.Rest({ key: env("ABLY_API_KEY") });
 });
 
-/** Bound the provider operation itself; the durable job owns retries and cancellation. */
+/** Bound the provider call while the request waits for the progress refresh. */
 const rewardProjectionClient$ = computed((): Ably.Rest => {
   return new Ably.Rest({
     key: env("ABLY_API_KEY"),

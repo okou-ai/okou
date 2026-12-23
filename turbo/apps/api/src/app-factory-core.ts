@@ -49,8 +49,6 @@ import {
   runInvocation,
   type InvocationMetrics,
 } from "./signals/context/request-io";
-import type { WakeApiTask } from "./lib/api-continuation";
-import { admitContinuations } from "./signals/services/api-continuation.service";
 import { honoSignalHandler } from "./signals/context/route";
 import {
   flushAxiom,
@@ -450,14 +448,12 @@ function handleError(
 }
 
 export interface CreateAppWithRoutesOptions {
-  readonly wakeApiTask?: WakeApiTask;
   readonly captureException?: (error: unknown) => void;
   readonly signal: AbortSignal | (() => AbortSignal);
   readonly routes: readonly RouteEntry[];
 }
 
 export function createAppWithRoutes({
-  wakeApiTask,
   captureException,
   routes,
   signal,
@@ -507,8 +503,6 @@ export function createAppWithRoutes({
           throw result.error;
         }
       },
-      admitContinuations,
-      currentRequestRuntime()?.wakeApiTask ?? wakeApiTask,
       (result) => {
         return recordRequestLifecycle(c, timing, result);
       },

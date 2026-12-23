@@ -16,7 +16,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { cronSteerRunTimeBudgetRoutes } from "../cron-steer-run-time-budget";
@@ -286,7 +285,6 @@ async function runNativeCodexSubscriptionScenario(args: {
     sandboxHeaders1,
     [200],
   );
-  await flushApiTasksForTest();
 
   expect(firstCallback.status).toBe(200);
   expect(retryCallback.status).toBe(200);
@@ -365,7 +363,6 @@ describe("chat-events-identity", () => {
         [201],
       );
       expect(firstSend.status).toBe(201);
-      await flushApiTasksForTest();
 
       const afterFirstSend = await fixture.chat.listThreadEvents(
         actor,
@@ -394,7 +391,6 @@ describe("chat-events-identity", () => {
         [201],
       );
       expect(secondSend.status).toBe(201);
-      await flushApiTasksForTest();
 
       await fixture.cancelChatRun(actor, firstChildRunId, {
         authorization: `Bearer ${firstChildExecution.sandboxToken}`,
@@ -671,7 +667,6 @@ describe("chat-events-budget-steer", () => {
         await fixture.completeChatRunOk(completedRun.runId, {
           authorization: `Bearer ${completedExecution.sandboxToken}`,
         });
-        await flushApiTasksForTest();
       });
 
       currentTime =
@@ -684,7 +679,6 @@ describe("chat-events-budget-steer", () => {
           [200],
         );
       });
-      await flushApiTasksForTest();
 
       expect(cronResponse.status).toBe(200);
 
@@ -733,7 +727,6 @@ describe("chat-events-budget-steer", () => {
           sandboxHeaders1,
           [200],
         );
-        await flushApiTasksForTest();
       });
 
       const warning = await fixture.api.nextSteerableInput(
@@ -805,7 +798,6 @@ describe("chat-events-budget-steer", () => {
           { authorization: `Bearer ${execution1.sandboxToken}` },
           [200],
         );
-        await flushApiTasksForTest();
       });
 
       const firstThreadAfterFirstHb = await fixture.chat.listThreadEvents(
@@ -827,7 +819,6 @@ describe("chat-events-budget-steer", () => {
           { authorization: `Bearer ${execution2.sandboxToken}` },
           [200],
         );
-        await flushApiTasksForTest();
       });
 
       const secondThreadAfterSecondHb = await fixture.chat.listThreadEvents(
@@ -868,7 +859,6 @@ describe("chat-events-message-queue", () => {
         },
         [201],
       );
-      await flushApiTasksForTest();
 
       const polled = await fixture.api.nextSteerableInput(
         execution1.sandboxToken,
@@ -890,7 +880,6 @@ describe("chat-events-message-queue", () => {
       await fixture.completeChatRunOk(run1.runId, {
         authorization: `Bearer ${execution1.sandboxToken}`,
       });
-      await flushApiTasksForTest();
 
       const steeredAfterComplete = await fixture.api.declareSteeredInput(
         execution1.sandboxToken,
@@ -957,7 +946,6 @@ describe("chat-events-message-queue", () => {
         },
         [201],
       );
-      await flushApiTasksForTest();
 
       const polled = await fixture.api.nextSteerableInput(
         execution1.sandboxToken,
@@ -968,7 +956,6 @@ describe("chat-events-message-queue", () => {
       await fixture.completeChatRunOk(run1.runId, {
         authorization: `Bearer ${execution1.sandboxToken}`,
       });
-      await flushApiTasksForTest();
 
       const afterComplete = await fixture.chat.listThreadEvents(
         actor,
@@ -1064,7 +1051,6 @@ describe("chat-events-message-queue", () => {
         [201],
       );
       expect(otherUserDuplicate.status).toBe(201);
-      await flushApiTasksForTest();
 
       const otherThreadEvents = await fixture.chat.listThreadEvents(
         actor2,
@@ -1125,7 +1111,6 @@ describe("chat-events-message-queue", () => {
       }
 
       await fixture.api.requestCancelRun(actor1, run1.runId, [200]);
-      await flushApiTasksForTest();
       const cancelledRun = await fixture.api.readThreadRunOutcome(
         actor1,
         run1.threadId,
@@ -1172,12 +1157,10 @@ describe("chat-events-message-queue", () => {
         },
         [201],
       );
-      await flushApiTasksForTest();
 
       await fixture.completeChatRunOk(run1.runId, {
         authorization: `Bearer ${execution1.sandboxToken}`,
       });
-      await flushApiTasksForTest();
 
       const afterFirstComplete = await fixture.chat.listThreadEvents(
         actor,
@@ -1207,7 +1190,6 @@ describe("chat-events-message-queue", () => {
       await fixture.completeChatRunOk(promotedFirst.runId, {
         authorization: `Bearer ${execution2.sandboxToken}`,
       });
-      await flushApiTasksForTest();
 
       const afterSecondComplete = await fixture.chat.listThreadEvents(
         actor,
@@ -1233,7 +1215,6 @@ describe("chat-events-message-queue", () => {
       await fixture.completeChatRunOk(promotedSecond.runId, {
         authorization: `Bearer ${execution3.sandboxToken}`,
       });
-      await flushApiTasksForTest();
 
       const finalRun = await fixture.api.readThreadRunOutcome(
         actor,

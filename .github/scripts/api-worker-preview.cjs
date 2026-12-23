@@ -14,8 +14,7 @@
 // pinned production Hyperdrive. It requires ENV=production,
 // live Clerk keys and production Google certificate federation inputs. It publishes
 // the private APNs transport, then the API Worker and its Cron Triggers.
-// Staging and production then publish their private monitor Workflow against
-// the verified API. PR previews do not install recurring work.
+// PR previews do not install recurring work.
 // Zone routes are managed separately.
 // Validate the exact runtime before uploading its decoded record.
 // list-previews reads only Cloudflare and emits PR numbers and config IDs.
@@ -509,99 +508,6 @@ async function deployApnsTransport(cf, root) {
   return { binding: "APNS", service: name };
 }
 
-// Build this config from an allowlist. In particular, the Workflow gets
-// neither the API secret file nor direct access to Hyperdrive or storage.
-async function prepareTaskWorkflow(cf, root, api, ref, cron) {
-  const name = `okou-api-tasks-${ref}`;
-  const workflow = `okou-api-monitor-${ref}`;
-  const className = "ApiTaskWorkflow";
-  if (cron !== "* * * * *") throw new Error("Unexpected monitor cadence");
-  // Detect an inaccessible control plane or conflicting owner before the
-  // first API upload. Only the initial installation may have no Workflow.
-  const existing = await cf("GET", `/workflows/${workflow}`, undefined, true);
-  if (
-    existing !== null &&
-    (existing.script_name !== name || existing.class_name !== className)
-  )
-    throw new Error("Unexpected API task Workflow owner");
-  // Only target the verified private owner. On first installation the
-  // schedule is created after the API and recovers any outstanding rows.
-  if (existing) {
-    api.workflows = [
-      {
-        binding: "API_TASKS",
-        name: workflow,
-        class_name: className,
-        script_name: name,
-      },
-    ];
-  }
-  return {
-    name,
-    account_id: api.account_id,
-    main: path.join(root, "turbo/apps/api/dist-worker/task-workflow.js"),
-    compatibility_date: api.compatibility_date,
-    no_bundle: true,
-    routes: [],
-    workers_dev: false,
-    preview_urls: false,
-    observability: api.observability,
-    services: [
-      { binding: "TASKS", service: api.name, entrypoint: "ApiTaskRunner" },
-    ],
-    workflows: [
-      {
-        binding: "MONITOR",
-        name: workflow,
-        class_name: className,
-        schedules: [cron],
-      },
-    ],
-  };
-}
-
-async function deployTaskWorkflow(cf, root, temporary, config, sha) {
-  const {
-    name,
-    workflows: [workflow],
-  } = config;
-  const configPath = path.join(temporary, "tasks.json");
-  fs.writeFileSync(configPath, JSON.stringify(config), {
-    mode: 0o600,
-    flag: "wx",
-  });
-  command(
-    "Deploy private API task Workflow",
-    [
-      "--dir",
-      "turbo/apps/app-worker",
-      "exec",
-      "wrangler",
-      "deploy",
-      "--config",
-      configPath,
-      "--tag",
-      sha,
-    ],
-    { WRANGLER_SEND_METRICS: "false", CI: "true" },
-    root,
-  );
-  const [origin, deployed] = await Promise.all([
-    cf("GET", `/workers/scripts/${name}/subdomain`),
-    cf("GET", `/workflows/${workflow.name}`),
-  ]);
-  if (
-    origin?.enabled !== false ||
-    origin.previews_enabled !== false ||
-    deployed?.script_name !== name ||
-    deployed.class_name !== workflow.class_name ||
-    deployed.schedules?.length !== 1 ||
-    deployed.schedules[0]?.cron !== workflow.schedules[0]
-  ) {
-    throw new Error("Cloudflare did not confirm the private API task Workflow");
-  }
-}
-
 async function main(mode) {
   if (mode === "list-previews")
     return listPreviews(cloudflare(required("CLOUDFLARE_ACCOUNT_ID")));
@@ -808,16 +714,6 @@ async function main(mode) {
     mtls_certificates: googleCertificates,
     r2_buckets: storageBindings(runtime, account),
   };
-  const taskConfig =
-    production || ref === "staging"
-      ? await prepareTaskWorkflow(
-          cf,
-          root,
-          generated,
-          ref,
-          schedules["/api/cron/monitor-chat-event-queue"],
-        )
-      : undefined;
   const secrets = packSecrets(validated);
   // Wrangler retains omitted secrets on deploy. Overwrite surplus parts in
   // the same upload so even unused bindings cannot expose earlier credentials.
@@ -925,15 +821,6 @@ async function main(mode) {
           "Cloudflare did not confirm the production Cron Triggers",
         );
       }
-    }
-    if (taskConfig) {
-      await deployTaskWorkflow(
-        cf,
-        root,
-        temporary,
-        taskConfig,
-        runtime.GIT_COMMIT_SHA,
-      );
     }
     console.log(
       `Deployed ${names.worker}; no Worker HTTP/health/E2E requests were made`,

@@ -26,8 +26,6 @@ import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
-import { settleIncludingAbort } from "../../utils";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
 import { meModelProvidersResetSubscriptionRoutes } from "../me-model-providers-reset-subscription";
 import { codexRefreshHandler } from "./helpers/codex-refresh";
@@ -195,7 +193,6 @@ function registerRunCleanup(actor: ApiTestUser, tokens: Map<string, string>) {
         await runsApi.requestCancelRun(actor, task.runId, [200, 400, 404]);
       }
     }
-    await settleIncludingAbort(flushApiTasksForTest);
   });
 }
 
@@ -1425,7 +1422,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         [200],
       );
       tokens.delete(runId);
-      await flushApiTasksForTest();
 
       mockNow(start + 2000);
       await expect(
@@ -2610,7 +2606,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         [200],
       );
       tokens.delete(agyRun.runId);
-      await flushApiTasksForTest();
 
       await expect(
         publishUsage(agyRun.execution.firewallToken, {

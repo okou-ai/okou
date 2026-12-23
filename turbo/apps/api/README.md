@@ -55,66 +55,29 @@ After release, check `apns_accepted` for alerts and badge updates and inspect
 the bounded `phase` and `errorType` on failures. Apple acceptance alone does
 not confirm device receipt. Verify receipt separately on a registered device.
 
-## Scheduled queue monitor
+## Request completion and scheduled work
 
-The private `okou-api-tasks-{staging,production}` Worker hosts a Cloudflare
-Workflow. Each environment binds only its own API's `ApiTaskRunner` service
-entrypoint. PR previews install no schedule. The deploy identity needs Workers
-and Workflows read and write access and a plan supporting scheduled Workflows.
-The deploy script checks the existing owner before uploading the API and
-verifies the Workflow, schedule and private origin after publishing it.
+The API awaits all request-owned work before returning a response. Required
+operations propagate errors after their siblings finish. An error after commit
+can leave an accepted message or terminal Run in the database. Preserve client
+event IDs on retries. Only the winning Run transition dispatches its terminal
+effects. Check request status, latency and provider outcomes before retrying an
+external delivery with an unknown outcome.
 
-The legacy Cron remains authoritative. The Workflow repeats only the read-only
-queue scan. Inspect `api.task` spans, Workflow outcomes and `api_tasks` receipts
-by scheduled UTC time. When a committed occurrence outlives its worker, a
-subsequent tick can claim it after 60 seconds. An on-demand instance drains
-due work without admitting a new occurrence. Investigate a failed receipt
-after three attempts. Replaying that tick preserves the original receipt.
+The API Worker runs the chat queue monitor through its ordinary Cron Trigger.
+The scheduled handler awaits all due jobs and reports failures without
+retrying successful siblings. PR previews install no recurring work.
 
-API rollback alone does not roll back the private Worker or its schedule.
-Before targeting a release without the RPC, suspend the monitor schedule,
-verify that its instances have drained and detach its service binding.
-Keep the table and all receipts. Restore the binding and schedule only after
-a compatible API serves traffic. Verify the next scheduled receipt and compare
-it with the existing Cron before relying on the monitor.
+### Retiring an existing task deployment
 
-The same scheduled Workflow drains up to four batches of eight progress
-invalidations per minute. Admission, terminal and Get Started source facts
-have distinct receipts. Only the source ID is queued. The consumer derives
-the destination from the committed fact. Watch the oldest pending age,
-retries and failures by kind, especially `refresh-get-started-progress`.
-Before rolling back to a consumer that skips a kind, drain its backlog or
-retain a compatible consumer. Never replay a payment to resend a refresh.
-
-## API task delivery
-
-Migration `1827` adds nullable `encrypted_input` to `api_tasks`. Deploy the
-migration before either consumer. The API persists a versioned, encrypted
-input and erases it on final settlement. The private Workflow receives only
-an opaque task key. The public API has no endpoint for invoking a task.
-The API binds `API_TASKS` only to the verified Workflow in its environment.
-Node and isolated previews without that binding have no scheduled recovery.
-They attempt delivery and settlement separately inline so a delivery error
-cannot skip settlement.
-
-The completion statement admits delivery and settlement with the terminal
-marker and slot release. With the private binding, the webhook wakes delivery
-without claiming either task. After recording success or failure, the delivery
-consumer wakes settlement. A missed wake leaves the corresponding row available
-for the scheduled scan. Recovery can claim either task independently using the
-same primary-key and lease checks.
-The scheduled Workflow scans up to four additional due rows each minute.
-Scheduling of the existing Cron jobs is unchanged. The scheduled handler awaits
-all due jobs and reports failures without retrying successful siblings.
-
-Check `api.task` outcomes, failed counts, retry counts and oldest pending age by
-kind. A claim expires in 120 seconds. Replay-safe tasks allow three attempts.
-For single-attempt kinds, including external delivery, settlement and generation,
-reconcile uncertain outcomes with the provider before any manual action.
-Never publish payloads or task keys in logs. On rollback, stop new admissions,
-keep compatible consumers and their encryption key available until the queue
-drains, and retain the schema and completion receipts. Verify the private
-binding and the next scheduled scan before reopening admissions.
+Before switching staging or production from a version with a private task
+Worker, quiesce old producers, let in-flight work finish and check outstanding
+receipts. Reconcile uncertain external outcomes before any manual action.
+Suspend the old schedule and detach its service binding before removing the
+named RPC entrypoint. The API deployment does not delete external resources,
+replay pending work or drop historical database tables. Verify the ordinary
+Cron Trigger after deployment. A rollback to a task-producing build requires
+the matching consumer, bindings, schedule and encryption key.
 
 ## FCM authentication on Workers
 

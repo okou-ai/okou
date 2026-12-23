@@ -1,4 +1,3 @@
-import { getStartedProgressInsert } from "./task-progress";
 import { agentphoneConnectionCodes } from "@okouai/db/schema/agentphone-connection-code";
 import { whatsappConnectionCodes } from "@okouai/db/schema/whatsapp";
 import { randomUUID } from "node:crypto";
@@ -110,18 +109,7 @@ export const switchAgentPhoneIdentity$ = command(
         : undefined;
     const result = await settle(
       db
-        .with(
-          previous,
-          replacement,
-          ...(sourceEvent
-            ? [
-                sourceEvent,
-                db
-                  .$with("replacement_progress", {})
-                  .as(getStartedProgressInsert(sourceEvent._.alias)),
-              ]
-            : []),
-        )
+        .with(previous, replacement, ...(sourceEvent ? [sourceEvent] : []))
         .select()
         .from(replacement),
     );
@@ -349,9 +337,6 @@ function phoneLinkPublicationPlan(
       existing,
       inserted,
       sourceEvent,
-      builder
-        .$with("link_progress", {})
-        .as(getStartedProgressInsert(sourceEvent._.alias)),
     ],
     admitted,
     existing,

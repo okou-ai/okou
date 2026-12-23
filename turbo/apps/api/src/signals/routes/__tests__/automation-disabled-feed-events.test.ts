@@ -10,7 +10,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadArchiveAndMuteRoutes } from "../chat-threads-archive-and-mute";
 import { feedRoutes } from "../feed";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -88,7 +87,6 @@ async function cleanupDispatchedRuns(
   actor: ApiTestUser,
   runnerGroup: string,
 ): Promise<void> {
-  await flushApiTasksForTest();
   for (let round = 0; round < 5; round++) {
     const dispatches = runsApi.receivedDispatches(runnerGroup);
     let cleanedAny = false;
@@ -105,7 +103,6 @@ async function cleanupDispatchedRuns(
           { authorization: `Bearer ${sandboxToken}` },
           [200],
         );
-        await flushApiTasksForTest();
         cleanedAny = true;
       }
     }
@@ -130,7 +127,6 @@ async function triggerAndFailManualRun(args: {
     }),
     [201],
   );
-  await flushApiTasksForTest();
 
   const events = await workflowsBdd.readThreadEvents(
     triggered.body.chatThreadId,
@@ -157,10 +153,8 @@ async function triggerAndFailManualRun(args: {
   };
   const sandboxHeaders = { authorization: `Bearer ${execution.sandboxToken}` };
   await webhooksApi.requestAgentComplete(body, sandboxHeaders, [200]);
-  await flushApiTasksForTest();
   if (args.redeliverCompletion) {
     await webhooksApi.requestAgentComplete(body, sandboxHeaders, [200]);
-    await flushApiTasksForTest();
   }
   return {
     runId: launched.runId,

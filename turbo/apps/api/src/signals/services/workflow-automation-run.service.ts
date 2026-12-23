@@ -1,3 +1,5 @@
+import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { skipUnfundedCron$ } from "./workflow-schedule-queue.service";
 import { visibleWorkflowCondition } from "./workflow-visibility";
@@ -67,7 +69,7 @@ import {
   NotionAutomationSourceChangedError,
 } from "./workflow-notion-queue.service";
 
-export const publishEnqueuedWorkflowInput$ = command(
+const publishEnqueuedWorkflowInput$ = command(
   async (
     { set },
     input: {
@@ -397,6 +399,15 @@ const commitWorkflowInput$ = command(
         if (row.eventId === null) {
           return "credit_skipped" as const;
         }
+        if (row.getStartedTaskEventId) {
+          requestIO().join(
+            set(
+              publishGetStartedTaskRefresh$,
+              row.getStartedTaskEventId,
+              signal,
+            ),
+          );
+        }
         return { eventId: row.eventId };
       })().finally(() => {
         recordWorkflowInputCommitTiming({
@@ -665,13 +676,21 @@ export const runWorkflowAutomationNow$ = command(
       return { kind: "skipped" };
     }
     if (enqueued) {
-      requestIO().enqueue({
-        kind: "workflow-input",
-        orgId: automation.orgId,
-        userId: automation.ownerUserId,
-        chatThreadId,
-        enqueueCommit,
-      });
+      requestIO().join(
+        set(
+          publishEnqueuedWorkflowInput$,
+          {
+            orgId: automation.orgId,
+            userId: automation.ownerUserId,
+            chatThreadId,
+            enqueueCommit,
+          },
+          signal,
+        ),
+      );
+      requestIO().join(
+        set(notifyRunningChatRunOfPendingInput$, chatThreadId, signal),
+      );
     }
     return workflowEnqueueResult(claimsRecurringSchedule, enqueued);
   },

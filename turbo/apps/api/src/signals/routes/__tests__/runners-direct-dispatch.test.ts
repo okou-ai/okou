@@ -38,7 +38,6 @@ import {
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { cliAuthRoutes } from "../cli-auth";
@@ -250,10 +249,6 @@ function createRunTracker() {
     );
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const errors: unknown[] = [];
-    const initialFlush = await settleIncludingAbort(flushApiTasksForTest);
-    if (!initialFlush.ok) {
-      errors.push(initialFlush.error);
-    }
     const pendingCompletions: Promise<unknown>[] = [];
     for (const entry of tracked) {
       if (entry.done) {
@@ -296,10 +291,6 @@ function createRunTracker() {
       if (!completed.ok) {
         errors.push(completed.error);
       }
-    }
-    const finalFlush = await settleIncludingAbort(flushApiTasksForTest);
-    if (!finalFlush.ok) {
-      errors.push(finalFlush.error);
     }
     if (errors.length === 1) {
       throw errors[0];
@@ -513,7 +504,6 @@ async function setupDispatchWorkspace() {
         webhooksClerkApi.post({ body: "{}", extraHeaders: {} }),
         [200],
       );
-      await flushApiTasksForTest();
     })(),
     accept(
       personalModelProvidersApi.upsert({
@@ -624,7 +614,6 @@ describe("Direct Runner dispatch", () => {
         maxConcurrent: 1,
       });
       const { threadId } = await setup.sendPrompt({ prompt: "Start a run" });
-      await flushApiTasksForTest();
       const first = setup.registry.latestAccepted(0).envelope.executionContext;
       const tracked = setup.tracker.track(
         setup.actor,
@@ -637,7 +626,6 @@ describe("Direct Runner dispatch", () => {
         `Follow-up instructions ${randomUUID()}`,
       );
       await setup.sendPrompt({ threadId, prompt: "Queue the next run" });
-      await flushApiTasksForTest();
       const higherCapacity = await setup.registry.registerRunner({
         maxConcurrent: 8,
         totalVcpu: 32,
@@ -666,7 +654,6 @@ describe("Direct Runner dispatch", () => {
       );
       mockNow(completedAt + delayMs);
       signing.release();
-      await flushApiTasksForTest();
 
       const followUp =
         setup.registry.latestAccepted(1).envelope.executionContext;
@@ -759,7 +746,6 @@ describe("Direct Runner dispatch", () => {
         threadId: firstSent.threadId,
         prompt: "Follow-up prompt after URL signing recovers",
       });
-      await flushApiTasksForTest();
 
       const recovered = setup.registry.latestAccepted(beforeRecovery);
       const recoveredRunId = recovered.envelope.executionContext.runId;
@@ -825,7 +811,6 @@ describe("Direct Runner dispatch", () => {
       release();
       const firstSent = await sending;
       expect(firstSent.threadId).toBe(threadId);
-      await flushApiTasksForTest();
 
       const followUpDispatch = setup.registry.latestAccepted(0);
       const followUpRunId = followUpDispatch.envelope.executionContext.runId;
@@ -882,7 +867,6 @@ describe("Direct Runner dispatch", () => {
 
       const promptText = "Deliver complete execution input after binding";
       const sent = await setup.sendPrompt({ prompt: promptText });
-      await flushApiTasksForTest();
 
       const dispatch = setup.registry.latestAccepted(0);
       const execution = dispatch.envelope.executionContext;
@@ -920,7 +904,6 @@ describe("Direct Runner dispatch", () => {
 
       const largePrompt = "Café review.".repeat(22_000);
       const sent = await setup.sendPrompt({ prompt: largePrompt });
-      await flushApiTasksForTest();
 
       expect(runner.dispatches).toHaveLength(1);
       const [dispatch] = runner.dispatches;
@@ -950,7 +933,6 @@ describe("Direct Runner dispatch", () => {
       const sent = await setup.sendPrompt({
         prompt: "Dispatch with no serving Runner process",
       });
-      await flushApiTasksForTest();
 
       const [runId] = await setup.readThreadPromptRunIds(sent.threadId);
       expect(runId).toBeDefined();
@@ -1018,7 +1000,6 @@ describe("Direct Runner dispatch", () => {
       const sent = await setup.sendPrompt({
         prompt: "Route exclusively to official fleet",
       });
-      await flushApiTasksForTest();
 
       const dispatch = setup.registry.latestAccepted(0);
       const execution = dispatch.envelope.executionContext;
@@ -1059,7 +1040,6 @@ describe("Direct Runner dispatch", () => {
       const sent = await setup.sendPrompt({
         prompt: "Fail over to second candidate after definite refusal",
       });
-      await flushApiTasksForTest();
 
       const dispatch = setup.registry.latestAccepted(0);
       const execution = dispatch.envelope.executionContext;
@@ -1114,7 +1094,6 @@ describe("Direct Runner dispatch", () => {
     const { threadId } = await setup.sendPrompt({
       prompt: "Lose a fallback reply",
     });
-    await flushApiTasksForTest();
 
     const [dispatch, retry] = owner.dispatches;
     if (!dispatch) {
@@ -1177,7 +1156,6 @@ describe("Direct Runner dispatch", () => {
       const sent = await setup.sendPrompt({
         prompt: "Dispatch into reclaimable runner capacity",
       });
-      await flushApiTasksForTest();
 
       const dispatch = setup.registry.latestAccepted(0);
       const execution = dispatch.envelope.executionContext;
@@ -1269,7 +1247,6 @@ describe("Direct Runner dispatch", () => {
       const sent = await setup.sendPrompt({
         prompt: "Select the fresh serving Runner process",
       });
-      await flushApiTasksForTest();
 
       const dispatch = setup.registry.latestAccepted(0);
       const execution = dispatch.envelope.executionContext;
@@ -1297,7 +1274,6 @@ describe("Direct Runner dispatch", () => {
       const sent = await setup.sendPrompt({
         prompt: "Refuse every direct dispatch attempt",
       });
-      await flushApiTasksForTest();
 
       const [runId] = await setup.readThreadPromptRunIds(sent.threadId);
       expect(runId).toBeDefined();
@@ -1353,7 +1329,6 @@ describe("Direct Runner dispatch", () => {
 
       const firstPrompt = "First gzipped prompt payload. ".repeat(7000);
       const firstSent = await setup.sendPrompt({ prompt: firstPrompt });
-      await flushApiTasksForTest();
 
       expect(runner.dispatches).toHaveLength(1);
       const firstDispatch = runner.dispatches[0];
@@ -1383,14 +1358,12 @@ describe("Direct Runner dispatch", () => {
         [200],
       );
       firstTracked.done = true;
-      await flushApiTasksForTest();
 
       const followUpPrompt = "Follow-up gzipped prompt payload. ".repeat(7000);
       await setup.sendPrompt({
         threadId: firstSent.threadId,
         prompt: followUpPrompt,
       });
-      await flushApiTasksForTest();
 
       expect(runner.dispatches).toHaveLength(2);
       const secondDispatch = runner.dispatches[1];
@@ -1432,7 +1405,6 @@ describe("Direct Runner dispatch", () => {
       const firstSent = await setup.sendPrompt({
         prompt: "Initial prompt that will fail",
       });
-      await flushApiTasksForTest();
 
       const firstDispatch = setup.registry.latestAccepted(0);
       const firstExecution = firstDispatch.envelope.executionContext;
@@ -1455,7 +1427,6 @@ describe("Direct Runner dispatch", () => {
         [200],
       );
       firstTracked.done = true;
-      await flushApiTasksForTest();
 
       const retryPrompt = "Retry large gzipped prompt after failure. ".repeat(
         6000,
@@ -1464,7 +1435,6 @@ describe("Direct Runner dispatch", () => {
         threadId: firstSent.threadId,
         prompt: retryPrompt,
       });
-      await flushApiTasksForTest();
 
       expect(runner.dispatches).toHaveLength(2);
       const retryDispatch = runner.dispatches[1];
@@ -1530,7 +1500,6 @@ describe("Direct Runner dispatch", () => {
       const firstSent = await setup.sendPrompt({
         prompt: "Cancel before primary refusal",
       });
-      await flushApiTasksForTest();
 
       expect(visitedRunners).toHaveLength(1);
       const [cancelledRunId] = await setup.readThreadPromptRunIds(
@@ -1550,7 +1519,6 @@ describe("Direct Runner dispatch", () => {
         threadId: firstSent.threadId,
         prompt: "Follow-up after cancelled folded Run",
       });
-      await flushApiTasksForTest();
 
       const followUpDispatch = setup.registry.latestAccepted(0);
       const followUpExecution = followUpDispatch.envelope.executionContext;
@@ -1582,7 +1550,6 @@ describe("Direct Runner dispatch", () => {
       const smallSent = await setup.sendPrompt({
         prompt: "Small uncompressed prompt",
       });
-      await flushApiTasksForTest();
 
       expect(runner.dispatches).toHaveLength(1);
       const smallDispatch = runner.dispatches[0];
@@ -1608,14 +1575,12 @@ describe("Direct Runner dispatch", () => {
         [200],
       );
       smallTracked.done = true;
-      await flushApiTasksForTest();
 
       const midSizePrompt = "Mid-size gzipped prompt payload. ".repeat(750);
       await setup.sendPrompt({
         threadId: smallSent.threadId,
         prompt: midSizePrompt,
       });
-      await flushApiTasksForTest();
 
       expect(runner.dispatches).toHaveLength(2);
       const midDispatch = runner.dispatches[1];
