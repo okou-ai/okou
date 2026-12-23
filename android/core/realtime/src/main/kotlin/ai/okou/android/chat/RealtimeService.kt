@@ -54,6 +54,9 @@ data class ChatChanges(
     val organization: Boolean = false,
     val draftTargets: Set<String> = emptySet(),
     val automationThreads: Set<String> = emptySet(),
+    val personalInstructions: Boolean = false,
+    val defaultModel: Boolean = false,
+    val defaultImageModel: Boolean = false,
 ) : ArtifactCatalogChanges {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -82,6 +85,9 @@ data class ChatChanges(
             organization || other.organization,
             draftTargets + other.draftTargets,
             automationThreads + other.automationThreads,
+            personalInstructions || other.personalInstructions,
+            defaultModel || other.defaultModel,
+            defaultImageModel || other.defaultImageModel,
         )
 }
 
