@@ -171,9 +171,6 @@ internal constructor(
         panel: AuthorizationPanel?,
         owner: ConversationAuthorizationOwner?,
     ): CardState {
-        if (entry?.phase == Phase.Reading && book.isRestoringAccess(id)) {
-            return CardState(entry.copy(phase = Phase.Unavailable), canOpenAuthorization = false)
-        }
         if (entry?.phase == Phase.Unavailable) return CardState(entry, canOpenAuthorization = false)
         val available =
             (owner == null || owner == ConversationAuthorizationOwner.ConnectorCard) &&

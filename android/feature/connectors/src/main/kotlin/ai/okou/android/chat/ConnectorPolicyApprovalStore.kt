@@ -216,7 +216,7 @@ internal constructor(
     fun deactivate(id: String) = book.deactivate(id)
 
     internal fun selectDuration(id: String, duration: PermissionDuration) {
-        val current = currentEntry(id) ?: return
+        val current = syncEntry(id) ?: return
         if (
             current.phase == Phase.Applying ||
                 current.phase == Phase.Reading ||
@@ -397,7 +397,7 @@ internal constructor(
 
     private fun syncEntry(id: String): Entry? {
         val raw = entries.value[id] ?: return null
-        val current = currentEntry(id) ?: return null
+        val current = book.reconcile(id, raw)
         if (current != raw) book.put(id, current)
         return current
     }

@@ -86,25 +86,28 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     private val mutable = MutableStateFlow<Map<String, E>>(emptyMap())
     val entries = mutable.asStateFlow()
 
-    fun currentEntry(id: String): E? = entries.value[id]?.let { reconcile(id, it) }
+    fun currentEntry(id: String): E? = entries.value[id]?.let { reconcile(id, it).forDisplay(id) }
 
     fun observeEntry(id: String, request: ConnectorConversationRequest): Flow<E?> =
         entries
             .map { it[id] }
             .distinctUntilChanged()
             .map { entry ->
-                if (entry?.request == request) normalize(entry) else entry
+                if (entry?.request == request) normalize(entry).forDisplay(id) else entry
             }
 
-    fun isRestoringAccess(id: String) = reads[id]?.previous == Phase.Unavailable
+    private fun E.isRestoringAccess(id: String) =
+        phase == Phase.Reading && reads[id]?.previous == Phase.Unavailable
+
+    // Keep the read in flight internally without displaying details from before the denial.
+    private fun E.forDisplay(id: String): E =
+        if (isRestoringAccess(id)) withOutcome(this, Phase.Unavailable, followup) else this
 
     private fun isConfirming(id: String) = reads[id]?.purpose == ReadPurpose.Confirm
 
     // A receipt settles the message, but cannot establish that a missing target has returned.
     private fun E.canShowReceipt(id: String): Boolean =
-        request.prompt != null &&
-            phase != Phase.Unavailable &&
-            !(phase == Phase.Reading && isRestoringAccess(id))
+        request.prompt != null && phase != Phase.Unavailable && !isRestoringAccess(id)
 
     fun reconcile(id: String, entry: E): E {
         val prepared = normalize(entry)

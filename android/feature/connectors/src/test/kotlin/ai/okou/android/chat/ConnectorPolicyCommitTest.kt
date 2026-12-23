@@ -99,6 +99,35 @@ class ConnectorPolicyCommitTest {
     }
 
     @Test
+    fun deniedMemberStaysUnavailableUntilTheAccessCheckCompletes() =
+        withReview(member) { fixture, messages, review ->
+            messages.rejectSend = true
+            confirmPolicy(id, review)
+            val _ = entries.first { it[id]?.followup == FollowupState.Failed }
+            val change = ChatChanges(connectorAccountAccess = true)
+            fixture.denyPolicyReads = true
+            onChatChanges(change)
+            awaitPhase(Phase.Unavailable)
+
+            fixture.denyPolicyReads = false
+            val release = CompletableDeferred<Unit>()
+            fixture.onToken = { release.await() }
+            try {
+                onChatChanges(change)
+                assertEquals(Phase.Unavailable, currentEntry(id)?.phase)
+                assertEquals(Phase.Unavailable, observeEntry(id, review.request).first()?.phase)
+                confirmPolicy(id, review)
+            } finally {
+                release.complete(Unit)
+            }
+            val restored = entries.first { it[id]?.phase != Phase.Reading }.getValue(id)
+            assertEquals(Phase.Applied, restored.phase)
+            assertEquals(FollowupState.Failed, restored.followup)
+            assertEquals(listOf(member.connectionId), fixture.memberApprovals.toList())
+            assertTrue(messages.accepted.isEmpty())
+        }
+
+    @Test
     fun aLateSendReceiptSurvivesAChatSwitchWhileThePermissionIsMissing() =
         receiptWhileUnavailable(404, FollowupDelivery.Sent)
 
