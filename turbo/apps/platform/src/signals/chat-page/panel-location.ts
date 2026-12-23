@@ -21,6 +21,7 @@ export const PANEL_SEARCH_PARAMS = [
   "connectionId",
   "groupId",
   "imageId",
+  "attachmentId",
   "sessionId",
   "gitFile",
   "gitKind",
@@ -30,12 +31,12 @@ export const PANEL_SEARCH_PARAMS = [
 
 export type PanelLocation =
   | { panel: "image"; threadId: string; groupId: string; imageId: string }
+  | { panel: "attachment"; threadId: string; attachmentId: string }
   | { panel: "queue" }
   | { panel: "chat"; threadId: string }
   | { panel: "git"; projectId: string }
   | {
-      panel:
-        "artifacts" | "browser" | "automations" | "computers" | "attachment";
+      panel: "artifacts" | "browser" | "automations" | "computers";
       threadId?: string;
     }
   | { panel: "artifact"; artifactId: string; threadId?: string }

@@ -3,13 +3,19 @@ import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-ca
 import {
   toolPanel$,
   emptyTarget$,
+  unavailableAttachment$,
 } from "../../signals/chat-page/tool-panel.ts";
 import {
   mailListPanel$,
   mailPanelTarget$,
 } from "../../signals/chat-page/mail-panel.ts";
 import { ThreadMailButton, MailListPanel } from "./thread-mail.tsx";
-import { MailPanel, GitPanel, ThreadPanelSlot } from "./thread-panel.tsx";
+import {
+  MailPanel,
+  GitPanel,
+  ThreadPanelSlot,
+  ThreadArtifactUnavailable,
+} from "./thread-panel.tsx";
 import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { sideChatVisible$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
 import { remotePanel$ } from "../../signals/remote-node.ts";
@@ -21,8 +27,6 @@ import { ProjectDialogs } from "../projects/project-dialogs.tsx";
 import { PersonalSubscriptionDialogs } from "./subscription-linking.tsx";
 import {
   closeWorkspacePanel$,
-  activeThreadPanel$,
-  activeThreadPanelFullscreen$,
   threadPanelLayoutRootRef$,
 } from "../../signals/chat-page/panel-coordinator.ts";
 import { PageFrame, type WorkspacePanel } from "./page-frame.tsx";
@@ -41,7 +45,6 @@ import {
   AutomationMenuButton,
   ChatThreadHeaderTitle,
   ChatThreadFeedbackSlot,
-  ChatToolPanel,
   SideChatPanel,
   ThreadAutomationsSidebarSlot,
   SettledChatThreadActions,
@@ -357,13 +360,11 @@ export function Workspace({
 }
 function useWorkspacePanel(): WorkspacePanel {
   const tools = useGet(toolPanel$);
+  const unavailable = useGet(unavailableAttachment$);
   const target = useGet(tools?.panel.target$ ?? emptyTarget$);
-  const fullscreen = useGet(
-    tools?.panel.fullscreen$ ?? activeThreadPanelFullscreen$,
-  );
+  const fullscreen = useGet(tools?.panel.fullscreen$ ?? emptyTarget$) ?? false;
   const library = useGet(artifactCatalogSidebar.open$);
   const list = useGet(mailListPanel$);
-  const attachment = useGet(activeThreadPanel$);
   const mail = useGet(mailPanelTarget$);
 
   const node = useGet(remotePanel$);
@@ -372,6 +373,13 @@ function useWorkspacePanel(): WorkspacePanel {
 
   const chat = useGet(sideChatVisible$);
   const queue = useGet(queuePanelOpen$);
+  if (unavailable) {
+    return {
+      open: true,
+      widthKey: "artifact",
+      content: <ThreadArtifactUnavailable thread={unavailable} />,
+    };
+  }
   if (library) {
     return {
       open: true,
@@ -416,15 +424,6 @@ function useWorkspacePanel(): WorkspacePanel {
   }
   if (chat) {
     return { open: true, widthKey: "chat", content: <SideChatPanel /> };
-  }
-  if (attachment) {
-    return {
-      open: true,
-      fullscreen,
-      widthKey: attachment.target.type,
-      animateEntry: attachment.animateEntry,
-      content: <ChatToolPanel />,
-    };
   }
   if (git) {
     return {

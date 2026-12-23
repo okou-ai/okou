@@ -58,7 +58,7 @@ export function ChatHeaderIconButton({
   const button = (
     <Button
       ref={ref}
-      id={id}
+      {...(id ? { id } : {})}
       type="button"
       variant="quiet"
       size="icon-sm"

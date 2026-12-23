@@ -264,12 +264,11 @@ import type {
   HeaderWorkflowAutomationEntry,
 } from "../../signals/chat-page/header-automation-menu.ts";
 import {
-  activeThreadPanel$,
   openQueuePanel$,
+  threadToolLocation$,
   openThreadAutomations$,
 } from "../../signals/chat-page/panel-coordinator.ts";
 import type { ThreadPanelSignals } from "../../signals/chat-page/thread-panel.ts";
-import { AttachmentPanel } from "./thread-panel.tsx";
 import {
   closeChatThreadEmojiMenu$,
   emojiMenuThreadId$,
@@ -483,7 +482,7 @@ export function AutomationMenuButton({
 }) {
   const { t } = useTranslation();
   const openAutomationSidebar = useSet(openThreadAutomations$);
-  const sidebarTarget = useGet(thread.panel.target$);
+  const sidebarTarget = useGet(threadToolLocation$);
 
   return (
     <ChatHeaderIconButton
@@ -500,7 +499,9 @@ export function AutomationMenuButton({
       })}
       usage={{
         kind: "sidebar",
-        pressed: sidebarTarget?.type === "automations",
+        pressed:
+          sidebarTarget.threadId === thread.threadId &&
+          sidebarTarget.type === "automations",
         onClick: () => {
           openAutomationSidebar(thread.threadId);
         },
@@ -2280,14 +2281,6 @@ export function ThreadAutomationsSidebarSlot({
 }) {
   const close = useSet(thread.panel.close$);
   return <HeaderAutomationSidebar thread={thread} onClose={close} />;
-}
-
-export function ChatToolPanel() {
-  const active = useGet(activeThreadPanel$);
-  if (!active) {
-    return null;
-  }
-  return <AttachmentPanel thread={active.thread} target={active.target} />;
 }
 
 export function ChatThreadPage() {

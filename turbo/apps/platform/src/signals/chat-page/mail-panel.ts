@@ -1,3 +1,4 @@
+import { registerActiveChatEventSignals$ } from "./chat-event-signal-registry.ts";
 import { createThreadMailSignals } from "./thread-mail.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { command, computed, state } from "ccstate";
@@ -108,6 +109,15 @@ export const mailPanelTarget$ = computed((get): MailPanelTarget | null => {
     : null;
 });
 
+// Refresh only while the list is visible, including when no transcript is mounted.
+const refreshMailList$ = command(({ get, set }) => {
+  const list = get(mailListPanel$);
+  if (list) {
+    set(list.mail.refresh$);
+  }
+  return Promise.resolve();
+});
+
 export const setupMailPanel$ = command(({ get, set }, signal: AbortSignal) => {
   const location = get(threadMailLocation$);
   if (!location) {
@@ -115,7 +125,13 @@ export const setupMailPanel$ = command(({ get, set }, signal: AbortSignal) => {
   }
   if (location.view === "list") {
     set(listOwner$, location.threadId);
-    const list = get(list$);
+    set(
+      registerActiveChatEventSignals$,
+      location.threadId,
+      refreshMailList$,
+      signal,
+    );
+    const list = get(mailListPanel$);
     if (list) {
       set(list.mail.refresh$);
     }

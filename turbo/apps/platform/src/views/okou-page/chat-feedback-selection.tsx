@@ -114,7 +114,16 @@ function FeedbackToolbar({
 export function ChatFeedbackSelection({
   feedback,
 }: {
-  readonly feedback: ChatThreadFeedbackSignals;
+  readonly feedback: Pick<
+    ChatThreadFeedbackSignals,
+    | "selection$"
+    | "setListenersRef$"
+    | "setToolbarRef$"
+    | "start$"
+    | "close$"
+    | "copy$"
+    | "startForward$"
+  >;
 }) {
   const selection = useGet(feedback.selection$);
   const rootSignal = useGet(rootSignal$);

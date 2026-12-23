@@ -1,3 +1,4 @@
+import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
 import type { ArtifactDeletionOrigin } from "../../signals/artifact-deletion-origin.ts";
 import { ArtifactDeleteButton } from "./artifact-deletion.tsx";
@@ -35,7 +36,6 @@ import { THREAD_PANEL_SPLIT_MEDIA_QUERY } from "../../signals/chat-page/chat-lay
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
 import type { MarkdownPreviewTreeComputed } from "../../signals/markdown-preview-tree.ts";
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
-import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   ArtifactActionSeparator,
@@ -65,7 +65,7 @@ type ArtifactSidebarProps = {
   readonly readOwner$: NonNullable<ArtifactDownloadSyncTarget["readOwner$"]>;
   readonly fullscreenState: ArtifactSidebarFullscreenState;
   readonly onClose: () => void;
-  readonly thread: ChatPanelSignals;
+  readonly thread: ToolPanel;
 };
 
 type ArtifactSidebarContentProps = {

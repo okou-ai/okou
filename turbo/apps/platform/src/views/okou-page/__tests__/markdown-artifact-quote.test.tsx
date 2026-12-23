@@ -470,7 +470,15 @@ test("Ignore authored destination markers and quote into the viewing chat", asyn
     {
       threadId: ATTACHMENT_THREAD_ID,
       title: "Producing chat",
-      events: [{ ...markdownEvents()[0]!, content: "The source chat." }],
+      events: [
+        {
+          ...markdownEvents()[0]!,
+          id: "source-message",
+          runId: crypto.randomUUID(),
+          runEventId: "source-event",
+          content: "The source chat.",
+        },
+      ],
       artifacts: [markdownFile("plan.md", FILE_ID)],
     },
     {

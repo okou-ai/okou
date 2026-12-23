@@ -1,7 +1,4 @@
-import {
-  currentRightThread$,
-  sideChatVisible$,
-} from "./chat-thread-pane-state.ts";
+import { currentLeftThread$ } from "./chat-thread-pane-state.ts";
 import { changePanel$ } from "./panel-location.ts";
 import {
   command,
@@ -18,6 +15,7 @@ import { i18n } from "../../i18n/index.ts";
 import { readQuoteText } from "../../lib/markdown/quote-selection.ts";
 import type {
   ComposerFeedbackSignals,
+  FeedbackInput,
   FeedbackRange,
   FeedbackSource,
 } from "../okou-page/chat-feedback.ts";
@@ -346,7 +344,7 @@ function rectFromRange(range: Range): ChatThreadFeedbackSelection["rect"] {
 }
 
 function readFeedbackSelection(
-  panelOwner?: string,
+  artifactOnly: boolean,
 ): CapturedFeedbackSelection | null {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
@@ -363,17 +361,8 @@ function readFeedbackSelection(
   }
   const source = resolveFeedbackSource(sourceElement);
   const threadId = resolveSelectionThreadId(sourceElement);
-  if (source?.type === "artifact" && threadId !== panelOwner) {
-    const owningThread = Array.from(
-      sourceElement.ownerDocument.querySelectorAll<HTMLElement>(
-        THREAD_CONTAINER_SELECTOR,
-      ),
-    ).find((element) => {
-      return element.dataset.chatThreadContainerId === threadId;
-    });
-    if (!owningThread?.querySelector(CHAT_COMPOSER_SELECTOR)) {
-      return null;
-    }
+  if ((source?.type === "artifact") !== artifactOnly) {
+    return null;
   }
   const location =
     source?.type === "artifact" ? undefined : resolveFeedbackLocation(range);
@@ -398,7 +387,7 @@ function isSelectionInteractionTarget(target: EventTarget | null): boolean {
   );
 }
 
-function createSelectionState(threadId: string) {
+function createSelectionState(threadId: string, artifactOnly = false) {
   const internalSelection$ = state<CapturedFeedbackSelection | null>(null);
   const pendingCopyCount$ = state(0);
   const resetToolbarSignal$ = resetSignal();
@@ -423,7 +412,7 @@ function createSelectionState(threadId: string) {
   });
   const capture$ = command(({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    const selection = readFeedbackSelection(get(currentRightThread$)?.threadId);
+    const selection = readFeedbackSelection(artifactOnly);
     if (!selection || selection.threadId !== threadId) {
       set(close$);
       return;
@@ -442,7 +431,7 @@ function createSelectionState(threadId: string) {
     if (!currentSelection) {
       return;
     }
-    const selection = readFeedbackSelection(get(currentRightThread$)?.threadId);
+    const selection = readFeedbackSelection(artifactOnly);
     if (
       !selection ||
       selection.threadId !== threadId ||
@@ -531,16 +520,6 @@ function createStartFeedback(
       ...(selection.source ? { source: selection.source } : {}),
     });
     set(close$);
-    // Quoting a preview opened by Side Chat brings its own composer back.
-    const side = get(currentRightThread$);
-    if (
-      side &&
-      side.threadId === selection.threadId &&
-      !get(sideChatVisible$)
-    ) {
-      set(side.panel.dismiss$);
-      set(changePanel$, { panel: "chat", threadId: side.threadId });
-    }
   });
 }
 
@@ -963,6 +942,21 @@ export function createChatThreadFeedbackSignals(
     selection.internalSelection$,
     forward,
   );
+  return {
+    ...selectionControls(selection, start$, isProgrammaticScrollEvent$),
+    forwardSelection$: forward.forwardSelection$,
+    forwardTarget$: forward.forwardTarget$,
+    forwardComposer$: forward.forwardComposer$,
+    startForward$,
+    closeForward$: forward.closeForward$,
+  };
+}
+
+function selectionControls(
+  selection: ReturnType<typeof createSelectionState>,
+  start$: Command<void, []>,
+  isProgrammaticScrollEvent$: Command<boolean, [EventTarget | null]>,
+) {
   const setToolbarRef$ = createToolbarRef({
     resetToolbarSignal$: selection.resetToolbarSignal$,
     pendingCopyCount$: selection.pendingCopyCount$,
@@ -992,16 +986,50 @@ export function createChatThreadFeedbackSignals(
   );
   return {
     selection$: selection.selection$,
-    start$,
     close$: selection.close$,
     copy$: selection.copy$,
-    forwardSelection$: forward.forwardSelection$,
-    forwardTarget$: forward.forwardTarget$,
-    forwardComposer$: forward.forwardComposer$,
-    startForward$,
-    closeForward$: forward.closeForward$,
+    start$,
     setListenersRef$,
     setToolbarRef$,
     setArtifactSourceRef$,
+  };
+}
+
+// Only the user's quote crosses from the preview into the destination draft.
+const pendingQuote$ = state<{ threadId: string; input: FeedbackInput } | null>(
+  null,
+);
+export const takePanelQuote$ = command(({ get, set }, threadId: string) => {
+  const quote = get(pendingQuote$);
+  set(pendingQuote$, null);
+  return quote?.threadId === threadId ? quote.input : undefined;
+});
+
+const manualScroll$ = command(() => {
+  return false;
+});
+const noForward$ = command(() => {
+  return Promise.resolve(false);
+});
+export function createArtifactFeedback(threadId: string) {
+  const selection = createSelectionState(threadId, true);
+  const start$ = command(({ get, set }) => {
+    const passage = get(selection.internalSelection$);
+    if (!passage || !threadId) {
+      return;
+    }
+    const input = { quote: passage.quote, source: passage.source };
+    set(selection.close$);
+    const left = get(currentLeftThread$);
+    if (left?.threadId === threadId) {
+      set(left.composer.feedback.add$, input);
+      return;
+    }
+    set(pendingQuote$, { threadId, input });
+    set(changePanel$, { panel: "chat", threadId });
+  });
+  return {
+    ...selectionControls(selection, start$, manualScroll$),
+    startForward$: noForward$,
   };
 }

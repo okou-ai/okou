@@ -1,3 +1,4 @@
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
   chatThreadsContract,
   chatThreadEventsContract,
@@ -724,6 +725,40 @@ function showProjectRows() {
     },
   );
 }
+
+test("a Git link over the artifact library resolves the project binding without a chat", async () => {
+  showProjectRows();
+  installDesktopDevice();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path, query }) {
+      if (path === "/v1/fs/git/status" && query.get("path") === local.path) {
+        return {
+          status: 200,
+          body: {
+            branch: "lib/review",
+            oid: "12345678",
+            files: [{ path: "src/find.ts", xy: ".M" }],
+          },
+        };
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+  });
+  await projectEditor(context, [local], {
+    path: "/artifacts?panel=git&projectId=" + local.id,
+  });
+  await findFastControl("button", /find\.ts/);
+  expect(location.pathname).toBe("/artifacts");
+});
 
 test("opens an independent Git panel connection and reuses it for the patch and file", async () => {
   showProjectRows();

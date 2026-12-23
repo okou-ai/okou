@@ -1555,13 +1555,11 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
   };
 }
 
-/** Each chat shares one unfiltered first page. Each view owns its cursor and selection. */
-export function createThreadArtifactCatalogs(chatThreadId: string): {
-  readonly gallery: ArtifactCatalogViewSignals;
-  readonly resources: ArtifactCatalogViewSignals & {
-    copyId$: State<string | null>;
-  };
-} {
+/** Each consumer owns its request cache, cursor and selection. */
+function threadCatalog(
+  chatThreadId: string,
+  selectedId$: Computed<string | null> | State<string | null>,
+) {
   const source = {
     ...createCatalogSource(
       computed(() => {
@@ -1577,24 +1575,18 @@ export function createThreadArtifactCatalogs(chatThreadId: string): {
     ),
     chatThreadId,
   };
-  const { resetPages$: resetGallery$, ...gallery } = createCatalogView(
-    threadArtifactId(chatThreadId),
-    source,
-  );
-  const copyId$ = state<string | null>(null);
-  const { resetPages$: resetResources$, ...resources } = createCatalogView(
-    copyId$,
-    source,
-  );
+  const { resetPages$, ...view } = createCatalogView(selectedId$, source);
   const reload$ = createCatalogReload$(
     source,
-    resetGallery$,
-    resetResources$,
-    gallery.refreshArtifactPreviews$,
-    resources.refreshArtifactPreviews$,
+    resetPages$,
+    view.refreshArtifactPreviews$,
   );
-  return {
-    gallery: { ...gallery, reload$ },
-    resources: { ...resources, reload$, copyId$ },
-  };
+  return { ...view, reload$ };
+}
+export function createThreadGallery(chatThreadId: string) {
+  return threadCatalog(chatThreadId, threadArtifactId(chatThreadId));
+}
+export function createThreadResourceCatalog(chatThreadId: string) {
+  const copyId$ = state<string | null>(null);
+  return { ...threadCatalog(chatThreadId, copyId$), copyId$ };
 }

@@ -1,9 +1,8 @@
 import {
   openToolArtifact$,
-  ignoreSourceRef$,
   type ToolPanel,
 } from "../../signals/chat-page/tool-panel.ts";
-import { currentLeftThread$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
+import { ChatFeedbackSelection } from "./chat-feedback-selection.tsx";
 import {
   browserPresence$,
   browserPanel$,
@@ -29,7 +28,6 @@ import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { openThreadArtifacts$ } from "../../signals/chat-page/panel-coordinator.ts";
-import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import type { ThreadPanelTarget } from "../../signals/chat-page/thread-panel.ts";
 import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
 import {
@@ -256,7 +254,11 @@ function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
   );
 }
 
-function ThreadArtifactUnavailable({ thread }: { readonly thread: ToolPanel }) {
+export function ThreadArtifactUnavailable({
+  thread,
+}: {
+  readonly thread: ToolPanel;
+}) {
   const { t } = useTranslation();
   const close = useSet(thread.panel.close$);
   const backToArtifacts = useOpenThreadArtifacts(thread);
@@ -322,10 +324,7 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
   const fullscreen = useGet(sidebar.fullscreen$);
   const toggleFullscreen = useSet(sidebar.toggleFullscreen$);
   const close = useSet(sidebar.close$);
-  const left = useGet(currentLeftThread$);
-  const setArtifactSourceRef = useSet(
-    left?.feedback.setArtifactSourceRef$ ?? ignoreSourceRef$,
-  );
+  const setArtifactSourceRef = useSet(thread.feedback.setArtifactSourceRef$);
   const backToArtifacts = useOpenThreadArtifacts(thread);
   const detailLoadable = useLastLoadable(
     sidebar.artifactCatalog.selectedArtifactDetail$,
@@ -412,7 +411,7 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
         text$={sidebar.selectedArtifactText$}
         markdownTree$={sidebar.selectedArtifactMarkdownTree$}
         markdownSelection={
-          detail.kind === "file" && left?.threadId === thread.threadId
+          detail.kind === "file" && thread.threadId
             ? {
                 threadId: thread.threadId,
                 source: {
@@ -565,11 +564,11 @@ function ThreadComputers({ thread }: { readonly thread: ToolPanel }) {
   );
 }
 
-export function AttachmentPanel({
+function AttachmentPanel({
   thread,
   target,
 }: {
-  thread: ChatPanelSignals;
+  thread: ToolPanel;
   target: ThreadPanelTarget;
 }) {
   const active = useGet(thread.panel.fullscreen$);
@@ -600,13 +599,22 @@ export function ThreadPanelSlot({
       return <ThreadArtifactsPanel thread={thread} />;
     }
     case "artifact": {
-      return <ThreadArtifactDetail key={thread.threadId} thread={thread} />;
+      return (
+        <>
+          {target.source.kind === "attachment" ? (
+            <AttachmentPanel thread={thread} target={target} />
+          ) : (
+            <ThreadArtifactDetail key={thread.threadId} thread={thread} />
+          )}
+          <ChatFeedbackSelection feedback={thread.feedback} />
+        </>
+      );
     }
     case "remote-access": {
       return <ThreadComputers key={thread.threadId} thread={thread} />;
     }
     case "automations": {
-      // Rendered by ChatToolPanel: the automations body lives in
+      // Rendered by Workspace: the automations body lives in
       // the page module and importing it here would create an import cycle.
       return null;
     }

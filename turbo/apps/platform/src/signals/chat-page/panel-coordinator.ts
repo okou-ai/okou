@@ -1,3 +1,5 @@
+import { toolPanel$ } from "./tool-panel.ts";
+import { attachmentPanelId } from "./attachment-panel.ts";
 import { galleryImageId } from "./image-gallery.ts";
 import { imagePanelCanvas, imageLocation$ } from "./image-panel.ts";
 import { mailPanelTarget$ } from "./mail-panel.ts";
@@ -16,7 +18,7 @@ import {
 import { browserPanel$ } from "./browser-panel.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
 
-import type { ArtifactRefInput, ThreadPanelTarget } from "./thread-panel.ts";
+import type { ArtifactRefInput } from "./thread-panel.ts";
 import { pageSignal$ } from "../page-signal.ts";
 import { detach, onDomEventFn, onRef, Reason } from "../utils.ts";
 import {
@@ -34,44 +36,12 @@ import type { TabStripMotion } from "../browser/tab-strip.ts";
 import { createThreadPanelLayoutMotion } from "./workspace-panel-motion.ts";
 import { workspaceResizing$ } from "./workspace-resize.ts";
 import { animationFrame } from "signal-timers";
-import { hash$, pathname$, pathParams$, searchParams$ } from "../route.ts";
+import { hash$, pathname$, searchParams$ } from "../route.ts";
 import {
   threadMailLocation$,
   threadMailRoute,
   type ThreadMailDestination,
 } from "./thread-mail-location.ts";
-
-// ---------------------------------------------------------------------------
-// URL selection identifies the only thread that can own the panel session.
-export const activeThreadPanel$ = computed(
-  (
-    get,
-  ): {
-    readonly thread: ChatPanelSignals;
-    readonly target: ThreadPanelTarget;
-    readonly animateEntry: boolean;
-  } | null => {
-    const panel = get(searchParams$).get("panel");
-    if (panel !== "attachment") {
-      return null;
-    }
-    const id = get(searchParams$).get("threadId") ?? get(pathParams$)?.threadId;
-    const left = get(currentLeftThread$);
-    const thread = left?.threadId === id ? left : get(currentRightThread$);
-    if (!thread || thread.threadId !== id) {
-      return null;
-    }
-    const target = get(thread.panel.target$);
-    return target
-      ? { thread, target, animateEntry: get(thread.panel.animateEntry$) }
-      : null;
-  },
-);
-
-export const activeThreadPanelFullscreen$ = computed((get) => {
-  const active = get(activeThreadPanel$);
-  return active ? get(active.thread.panel.fullscreen$) : false;
-});
 
 /** Geometry is acknowledged by its hosts, independently of remote connections. */
 const syncSidebarViewport$ = command(
@@ -79,9 +49,9 @@ const syncSidebarViewport$ = command(
     if (get(imageLocation$)) {
       set(imagePanelCanvas.syncLayout$);
     }
-    const active = get(activeThreadPanel$);
-    if (active?.target.type === "artifact") {
-      set(active.thread.panel.imageCanvas.syncLayout$);
+    const active = get(toolPanel$);
+    if (active && get(active.panel.target$)?.type === "artifact") {
+      set(active.panel.imageCanvas.syncLayout$);
     } else {
       const viewer = get(browserPanel$);
       if (viewer) {
@@ -196,43 +166,10 @@ export const threadPanelLayoutRootRef$ = onRef(
   ),
 );
 
-const dismissPreviousPanel$ = command(
-  ({ get, set }, next?: ChatPanelSignals) => {
-    const previous = get(activeThreadPanel$)?.thread;
-    if (previous && previous !== next) {
-      set(previous.panel.dismiss$);
-    }
-  },
-);
-
-const openAttachmentOnThread$ = command(
-  (
-    { set },
-    thread: ChatPanelSignals,
-    input: ArtifactRefInput,
-    signal: AbortSignal,
-  ): void => {
-    signal.throwIfAborted();
-    if (typeof input !== "string" && "groupId" in input && input.groupId) {
-      set(prepareNarrowPanelScroll$);
-      set(dismissPreviousPanel$);
-      set(changePanel$, {
-        panel: "image",
-        threadId: thread.threadId,
-        groupId: input.groupId,
-        imageId: galleryImageId(input.url),
-      });
-      return;
-    }
-    set(dismissPreviousPanel$, thread);
-    set(thread.panel.openAttachment$, input, signal);
-  },
-);
-
 /** The deleted output's sidebar disappears; keyboard input returns to its chat. */
 export const closeDeletedThreadArtifact$ = command(
   ({ set }, thread: ChatPanelSignals, signal: AbortSignal) => {
-    set(thread.panel.close$);
+    set(closeWorkspacePanel$);
     animationFrame(
       () => {
         set(thread.composer.editor.focus$);
@@ -248,30 +185,25 @@ export const openThreadArtifacts$ = command(({ set }, threadId: string) => {
 
 export const openQueuePanel$ = command(({ set }) => {
   set(prepareNarrowPanelScroll$);
-  set(dismissPreviousPanel$);
   set(changePanel$, { panel: "queue" });
 });
 
 export const openProjectGit$ = command(({ set }, projectId: string) => {
   set(prepareNarrowPanelScroll$);
-  set(dismissPreviousPanel$);
   set(changePanel$, { panel: "git", projectId });
 });
 
 export const openThreadComputers$ = command(({ set }, threadId: string) => {
   set(prepareNarrowPanelScroll$);
-  set(dismissPreviousPanel$);
   set(changePanel$, { panel: "computers", threadId });
 });
 export const openThreadAutomations$ = command(({ set }, threadId: string) => {
   set(prepareNarrowPanelScroll$);
-  set(dismissPreviousPanel$);
   set(changePanel$, { panel: "automations", threadId });
 });
 export const openThreadCatalogArtifact$ = command(
   ({ set }, threadId: string, artifactId: string) => {
     set(prepareNarrowPanelScroll$);
-    set(dismissPreviousPanel$);
     set(changePanel$, { panel: "artifact", threadId, artifactId });
   },
 );
@@ -290,7 +222,6 @@ export const navigateThreadMail$ = command(
       threadId,
       destination,
     );
-    set(dismissPreviousPanel$);
     set(prepareNarrowPanelScroll$);
     set(commitPanel$, params);
     detach(
@@ -351,7 +282,6 @@ export const closeWorkspacePanel$ = command(({ get, set }) => {
 
 export const openThreadRemote$ = command(
   ({ set }, threadId: string | undefined, target: RemoteTarget) => {
-    set(dismissPreviousPanel$);
     set(prepareNarrowPanelScroll$);
     set(changePanel$, {
       panel: target.type,
@@ -365,7 +295,6 @@ export const openThreadRemote$ = command(
 export const openThreadBrowserSession$ = command(
   ({ set }, threadId: string) => {
     set(prepareNarrowPanelScroll$);
-    set(dismissPreviousPanel$);
     set(changePanel$, { panel: "browser", threadId });
   },
 );
@@ -387,37 +316,35 @@ export const openThreadBrowserSessionCard$ = command(
   },
 );
 
-/**
- * Promote a message attachment into the panel of its viewing Chat.
- */
-export const openThreadArtifactSplitView$ = command(
-  ({ get, set }, input: ArtifactRefInput, threadId?: string): boolean => {
-    if (threadId) {
-      return set(openArtifactSidebar$, input, threadId);
-    }
-    const thread = get(currentLeftThread$) ?? get(currentRightThread$);
-    if (!thread) {
-      return false;
-    }
-    set(openAttachmentOnThread$, thread, input, get(pageSignal$));
-    return true;
-  },
-);
-
-/** Open directly on the initiating thread, replacing any utility panel. */
+/** An unsaved local File stays in the lightbox until it has a durable id. */
 export const openArtifactSidebar$ = command(
-  ({ get, set }, input: ArtifactRefInput, threadId?: string): boolean => {
-    const left = get(currentLeftThread$);
-    const right = get(currentRightThread$);
-    const thread = threadId
-      ? [left, right].find((candidate) => {
-          return candidate?.threadId === threadId;
-        })
-      : (get(activeThreadPanel$)?.thread ?? left ?? right);
-    if (!thread) {
+  ({ get, set }, ref: ArtifactRefInput, threadId?: string): boolean => {
+    if ("file" in ref) {
       return false;
     }
-    set(openAttachmentOnThread$, thread, input, get(pageSignal$));
+    const owner =
+      threadId ??
+      get(currentLeftThread$)?.threadId ??
+      get(currentRightThread$)?.threadId;
+    if (!owner) {
+      return false;
+    }
+    set(prepareNarrowPanelScroll$);
+    set(
+      changePanel$,
+      ref.groupId
+        ? {
+            panel: "image",
+            threadId: owner,
+            groupId: ref.groupId,
+            imageId: galleryImageId(ref.url),
+          }
+        : {
+            panel: "attachment",
+            threadId: owner,
+            attachmentId: attachmentPanelId(ref.url),
+          },
+    );
     return true;
   },
 );
@@ -433,4 +360,9 @@ export const activePanelMailDraftId$ = computed((get) => {
 
 export const activePanelBrowserThreadId$ = computed((get): string | null => {
   return get(browserPanel$)?.threadId ?? null;
+});
+
+export const threadToolLocation$ = computed((get) => {
+  const params = get(searchParams$);
+  return { threadId: params.get("threadId"), type: params.get("panel") };
 });

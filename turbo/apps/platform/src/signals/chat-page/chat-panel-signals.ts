@@ -7,7 +7,7 @@ import type { Command, Computed } from "ccstate";
 import type { ChatClipboardPayload } from "../okou-page/clipboard.ts";
 import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
 
-import type { ThreadPanelSignals } from "./thread-panel.ts";
+import type { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
 import type { ThreadImageNavigationSignals } from "./event-image-navigation.ts";
 
 import type {
@@ -51,7 +51,7 @@ export interface MessageListSignals {
   readonly setup$: Command<Promise<void>, [AbortSignal]>;
   readonly catchUp$: Command<Promise<void>, [AbortSignal]>;
   readonly scroll: ReturnType<typeof createChatThreadScrollSignals>;
-  readonly panel: ThreadPanelSignals;
+  readonly resourceCatalog: ChatResourceSignals["catalog"];
   readonly latestRunId$: Computed<string | null>;
   readonly liveRunId$: Computed<string | null>;
   readonly agentActivity: AgentActivitySignals;
@@ -71,7 +71,7 @@ export interface MessageListSignals {
     [AbortSignal]
   >;
   readonly imageNavigation: ThreadImageNavigationSignals;
-  readonly cardArtifactDetails: ThreadPanelSignals["artifactDetails"];
+  readonly cardArtifactDetails: ReturnType<typeof createMessageArtifactDetails>;
   readonly subscribeBrowserSessions$: Command<void, [AbortSignal]>;
   readonly hasEvents$: Computed<Promise<boolean>>;
   readonly thinkingIndicatorsShown$: Computed<Promise<boolean>>;
@@ -147,10 +147,6 @@ export interface ChatPanelSignals {
   readonly locator: ChatConversationLocatorSignals;
   readonly resources: ChatResourceSignals;
   readonly relations: ChatRelationSignals;
-  // -- Thread-owned automation resources -----------------------------------
-
-  // -- Thread-owned utility sidebar -----------------------------------------
-  readonly panel: ThreadPanelSignals;
   // -- Clipboard ------------------------------------------------------------
   readonly copyEvent$: Command<
     Promise<boolean>,
@@ -165,7 +161,7 @@ export interface ChatPanelSignals {
   readonly visibleRows$: Computed<readonly ChatThreadRowSignals[]>;
   readonly visibleRunUsageSignals$: Computed<readonly ChatRunUsageSignals[]>;
   readonly imageNavigation: ThreadImageNavigationSignals;
-  readonly cardArtifactDetails: ThreadPanelSignals["artifactDetails"];
+  readonly cardArtifactDetails: ReturnType<typeof createMessageArtifactDetails>;
 
   readonly hasEvents$: Computed<Promise<boolean>>;
   readonly thinkingIndicatorsShown$: Computed<Promise<boolean>>;

@@ -573,7 +573,12 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
       set(refresh$, ownerSignal);
     }
   });
-  return { confirm$, running$: computed((get) => {return get(running$)}) };
+  return {
+    confirm$,
+    running$: computed((get) => {
+      return get(running$);
+    }),
+  };
 }
 
 export function createMailBulkSignals<Row extends MailSelectionItem>(
@@ -773,7 +778,6 @@ export function createThreadMailSignals(
   const result$ = state<MailResult | null>(null);
   const { mails$, refresh$ } = createThreadMailSourceSignals(
     threadId,
-
     location.open$,
   );
   const filtered$ = computed(async (get) => {

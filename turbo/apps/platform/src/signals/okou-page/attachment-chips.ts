@@ -8,10 +8,7 @@ import {
 } from "../attachment-resource-url.ts";
 import { command, computed, state, type Command } from "ccstate";
 import type { ChatAttachment } from "./chat-draft.ts";
-import {
-  openArtifactSidebar$,
-  openThreadArtifactSplitView$,
-} from "../chat-page/panel-coordinator.ts";
+import { openArtifactSidebar$ } from "../chat-page/panel-coordinator.ts";
 import {
   createMarkdownPreviewTree,
   type MarkdownPreviewTreeComputed,
@@ -290,11 +287,7 @@ export const closeLightboxWithDialogExit$ = command(
 export const openLightboxInSplitView$ = command(
   ({ set }, preview: AttachmentLightboxState, signal: AbortSignal) => {
     if (
-      set(
-        openThreadArtifactSplitView$,
-        attachmentSidebarRef(preview),
-        preview.threadId,
-      )
+      set(openArtifactSidebar$, attachmentSidebarRef(preview), preview.threadId)
     ) {
       set(closeLightboxWithDialogExit$, signal);
     }

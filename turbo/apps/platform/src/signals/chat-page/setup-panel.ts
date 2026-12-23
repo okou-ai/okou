@@ -1,3 +1,4 @@
+import { takePanelQuote$ } from "./chat-thread-feedback.ts";
 import {
   imageLocation$,
   setupImagePanel$,
@@ -11,7 +12,7 @@ import { authenticatedSessionKey$ } from "../auth.ts";
 import { setupToolPanel$, toolPanel$ } from "./tool-panel.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
-import { pathParams$, searchParams$ } from "../route.ts";
+import { searchParams$ } from "../route.ts";
 import { projects$ } from "../projects/projects.ts";
 import {
   gitProjectId$,
@@ -27,7 +28,6 @@ import { detach, Reason, resetSignal } from "../utils.ts";
 import { createThreadMetaLookup } from "./chat-thread-event-sourcing.ts";
 import {
   clearPanelThread$,
-  currentLeftThread$,
   currentRightThread$,
   setupRightThread$,
   setupRightThreadNotFound$,
@@ -38,21 +38,16 @@ import { threadMailLocation$ } from "./thread-mail-location.ts";
 const resolveRightThreadMeta$ = createThreadMetaLookup();
 const setupThreadPanel$ = command(
   async ({ get, set }, id: string, signal: AbortSignal) => {
-    if (get(searchParams$).get("panel") === "attachment") {
-      const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
-        (pane) => {
-          return pane?.threadId === id;
-        },
-      );
-      if (thread) {
-        set(thread.panel.artifactDetails.restartRequests$, signal);
-      }
-      return;
-    }
+    const quote = set(takePanelQuote$, id);
     const { meta } = await set(resolveRightThreadMeta$, id, signal);
     signal.throwIfAborted();
     if (meta) {
       await set(setupRightThread$, meta, signal);
+      signal.throwIfAborted();
+      const side = get(currentRightThread$);
+      if (side && quote && side.threadId === id) {
+        set(side.composer.feedback.add$, quote);
+      }
     } else {
       await set(setupRightThreadNotFound$, id, signal);
     }
@@ -71,7 +66,7 @@ const panels = {
   browser: ["threadId"],
   artifacts: ["threadId"],
   artifact: ["threadId", "artifactId"],
-  attachment: ["threadId"],
+  attachment: ["threadId", "attachmentId"],
   computers: ["threadId"],
   automations: ["threadId"],
   queue: [],
@@ -112,9 +107,7 @@ const currentPanel$ = computed((get) => {
     project && project.connectionId && project.path
       ? { connectionId: project.connectionId, path: project.path }
       : null;
-  const threadId =
-    params.get("threadId") ??
-    (id === "attachment" ? get(pathParams$)?.threadId : null);
+  const threadId = params.get("threadId");
   const list = mail?.view === "list";
   const kind = panelKind(id);
   const key = JSON.stringify([
@@ -153,10 +146,7 @@ const startPanel$ = command(({ get, set }, signal: AbortSignal) => {
     return;
   }
   const { kind, threadId, folder } = panel;
-  if (
-    (kind !== "chat" && kind !== "attachment") ||
-    get(currentRightThread$)?.threadId !== threadId
-  ) {
+  if (kind !== "chat" || get(currentRightThread$)?.threadId !== threadId) {
     set(clearPanelThread$);
   }
   if (kind === "image") {
@@ -201,10 +191,7 @@ const startPanel$ = command(({ get, set }, signal: AbortSignal) => {
       Reason.Daemon,
     );
   }
-  if (
-    (kind === "chat" || kind === "attachment") &&
-    typeof threadId === "string"
-  ) {
+  if (kind === "chat" && threadId) {
     detach(set(setupThreadPanel$, threadId, signal), Reason.Daemon);
   }
 });

@@ -35,7 +35,7 @@ import { i18n } from "../../i18n/index.ts";
 import { createChatResourceSignals } from "./chat-resources.ts";
 import { createChatResponseFeedbackSignals } from "./chat-response-feedback.ts";
 
-import { createThreadArtifactCatalogs } from "../artifacts-page/create-artifact-catalog-signals.ts";
+import { createThreadResourceCatalog } from "../artifacts-page/create-artifact-catalog-signals.ts";
 import { createChatRelationSignals } from "./chat-relations.ts";
 import {
   createDraftSignals,
@@ -60,10 +60,6 @@ import {
 
 import { prepareUserMessageFromDraft$ } from "./resolve-draft-attachments.ts";
 import { createSessionOutputStreamSignals } from "./session-output-stream.ts";
-import {
-  createThreadPanelSignals,
-  type ThreadPanelSignals,
-} from "./thread-panel.ts";
 import { createThreadImageNavigationSignals } from "./event-image-navigation.ts";
 
 import type {
@@ -1751,12 +1747,7 @@ function createEventChangeEffects({
     [boolean, AbortSignal]
   >;
 }) {
-  const catalogs = createThreadArtifactCatalogs(threadId);
-  const panel = createThreadPanelSignals(
-    threadId,
-    catalogs.gallery,
-    createMessageArtifactDetails(threadId),
-  );
+  const resourceCatalog = createThreadResourceCatalog(threadId);
   const locallyMarkedReadAt$ = state<string | undefined>(undefined);
   const markThreadReadIfNeeded$ = createMarkThreadReadIfNeeded({
     threadId,
@@ -1804,14 +1795,13 @@ function createEventChangeEffects({
   const eventChangeHandler: ChatEventChangeHandler = Object.freeze({
     command$: afterEventsChange$,
   });
-  return { panel, resourceCatalog: catalogs.resources, eventChangeHandler };
+  return { resourceCatalog, eventChangeHandler };
 }
 
 function createChatEventPresentationLifecycle({
   chatEvents,
   eventChangeHandler,
   syncVisibleEventTrees$,
-  enablePanelEntryAnimations$,
   initialEventsReady$,
 }: {
   readonly chatEvents: ChatEventSignals;
@@ -1820,7 +1810,6 @@ function createChatEventPresentationLifecycle({
     Promise<void>,
     [boolean, AbortSignal]
   >;
-  readonly enablePanelEntryAnimations$: Command<void, []>;
   readonly initialEventsReady$: State<boolean>;
 }) {
   const setup$ = command(
@@ -1832,7 +1821,6 @@ function createChatEventPresentationLifecycle({
         signal,
       );
       await set(syncVisibleEventTrees$, false, signal);
-      set(enablePanelEntryAnimations$);
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
       const result = await settle(set(chatEvents.setup$, signal), signal);
       if (!result.ok) {
@@ -1899,18 +1887,6 @@ interface ChatThreadMessagePipelineOptions {
   chatEvents: ChatEventSignals;
   activity: ThreadActivitySummarySignals;
   prefillComposer$: Command<void, [string]>;
-}
-
-function createRefreshArtifactPreviewsCommand(
-  artifactCardSignals: ReturnType<
-    typeof createPagedEventResources
-  >["artifactCardSignals"],
-  panel: ThreadPanelSignals,
-) {
-  return command(({ set }) => {
-    set(artifactCardSignals.refresh$);
-    set(panel.refreshAttachmentPreviews$);
-  });
 }
 
 function createChatThreadMessagePipeline({
@@ -1991,7 +1967,6 @@ function createChatThreadMessagePipeline({
     chatEvents,
     eventChangeHandler: effects.eventChangeHandler,
     syncVisibleEventTrees$: renderWindow.ensureVisibleEventTrees$,
-    enablePanelEntryAnimations$: effects.panel.enableEntryAnimations$,
     initialEventsReady$,
   });
   // Recovery belongs to the latest run even while its rows are outside the window.
@@ -2004,11 +1979,7 @@ function createChatThreadMessagePipeline({
   });
   return {
     scroll,
-    panel: effects.panel,
-    refreshArtifactPreviews$: createRefreshArtifactPreviewsCommand(
-      resources.artifactCardSignals,
-      effects.panel,
-    ),
+    refreshArtifactPreviews$: resources.artifactCardSignals.refresh$,
     resourceCatalog: effects.resourceCatalog,
     imageNavigation: createThreadImageNavigationSignals(
       threadId,
@@ -2106,7 +2077,7 @@ interface RunTrackingDeps {
     | "syncVisibleRows$"
     | "subscribeBrowserSessions$"
     | "cardArtifactDetails"
-    | "panel"
+    | "resourceCatalog"
     | "refreshArtifactPreviews$"
     | "reloadUsage$"
   >;
@@ -2529,21 +2500,16 @@ const onWorkflowsChanged$ = command(
 );
 
 function createArtifactRealtimeHandlers(messages: RunTrackingDeps["messages"]) {
-  const onArtifactCatalogChanged$ = command(
-    async ({ set }, signal: AbortSignal) => {
-      set(messages.cardArtifactDetails.restartRequests$, signal);
-      set(messages.panel.artifactDetails.restartRequests$, signal);
-      set(messages.panel.artifactCatalog.reload$);
-      set(messages.refreshArtifactPreviews$);
-      await set(messages.panel.refreshPreviewSessions$, signal);
-      return false;
-    },
-  );
-  const onArtifactsChanged$ = command(async ({ set }, signal: AbortSignal) => {
-    set(messages.panel.artifactCatalog.reloadSelectedArtifactDetail$);
+  const onArtifactCatalogChanged$ = command(({ set }, signal: AbortSignal) => {
+    set(messages.cardArtifactDetails.restartRequests$, signal);
+    set(messages.resourceCatalog.reload$);
     set(messages.refreshArtifactPreviews$);
-    await set(messages.panel.refreshPreviewSessions$, signal);
-    return false;
+    return Promise.resolve(false);
+  });
+  const onArtifactsChanged$ = command(({ set }) => {
+    set(messages.resourceCatalog.reloadSelectedArtifactDetail$);
+    set(messages.refreshArtifactPreviews$);
+    return Promise.resolve(false);
   });
   return { onArtifactCatalogChanged$, onArtifactsChanged$ };
 }
@@ -3123,11 +3089,9 @@ export function createChatPanelSignals(
       messages.resourceCatalog,
       messages.initialEventsReady$,
       relations,
-      messages.panel,
     ),
     relations,
     copyEvent$,
-    panel: messages.panel,
     ...publicChatThreadEventSignals(messages),
     subscribeChatThread$: runTracking.subscribeChatThread$,
     ...createThinkingIndicatorSignals(),

@@ -1,3 +1,4 @@
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import {
   chatThreadMetadataContract,
@@ -101,6 +102,43 @@ function header(title: string) {
     return el!;
   });
 }
+test.each([
+  ["browser", "Cloud browser", "Browser not live"],
+  ["mails", "Emails", "No emails yet"],
+  ["automations", "Automations", "No automations yet"],
+])(
+  "a %s link loads the requested thread over the artifact library without a chat",
+  async (panel, name, empty) => {
+    const id = crypto.randomUUID();
+    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+      return respond(200, { artifacts: [], nextCursor: null });
+    });
+    context.mocks.api(browserContract.get, ({ params, respond }) => {
+      expect(params.threadId).toBe(id);
+      return respond(404, {
+        error: { code: "BROWSER_NOT_FOUND", message: "Not live" },
+      });
+    });
+    context.mocks.api(mailContract.listThreadMail, ({ params, respond }) => {
+      expect(params.threadId).toBe(id);
+      return respond(200, { mails: [] });
+    });
+    context.mocks.api(
+      workflowAutomationsContract.listForChatThread,
+      ({ respond }) => {
+        return respond(200, []);
+      },
+    );
+    await setupPage({
+      context,
+      path: "/artifacts?panel=" + panel + "&threadId=" + id,
+    });
+    const region = await screen.findByRole("complementary", { name });
+    await within(region).findByText(empty);
+    expect(location.pathname).toBe("/artifacts");
+  },
+);
+
 test("chat-header-loading-002 empty mail and automation panels explain what will appear", async () => {
   mailbox();
   context.mocks.api(mailContract.listThreadMail, ({ respond }) => {

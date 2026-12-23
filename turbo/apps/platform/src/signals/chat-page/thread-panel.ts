@@ -1,8 +1,7 @@
-import { changePanel$, type PanelLocation } from "./panel-location.ts";
-import { pathParams$, searchParams$ } from "../route.ts";
+import { changePanel$ } from "./panel-location.ts";
+import { searchParams$ } from "../route.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import {
-  createAttachmentPreviewSignals,
   createAttachmentPreviewRegistry,
   shouldRefreshArtifactPreview,
   type AttachmentPreviewSignals,
@@ -35,11 +34,7 @@ import {
   createMarkdownPreviewTree,
   type MarkdownPreviewTreeComputed,
 } from "../markdown-preview-tree.ts";
-import {
-  classifyChatAttachment,
-  previewAttachmentFromUrl,
-} from "./parse-body-blocks.ts";
-import { createObjectUrlResource } from "../object-url-resource.ts";
+import { classifyChatAttachment } from "./parse-body-blocks.ts";
 import {
   createArtifactDiagramPreviewSignals,
   type ArtifactDiagramPreviewSignals,
@@ -107,7 +102,7 @@ export type ArtifactMetadataRef = {
   readonly shareAvailable?: boolean;
 };
 
-export type ArtifactRefInput = string | ArtifactFileRef | ArtifactMetadataRef;
+export type ArtifactRefInput = ArtifactFileRef | ArtifactMetadataRef;
 
 type AttachmentArtifactRef = ArtifactRef &
   Pick<
@@ -145,31 +140,6 @@ function withTextPreview(
   };
 }
 
-function materializeArtifactRef(
-  input: ArtifactFileRef,
-  previewContext: ThreadArtifactPreviewContext,
-  signal: AbortSignal,
-): AttachmentArtifactRef {
-  const resource = createObjectUrlResource(input.file, signal);
-  return withTextPreview(
-    {
-      url: resource.url,
-      ...createAttachmentPreviewSignals(resource.url),
-      kind: classifyChatAttachment({
-        contentType: input.file.type,
-        filename: input.file.name,
-        url: resource.url,
-      }),
-      filename: input.file.name,
-      contentType: input.file.type,
-      ...(input.shareAvailable === undefined
-        ? {}
-        : { shareAvailable: input.shareAvailable }),
-    },
-    previewContext,
-  );
-}
-
 export type ThreadPanelArtifactSource =
   | {
       readonly kind: "catalog";
@@ -189,13 +159,6 @@ export type ThreadPanelTarget =
   | { readonly type: "browser" }
   | { readonly type: "automations" };
 
-export type ThreadPanelOpenTarget = Exclude<
-  ThreadPanelTarget,
-  {
-    readonly type: "artifact";
-  }
->;
-
 interface ThreadAutomationEditor {
   readonly automation: ChatThreadWorkflowAutomation;
 }
@@ -204,24 +167,14 @@ export interface ThreadPanelSignals {
   readonly readArtifactOwner$: Command<AbortSignal | undefined, []>;
   readonly artifactDetails: ReturnType<typeof createMessageArtifactDetails>;
   readonly target$: Computed<ThreadPanelTarget | null>;
-  readonly open$: Command<void, [ThreadPanelOpenTarget, AbortSignal]>;
   readonly openCatalogArtifact$: Command<Promise<void>, [string, AbortSignal]>;
-  readonly openAttachment$: Command<void, [ArtifactRefInput, AbortSignal]>;
+  readonly openAttachment$: Command<void, [ArtifactMetadataRef, AbortSignal]>;
   readonly refreshAttachmentPreviews$: Command<void, []>;
   readonly refreshPreviewSessions$: Command<Promise<void>, [AbortSignal]>;
   readonly selectedArtifactResourceUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactImageUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactShareUrl$: Computed<Promise<string | null>>;
   readonly close$: Command<void, []>;
-  /** Clear presentation before another navigation owns the URL. */
-  readonly dismiss$: Command<void, []>;
-  /**
-   * Whether the current panel session should animate into the split layout.
-   * The first IndexedDB-driven auto-open captures `false`; later opens capture
-   * `true` after the initial cache read completes.
-   */
-  readonly animateEntry$: Computed<boolean>;
-  readonly enableEntryAnimations$: Command<void, []>;
   readonly editingAutomation$: Computed<ThreadAutomationEditor | null>;
   readonly closeEditingAutomation$: Command<
     void,
@@ -241,11 +194,6 @@ export interface ThreadPanelSignals {
   readonly imageCanvas: ZoomableImageCanvasSignals;
   readonly computers: ReturnType<typeof createComputersPanel>;
   readonly diagram: ArtifactDiagramPreviewSignals;
-  /**
-   * Thread-scoped artifact catalog. Loaded pages persist across sidebar
-   * close/reopen — ccstate computeds keep the cache — and are only dropped
-   * with the thread signals themselves on a thread switch.
-   */
   readonly artifactCatalog: ArtifactCatalogViewSignals;
   readonly selectedArtifactText$: TextPreviewComputed;
   readonly selectedArtifactMarkdownTree$: MarkdownPreviewTreeComputed;
@@ -286,32 +234,25 @@ function createAttachmentCommands(
 ) {
   const previews = createAttachmentPreviewRegistry();
   const openAttachment$ = command(
-    ({ set }, value: ArtifactRefInput, signal: AbortSignal): void => {
+    ({ set }, input: ArtifactMetadataRef, signal: AbortSignal): void => {
       const sessionSignal = set(startSession$, signal);
-      const input: ArtifactFileRef | ArtifactMetadataRef =
-        typeof value === "string" ? previewAttachmentFromUrl(value) : value;
-      let source: AttachmentArtifactRef;
-      if ("file" in input) {
-        source = materializeArtifactRef(input, previewContext, sessionSignal);
-      } else {
-        const kind = classifyChatAttachment(input);
-        const preview = set(previews.register$, {
+      const kind = classifyChatAttachment(input);
+      const preview = set(previews.register$, {
+        url: input.url,
+        contentType: input.contentType,
+        refreshOnArtifactChange: shouldRefreshArtifactPreview(kind),
+      });
+      const source = withTextPreview(
+        {
           url: input.url,
+          filename: input.filename,
           contentType: input.contentType,
-          refreshOnArtifactChange: shouldRefreshArtifactPreview(kind),
-        });
-        source = withTextPreview(
-          {
-            url: input.url,
-            filename: input.filename,
-            contentType: input.contentType,
-            shareAvailable: input.shareAvailable,
-            kind,
-            ...preview,
-          },
-          previewContext,
-        );
-      }
+          shareAvailable: input.shareAvailable,
+          kind,
+          ...preview,
+        },
+        previewContext,
+      );
       const ref = {
         ...source,
         artifactReads: set(artifactDetails.register$, source.url),
@@ -456,36 +397,11 @@ function createThreadPanelPreviewSignals(
   };
 }
 
-function targetLocation(
-  target: ThreadPanelTarget,
-  owner?: string,
-): PanelLocation {
-  const source = owner ? { threadId: owner } : {};
-  switch (target.type) {
-    case "artifact": {
-      return target.source.kind === "catalog"
-        ? { panel: "artifact", artifactId: target.source.artifactId, ...source }
-        : { panel: "attachment", ...source };
-    }
-    case "remote-access": {
-      return { panel: "computers", ...source };
-    }
-    default: {
-      return { panel: target.type, ...source };
-    }
-  }
-}
-
 function createThreadTool(threadId: string) {
   const previewSession$ = state<ThreadPanelArtifactSource | null>(null);
   const tool$ = computed((get): ThreadPanelTarget | null => {
     const params = get(searchParams$);
-    if (
-      (params.get("threadId") ??
-        (params.get("panel") === "attachment"
-          ? get(pathParams$)?.threadId
-          : "")) !== threadId
-    ) {
+    if ((params.get("threadId") ?? "") !== threadId) {
       return null;
     }
     const panel = params.get("panel");
@@ -535,8 +451,6 @@ export function createThreadPanelSignals(
     artifactCatalog,
     readCatalogOwner$,
   );
-  const internalEntryAnimationsEnabled$ = state(false);
-  const internalAnimateEntry$ = state(false);
   const internalFullscreen$ = state(false);
   const automationEditor = createThreadAutomationEditorSignals();
   const imageCanvas = createZoomableImageCanvasSignals();
@@ -548,30 +462,16 @@ export function createThreadPanelSignals(
   const publishTarget$ = command(
     ({ get, set }, target: ThreadPanelTarget): void => {
       set(prepareNarrowPanelScroll$);
-      if (get(tool$) === null) {
-        set(internalAnimateEntry$, get(internalEntryAnimationsEnabled$));
-      }
       if (get(tool$)?.type !== target.type) {
         set(internalFullscreen$, false);
       }
       set(imageCanvas.reset$);
 
       set(previewSession$, target.type === "artifact" ? target.source : null);
-      const owner = threadId || undefined;
-      if (target.type !== "artifact" || target.source.kind === "attachment") {
-        set(changePanel$, targetLocation(target, owner));
-      }
       detach(
         set(refreshWorkspaceLayout$, get(pageSignal$)),
         Reason.DomCallback,
       );
-    },
-  );
-
-  const open$ = command(
-    ({ set }, target: ThreadPanelOpenTarget, signal: AbortSignal): void => {
-      set(startSession$, signal);
-      set(publishTarget$, target);
     },
   );
 
@@ -593,7 +493,6 @@ export function createThreadPanelSignals(
   const dismiss$ = command(({ get, set }) => {
     set(resetPanelSessionSignal$);
     set(previewSession$, null);
-    set(internalAnimateEntry$, false);
     set(internalFullscreen$, false);
     set(automationEditor.setEditingAutomation$, null);
     set(imageCanvas.reset$);
@@ -611,20 +510,12 @@ export function createThreadPanelSignals(
 
     computers: createComputersPanel(),
     artifactDetails,
-    open$,
     openCatalogArtifact$,
     ...attachment,
     refreshPreviewSessions$,
     close$: command(({ set }) => {
       set(dismiss$);
       set(changePanel$, null);
-    }),
-    dismiss$,
-    animateEntry$: computed((get) => {
-      return get(internalAnimateEntry$);
-    }),
-    enableEntryAnimations$: command(({ set }) => {
-      set(internalEntryAnimationsEnabled$, true);
     }),
     ...automationEditor,
     fullscreen$: computed((get) => {

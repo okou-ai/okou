@@ -125,6 +125,8 @@ export const confirmArtifactDeletion$ = command(
             });
             if (thread) {
               set(closeDeletedThreadArtifact$, thread, signal);
+            } else {
+              set(changePanel$, null);
             }
             return;
           }

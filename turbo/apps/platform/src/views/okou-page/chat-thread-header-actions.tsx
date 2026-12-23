@@ -32,6 +32,8 @@ import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signal
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import {
   openThreadComputers$,
+  closeWorkspacePanel$,
+  threadToolLocation$,
   openProjectGit$,
   openThreadAutomations$,
   openThreadBrowserSession$,
@@ -145,7 +147,7 @@ export function ProjectGitAction({
   const project = useGet(threadProjects$).get(thread.threadId);
   const git = useGet(gitProjectId$);
   const open = useSet(openProjectGit$);
-  const close = useSet(thread.panel.close$);
+  const close = useSet(closeWorkspacePanel$);
   if (!project) {
     return null;
   }
@@ -187,14 +189,15 @@ export function ChatComputersAction({
 }) {
   const { t } = useTranslation();
   const open = useSet(openThreadComputers$);
-  const close = useSet(thread.panel.close$);
-  const target = useGet(thread.panel.target$);
+  const close = useSet(closeWorkspacePanel$);
+  const tool = useGet(threadToolLocation$);
+  const target = tool.threadId === thread.threadId ? tool : null;
   const transitioning = useChatHeaderTransitioning(thread);
 
   const label = t(($) => {
     return $.remoteDevices.title;
   });
-  const pressed = target?.type === "remote-access";
+  const pressed = target?.type === "computers";
   function select() {
     if (pressed && !mobile) {
       close();
@@ -338,7 +341,8 @@ export function DesktopChatThreadMoreMenu({
   const openBrowser = useSet(openThreadBrowserSession$);
   const openMail = useSet(openThreadMailList$);
 
-  const target = useGet(thread.panel.target$);
+  const tool = useGet(threadToolLocation$);
+  const target = tool.threadId === thread.threadId ? tool : null;
   return (
     <>
       <DropdownMenu>
