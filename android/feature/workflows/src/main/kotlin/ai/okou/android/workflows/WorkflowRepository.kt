@@ -362,14 +362,7 @@ private fun List<ComposerWorkflow>.updatedCommands(
     if (update == null) return filterNot { it.id == id }
     val item = update.item
     // A rename can match two distinct rows, one by ID and another by the new name.
-    val commands =
-        mapNotNullTo(mutableListOf()) { previous ->
-            when {
-                previous.id == id -> item.command.takeIf { item.canUse }
-                previous.name != item.name || previous.id == item.shadowedBy?.id -> previous
-                else -> null
-            }
-        }
+    val commands = mapNotNullTo(mutableListOf(), update::applyTo)
     if (item.canUse && commands.none { it.id == id }) commands.add(item.command)
     return commands
 }

@@ -25,6 +25,7 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventCo
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventType
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3Kind
 import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailShadowedBy
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.api.generated.workflows.WorkflowRunResponse
 import ai.okou.android.api.generated.workflows.WorkflowSummary
@@ -977,6 +978,45 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun aSharedDetailUpdatesThePrivateRuleHeadingBeforeTheFirstCatalogArrives() {
+        for (lateChat in listOf(true, false)) {
+            workflowTest {
+                val _ = service.holdCatalog()
+                val before = service.summary.copy(name = "earlier")
+                val rule =
+                    service.boundRule().copy(workflow = before.toCatalogItem().command.chatOwner())
+                val pending = CompletableDeferred<Unit>()
+                service.chatRead = {
+                    pending.await()
+                    listOf(rule)
+                }
+                showDirectory()
+                showChat("one")
+                if (!lateChat) release(pending)
+
+                val winner = WorkflowDetailShadowedBy(workflowId, service.summary.name, "New title")
+                service.detail =
+                    service.detail.copy(
+                        id = "shared",
+                        visibility = WorkflowDetailVisibility.PUBLIC,
+                        canManage = false,
+                        shadowedBy = winner,
+                    )
+                selectAndRun(service.detail.id)
+                if (lateChat) release(pending)
+
+                val groups = checkNotNull(model.chatAutomations.value.groups)
+                val owner = groups.keys.single()
+                assertEquals(winner.id, owner.id)
+                assertEquals(winner.name, owner.name)
+                assertEquals(winner.displayName, owner.displayName)
+                assertEquals(rule.id, groups.values.single().single().id)
+                assertNull(ui.catalog)
+            }
+        }
+    }
+
+    @Test
     fun catalogRenameReachesCachedChatsAndOverridesOlderDirectoryNames() = workflowTest {
         val rule = service.boundRule()
         service.chatRead = { listOf(rule) }
@@ -1703,6 +1743,18 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertEquals(catalogList, ui.catalog)
     }
 
+    private fun WorkflowTestScope.holdListRefresh(
+        rows: List<WorkflowSummary>,
+        fullCatalog: Boolean,
+    ): CompletableDeferred<Unit> {
+        val pending = CompletableDeferred<Unit>()
+        service.catalogRead = gated(pending) { rows }
+        service.commandRead = gated(pending) { rows.map { it.toCatalogItem().command } }
+        if (fullCatalog) reforeground() else model.repository.refresh()
+        runCurrent()
+        return pending
+    }
+
     @Test
     fun revisitingAPrivateWorkflowAfterARenameKeepsItsCommandWhenAnOlderListArrives() {
         for (fullCatalog in listOf(true, false)) {
@@ -1719,17 +1771,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
                 service.catalogRead = { previous }
                 showDirectory()
 
-                val pending = CompletableDeferred<Unit>()
-                service.catalogRead = {
-                    pending.await()
-                    previous
-                }
-                service.commandRead = {
-                    pending.await()
-                    previous.map { it.toCatalogItem().command }
-                }
-                if (fullCatalog) reforeground() else model.repository.refresh()
-                runCurrent()
+                val pending = holdListRefresh(previous, fullCatalog)
 
                 service.detail = mine.copy(name = before.name)
                 selectAndRun(mine.id)
@@ -1754,6 +1796,57 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
                 assertEquals(listOf(listOf(mine.id)), service.usageWrites)
                 assertEquals(if (fullCatalog) 0 else 1, service.commandReads)
                 assertEquals(if (fullCatalog) 2 else 1, service.catalogReads)
+            }
+        }
+    }
+
+    @Test
+    fun sharedDetailRetiresTheOldNameOfAPrivateCommand() {
+        for (fullCatalog in listOf(true, false)) {
+            workflowTest {
+                val mine = service.summary.copy(name = "earlier", description = "My purpose")
+                val shared =
+                    service.summary.copy(
+                        id = "shared",
+                        visibility = WorkflowSummaryVisibility.PUBLIC,
+                        canManage = false,
+                    )
+                val rows = listOf(mine, shared)
+                service.catalogRead = { rows }
+                service.detail =
+                    service.detail.copy(name = mine.name, description = mine.description)
+                openWorkflow()
+                selectAndRun(null)
+
+                val pending = holdListRefresh(rows, fullCatalog)
+
+                val old = mine.toCatalogItem().command
+                val renamed = old.copy(name = shared.name, displayName = "Personal review")
+                service.detail =
+                    service.detail.copy(
+                        id = shared.id,
+                        name = shared.name,
+                        visibility = WorkflowDetailVisibility.PUBLIC,
+                        canManage = false,
+                        shadowedBy =
+                            WorkflowDetailShadowedBy(mine.id, shared.name, renamed.displayName),
+                    )
+                selectAndRun(shared.id)
+                assertNull(model.useTarget(shared.toCatalogItem().command))
+                assertEquals(listOf(renamed), commands)
+                release(pending)
+                assertEquals(listOf(renamed), commands)
+                assertEquals(renamed, ui.catalog?.single { it.id == mine.id }?.command)
+
+                val _ = service.holdDetail()
+                selectAndRun(mine.id)
+                assertEquals(renamed, ui.detail?.toCommand())
+                assertNull(model.useTarget(old))
+                assertEquals(mine.id, model.useTarget(renamed)?.id)
+                model.repository.recordUse(setOf(renamed.name))
+                runCurrent()
+                assertEquals(listOf(listOf(mine.id)), service.usageWrites)
+                assertEquals(if (fullCatalog) 0 else 1, service.commandReads)
             }
         }
     }

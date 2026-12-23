@@ -312,7 +312,7 @@ class WorkflowModel(
     private val chat = MutableStateFlow(ChatAutomationState())
     internal val chatAutomations = chat.asStateFlow()
     private var chatRead: Job? = null
-    private val removedDuringChatRead = mutableSetOf<String>()
+    private val pendingRuleReads = mutableSetOf<WorkflowRuleOwners>()
     private var detailLoad: Job? = null
     private var detailPendingRefresh = false
     private var writeJob: Job? = null
@@ -459,7 +459,6 @@ class WorkflowModel(
                         failure = chat.value.failure.whileReading(chat.value.rules != null),
                     )
                 retryReads({ chat.value = chat.value.copy(failure = it, startedAt = null) }) {
-                    removedDuringChatRead.clear()
                     val result = read { readRules { operations.chatAutomations(threadId) } }
                     if (!authorized() || chat.value.threadId != threadId) return@retryReads null
                     val error = result.exceptionOrNull()
@@ -471,7 +470,7 @@ class WorkflowModel(
                         error != null -> return@retryReads error
                         else -> {
                             val (rules, catalog) = result.getOrThrow()
-                            ruleStore.replaceChat(threadId, rules, catalog, removedDuringChatRead)
+                            ruleStore.replaceChat(threadId, rules, catalog)
                             publishRules(chatReceived = true)
                             if (chat.value.rules.orEmpty().any { it.source.connector != null })
                                 loadConnections()
@@ -778,11 +777,18 @@ class WorkflowModel(
     ): Pair<T, WorkflowRuleOwners> {
         val start = repository.nextSequence()
         val before = catalogRead.receipt
-        val rules = fetch()
-        val catalog =
-            if (catalogRead.receipt === before) null
-            else mutable.value.catalog?.associateBy(WorkflowCatalogItem::id)
-        return rules to WorkflowRuleOwners(catalog, repository.commandsAfter(start))
+        val owners = WorkflowRuleOwners()
+        pendingRuleReads.add(owners)
+        try {
+            val rules = fetch()
+            if (catalogRead.receipt !== before) {
+                owners.catalog = mutable.value.catalog?.associateBy(WorkflowCatalogItem::id)
+            }
+            owners.commands = repository.commandsAfter(start)
+            return rules to owners
+        } finally {
+            pendingRuleReads.remove(owners)
+        }
     }
 
     private fun loadDirectoryRules() {
@@ -1424,9 +1430,12 @@ class WorkflowModel(
         // or evict the workflow that now owns the name.
         var catalog = current.catalog
         if (commands == null || command != null) {
+            for (owners in pendingRuleReads) owners.confirm(update.item)
+            update.item.shadowedBy?.let(ruleStore::updateWinner)
             details.retainEntries { key, snapshot ->
                 val cached = snapshot.value
-                if (key == id || cached.name != detail.name) return@retainEntries snapshot
+                if (key == id || cached.name != detail.name && key != detail.shadowedBy?.id)
+                    return@retainEntries snapshot
                 val sibling = update.applyTo(cached.toCatalogItem())
                 if (sibling == null) {
                     ruleStore.removeWorkflow(key)
@@ -1469,7 +1478,7 @@ class WorkflowModel(
     }
 
     private fun recordDetailUpdate(id: String, detail: WorkflowDirectoryUpdate?, sequence: Long) {
-        if (detail == null && chatRead?.isActive == true) removedDuringChatRead.add(id)
+        if (detail == null) pendingRuleReads.forEach { it.remove(id) }
         catalogRead.pending?.record(id, detail, sequence)
         rulesRead.pending?.record(id, detail, sequence)
     }
@@ -1597,17 +1606,35 @@ private fun List<WorkflowCatalogItem>.updated(
 internal class WorkflowDirectoryUpdate(detail: WorkflowDetail) {
     val item = detail.toCatalogItem()
 
+    fun applyTo(command: ComposerWorkflow): ComposerWorkflow? {
+        val winner = item.shadowedBy
+        return when {
+            command.id == item.id -> item.command.takeIf { item.canUse }
+            // The shared detail confirms the winner's name and title, but not its purpose.
+            command.id == winner?.id ->
+                command.copy(name = winner.name, displayName = winner.displayName)
+            command.name == item.name -> null
+            else -> command
+        }
+    }
+
     // A private command can shadow a public workflow without taking away management access.
-    fun applyTo(row: WorkflowCatalogItem): WorkflowCatalogItem? =
-        when {
-            row.id == item.id -> item
-            row.name != item.name || row.id == item.shadowedBy?.id -> row
+    fun applyTo(row: WorkflowCatalogItem): WorkflowCatalogItem? {
+        if (row.id == item.id) return item
+        val command = applyTo(row.command)
+        return when {
+            command === row.command -> row
+            command != null -> row.copy(command = command, shadowedBy = null)
             item.visibility == WorkflowVisibility.Private &&
                 row.visibility == WorkflowVisibility.Public ->
-                row.copy(shadowedBy = WorkflowShadow(item.id, item.name, item.displayName))
+                row.copy(shadowedBy = item.commandLabel)
             else -> null
         }
+    }
 }
+
+internal val WorkflowCatalogItem.commandLabel
+    get() = WorkflowShadow(id, name, displayName)
 
 internal fun WorkflowDetail.toCommand() = ComposerWorkflow(id, name, displayName, description)
 
