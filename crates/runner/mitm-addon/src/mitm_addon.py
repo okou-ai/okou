@@ -1510,10 +1510,7 @@ async def _try_firewall_request_stream_from_headers(
             request_end_stream=request_end_stream is True,
         )
         if flow.response is None:
-            request_streaming.configure_request_stream(
-                flow,
-                inspect_for_billing=usage.needs_connector_request_body_inspection(flow),
-            )
+            request_streaming.configure_request_stream(flow)
             if managed_policy is not None:
                 upload = managed_upload.get(flow)
                 if upload is None or not callable(flow.request.stream):
@@ -1804,7 +1801,7 @@ async def request(flow: http.HTTPFlow) -> None:
         return
 
     try:
-        request_streaming.finish_billing_body(flow)
+        request_streaming.finish_request_inspection(flow)
 
         try:
             preparation = custom_http.prepare(flow, registry_path=get_registry_path())

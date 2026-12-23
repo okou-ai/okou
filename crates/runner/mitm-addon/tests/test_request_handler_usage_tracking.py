@@ -1,6 +1,7 @@
 """Billable usage tracking lifecycle tests for the request hook."""
 
 import asyncio
+import gzip
 import json
 import threading
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ import mitm_addon
 import request_streaming
 import terminal_usage
 import usage
+from body_limits import REQUEST_BODY_BILLING_INSPECTION_LIMIT
 from tests.auth_base_forwarder_helpers import fake_forwarder_upstream
 from tests.auth_endpoint_helpers import FakeAuthEndpoint
 from tests.firewall_auth_helpers import firewall_auth_response
@@ -170,10 +172,13 @@ def _write_billable_x_tracking_registry(
             api_entry={
                 "base": "https://api.x.com",
                 "auth": {"headers": {"Authorization": "Bearer token"}},
-                "permissions": [{"name": "read-posts", "rules": [f"GET {_X_TRACKING_PATH}"]}],
+                "permissions": [
+                    {"name": "read-posts", "rules": [f"GET {_X_TRACKING_PATH}"]},
+                    {"name": "tweet.write", "rules": ["POST /2/tweets"]},
+                ],
             },
             network_policy={
-                "allow": ["read-posts"],
+                "allow": ["read-posts", "tweet.write"],
                 "deny": [],
                 "ask": [],
                 "unknownPolicy": "deny",
@@ -390,6 +395,90 @@ async def test_billable_flow_error_releases_tracking_after_request(
         buffered=0,
         reports=0,
     )
+
+
+_PLAIN_POST = b'{"text":"hello world"}'
+_LINK_POST = b'{"text":"https://example.com"}'
+_MAX_POST = _PLAIN_POST.ljust(REQUEST_BODY_BILLING_INSPECTION_LIMIT)
+
+
+@pytest.mark.parametrize(
+    ("body", "encoding", "raw_content", "complete", "category"),
+    [
+        pytest.param(_MAX_POST, None, None, True, "content.create", id="at-limit"),
+        pytest.param(_PLAIN_POST, None, b"", True, "content.create", id="empty-raw"),
+        pytest.param(_PLAIN_POST, None, _LINK_POST, True, "content.create", id="stale-raw"),
+        pytest.param(gzip.compress(_PLAIN_POST), "gzip", None, True, "content.create", id="gzip"),
+        pytest.param(_LINK_POST, None, None, True, "content.create_with_url", id="link"),
+        pytest.param(
+            _PLAIN_POST, None, None, False, "content.create_with_url", id="early-response"
+        ),
+        pytest.param(
+            _PLAIN_POST, None, _PLAIN_POST, False, "content.create_with_url", id="partial-stale-raw"
+        ),
+        pytest.param(
+            _MAX_POST + b" ", None, None, True, "content.create_with_url", id="over-limit"
+        ),
+        pytest.param(
+            _MAX_POST + b" ",
+            None,
+            _PLAIN_POST,
+            True,
+            "content.create_with_url",
+            id="over-limit-stale-raw",
+        ),
+    ],
+)
+async def test_streamed_x_post_pricing_and_byte_counts(
+    tmp_path,
+    real_flow,
+    mitm_ctx,
+    fake_firewall_headers,
+    sync_usage_executor,
+    usage_webhook_server,
+    body,
+    encoding,
+    raw_content,
+    complete,
+    category,
+):
+    registry = _write_billable_x_tracking_registry(tmp_path)
+    flow = real_flow(
+        with_response=False,
+        client_ip="10.200.0.5",
+        host="api.x.com",
+        path="/2/tweets",
+        method="POST",
+        request_encoding=encoding,
+    )
+    with (
+        mitm_ctx(registry_path=str(registry), api_url=usage_webhook_server.api_url),
+        fake_firewall_headers(),
+    ):
+        await await_requestheaders_result(mitm_addon.requestheaders(flow))
+        stream = flow.request.stream
+        assert callable(stream)
+        assert stream(body[:-1]) == body[:-1]
+        assert stream(body[-1:]) == body[-1:]
+        flow.request.raw_content = raw_content
+        if complete:
+            assert stream(b"") == b""
+            await mitm_addon.request(flow)
+            assert flow.response is None
+
+        flow.response = http.Response.make(201, headers={"Content-Type": "application/json"})
+        mitm_addon.responseheaders(flow)
+        reply = b'{"data":{"id":"1"}}'
+        assert response_stream(flow)(reply) == reply
+        mitm_addon.response(flow)
+        usage.flush_usage_events(trigger="test")
+
+    [event] = usage_webhook_server.usage_events()
+    assert event["category"] == category
+    assert event["quantity"] == 1
+    [row] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
+    assert row["request_size"] == len(body)
+    assert row["response_size"] == len(reply)
 
 
 async def test_header_phase_streamed_billable_flow_error_releases_tracking(

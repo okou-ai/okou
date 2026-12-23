@@ -153,9 +153,8 @@ Request streaming
 -----------------
 - ``REQUEST_STREAM_STATE``: the pass-through callback installed by
   ``requestheaders()``. It counts forwarded bytes and feeds usage observers.
-  For endpoints with body-based pricing, ``request()`` makes a complete,
-  bounded body available to billing. Terminal cleanup releases the callback
-  after logging and usage reporting.
+  The request hook completes inspection. Terminal cleanup releases the
+  callback after logging and usage reporting.
 
 Model-provider usage
 --------------------
@@ -188,6 +187,8 @@ Model-provider usage
   order and rollback limits.
 Connector usage and parser state
 --------------------------------
+- ``X_REQUEST_BUCKET``: price category for a streamed X write. Starts at
+  the endpoint price and can change only after a complete upload.
 - ``X_NDJSON_STATE``: ``dict`` owned by the X connector NDJSON parser. Written
   when a streaming X response parser is registered and read by X billing.
 - ``X_JSON_STATE``: ``dict`` published by X response parser finalization before
@@ -264,5 +265,6 @@ X_RESOURCE_STREAM_REPORTED: Final = "x_resource_stream_reported"
 X_RESOURCE_REPORTED: Final = "x_resource_reported"
 RESPONSE_STREAM_STATE: Final = "response_stream_state"
 REQUEST_STREAM_STATE: Final = "request_stream_state"
+X_REQUEST_BUCKET: Final = "x_request_bucket"
 X_NDJSON_STATE: Final = "x_ndjson_state"
 X_JSON_STATE: Final = "x_json_state"

@@ -8,35 +8,32 @@ from mitmproxy import http
 import flow_metadata_keys as metadata_keys
 import http_stream
 import subscription_usage
-from body_limits import REQUEST_BODY_BILLING_INSPECTION_LIMIT
+import usage
 
 
 @dataclass(slots=True, eq=False, repr=False)
 class _RequestStream:
     observe_usage: Callable[[bytes], None] | None
-    billing_buffer: http_stream.BoundedBuffer | None
+    inspection: http_stream.RequestInspection | None
     total_bytes: int = 0
-    billing_body: bytes | None = None
 
     def __call__(self, chunk: bytes) -> bytes:
         self.total_bytes += len(chunk)
-        if self.billing_buffer is not None and not self.billing_buffer.append(chunk):
-            self.billing_buffer = None
+        if self.inspection is not None and not self.inspection.feed(chunk):
+            self.inspection = None
         if self.observe_usage is not None:
             self.observe_usage(chunk)
         return chunk
 
 
-def configure_request_stream(flow: http.HTTPFlow, *, inspect_for_billing: bool = False) -> None:
+def configure_request_stream(flow: http.HTTPFlow) -> None:
     """Install a pass-through observer only when the stream has no owner."""
     if callable(flow.request.stream):
         return
 
     stream = _RequestStream(
         observe_usage=subscription_usage.request_observer(flow),
-        billing_buffer=http_stream.BoundedBuffer(REQUEST_BODY_BILLING_INSPECTION_LIMIT)
-        if inspect_for_billing
-        else None,
+        inspection=usage.create_connector_request_inspection(flow),
     )
     flow.metadata[metadata_keys.REQUEST_STREAM_STATE] = stream
     flow.request.stream = stream
@@ -52,21 +49,17 @@ def streamed_request_size(flow: http.HTTPFlow) -> int | None:
     return stream.total_bytes if stream is not None else None
 
 
-def finish_billing_body(flow: http.HTTPFlow) -> None:
-    """Only mitmproxy's request hook confirms that the entire upload arrived."""
+def finish_request_inspection(flow: http.HTTPFlow) -> None:
+    """Only the request hook confirms that the entire upload arrived."""
     stream = _request_stream(flow)
-    if stream is not None and stream.billing_buffer is not None:
-        stream.billing_body = stream.billing_buffer.take()
-        stream.billing_buffer = None
-
-
-def request_body_for_billing(flow: http.HTTPFlow) -> bytes | None:
-    """Use raw content only for buffered requests, never for partial uploads."""
-    stream = _request_stream(flow)
-    return flow.request.raw_content if stream is None else stream.billing_body
+    if stream is not None and stream.inspection is not None:
+        inspection, stream.inspection = stream.inspection, None
+        inspection.finish()
 
 
 def release_request_stream_state(flow: http.HTTPFlow) -> None:
     """Release the observer after network logging and connector usage reporting."""
-    stream = flow.metadata.pop(metadata_keys.REQUEST_STREAM_STATE, None)
-    http_stream.replace_owned_stream(flow.request, stream)
+    stream: _RequestStream | None = flow.metadata.pop(metadata_keys.REQUEST_STREAM_STATE, None)
+    if stream is not None:
+        stream.inspection = None
+        http_stream.replace_owned_stream(flow.request, stream)

@@ -2,10 +2,18 @@
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from mitmproxy import http
 
 type StreamCallback = Callable[[bytes], bytes | Iterable[bytes]]
+
+
+class RequestInspection(NamedTuple):
+    """A consumer stops on a false feed result and finishes only on a complete request."""
+
+    feed: Callable[[bytes], bool]
+    finish: Callable[[], None]
 
 
 @dataclass(slots=True, repr=False)

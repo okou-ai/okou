@@ -8,7 +8,6 @@ from unittest.mock import patch
 import pytest
 
 import flow_metadata_keys as metadata_keys
-import request_streaming
 from body_limits import REQUEST_BODY_BILLING_INSPECTION_LIMIT
 from tests.body_decode_helpers import track_zlib_decompressor
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
@@ -490,47 +489,6 @@ def test_tweet_create_raw_body_over_cap_stays_conservative(x_usage, tmp_path, re
     p = x_usage.call_and_get_single_billing(flow)
     assert p["category"] == "content.create_with_url"
     assert p["quantity"] == 1
-
-
-@pytest.mark.parametrize(
-    ("raw_content", "complete", "extra_byte", "expected_category"),
-    [
-        (None, True, False, "content.create"),
-        (b"", True, False, "content.create"),
-        (b'{"text":"https://example.com"}', True, False, "content.create"),
-        (None, False, False, "content.create_with_url"),
-        (None, True, True, "content.create_with_url"),
-        (b'{"text":"hello world"}', True, True, "content.create_with_url"),
-    ],
-    ids=["at-limit", "empty-raw", "stale-raw", "interrupted", "over-limit", "over-limit-stale-raw"],
-)
-def test_tweet_pricing_uses_only_complete_uploads_within_the_billing_limit(
-    x_usage, tmp_path, real_flow, raw_content, complete, extra_byte, expected_category
-):
-    flow = x_usage.make_flow(
-        real_flow,
-        tmp_path,
-        path="/2/tweets",
-        body=json.dumps({"data": {"id": "1"}}).encode(),
-        status=201,
-        permission="tweet.write",
-        rule="POST /2/tweets",
-    )
-    flow.request.method = "POST"
-    flow.request.raw_content = raw_content
-    request_streaming.configure_request_stream(flow, inspect_for_billing=True)
-    stream = flow.request.stream
-    assert callable(stream)
-    body = b'{"text":"hello world"}'.ljust(REQUEST_BODY_BILLING_INSPECTION_LIMIT)
-    assert stream(body) == body
-    if extra_byte:
-        assert stream(b" ") == b" "
-    if complete:
-        request_streaming.finish_billing_body(flow)
-
-    event = x_usage.call_and_get_single_billing(flow)
-    assert event["category"] == expected_category
-    assert event["quantity"] == 1
 
 
 @pytest.mark.parametrize("request_encoding", ["gzip", "deflate", "br", "zstd", "x-okou-test"])

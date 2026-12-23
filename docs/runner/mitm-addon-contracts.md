@@ -817,10 +817,11 @@ stream after their header-phase authorization. Non-public-destination connector
 requests use the same streaming path only after stream-safe credential resolution
 and current registry, connector ownership and TLS/destination checks succeed. The shared
 request stream counts every forwarded byte. Response and error handlers read
-the full byte count before terminal cleanup releases the stream state. Billable
-connector endpoints with body-based pricing buffer up to 64 KiB in memory.
-The stream discards that buffer as soon as the upload exceeds the limit.
-Billing can use the body only after the request hook confirms completion.
+the full byte count before terminal cleanup releases the stream state. For X
+writes with body-dependent pricing, the connector inspects up to 64 KiB in
+memory. The request hook confirms completion, determines the price category
+and releases the bytes. An early response or an upload over the limit keeps
+the endpoint price. Usage is reported only for successful responses.
 Small declared bodies up to 64 KiB use mitmproxy's buffered request path.
 
 Data Router requests stay buffered and require a valid Content-Length of at most

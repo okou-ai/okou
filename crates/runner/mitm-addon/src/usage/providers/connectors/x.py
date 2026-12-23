@@ -13,8 +13,9 @@ from mitmproxy import http
 import billing_body
 import flow_metadata
 import flow_metadata_keys as metadata_keys
+import http_stream
 import matching
-import request_streaming
+from body_limits import REQUEST_BODY_BILLING_INSPECTION_LIMIT
 from logging_utils import log_proxy_entry
 from runtime_url_parsing import runtime_url_path
 from utc_timestamp import utc_millisecond_timestamp
@@ -30,10 +31,10 @@ from .response_parser import ConnectorResponseParser
 from .x_billing import (
     INCLUDES_OVERFLOW_CATEGORY,
     MAX_UNKNOWN_INCLUDE_CATEGORIES,
-    bucket_needs_body_refinement,
+    BodyRefinementRule,
+    body_refinement_rule,
     classify_bucket,
     include_billing_category,
-    refine_bucket_with_body,
 )
 from .x_resources import resource_event
 from .x_response_inspection import (
@@ -91,6 +92,9 @@ class _RequestUsageContext(NamedTuple):
     method: str
     request_path: str
     endpoint_bucket: str
+
+    def body_rule(self) -> BodyRefinementRule | None:
+        return body_refinement_rule(self.endpoint_bucket, self.method, self.request_path)
 
 
 _REQUEST_IDS_100_HINT_POLICY = _RequestFallbackHintPolicy("ids", 100, None, None)
@@ -490,12 +494,27 @@ def _compute_billable_counts(
     return counts
 
 
-def needs_request_body_inspection(flow: http.HTTPFlow) -> bool:
-    """Retain bounded request bytes only for X endpoint body-based pricing."""
+def _price_write(rule: BodyRefinementRule, headers: http.Headers, raw: bytes | None) -> str:
+    body = billing_body.decode_request_body_for_billing(raw, headers)
+    return rule.target_bucket if rule.matches_body(body) else rule.source_bucket
+
+
+def create_request_inspection(flow: http.HTTPFlow) -> http_stream.RequestInspection | None:
     context = _request_usage_context(flow)
-    return context is not None and bucket_needs_body_refinement(
-        context.endpoint_bucket, context.method, context.request_path
-    )
+    if context is None or (rule := context.body_rule()) is None:
+        return None
+
+    # A response can arrive before upload completion. Only a complete write
+    # can qualify for a lower price, even if raw_content is populated.
+    flow.metadata[metadata_keys.X_REQUEST_BUCKET] = rule.source_bucket
+    buffer = http_stream.BoundedBuffer(REQUEST_BODY_BILLING_INSPECTION_LIMIT)
+
+    def finish() -> None:
+        flow.metadata[metadata_keys.X_REQUEST_BUCKET] = _price_write(
+            rule, flow.request.headers, buffer.take()
+        )
+
+    return http_stream.RequestInspection(buffer.append, finish)
 
 
 def _request_usage_context(flow: http.HTTPFlow) -> _RequestUsageContext | None:
@@ -597,18 +616,10 @@ def _report_usage(
     firewall_name = flow_metadata.firewall_name(flow.metadata)
     permission = response_context.permission
     method = response_context.method
-    request_path = response_context.request_path
     endpoint_bucket = response_context.endpoint_bucket
-    if bucket_needs_body_refinement(endpoint_bucket, method, request_path):
-        request_body = billing_body.decode_request_body_for_billing(
-            request_streaming.request_body_for_billing(flow),
-            flow.request.headers,
-        )
-        endpoint_bucket = refine_bucket_with_body(
-            endpoint_bucket,
-            method,
-            request_path,
-            request_body,
+    if (rule := response_context.body_rule()) is not None:
+        endpoint_bucket = flow.metadata.get(metadata_keys.X_REQUEST_BUCKET) or _price_write(
+            rule, flow.request.headers, flow.request.raw_content
         )
 
     # Rows share the parser's original path. A standalone report has only the URL.

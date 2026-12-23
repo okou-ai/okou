@@ -24,6 +24,7 @@ from typing import NamedTuple
 from mitmproxy import http
 
 import flow_metadata
+import http_stream
 
 from ...underbilling import log_usage_underbilling
 from . import x
@@ -42,7 +43,7 @@ class _ConnectorResponseInspection(NamedTuple):
 class _ConnectorUsageRegistration(NamedTuple):
     report_usage: _ConnectorUsageHandler
     response_inspection: _ConnectorResponseInspection | None = None
-    needs_request_body_inspection: Callable[[http.HTTPFlow], bool] | None = None
+    inspect_request: Callable[[http.HTTPFlow], http_stream.RequestInspection | None] | None = None
 
 
 # Map firewall_name → one coherent connector usage registration. A reporter is
@@ -53,7 +54,7 @@ class _ConnectorUsageRegistration(NamedTuple):
 _REGISTRATIONS: dict[str, _ConnectorUsageRegistration] = {
     "x": _ConnectorUsageRegistration(
         report_usage=x.report_usage,
-        needs_request_body_inspection=x.needs_request_body_inspection,
+        inspect_request=x.create_request_inspection,
         response_inspection=_ConnectorResponseInspection(
             create_parser=x.create_response_parser,
             needs_buffered_fallback=x.needs_response_buffer_fallback,
@@ -125,14 +126,16 @@ def has_connector_response_parser(firewall_name: str) -> bool:
     return _response_inspection(firewall_name) is not None
 
 
-def needs_connector_request_body_inspection(flow: http.HTTPFlow) -> bool:
-    """Select bounded request inspection for billing."""
+def create_connector_request_inspection(
+    flow: http.HTTPFlow,
+) -> http_stream.RequestInspection | None:
+    """Let the billable connector choose its upload observer."""
     if not flow_metadata.is_firewall_billable(flow.metadata):
-        return False
+        return None
     registration = _REGISTRATIONS.get(flow_metadata.firewall_name(flow.metadata))
-    if registration is None or registration.needs_request_body_inspection is None:
-        return False
-    return registration.needs_request_body_inspection(flow)
+    if registration is None or registration.inspect_request is None:
+        return None
+    return registration.inspect_request(flow)
 
 
 def create_connector_response_parser(flow: http.HTTPFlow) -> ConnectorResponseParser | None:
