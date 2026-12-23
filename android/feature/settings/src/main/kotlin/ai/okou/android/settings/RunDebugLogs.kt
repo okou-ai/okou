@@ -39,7 +39,7 @@ import kotlin.time.Instant
 @Composable
 internal fun RunDebugLogs(model: MemberPreferencesModel?) {
     val state = model?.uiState?.collectAsStateWithLifecycle()?.value
-    LaunchedWhileInteractive(model) { model?.refresh() }
+    LaunchedWhileInteractive(model) { model?.refreshDebugRun() }
     SettingsSection(stringResource(R.string.settings_debug_run_title)) {
         SettingsGroup {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -52,7 +52,10 @@ internal fun RunDebugLogs(model: MemberPreferencesModel?) {
                     stringResource(R.string.settings_debug_run_reset),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     for (duration in DebugRunDuration.entries) {
                         val saving = state?.savingDebugRun == duration
                         OkouActionSurface(

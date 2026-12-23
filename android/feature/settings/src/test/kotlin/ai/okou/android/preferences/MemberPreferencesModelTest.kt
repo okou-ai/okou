@@ -337,10 +337,32 @@ class MemberPreferencesModelTest {
     }
 
     @Test
+    fun debugCutoffReadsWaitForEditsAndPreserveLocalAppearance() = check {
+        openForegroundSettings()
+        val before = state.confirmed
+        val until = Instant.parse("2030-01-02T12:05:00Z")
+        val gate = api.holdWrite { throw IOException("unsynced theme") }
+        runStep { model.selectTheme(MemberTheme.DARK) }
+        api.updateStored { copy(locale = MemberLocale.JA_JP, debugRunUntil = until) }
+        runStep { model.refreshDebugRun() }
+        assertEquals(0, api.reads)
+        complete(gate)
+        assertEquals(before.copy(debugRunUntil = until), state.confirmed)
+        assertEquals(MemberTheme.DARK, state.theme)
+
+        api.write = { throw IOException("lost response") }
+        api.updateStored { copy(debugRunUntil = until + 1.minutes) }
+        runStep { model.enableDebugRun(DebugRunDuration.OneMinute) }
+        assertEquals(before.copy(debugRunUntil = until + 1.minutes), state.confirmed)
+        assertEquals(MemberTheme.DARK, state.theme)
+        assertEquals(2, api.reads)
+    }
+
+    @Test
     fun missingDebugCutoffKeepsThePreviousValueUntilReadbackFinishes() = check {
         val previous = Instant.parse("2030-01-02T12:05:00Z")
         api.updateStored { copy(debugRunUntil = previous) }
-        runStep { model.refresh() }
+        runStep { model.refreshDebugRun() }
         val read = api.holdLoad()
         api.write = { api.stored.copy(debugRunUntil = null) }
         runStep { model.enableDebugRun(DebugRunDuration.OneMinute) }

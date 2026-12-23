@@ -134,10 +134,7 @@ data class MemberPreferencesState(
     val savingDebugRun: DebugRunDuration? = null,
 ) {
     val busy: Boolean
-        get() =
-            savingDebugRun != null ||
-                status == PreferenceStatus.Saving ||
-                status == PreferenceStatus.Refreshing
+        get() = status == PreferenceStatus.Saving || status == PreferenceStatus.Refreshing
 
     val colorTheme: MemberColorTheme
         get() =
@@ -232,6 +229,7 @@ class MemberPreferencesModel(
     private var saveFailures = 0
     private var readFailures = 0
     private var readRequested = false
+    private var debugRunReadRequested = false
     private var repairRequested = false
     private var inFlightWrite: PreferenceChange? = null
     private var foreground = false
@@ -295,22 +293,42 @@ class MemberPreferencesModel(
         }
     }
 
-    // Each POST starts a new window. Share the request slot, but never queue, restore or replay it.
+    fun refreshDebugRun() {
+        if (!current() || mutable.value.savingDebugRun != null) return
+        debugRunReadRequested = true
+        synchronize()
+    }
+
+    // Each POST starts a new window. Only reads may wait for the shared request slot.
     fun enableDebugRun(duration: DebugRunDuration) {
         if (!current() || request != null || recovery != null) return
         saveNotices.value = saveNotices.value.filterNot { it.debugRunUnconfirmed }
-        mutable.value = mutable.value.copy(savingDebugRun = duration)
+        requestDebugRun(duration)
+    }
+
+    private fun requestDebugRun(duration: DebugRunDuration?) {
+        val previousStatus = mutable.value.status
+        mutable.value =
+            mutable.value.copy(
+                status =
+                    if (duration == null) PreferenceStatus.Refreshing else PreferenceStatus.Saving,
+                savingDebugRun = duration,
+            )
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
                     if (!current()) return@launch
                     val response =
-                        service.updatePreferences(
-                            MemberPreferencesUpdate(debugRunDuration = duration),
-                        )
+                        if (duration == null) service.preferences()
+                        else
+                            service.updatePreferences(
+                                MemberPreferencesUpdate(debugRunDuration = duration),
+                            )
                     currentCoroutineContext().ensureActive()
                     if (!current()) return@launch
-                    val until = response.debugRunUntil ?: throw ApiFailure.IncompatibleResponse()
+                    val until = response.debugRunUntil
+                    if (duration != null && until == null) throw ApiFailure.IncompatibleResponse()
+                    // A full refresh during Settings could discard device-only appearance choices.
                     val state = mutable.value
                     mutable.value =
                         state.copy(confirmed = state.confirmed.copy(debugRunUntil = until))
@@ -321,10 +339,13 @@ class MemberPreferencesModel(
                     if (!current()) return@launch
                     onFailure(error)
                     if (!current()) return@launch
-                    saveNotices.value += PreferenceSaveNotice(setOf(PreferenceField.DebugRun))
-                    readRequested = true
+                    if (saveNotices.value.none { it.debugRunUnconfirmed }) {
+                        saveNotices.value += PreferenceSaveNotice(setOf(PreferenceField.DebugRun))
+                    }
+                    if (duration != null) debugRunReadRequested = true
                 } finally {
-                    mutable.value = mutable.value.copy(savingDebugRun = null)
+                    mutable.value =
+                        mutable.value.copy(status = previousStatus, savingDebugRun = null)
                     finishRequest(checkNotNull(currentCoroutineContext()[Job]), continueSync = true)
                 }
             }
@@ -426,7 +447,7 @@ class MemberPreferencesModel(
     private fun finishRequest(job: Job, continueSync: Boolean) {
         if (request !== job) return
         request = null
-        if (continueSync) synchronize()
+        if (continueSync || debugRunReadRequested) synchronize()
         scheduleRefresh()
     }
 
@@ -457,6 +478,11 @@ class MemberPreferencesModel(
 
     private fun synchronize() {
         if (!current() || request != null || recovery != null) return
+        if (debugRunReadRequested) {
+            debugRunReadRequested = false
+            requestDebugRun(null)
+            return
+        }
         val initial = mutable.value
         val readingRepairTimezone = readRequested && repairRequested
         val change =

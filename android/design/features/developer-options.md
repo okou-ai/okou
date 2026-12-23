@@ -48,7 +48,8 @@ Place the privacy warning first in the `Run debug logs` group.
 
 Show `Each tap resets the cutoff.` and wrapping outlined buttons for `1min`,
 `5min`, `1h`, `24h` and `7d`. Tapping even the same duration starts a new
-window from that tap. Refresh on entry and foreground return. Show the
+window from that tap. Refresh only the cutoff on entry and foreground return
+so other settings and device-local appearance choices stay undisturbed. Show the
 confirmed `Cutoff time` with date, seconds and zone in the member’s time
 zone, even after expiry. Use `No cutoff set` when none has been recorded.
 
