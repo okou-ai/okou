@@ -2091,6 +2091,7 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "अनुमति दें और आगे बढ़ें",
       "attachmentsFailed": "अटैचमेंट लोड नहीं हो सके। फिर से कोशिश करें या Gmail में ईमेल खोलें।",
       "batch": {
         "bouncedCount_one": "{{count}} वापस आया",
@@ -2146,8 +2147,9 @@
       "bounceShowLess": "कम दिखाएँ",
       "cc": "प्रतिलिपि",
       "closeDetails": "ईमेल विवरण बंद करें",
-      "connectAndContinue": "कनेक्ट करें और आगे बढ़ें",
-      "connectForAttachments": "अटैचमेंट देखने के लिए {{email}} का Gmail खाता कनेक्ट करें। खाता कनेक्ट रहेगा।",
+      "connectedAccountNotice": "अनुमति देने के बाद {{email}} का खाता Okou से जुड़ा रहेगा।",
+      "connectForAttachment": "मुझे अभी “{{filename}}” की सामग्री नहीं दिख रही है। क्या मैं इसे Gmail से लोड कर लूँ?",
+      "connectForAttachments": "मुझे अभी नहीं दिख रहा कि इस ईमेल के साथ कौन-सी फ़ाइलें हैं। क्या मैं Gmail में देख लूँ?",
       "deleted": "यह ड्राफ्ट हटा दिया गया था.",
       "deletedEmail": "हटाया गया ईमेल: {{subject}}",
       "details": "ईमेल विवरण",

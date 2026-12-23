@@ -2085,6 +2085,7 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Izinkan dan lanjutkan",
       "attachmentsFailed": "Lampiran gagal dimuat. Coba lagi atau buka email di Gmail.",
       "batch": {
         "bouncedCount_other": "{{count}} dikembalikan",
@@ -2129,8 +2130,9 @@
       "bounceShowLess": "Tampilkan lebih sedikit",
       "cc": "cc",
       "closeDetails": "Tutup detail email",
-      "connectAndContinue": "Hubungkan dan lanjutkan",
-      "connectForAttachments": "Hubungkan akun Gmail {{email}} untuk melihat lampiran. Akun akan tetap terhubung.",
+      "connectedAccountNotice": "Setelah Anda memberi izin, {{email}} akan tetap terhubung ke Okou.",
+      "connectForAttachment": "Saya belum bisa membuka “{{filename}}”. Boleh saya memuatnya dari Gmail?",
+      "connectForAttachments": "Saya belum bisa melihat lampiran email ini. Boleh saya cek di Gmail?",
       "deleted": "Draf ini telah dihapus.",
       "deletedEmail": "Email dihapus: {{subject}}",
       "details": "Detail email",

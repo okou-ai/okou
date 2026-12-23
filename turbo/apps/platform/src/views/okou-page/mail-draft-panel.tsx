@@ -1270,6 +1270,54 @@ function sameAttachment(
   return file.filename === other?.filename && file.partId === other.partId;
 }
 
+function GmailAttachmentPermission({
+  filename,
+  email,
+  busy,
+  onContinue,
+}: {
+  readonly filename: string | undefined;
+  readonly email: string;
+  readonly busy: boolean;
+  readonly onContinue: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/30 p-3">
+      <div
+        role="status"
+        className="min-w-0 flex-1 basis-64 space-y-1 break-words"
+      >
+        <p>
+          {filename
+            ? t(
+                ($) => {
+                  return $.chat.mail.connectForAttachment;
+                },
+                { filename },
+              )
+            : t(($) => {
+                return $.chat.mail.connectForAttachments;
+              })}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            ($) => {
+              return $.chat.mail.connectedAccountNotice;
+            },
+            { email },
+          )}
+        </p>
+      </div>
+      <Button type="button" size="sm" disabled={busy} onClick={onContinue}>
+        {t(($) => {
+          return $.chat.mail.attachmentAccessAction;
+        })}
+      </Button>
+    </div>
+  );
+}
+
 function GmailPreviewAttachments({
   draft,
   messageId,
@@ -1358,31 +1406,14 @@ function GmailPreviewAttachments({
         )}
       </div>
       {prompt && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/30 p-3">
-          <span
-            role="status"
-            className="min-w-0 flex-1 basis-64 break-words text-muted-foreground"
-          >
-            {t(
-              ($) => {
-                return $.chat.mail.connectForAttachments;
-              },
-              { email: prompt.email },
-            )}
-          </span>
-          <Button
-            type="button"
-            size="sm"
-            disabled={busy}
-            onClick={() => {
-              detach(load(prompt, page), Reason.DomCallback);
-            }}
-          >
-            {t(($) => {
-              return $.chat.mail.connectAndContinue;
-            })}
-          </Button>
-        </div>
+        <GmailAttachmentPermission
+          filename={prompt.request.file?.filename}
+          email={prompt.email}
+          busy={busy}
+          onContinue={() => {
+            detach(load(prompt, page), Reason.DomCallback);
+          }}
+        />
       )}
       {failed && (
         <p role="alert" className="text-destructive">

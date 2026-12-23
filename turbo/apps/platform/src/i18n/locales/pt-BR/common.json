@@ -2109,6 +2109,7 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Permitir e continuar",
       "attachmentsFailed": "Não foi possível carregar os anexos. Tente novamente ou abra a mensagem no Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} devolvido",
@@ -2175,8 +2176,9 @@
       "bounceShowLess": "Ver menos",
       "cc": "cc",
       "closeDetails": "Fechar detalhes do e-mail",
-      "connectAndContinue": "Conectar e continuar",
-      "connectForAttachments": "Conecte o Gmail de {{email}} para ver os anexos. A conta continuará conectada.",
+      "connectedAccountNotice": "Ao permitir o acesso, a conta {{email}} continuará conectada ao Okou.",
+      "connectForAttachment": "Ainda não consigo abrir “{{filename}}”. Posso acessar o Gmail para carregar esse arquivo?",
+      "connectForAttachments": "Ainda não consigo ver os anexos deste e-mail. Posso conferir no Gmail?",
       "deleted": "Este rascunho foi excluído.",
       "deletedEmail": "E-mail excluído: {{subject}}",
       "details": "Detalhes do e-mail",

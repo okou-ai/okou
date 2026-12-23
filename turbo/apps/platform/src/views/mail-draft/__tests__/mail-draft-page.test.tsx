@@ -546,7 +546,7 @@ test("a temporary attachment list failure allows retry without asking for OAuth"
   await openReviewedPage();
   click(await findEnabledButton("Load attachments"));
   await screen.findByText(/Couldn’t load the attachments/u);
-  expect(button("Connect and continue")).toBeUndefined();
+  expect(button("Allow and continue")).toBeUndefined();
   click(await findEnabledButton("Load attachments"));
   await expect(screen.findByText("No attachments")).resolves.toBeVisible();
   expect(calls).toBe(2);
@@ -631,9 +631,16 @@ test.each(["add", "reconnect", "cancel"] as const)(
     const item = await findEnabledButton("invoice.pdf");
     expect(requests).toStrictEqual([]);
     click(item);
-    const connect = await findEnabledButton("Connect and continue");
+    const connect = await findEnabledButton("Allow and continue");
     expect(
-      screen.getByText(/Connect Gmail for planner@example.com/u),
+      screen.getByText(
+        "I can’t open “invoice.pdf” yet. Can I access Gmail to load it for you?",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "planner@example.com will stay connected to Okou after you allow access.",
+      ),
     ).toBeInTheDocument();
     expect(opened.calls).toHaveLength(0);
     click(connect);
@@ -644,7 +651,7 @@ test.each(["add", "reconnect", "cancel"] as const)(
     expect(requests).toStrictEqual([original]);
     if (scenario === "cancel") {
       popup.close();
-      await findEnabledButton("Connect and continue");
+      await findEnabledButton("Allow and continue");
     } else {
       completions.set(attempt, connectionId);
       context.mocks.ably.trigger("connector:changed", {

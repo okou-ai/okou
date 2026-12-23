@@ -2091,6 +2091,7 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Allow and continue",
       "attachmentsFailed": "Couldn’t load the attachments. Try again or open the message in Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} bounced",
@@ -2146,8 +2147,9 @@
       "bounceShowLess": "Show less",
       "cc": "cc",
       "closeDetails": "Close email details",
-      "connectAndContinue": "Connect and continue",
-      "connectForAttachments": "Connect Gmail for {{email}} to view attachments. The account will stay connected.",
+      "connectedAccountNotice": "{{email}} will stay connected to Okou after you allow access.",
+      "connectForAttachment": "I can’t open “{{filename}}” yet. Can I access Gmail to load it for you?",
+      "connectForAttachments": "I can’t see which files are attached to this email yet. Can I check Gmail for you?",
       "deleted": "This draft was deleted.",
       "deletedEmail": "Deleted email: {{subject}}",
       "details": "Email details",

@@ -548,7 +548,18 @@ test("closing the mail sidebar cancels a pending Gmail attachment connection", a
   await readyChat();
   const details = await openMail("Open draft email: Budget");
   click(await findButton("Load attachments"));
-  click(await findButton("Connect and continue"));
+  const authorize = await findButton("Allow and continue");
+  expect(
+    within(details).getByText(
+      "I can’t see which files are attached to this email yet. Can I check Gmail for you?",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(details).getByText(
+      "sender@example.com will stay connected to Okou after you allow access.",
+    ),
+  ).toBeInTheDocument();
+  click(authorize);
   await waitFor(() => {
     expect(popup.location.href).toBe(authorizationUrl);
   });

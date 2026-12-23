@@ -2085,6 +2085,7 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "授权并继续",
       "attachmentsFailed": "无法加载附件。请重试或在 Gmail 中打开邮件。",
       "batch": {
         "bouncedCount_other": "已退信 {{count}} 封",
@@ -2129,8 +2130,9 @@
       "bounceShowLess": "收起",
       "cc": "抄送",
       "closeDetails": "关闭邮件详情",
-      "connectAndContinue": "连接并继续",
-      "connectForAttachments": "连接 {{email}} 的 Gmail 即可查看附件。账号将保持连接。",
+      "connectedAccountNotice": "授权后，{{email}} 会与 Okou 保持连接。",
+      "connectForAttachment": "我还看不到「{{filename}}」的内容。可以授权我从 Gmail 读取它吗？",
+      "connectForAttachments": "我还看不到这封邮件有哪些附件。可以授权我去 Gmail 看看吗？",
       "deleted": "这封草稿已删除。",
       "deletedEmail": "已删除的邮件：{{subject}}",
       "details": "邮件详情",

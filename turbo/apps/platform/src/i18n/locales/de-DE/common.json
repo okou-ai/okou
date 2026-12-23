@@ -2091,6 +2091,7 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Zugriff erlauben und weiter",
       "attachmentsFailed": "Anhänge konnten nicht geladen werden. Versuche es erneut oder öffne die Nachricht in Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} unzustellbar",
@@ -2146,8 +2147,9 @@
       "bounceShowLess": "Weniger anzeigen",
       "cc": "CC",
       "closeDetails": "E-Mail-Details schließen",
-      "connectAndContinue": "Verbinden und fortfahren",
-      "connectForAttachments": "Verbinde Gmail für {{email}}, um Anhänge anzusehen. Das Konto bleibt verbunden.",
+      "connectedAccountNotice": "Wenn du zustimmst, bleibt {{email}} mit Okou verbunden.",
+      "connectForAttachment": "Ich kann „{{filename}}“ noch nicht öffnen. Darf ich die Datei für dich aus Gmail laden?",
+      "connectForAttachments": "Ich kann noch nicht sehen, welche Dateien an dieser E-Mail hängen. Darf ich in Gmail nachsehen?",
       "deleted": "Dieser Entwurf wurde gelöscht.",
       "deletedEmail": "Gelöschte E-Mail: {{subject}}",
       "details": "E-Mail-Details",

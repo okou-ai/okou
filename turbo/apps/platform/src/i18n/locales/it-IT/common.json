@@ -2109,6 +2109,7 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Autorizza e continua",
       "attachmentsFailed": "Impossibile caricare gli allegati. Riprova o apri il messaggio in Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} respinta",
@@ -2175,8 +2176,9 @@
       "bounceShowLess": "Mostra meno",
       "cc": "cc",
       "closeDetails": "Chiudi i dettagli dell'e-mail",
-      "connectAndContinue": "Collega e continua",
-      "connectForAttachments": "Collega Gmail per {{email}} per vedere gli allegati. L’account resterà collegato.",
+      "connectedAccountNotice": "Dopo l’autorizzazione, {{email}} resterà collegato a Okou.",
+      "connectForAttachment": "Non riesco ancora ad aprire «{{filename}}». Mi autorizzi a caricare il file da Gmail?",
+      "connectForAttachments": "Non riesco ancora a vedere gli allegati di questa email. Mi autorizzi a controllare su Gmail?",
       "deleted": "Questa bozza è stata eliminata.",
       "deletedEmail": "E-mail eliminata: {{subject}}",
       "details": "Dettagli e-mail",

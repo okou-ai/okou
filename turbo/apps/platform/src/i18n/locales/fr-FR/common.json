@@ -2109,6 +2109,7 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Autoriser et continuer",
       "attachmentsFailed": "Impossible de charger les pièces jointes. Réessayez ou ouvrez le message dans Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} non remis",
@@ -2175,8 +2176,9 @@
       "bounceShowLess": "Afficher moins",
       "cc": "cc",
       "closeDetails": "Fermer les détails de l'email",
-      "connectAndContinue": "Connecter et continuer",
-      "connectForAttachments": "Connectez le compte Gmail {{email}} pour afficher les pièces jointes. Le compte restera connecté.",
+      "connectedAccountNotice": "Une fois l’accès autorisé, le compte {{email}} restera connecté à Okou.",
+      "connectForAttachment": "Je ne peux pas encore ouvrir « {{filename}} ». Tu m’autorises à charger ce fichier depuis Gmail ?",
+      "connectForAttachments": "Je ne vois pas encore les pièces jointes de cet e-mail. Tu m’autorises à vérifier dans Gmail ?",
       "deleted": "Ce brouillon a été supprimé.",
       "deletedEmail": "Email supprimé : {{subject}}",
       "details": "Détails de l'email",
