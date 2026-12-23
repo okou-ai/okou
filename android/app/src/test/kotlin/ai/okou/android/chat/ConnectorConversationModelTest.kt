@@ -942,6 +942,15 @@ class ConnectorConversationReceiptTest {
             fixture.denyAccountReads = false
             fixture.authorizeGmail()
             fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
+            fixture.withHeldAccountReply({ env.stores.onChatChanges(ChatChanges(resync = true)) }) {
+                fixture.denyAccountReads = true
+                env.stores.onChatChanges(ChatChanges(connectorSlugs = setOf("gmail")))
+            }
+            val denied = env.auth.entries.awaitConnectorEntry(id) { it.phase != Phase.Reading }
+            assertEquals(Phase.Unavailable, denied.phase)
+            assertEquals(FollowupState.Idle, denied.followup)
+
+            fixture.denyAccountReads = false
             changes.emit(ChatChanges(resync = true))
             val restored = env.auth.entries.awaitConnectorFollowup(id, FollowupState.Revoked)
             assertEquals(CONNECTOR_GMAIL_ACCOUNT, restored.account?.id)
@@ -1023,23 +1032,13 @@ class ConnectorConversationAuthorizationTest {
             fixture.authorizeGmail()
             fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
             val original = env.auth.activateReady(id, request)
-            val entered = CompletableDeferred<Unit>()
-            val release = CountDownLatch(1)
-            fixture.onAccountListReply = {
-                entered.complete(Unit)
-                check(release.await(5, TimeUnit.SECONDS))
-            }
-            try {
-                env.auth.continueWithAccount(id, original)
-                entered.await()
+            fixture.withHeldAccountReply({ env.auth.continueWithAccount(id, original) }) {
                 env.auth.deactivate(id)
                 if (changeDefault) {
                     fixture.addAccount("gmail", replacement)
                     fixture.selectDefaultAccount(replacement)
                     env.stores.onChatChanges(ChatChanges(connectorSlugs = setOf("gmail")))
                 }
-            } finally {
-                release.countDown()
             }
             if (changeDefault) {
                 env.auth.entries.first { it[id] == null }
@@ -1144,6 +1143,26 @@ private fun fixtureTest(
 
 private suspend fun awaitLatch(latch: CountDownLatch) =
     withContext(Dispatchers.IO) { assertTrue(latch.await(5, TimeUnit.SECONDS)) }
+
+private suspend fun ConnectorApiFixture.withHeldAccountReply(
+    start: () -> Unit,
+    whileHeld: () -> Unit,
+) {
+    val entered = CompletableDeferred<Unit>()
+    val release = CountDownLatch(1)
+    onAccountListReply = {
+        entered.complete(Unit)
+        check(release.await(5, TimeUnit.SECONDS))
+    }
+    try {
+        start()
+        entered.await()
+        whileHeld()
+    } finally {
+        onAccountListReply = null
+        release.countDown()
+    }
+}
 
 private suspend fun ConnectorApiFixture.denyCalendarAccount(account: String) =
     service.setAccountPolicy(

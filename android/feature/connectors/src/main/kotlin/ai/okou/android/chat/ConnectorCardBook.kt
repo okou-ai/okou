@@ -159,8 +159,9 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                             load(entry)
                         }
                     ensureActive()
-                    if (publishRecorded(id, loaded)) return@launchExclusive
                 } while (cards.takePending(id))
+                // Only the latest access check can make a retained receipt visible again.
+                if (publishRecorded(id, loaded)) return@launchExclusive
                 val current = entries.value[id] ?: return@launchExclusive
                 if (current.phase != Phase.Reading || !current.followup.canSend)
                     return@launchExclusive
