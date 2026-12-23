@@ -50,7 +50,7 @@ import {
  * outlined surface on the page.
  */
 const CAPABILITY_CARD =
-  "group/card relative isolate flex min-w-0 flex-col items-start overflow-hidden rounded-surface bg-muted px-6 py-5 text-left";
+  "group/card relative isolate flex min-w-0 flex-col items-start overflow-hidden rounded-surface bg-muted p-4 text-left md:px-6 md:py-5";
 
 function CapabilityCopy({
   title,
@@ -115,7 +115,7 @@ function CapabilityCardCover({ onClick }: { readonly onClick: () => void }) {
  * them open the card too.
  */
 const CHOICE_ROW =
-  "pointer-events-none relative z-[4] mt-auto flex pt-4 *:pointer-events-auto";
+  "pointer-events-none relative z-[4] mt-auto flex pt-3 *:pointer-events-auto md:pt-4";
 
 /**
  * The home's cards and its tray replace each other through one swap, so the
@@ -163,7 +163,7 @@ function ExploreCapabilityCard({
   };
   return (
     <section
-      className={cn(CAPABILITY_CARD, "min-h-42 @2xl:col-span-9")}
+      className={cn(CAPABILITY_CARD, "min-h-36 md:min-h-42 @2xl:col-span-9")}
       aria-label={title}
     >
       <CapabilityCardCover onClick={explore} />
@@ -226,7 +226,7 @@ function WorkflowCapabilityCard({
   const swap = useHomeSwap(signals);
   return (
     <section
-      className={cn(CAPABILITY_CARD, "min-h-48 @2xl:col-span-8")}
+      className={cn(CAPABILITY_CARD, "min-h-44 md:min-h-48 @2xl:col-span-8")}
       aria-label={title}
     >
       <CapabilityCardCover
@@ -305,7 +305,7 @@ function CapabilityCards({
       <ExploreCapabilityCard signals={signals} kind="search" />
       <ExploreCapabilityCard signals={signals} kind="research" />
       <section
-        className={cn(CAPABILITY_CARD, "min-h-48 @2xl:col-span-10")}
+        className={cn(CAPABILITY_CARD, "min-h-44 md:min-h-48 @2xl:col-span-10")}
         aria-label={createTitle}
       >
         <CapabilityCardCover
@@ -423,9 +423,10 @@ export function CapabilityHomeContent({
         page
           ? "scroll-pt-32 pt-0"
           : heading === undefined
-            ? "pt-24 md:pt-14"
-            : "pt-6",
-        open && !page && "max-md:pt-4",
+            ? open
+              ? "pt-4 md:pt-14"
+              : "pt-24 md:pt-14"
+            : "pt-4 md:pt-6",
         // The scroller runs 36px under the composer's footer, which paints
         // above it: through the footer's transparent 12px top padding and
         // past the composer's 24px corner radius. Content that overflows
@@ -434,7 +435,7 @@ export function CapabilityHomeContent({
         // padding inside the scroller, so at rest the cards still end 12px
         // above the composer, and an open tray still tucks 12px under its
         // top edge.
-        "-mb-9",
+        "-mb-9 max-md:scroll-pb-9",
         open ? "pb-3" : "pb-9",
       )}
     >

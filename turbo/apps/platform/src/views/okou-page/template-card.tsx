@@ -69,7 +69,16 @@ export function TemplateCardFace({
         </span>
       )}
       <span className={TEMPLATE_TILE_CAPTION}>
-        {caption ?? <span className={TEMPLATE_TILE_NAME}>{title}</span>}
+        {caption ?? (
+          <span
+            className={cn(
+              TEMPLATE_TILE_NAME,
+              "max-md:line-clamp-2 max-md:whitespace-normal",
+            )}
+          >
+            {title}
+          </span>
+        )}
       </span>
     </>
   );
