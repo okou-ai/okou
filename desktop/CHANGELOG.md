@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.46.2](https://github.com/okou-ai/okou/compare/desktop-v1.46.1...desktop-v1.46.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **desktop:** retry transient dmg attach failures during symbol verification ([#58836](https://github.com/okou-ai/okou/issues/58836)) ([0ebba16](https://github.com/okou-ai/okou/commit/0ebba16a9ada6020dc632156de4225b62a8d5c5e))
+
 ## [1.46.1](https://github.com/okou-ai/okou/compare/desktop-v1.46.0...desktop-v1.46.1) (2026-12-23)
 
 

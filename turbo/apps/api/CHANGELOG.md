@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.106.5](https://github.com/okou-ai/okou/compare/api-v3.106.4...api-v3.106.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **api:** redact database errors in shared logs ([#58833](https://github.com/okou-ai/okou/issues/58833)) ([4d5171c](https://github.com/okou-ai/okou/commit/4d5171c750d6b8fcf2e77278b520ce92b320d5b3))
+* **api:** reuse the winning APNs token and measure push latency ([#58838](https://github.com/okou-ai/okou/issues/58838)) ([7763d40](https://github.com/okou-ai/okou/commit/7763d40e750d4e762c0779e66bb7c18d98a2fe97))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.101.0
+    * @okouai/core bumped to 8.1025.3
+    * @okouai/db bumped to 3.52.3
+    * @okouai/pi-agent-runtime bumped to 1.59.38
+
 ## [3.106.4](https://github.com/okou-ai/okou/compare/api-v3.106.3...api-v3.106.4) (2026-12-23)
 
 
