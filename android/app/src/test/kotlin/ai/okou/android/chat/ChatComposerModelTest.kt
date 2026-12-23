@@ -5,6 +5,7 @@ package ai.okou.android.chat
 import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_EVENT
+import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.TestOkouApplication
@@ -1414,6 +1415,86 @@ internal class ChatComposerSuggestionDraftTest : ChatComposerModelTestFixture() 
             assertEquals("Next", service.draftText())
             assertEquals(1, service.requests.size)
         }
+}
+
+internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
+    private val marked = setOf(CHAT_PERSONAL, CHAT_IN_PROJECT)
+
+    private fun ChatComposerModel.markers(
+        confirmed: Set<String> = marked,
+        readOrder: Long = 0,
+    ) = draftThreadIdsFromFlags(confirmed, uiState.value.listDraftFlags(null), readOrder)
+
+    @Test
+    fun backToListNeverShowsTheSentDraftWhileDeliveryResetAndListCatchUp() =
+        check { service, _, create ->
+            service.drafts[existingRemote] = plainDraftDocument("Send this")
+            val model = openModel(create)
+            val delivery = service.gate()
+            val reset = service.gate()
+            val accept = service.write
+            service.write = {
+                delivery.await()
+                accept(it)
+            }
+            service.draftWrite = { target, text ->
+                reset.await()
+                service.drafts[target] = plainDraftDocument(text)
+            }
+            val other = setOf(CHAT_IN_PROJECT)
+            assertEquals(marked, model.markers())
+            model.send(existing)
+            assertEquals(other, model.markers())
+            runCurrent()
+            assertEquals("Send this", service.draftText())
+            assertEquals(other, model.markers())
+
+            runStep { delivery.complete(Unit) }
+            assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
+            assertEquals(ComposerSync.Saving, model.sync())
+            val staleRead = SavedDraftMarker.currentOrder()
+            assertEquals(other, model.markers(readOrder = staleRead))
+            runStep { reset.complete(Unit) }
+            assertEquals("", service.draftText())
+            assertEquals(other, model.markers(readOrder = staleRead))
+
+            // A draft saved elsewhere after the reset can have the same flag as the old list.
+            assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+        }
+
+    @Test
+    fun followUpHasItsOwnMarkerDuringAndAfterSend() = check { service, _, create ->
+        service.drafts[existingRemote] = plainDraftDocument("Original")
+        val model = openModel(create)
+        val delivery = service.gate()
+        val accept = service.write
+        service.write = {
+            delivery.await()
+            accept(it)
+        }
+        runStep { model.send(existing) }
+        model.edit(existing, "New draft")
+        assertEquals(marked, model.markers(setOf(CHAT_IN_PROJECT)))
+        delivery.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("New draft", service.draftText())
+        assertEquals(marked, model.markers(setOf(CHAT_IN_PROJECT)))
+    }
+
+    @Test
+    fun rejectedSendKeepsTheMarkerUntilRetrySubmitsThatDraftAgain() = check { service, _, create ->
+        service.drafts[existingRemote] = plainDraftDocument("Original")
+        val model = openModel(create)
+        service.failFirstWrite({ httpError(422) })
+        runStep { model.send(existing) }
+        val rejected = checkNotNull(model.entry().receipt)
+        assertEquals(Disposition.Rejected, rejected.disposition)
+        assertEquals(marked, model.markers())
+        model.retryRejectedSend(CHAT_PERSONAL, rejected.eventId)
+        assertEquals(setOf(CHAT_IN_PROJECT), model.markers())
+        advanceUntilIdle()
+        assertEquals("", service.draftText())
+    }
 }
 
 internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {

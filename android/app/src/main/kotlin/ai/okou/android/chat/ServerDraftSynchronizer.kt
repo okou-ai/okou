@@ -28,7 +28,7 @@ internal class ServerDraftSynchronizer(
     private val store: ComposerJournalStore,
     private val identity: WorkspaceIdentity,
     private val state: StateFlow<ComposerState>,
-    private val replace: (ComposerJournal) -> Unit,
+    private val replace: (ComposerJournal, Map<String, SavedDraftMarker>) -> Unit,
     private val syncStatus: (String, ComposerSync) -> Unit,
     private val restoreCompatibleDraft: (ComposerTarget) -> Unit,
     private val discardAttachment: (String) -> Unit,
@@ -72,6 +72,12 @@ internal class ServerDraftSynchronizer(
 
     private fun ComposerJournal.pendingFor(target: ServerDraftTarget) =
         if (target.threadId == null) workspaceSend else entries[target.key]?.pending
+
+    private fun ServerDraftTarget.savedMarkers(hasContent: Boolean): Map<String, SavedDraftMarker> {
+        val markers = state.value.savedDraftMarkers
+        if (threadId == null) return markers
+        return markers + (key to SavedDraftMarker(hasContent))
+    }
 
     // Reserve the same worker as an ordinary refresh. The caller waits for the draft and
     // card receipt to be durable before requesting a save.
@@ -123,8 +129,16 @@ internal class ServerDraftSynchronizer(
                                 suggestionOption = suggestion.option,
                                 suggestionDraftThreadId = target.threadId,
                             ))
+            // A read can confirm a lost PATCH or replace a previously saved draft.
+            val markers = state.value.savedDraftMarkers
+            val confirmsChange =
+                !updated.needsSave &&
+                    (local.needsSave ||
+                        (updated.hasContent != local.hasContent &&
+                            (target.key in markers || pending?.submitsDraft == true)))
             replace(
                 journal.copy(drafts = journal.drafts + (target.key to updated), entries = entries),
+                if (confirmsChange) target.savedMarkers(updated.hasContent) else markers,
             )
             (local.attachments - updated.attachments.toSet()).forEach { discardAttachment(it.key) }
         }
@@ -233,7 +247,10 @@ internal class ServerDraftSynchronizer(
         val snapshot = receipt?.let { Json.encodeToJsonElement(it.sync).jsonObject }
         val updated = session.saved(latest, draft, write, snapshot)
         if (updated != latest)
-            replace(journal.copy(drafts = journal.drafts + (target.key to updated)))
+            replace(
+                journal.copy(drafts = journal.drafts + (target.key to updated)),
+                target.savedMarkers(write != DraftSyncSession.Write.Reset && draft.hasContent),
+            )
         if (receipt?.refresh == true) refresh = true
         return true
     }

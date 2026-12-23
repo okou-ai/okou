@@ -38,18 +38,18 @@ internal class DraftSyncSession {
         Signed,
     }
 
-    fun submit(draft: EditableComposerDraft, eventId: String): EditableComposerDraft {
+    fun submit(draft: EditableComposerDraft, eventId: String): Boolean {
         submission =
             if (protocol(draft) == Protocol.Unread) null else Submission(eventId, draft.revision)
-        return draft.cleared()
+        return submission != null
     }
 
-    fun retry(draft: EditableComposerDraft, eventId: String): EditableComposerDraft {
-        val original = submission ?: return draft
-        if (original.eventId != eventId) return draft
-        if (original.localRevision == draft.revision) return draft.cleared()
+    fun retry(draft: EditableComposerDraft, eventId: String): Boolean {
+        val original = submission ?: return false
+        if (original.eventId != eventId) return false
+        if (original.localRevision == draft.revision) return true
         submission = null
-        return draft
+        return false
     }
 
     // PATCH has no version. Include bindings and uploads, normalizing computer mentions

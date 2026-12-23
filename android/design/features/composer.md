@@ -173,8 +173,10 @@ Back, and returns.
   that chat unless it already has a draft or the user started editing from
   another New Chat entry. Leave independent workspace content in New Chat.
   On creation failure, keep follow-up edits with the restored draft.
-- **Indicators & sync:** Update list draft indicators on meaningful local edits
-  (pending/queued sends do not count as drafts). Persist locally and sync
+- **Indicators & sync:** Hide the submitted draft marker immediately on Send,
+  including when returning to the list before it refreshes. Pending and queued
+  messages do not count as drafts. Show new input immediately and let a
+  rejected send keep its saved draft. Persist locally and sync
   text, inline references, editable quotes, uploaded files, and voice clips
   silently with bounded retry. Pause sync and leave the server draft untouched
   if Android cannot edit any part of it, including unknown attachment details

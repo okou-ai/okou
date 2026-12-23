@@ -5778,6 +5778,40 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
 
 internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
     @Test
+    fun aListReadStartedBeforeTheResetCannotRestoreTheSentDraft() =
+        refreshedModelTest { service, model ->
+            val read = deferred<ChatEvents>()
+            service.listRead = { read.await() }
+            refreshList(model)
+            val key = "thread:$CHAT_PERSONAL"
+            val composer =
+                ComposerState(
+                    journal = ComposerJournal(drafts = mapOf(key to EditableComposerDraft())),
+                    savedDraftMarkers = mapOf(key to SavedDraftMarker(hasContent = false)),
+                )
+            fun markers() =
+                draftThreadIdsFromFlags(
+                    model.state.threads.confirmedDraftIds(),
+                    composer.listDraftFlags(null),
+                    model.state.draftListReadOrder,
+                )
+            val event =
+                chatEventWire(
+                    id = AltEventId,
+                    seq = 18,
+                    kind = "sort_touched",
+                    extra = ",\"hasDraft\":true",
+                )
+            complete(read, page(listOf(event)))
+            assertEquals(true, model.singleThread.hasDraft)
+            assertTrue(markers().isEmpty())
+
+            service.listRead = { EmptyChatEvents }
+            refreshList(model)
+            assertEquals(setOf(CHAT_PERSONAL), markers())
+        }
+
+    @Test
     fun listRetriesUseTheDesignScheduleAndResetAfterSuccess() {
         var now = 1_000L
         refreshedModelTest(wallMillis = { now }) { service, model ->

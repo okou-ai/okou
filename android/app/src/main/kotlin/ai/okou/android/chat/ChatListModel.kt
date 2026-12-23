@@ -141,6 +141,7 @@ data class ChatListUiState(
     val threads: List<ConfirmedChat> = emptyList(),
     val listPhase: ChatReadPhase = ChatReadPhase.Idle,
     val listReadFailure: ChatListReadFailure? = null,
+    internal val draftListReadOrder: Long = 0,
     internal val listSkeletonStartedAt: TimeMark? = null,
     val listRetryProgressVisible: Boolean = false,
     internal val listRefreshFailureOrder: Long? = null,
@@ -1520,9 +1521,11 @@ internal constructor(
             val finishedActivity =
                 if (reconciliation != null) projection.completedOutgoingAttempts() else emptyMap()
             val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRenames = true)
+            val draftListReadOrder = SavedDraftMarker.currentOrder()
             val result = sync.synchronize(confirmed?.checkpoint)
             publishList(
                 result,
+                draftListReadOrder = draftListReadOrder,
                 finishedActivity = finishedActivity,
                 acknowledgedBeforeRead = acknowledgedBeforeRead,
             )
@@ -1635,6 +1638,7 @@ internal constructor(
         preparedProjection: ReplayedChats? = null,
         finishedActivity: Map<String, ChatListProjection.OutgoingAttempt> = emptyMap(),
         acknowledgedBeforeRead: Set<String>,
+        draftListReadOrder: Long = mutable.value.draftListReadOrder,
     ) {
         requireCurrent()
         result.deletedThreadIds.forEach(::confirmDeletion)
@@ -1686,6 +1690,7 @@ internal constructor(
         val state =
             previousState.copy(
                 confirmedAt = saved.confirmedAt,
+                draftListReadOrder = draftListReadOrder,
                 source = ChatListSource.Network,
                 listPhase = ChatReadPhase.Ready,
                 listReadFailure = null,

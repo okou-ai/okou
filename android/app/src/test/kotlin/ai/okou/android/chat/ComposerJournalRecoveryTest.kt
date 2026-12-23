@@ -434,6 +434,9 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
             reading.await()
             if (!refresh) model.edit(target, "Quick reply")
             model.send(target)
+            val marked = setOf(CHAT_PERSONAL)
+            val markers = draftThreadIdsFromFlags(marked, model.uiState.value.listDraftFlags(null))
+            assertEquals(!refresh, CHAT_PERSONAL in markers)
             posting.await()
             if (readFirst) {
                 releaseRead.countDown()
@@ -454,6 +457,10 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         val outcome = if (rejected) TextDisposition.Rejected else TextDisposition.Accepted
         assertEquals(outcome, state.entry(target).receipt?.disposition)
         assertEquals("From Web", state.entry(target).text)
+        assertEquals(
+            setOf(CHAT_PERSONAL),
+            draftThreadIdsFromFlags(setOf(CHAT_PERSONAL), state.listDraftFlags(null)),
+        )
         assertEquals(snapshot, state.draft(target)?.sync)
         assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
     }

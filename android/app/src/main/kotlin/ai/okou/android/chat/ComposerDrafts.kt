@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -309,21 +310,40 @@ internal fun JsonObject.isMessageSource(): Boolean =
 
 internal fun String.isBlankWebDraft() = all(Char::isWebWhitespace)
 
+// A list read can finish after a draft write even though it started before the write.
+internal class SavedDraftMarker(val hasContent: Boolean) {
+    val order = sequence.incrementAndGet()
+
+    companion object {
+        private val sequence = AtomicLong()
+
+        fun currentOrder(): Long = sequence.get()
+    }
+}
+
 internal data class ThreadDraftFlag(
     val overridesConfirmed: Boolean,
     val hasContent: Boolean,
+    val saved: SavedDraftMarker? = null,
 )
 
 internal fun ComposerState.listDraftFlags(selectedChatId: String?): Map<String, ThreadDraftFlag> {
     // A saved draft in the open chat can be ahead of the list, including a saved clear.
     val savedKey =
         selectedChatId?.let { "thread:$it" }?.takeIf { synchronization[it] == ComposerSync.Saved }
-    return threadDraftFlags(journal?.drafts.orEmpty(), savedKey)
+    return threadDraftFlags(
+        journal?.drafts.orEmpty(),
+        savedKey,
+        journal?.entries.orEmpty(),
+        savedDraftMarkers,
+    )
 }
 
 internal fun threadDraftFlags(
     localDrafts: Map<String, EditableComposerDraft>,
     selectedSavedKey: String? = null,
+    entries: Map<String, ComposerEntry> = emptyMap(),
+    savedMarkers: Map<String, SavedDraftMarker> = emptyMap(),
 ): Map<String, ThreadDraftFlag> {
     if (localDrafts.isEmpty()) return emptyMap()
     return buildMap {
@@ -332,8 +352,12 @@ internal fun threadDraftFlags(
             put(
                 key.removePrefix("thread:"),
                 ThreadDraftFlag(
-                    overridesConfirmed = draft.needsSave || key == selectedSavedKey,
+                    overridesConfirmed =
+                        draft.needsSave ||
+                            key == selectedSavedKey ||
+                            entries[key]?.pending?.submitsDraft == true,
                     hasContent = draft.hasContent,
+                    saved = savedMarkers[key],
                 ),
             )
         }
@@ -346,11 +370,17 @@ internal fun List<ConfirmedChat>.confirmedDraftIds(): Set<String> =
 internal fun draftThreadIdsFromFlags(
     confirmedIds: Set<String>?,
     localThreadDrafts: Map<String, ThreadDraftFlag>,
+    listReadOrder: Long = 0,
 ): Set<String> = buildSet {
     addAll(confirmedIds.orEmpty())
     for ((threadId, draft) in localThreadDrafts) {
-        if (!draft.overridesConfirmed && confirmedIds != null) continue
-        if (draft.hasContent) add(threadId) else remove(threadId)
+        val hasContent =
+            when {
+                draft.overridesConfirmed || confirmedIds == null -> draft.hasContent
+                draft.saved != null && draft.saved.order > listReadOrder -> draft.saved.hasContent
+                else -> continue
+            }
+        if (hasContent) add(threadId) else remove(threadId)
     }
 }
 
