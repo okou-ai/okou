@@ -163,13 +163,15 @@ internal class WorkspaceNavigationRoutesTest {
         assertTrue(state.completeReturn(linkOrigin))
         assertEquals(ArtifactChatReturn("art-1", rev1, "link:chat", false), state.pending)
 
-        assertTrue(state.completeReturn(linkOrigin, true))
+        assertTrue(state.completeReturn(linkOrigin, chatUnavailable = true))
         assertEquals(ArtifactChatReturn("art-1", rev1, "link:chat", true), state.pending)
 
-        assertFalse(state.completeReturn(null, false, "art-1"))
+        assertFalse(
+            state.completeReturn(null, chatUnavailable = false, fallbackArtifactId = "art-1"),
+        )
         assertNull(state.pending)
 
-        assertTrue(state.completeReturn(null, true, "art-1"))
+        assertTrue(state.completeReturn(null, chatUnavailable = true, fallbackArtifactId = "art-1"))
         assertEquals(ArtifactChatReturn("art-1", null, null, true), state.pending)
 
         state.clearPending()
@@ -181,10 +183,19 @@ internal class WorkspaceNavigationRoutesTest {
         val state = ArtifactChatReturnState()
 
         // Consuming unavailable feedback first keeps focus return pending.
-        assertTrue(state.completeReturn(linkOrigin, true))
-        assertTrue(state.pending?.hasPendingFocus("art-1", rev1, true, false) == true)
-        assertFalse(state.pending?.hasPendingFocus("art-1", rev2, true, false) == true)
-        assertFalse(state.pending?.hasPendingFocus("art-1", rev1, false, true) == true)
+        assertTrue(state.completeReturn(linkOrigin, chatUnavailable = true))
+        assertTrue(
+            state.pending?.hasPendingFocus("art-1", rev1, hasContent = true, unavailable = false) ==
+                true,
+        )
+        assertFalse(
+            state.pending?.hasPendingFocus("art-1", rev2, hasContent = true, unavailable = false) ==
+                true,
+        )
+        assertFalse(
+            state.pending?.hasPendingFocus("art-1", rev1, hasContent = false, unavailable = true) ==
+                true,
+        )
         assertTrue(state.pending?.chatUnavailable == true)
 
         state.consumeUnavailable("art-1")
@@ -194,7 +205,7 @@ internal class WorkspaceNavigationRoutesTest {
         assertNull(state.pending)
 
         // Consuming focus return first keeps unavailable feedback pending.
-        assertTrue(state.completeReturn(linkOrigin, true))
+        assertTrue(state.completeReturn(linkOrigin, chatUnavailable = true))
         state.consumeFocus(state.pending)
         assertNull(state.pending?.openingFocus)
         assertTrue(state.pending?.chatUnavailable == true)
@@ -208,13 +219,16 @@ internal class WorkspaceNavigationRoutesTest {
         val sourceOrigin = ArtifactDocumentChatOrigin("art-1")
 
         assertTrue(state.completeReturn(sourceOrigin))
-        assertFalse(state.pending?.hasPendingFocus("art-1", null, true, false) == true)
-        assertFalse(state.pending?.isStale(rev2, true, false) == true)
-        assertTrue(state.pending?.isStale(null, false, true) == true)
+        assertFalse(
+            state.pending?.hasPendingFocus("art-1", null, hasContent = true, unavailable = false) ==
+                true,
+        )
+        assertFalse(state.pending?.isStale(rev2, hasContent = true, unavailable = false) == true)
+        assertTrue(state.pending?.isStale(null, hasContent = false, unavailable = true) == true)
         state.clearSourceChat("art-1")
         assertNull(state.pending)
 
-        assertTrue(state.completeReturn(sourceOrigin, true))
+        assertTrue(state.completeReturn(sourceOrigin, chatUnavailable = true))
         // Normal source-focus completion leaves pending unavailable feedback intact.
         state.clearSourceChat("art-1")
         assertTrue(state.pending?.chatUnavailable == true)
@@ -230,16 +244,16 @@ internal class WorkspaceNavigationRoutesTest {
 
         // Same artifact and matching revision stay pending.
         state.onArtifactSelected("art-1")
-        state.reconcile("art-1", rev1, true, false)
+        state.reconcile("art-1", rev1, hasContent = true, unavailable = false)
         assertEquals("link:chat", state.pending?.openingFocus)
 
         // Content with a different revision invalidates focus return.
-        state.reconcile("art-1", rev2, true, false)
+        state.reconcile("art-1", rev2, hasContent = true, unavailable = false)
         assertNull(state.pending)
 
         // Unavailable artifact clears pending return.
         state.completeReturn(linkOrigin)
-        state.reconcile("art-1", null, false, true)
+        state.reconcile("art-1", null, hasContent = false, unavailable = true)
         assertNull(state.pending)
 
         // Opening an overlay or switching to another artifact clears pending return.

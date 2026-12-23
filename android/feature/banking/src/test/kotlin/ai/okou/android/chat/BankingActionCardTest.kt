@@ -202,12 +202,12 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
                 hasText("Starting bank connection…") and hasClickAction() and inCard1
             compose.waitUntilAtLeastOneExists(card2Connect, 5_000)
             assertIsolatesPendingFocus(
-                gate,
-                card1Connect,
-                card2Connect,
-                card1Connecting,
-                card1Connecting,
-                inCard1,
+                gate = gate,
+                trigger = card1Connect,
+                other = card2Connect,
+                pendingWait = card1Connecting,
+                pendingFocused = card1Connecting,
+                singleStatusScope = inCard1,
             )
         }
     }
@@ -910,17 +910,17 @@ class BankingActionCardTest : BankingActionCardFixture() {
         }
 
         verifyPendingSheetAction(
-            repairButton,
-            connectButton,
-            hasText("Starting bank connection…") and inSheet,
-            repairButton,
+            trigger = repairButton,
+            other = connectButton,
+            pendingWait = hasText("Starting bank connection…") and inSheet,
+            pendingFocused = repairButton,
         )
         verifyPendingSheetAction(
-            connectButton,
-            repairButton,
-            connectingButton,
-            connectingButton,
-            inSheet,
+            trigger = connectButton,
+            other = repairButton,
+            pendingWait = connectingButton,
+            pendingFocused = connectingButton,
+            singleStatusScope = inSheet,
         )
     }
 }

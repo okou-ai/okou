@@ -81,7 +81,17 @@ class CreditUsagePresentationTest {
                 WorkspaceMemberProfile("u2", "sam@okou.ai", null, null),
             )
         val merged =
-            mergeMemberCreditBalances(members, listOf(UsagePackMemberCredits("u1", 860, 800, 60)))
+            mergeMemberCreditBalances(
+                members,
+                listOf(
+                    UsagePackMemberCredits(
+                        memberId = "u1",
+                        totalCredits = 860,
+                        purchasedCredits = 800,
+                        bonusCredits = 60,
+                    ),
+                ),
+            )
         assertEquals(2, merged.size)
         assertEquals("Alex Chen", merged[0].displayName)
         assertEquals("alex@okou.ai", merged[0].secondaryEmail)
@@ -252,15 +262,32 @@ class CreditUsagePresentationTest {
     fun bucketCacheHitRateAggregatesAcrossModels() {
         val bucket =
             ModelUsageBucket(
-                "2026-12-13T09:00:00.000Z",
-                "b0",
-                "09:00",
-                1000.0,
-                2.0,
-                listOf(
-                    ModelUsageBucketModel("a", 600.0, 100.0, 100.0, 300.0, 100.0, 1.0),
-                    ModelUsageBucketModel("b", 400.0, 200.0, 100.0, 100.0, 0.0, 1.0),
-                ),
+                bucketStart = "2026-12-13T09:00:00.000Z",
+                bucketKey = "b0",
+                label = "09:00",
+                totalTokens = 1000.0,
+                requests = 2.0,
+                byModel =
+                    listOf(
+                        ModelUsageBucketModel(
+                            modelKey = "a",
+                            totalTokens = 600.0,
+                            inputTokens = 100.0,
+                            outputTokens = 100.0,
+                            cacheReadTokens = 300.0,
+                            cacheWriteTokens = 100.0,
+                            requests = 1.0,
+                        ),
+                        ModelUsageBucketModel(
+                            modelKey = "b",
+                            totalTokens = 400.0,
+                            inputTokens = 200.0,
+                            outputTokens = 100.0,
+                            cacheReadTokens = 100.0,
+                            cacheWriteTokens = 0.0,
+                            requests = 1.0,
+                        ),
+                    ),
             )
         // totalInput = (100+300+100) + (200+100+0) = 800; cacheRead = 400 -> 50%
         assertEquals(0.5, bucket.cacheHitRate()!!, 0.0001)

@@ -65,7 +65,13 @@ internal class WorkspaceNavigationTransitionsTest {
                 backStep(cur, direct, find),
             )
 
-        check(Dest.OpenSourceLicenses, Dest.OpenSourceLicenseDetail, true, true, false)
+        check(
+            Dest.OpenSourceLicenses,
+            Dest.OpenSourceLicenseDetail,
+            direct = true,
+            find = true,
+            reset = false,
+        )
         check(Dest.DeveloperOptions, Dest.FeatureSwitches, direct = true)
         check(null, Dest.Overview, clear = true)
         check(Dest.Overview, Dest.ModelAccounts)
