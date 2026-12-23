@@ -2414,29 +2414,23 @@ function createChatRenderWindow({
     const range = get(transcriptWindow.range$);
     return !range || range.end === get(allSemanticChatGroups$).length;
   });
+  const windowStart$ = computed((get) => {
+    const groups = get(allSemanticChatGroups$);
+    const start = renderWindowStartIndex(groups, get(cursorGroupId$));
+    if (start === 0) {
+      return 0;
+    }
+    const target = scrollTargetStartIndex(groups, get(threadScrollPosition$));
+    return target === null ? start : Math.min(start, target);
+  });
   const visibleChatGroups$ = computed((get): ChatEventGroup[] => {
     const groups = get(allSemanticChatGroups$);
     const range = get(transcriptWindow.range$);
     if (range) {
       return groups.slice(range.start, range.end);
     }
-    const requestedStartIndex = renderWindowStartIndex(
-      groups,
-      get(cursorGroupId$),
-    );
-    // A complete window cannot be extended by a reading-position anchor.
-    if (requestedStartIndex === 0) {
-      return groups;
-    }
-    const targetStartIndex = scrollTargetStartIndex(
-      groups,
-      get(threadScrollPosition$),
-    );
-    return groups.slice(
-      targetStartIndex === null
-        ? requestedStartIndex
-        : Math.min(requestedStartIndex, targetStartIndex),
-    );
+    const start = get(windowStart$);
+    return start === 0 ? groups : groups.slice(start);
   });
   const renderedVisibleChatGroups$ = computed((get) => {
     return renderChatGroups(
@@ -2500,18 +2494,7 @@ function createChatRenderWindow({
         await set(ensureVisibleEventTrees$, false, signal);
         return true;
       }
-      const requestedStartIndex = renderWindowStartIndex(
-        groups,
-        get(cursorGroupId$),
-      );
-      const targetStartIndex = scrollTargetStartIndex(
-        groups,
-        get(threadScrollPosition$),
-      );
-      const startIndex =
-        targetStartIndex === null
-          ? requestedStartIndex
-          : Math.min(requestedStartIndex, targetStartIndex);
+      const startIndex = get(windowStart$);
       const nextStartIndex = previousRenderWindowStartIndex(groups, startIndex);
       if (nextStartIndex === startIndex) {
         return false;
