@@ -16,11 +16,13 @@ import ai.okou.android.state.rememberArtifactWebScroll
 import ai.okou.android.web.AuthenticatedWebOpener
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.http.SslError
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -301,6 +303,7 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
                     },
                     onRelease = {
                         attempt.release()
+                        it.stopLoading()
                         it.destroy()
                     },
                     update = { view ->
@@ -561,6 +564,15 @@ private fun isolatedPreview(
                         artifactHttpProblem(response.statusCode),
                         retryAfterHeader,
                     )
+                }
+
+                override fun onReceivedSslError(
+                    view: WebView,
+                    handler: SslErrorHandler,
+                    error: SslError,
+                ) {
+                    handler.cancel()
+                    onFailure(HostedDocumentFailure(ArtifactProblem.Unavailable))
                 }
 
                 override fun onRenderProcessGone(

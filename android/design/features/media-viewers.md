@@ -134,6 +134,10 @@ slide deck remains visible in a bottom `SurfaceContainerHigh` pill. Hand off
 horizontal swipes to the pager only at horizontal scroll edges (keeping
 vertical scroll and pinch zoom inside the presentation).
 
+If the viewer receives a certificate warning, even for an embedded resource,
+cancel the load and show `Couldn’t load preview` immediately. Do not offer a
+bypass or automatically retry. A fresh authorization can reload the same URL.
+
 ## Verification
 
 - Verify Image viewer zoom/pan/TalkBack custom actions, animated playback vs.
@@ -144,3 +148,5 @@ vertical scroll and pinch zoom inside the presentation).
   two-row / `320dp` `200%` control-bar reflow.
 - Verify PDF password unlocking, link confirmation, and pager locking; verify
   hosted presentation isolation and pulsing vs. reduced-motion media skeletons.
+- Verify a certificate error alone ends presentation loading and a later
+  authorized preview remains usable if the previous load reports more errors.
