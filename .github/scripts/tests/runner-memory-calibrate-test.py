@@ -555,31 +555,81 @@ except BrokenPipeError:
         self.assertEqual((output / "stdout.log").stat().st_size, 1024)
         self.assertEqual((output / "stderr.log").stat().st_size, 1024)
 
+    def assert_cancelled(self, output, collector_code, driver_code):
+        path = output / "report.json"
+        self.assertTrue(path.exists(), f"no report, collector exit {collector_code}")
+        report = json.loads(path.read_text())
+        # A wait timeout includes the command line after the error category.
+        report["errors"] = [error.partition(":")[0] for error in report["errors"]]
+        self.assertEqual(collector_code, 1, report)
+        self.assertIn(
+            f"fixture interrupted by signal {signal.SIGTERM.value}",
+            report["errors"],
+            report,
+        )
+        self.assertFalse(report["timed_out"], report)
+        self.assertFalse(report["success"], report)
+        self.assertTrue(report["driver_wait_confirmed"], report)
+        self.assertEqual(report["driver_exit_code"], driver_code, report)
+        self.assertEqual(report["remaining_children"], [], report)
+        self.assertTrue(report["cleanup_confirmed"], report)
+
+    def test_sigterm_during_wait_preserves_driver_exit_status(self):
+        output = self.root / "cancelled-at-exit"
+        # Deliver a real signal after the kernel has reaped the child but
+        # before subprocess can record the result. A second wait sees ECHILD.
+        wrapper = """
+import os, runpy, signal, sys
+waitpid = os.waitpid
+def interrupt_wait(pid, options):
+    waited, status = waitpid(pid, options)
+    if waited:
+        os.kill(os.getpid(), signal.SIGTERM)
+    return waited, status
+os.waitpid = interrupt_wait
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+        command = self.command(output, "raise SystemExit(7)")
+        result = subprocess.run(
+            [sys.executable, "-c", wrapper, *command[1:]],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        self.assert_cancelled(output, result.returncode, 7)
+
     def test_sigterm_cancels_and_joins_owned_command(self):
         output = self.root / "cancelled"
-        process = subprocess.Popen(
-            self.command(
-                output, "import time; print('ready',flush=True); time.sleep(60)"
-            ),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
+        log = output / "stdout.log"
+        command = self.command(
+            output,
+            "import time; print('ready',flush=True); time.sleep(15)",
+            "--duration-seconds",
+            "10",
         )
-        self.addCleanup(lambda: process.kill() if process.poll() is None else None)
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline:
-            log = output / "stdout.log"
-            if log.exists() and log.stat().st_size:
-                break
-            time.sleep(0.02)
-        process.send_signal(signal.SIGTERM)
-        stdout, stderr = process.communicate(timeout=10)
-        self.assertEqual(process.returncode, 1, (stdout, stderr))
-        report = json.loads((output / "report.json").read_text())
-        self.assertTrue(report["driver_wait_confirmed"])
-        self.assertFalse(report["success"])
-        self.assertEqual(report["remaining_children"], [])
-        self.assertTrue(report["errors"])
+        with subprocess.Popen(
+            command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        ) as process:
+            try:
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    if process.poll() is not None:
+                        self.fail(f"collector exited {process.returncode} before ready")
+                    if log.exists() and log.read_bytes() == b"ready\n":
+                        break
+                    time.sleep(0.02)
+                else:
+                    self.fail("driver did not report ready within 5 seconds")
+            finally:
+                # Also give the collector a chance to reap on a readiness failure.
+                process.send_signal(signal.SIGTERM)
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    self.fail("collector did not exit within 10 seconds of SIGTERM")
+        self.assert_cancelled(output, process.returncode, -signal.SIGTERM)
 
     def test_output_reuse_and_symlink_rejected_before_launch(self):
         for output in (self.root / "existing", self.root / "link" / "output"):
