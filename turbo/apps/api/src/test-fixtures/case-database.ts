@@ -49,14 +49,18 @@ export async function prepareIsolatedBaseline(
 
 /** testContext owns disposal after request cleanup and tracked background work. */
 export function beginCaseDatabase(): () => Promise<void> {
+  const scope = state();
   const current: CaseDatabase = { sharedAccessed: false };
-  state().current = current;
+  scope.current = current;
   return async () => {
     const closed = await settleIncludingAbort(async () => {
       const isolated = await current.isolated;
       await isolated?.close();
     });
-    state().current = undefined;
+    // A timed-out finished hook can resume after the next case has started.
+    if (scope.current === current) {
+      scope.current = undefined;
+    }
     if (!closed.ok) {
       throw closed.error;
     }

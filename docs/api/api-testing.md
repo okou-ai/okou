@@ -443,11 +443,13 @@ without an async-local scope or a database `aroundEach` wrapper. `testContext`
 registers final disposal before user cleanup callbacks. Foreground work is
 aborted before API-based cleanup, which receives a live signal. Final disposal
 runs after those callbacks, aborts cleanup work, drains tracked detached work,
-and closes the isolated database, including initialization that
-was still pending when a case failed. Background work must remain tracked and
-finish within its case; database selection does not identify untracked work
-that leaks into a later case. Production services, routes, and SQL remain
-real; only the centralized database transport selects the current database.
+and closes the isolated database, including initialization that was still
+pending when a case failed. A finalizer that outlives its hook
+deadline must close only its own database and preserve any newer case's
+binding. Track background work and finish it within its case. Database
+selection cannot identify untracked work that leaks into a later case.
+Production services, routes, and SQL remain real. Only the centralized
+database transport selects the current database.
 
 `api/no-test-database-binding` confines PGlite engine imports and construction to
 `src/test-fixtures/pglite-database.ts`. Case-local database mocks and service
