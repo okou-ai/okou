@@ -506,7 +506,36 @@ test("get-started-entry-018 browsing connectors leaves the quest dialog for the 
   );
   await within(dialog).findByText("Gmail");
   expect(location.pathname).toBe("/");
-  click(await findFastControl("link", "Browse all connectors", dialog));
+  const browse = await findFastControl("link", "Browse all connectors", dialog);
+  // Inspect the bubbling click after the router, then suppress Happy DOM's
+  // same-window navigation for a browser-owned new-tab gesture.
+  const activation = context.mocks.deferred<{
+    claimed: boolean;
+    meta: boolean;
+  }>();
+  document.addEventListener(
+    "click",
+    (event) => {
+      activation.resolve({
+        claimed: event.defaultPrevented,
+        meta: event.metaKey,
+      });
+      event.preventDefault();
+    },
+    { once: true, signal: context.signal },
+  );
+  const user = userEvent.setup();
+  await user.keyboard("{Meta>}");
+  await user.click(browse);
+  await user.keyboard("{/Meta}");
+  await expect(activation.promise).resolves.toStrictEqual({
+    claimed: false,
+    meta: true,
+  });
+  expect(location.pathname).toBe("/");
+  expect(dialog).toBeInTheDocument();
+
+  click(browse);
   await waitFor(() => {
     expect(location.pathname).toBe("/connectors");
     expect(dialog).not.toBeInTheDocument();
