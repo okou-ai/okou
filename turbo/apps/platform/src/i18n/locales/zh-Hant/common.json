@@ -5677,6 +5677,12 @@
         "codexGroup": "你的 ChatGPT 方案",
         "codexPlans": "Plus、Pro 或 Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "帳號",
+          "plan": "方案",
+          "remaining": "剩餘額度",
+          "resets": "重設次數"
+        },
         "connect": "連接",
         "connectAccount": "連接帳號",
         "creditsBalance": "{{value}} {{provider}} 積分",

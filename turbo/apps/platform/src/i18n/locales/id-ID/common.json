@@ -5677,6 +5677,12 @@
         "codexGroup": "Paket ChatGPT Anda",
         "codexPlans": "Plus, Pro, atau Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "Akun",
+          "plan": "Paket",
+          "remaining": "Sisa kuota",
+          "resets": "Reset"
+        },
         "connect": "Hubungkan",
         "connectAccount": "Hubungkan akun",
         "creditsBalance": "{{value}} kredit {{provider}}",

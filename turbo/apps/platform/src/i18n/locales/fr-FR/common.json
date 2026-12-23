@@ -5761,6 +5761,12 @@
         "codexGroup": "Votre forfait ChatGPT",
         "codexPlans": "Plus, Pro ou Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "Compte",
+          "plan": "Forfait",
+          "remaining": "Quota restant",
+          "resets": "Réinitialisations"
+        },
         "connect": "Connecter",
         "connectAccount": "Connecter un compte",
         "creditsBalance": "{{value}} crédits {{provider}}",

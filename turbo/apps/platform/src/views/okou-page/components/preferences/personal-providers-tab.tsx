@@ -30,6 +30,7 @@ import {
   fallbackSubscriptionUsage,
   formatSubscriptionPlan,
 } from "../../../../lib/subscription-usage-windows.ts";
+import { now } from "../../../../lib/time.ts";
 import {
   numberFormat$,
   twoDecimalMaxFormat$,
@@ -63,6 +64,7 @@ import {
 } from "./subscription-usage-rings.tsx";
 import {
   CodexResetCreditsButton,
+  formatCodexResetCredits,
   CodexResetUsageDialog,
 } from "./codex-reset-usage-dialog.tsx";
 
@@ -375,6 +377,7 @@ function PersonalProviderAccountTable({
         </div>
         {!empty && (
           <div role="table" aria-labelledby={headingId}>
+            {!isLoading && <AccountColumnHeaders />}
             <div role="rowgroup" className="p-2 @max-3xs:px-0">
               {isLoading ? (
                 <OAuthAccountTableRowSkeleton />
@@ -406,16 +409,59 @@ function PersonalProviderAccountTable({
   );
 }
 
-const PERSONAL_ACCOUNT_ROW_CLASS =
-  "relative grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 rounded-lg px-2 py-1 transition-colors after:pointer-events-none after:absolute after:bottom-0 after:left-12 after:right-3 after:h-px after:bg-divider/50 after:content-[''] last:after:hidden hover:bg-gray-50 dark:hover:bg-gray-100";
-const ACCOUNT_CONTENT_CLASS =
-  "flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 @max-sm:contents";
+const ACCOUNT_GRID =
+  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-2 @2xl:grid-cols-[minmax(0,1fr)_4.5rem_11rem_7.5rem_2rem]";
+const PERSONAL_ACCOUNT_ROW_CLASS = cn(
+  ACCOUNT_GRID,
+  "relative rounded-lg py-1.5 after:pointer-events-none after:absolute after:bottom-0 after:left-9 after:right-3 after:h-px after:bg-divider/50 after:content-[''] last:after:hidden hover:bg-gray-50 dark:hover:bg-gray-100",
+);
 const ACCOUNT_IDENTITY_CLASS =
-  "flex min-h-10 min-w-0 flex-auto items-center gap-2.5 @max-3xs:gap-1";
+  "flex min-h-10 min-w-0 items-center gap-2.5 @max-3xs:gap-1";
 const ACCOUNT_DETAILS_CLASS =
-  "flex min-w-0 flex-auto flex-wrap items-center gap-x-2 gap-y-1 @max-sm:col-span-full";
+  "col-span-full flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @2xl:contents";
 const ACCOUNT_MENU_CLASS =
-  "col-start-2 row-start-1 flex min-h-10 items-center justify-end";
+  "col-start-2 row-start-1 flex min-h-10 items-center justify-end @2xl:col-start-5";
+
+function AccountColumnHeaders() {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="row"
+      className={cn(
+        ACCOUNT_GRID,
+        "mx-2 pt-3 text-xs text-muted-foreground wrap-anywhere @max-2xl:hidden",
+      )}
+    >
+      <span role="columnheader" className="pl-6.5">
+        {t(($) => {
+          return $.settings.models.personal.columns.account;
+        })}
+      </span>
+      <span role="columnheader">
+        {t(($) => {
+          return $.settings.models.personal.columns.plan;
+        })}
+      </span>
+      <span role="columnheader">
+        {t(($) => {
+          return $.settings.models.personal.columns.remaining;
+        })}
+      </span>
+      <span role="columnheader">
+        {t(($) => {
+          return $.settings.models.personal.columns.resets;
+        })}
+      </span>
+      <span role="columnheader" className="sr-only">
+        {t(($) => {
+          return $.settings.shared.moreOptions;
+        })}
+      </span>
+    </div>
+  );
+}
+
+const STALE_USAGE_MS = 24 * 60 * 60 * 1000;
 
 function nonBlank(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
@@ -497,72 +543,66 @@ function OAuthAccountTableRow({
       data-testid={`oauth-account-${account.id}`}
       className={PERSONAL_ACCOUNT_ROW_CLASS}
     >
-      <div className={ACCOUNT_CONTENT_CLASS}>
-        <div role="cell" className={ACCOUNT_IDENTITY_CLASS}>
-          <OAuthAccountActivateButton
-            actionPending={actionPending}
-            detail={detail}
-            accessibleIdentity={accessibleIdentity}
-            visibleIdentity={visibleIdentity}
-            isActive={account.isActive ?? false}
-            onActivate={onActivate}
-          />
-          <OAuthAccountIdentity
-            account={account}
-            detail={detail}
-            identity={visibleIdentity}
-            updatedAt={hasUsage ? account.subscriptionUsageCachedAt : null}
-          />
+      <div role="cell" className={ACCOUNT_IDENTITY_CLASS}>
+        <OAuthAccountActivateButton
+          actionPending={actionPending}
+          detail={detail}
+          accessibleIdentity={accessibleIdentity}
+          visibleIdentity={visibleIdentity}
+          isActive={account.isActive ?? false}
+          onActivate={onActivate}
+        />
+        <OAuthAccountIdentity
+          account={account}
+          detail={detail}
+          identity={visibleIdentity}
+          updatedAt={hasUsage ? account.subscriptionUsageCachedAt : null}
+        />
+      </div>
+      <div className={ACCOUNT_DETAILS_CLASS}>
+        <div role="cell" className="min-w-0 max-w-full wrap-anywhere">
+          {plan ? (
+            <Badge className="text-[11px] font-normal text-muted-foreground">
+              {plan}
+            </Badge>
+          ) : (
+            <span className="text-xs text-muted-foreground">—</span>
+          )}
         </div>
-        <div className={ACCOUNT_DETAILS_CLASS}>
-          <div role="cell" className="min-w-0 max-w-full wrap-anywhere">
-            {plan ? (
-              <Badge className="text-[11px] font-normal text-muted-foreground">
-                {plan}
-              </Badge>
-            ) : (
-              <span className="text-xs text-muted-foreground">—</span>
-            )}
-          </div>
-          <div
-            role="cell"
-            className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1"
-          >
-            {account.needsReconnect ? (
-              <Button
-                variant="neutral"
-                size="sm"
-                className="h-auto min-h-8 max-w-full whitespace-normal wrap-anywhere"
-                disabled={actionPending}
-                onClick={onReconnect}
-              >
-                {t(($) => {
-                  return $.settings.models.personal.reconnectAccount;
-                })}
-              </Button>
-            ) : hasUsage ? (
-              <SubscriptionUsageRings
-                identity={accessibleIdentity}
-                usage={usage}
-                className="ml-0 min-w-0 shrink flex-wrap pointer-coarse:gap-0"
-                details={
-                  <div className="space-y-1 border-t border-border pt-2 empty:hidden">
-                    <SubscriptionUsageUpdatedAt
-                      timestamp={account.subscriptionUsageCachedAt}
-                    />
-                    <SubscriptionResetCreditExpiry account={account} />
-                  </div>
-                }
-              />
-            ) : (
-              <span className="text-xs text-muted-foreground">—</span>
-            )}
-            <OAuthAccountResetControl
-              account={account}
-              resetPending={actionPending}
-              onReset={onReset}
+        <div role="cell" className="min-w-0 max-w-full">
+          {account.needsReconnect ? (
+            <Button
+              variant="neutral"
+              size="sm"
+              className="h-auto min-h-8 max-w-full whitespace-normal wrap-anywhere"
+              disabled={actionPending}
+              onClick={onReconnect}
+            >
+              {t(($) => {
+                return $.settings.models.personal.reconnectAccount;
+              })}
+            </Button>
+          ) : hasUsage ? (
+            <SubscriptionUsageRings
+              identity={accessibleIdentity}
+              usage={usage}
+              inlinePercent
+              className="ml-0 min-w-0 flex-wrap justify-start"
+              details={<AccountUsageDetails account={account} />}
             />
-          </div>
+          ) : (
+            <span className="text-xs text-muted-foreground">—</span>
+          )}
+        </div>
+        <div
+          role="cell"
+          className="min-w-0 max-w-full empty:hidden @2xl:empty:block"
+        >
+          <OAuthAccountResetControl
+            account={account}
+            resetPending={actionPending}
+            onReset={onReset}
+          />
         </div>
       </div>
       <div role="cell" className={ACCOUNT_MENU_CLASS}>
@@ -572,6 +612,31 @@ function OAuthAccountTableRow({
           onDisconnect={onDisconnect}
         />
       </div>
+    </div>
+  );
+}
+
+function AccountUsageDetails({
+  account,
+}: {
+  readonly account: ModelProviderResponse;
+}) {
+  const numberFormat = useGet(numberFormat$);
+  return (
+    <div className="space-y-1 border-t border-border pt-2 empty:hidden">
+      <SubscriptionUsageUpdatedAt
+        timestamp={account.subscriptionUsageCachedAt}
+      />
+      {account.type === "codex-oauth-token" &&
+      account.subscriptionResetCredits ? (
+        <div className="text-xs text-muted-foreground">
+          {formatCodexResetCredits(
+            account.subscriptionResetCredits,
+            numberFormat,
+          )}
+        </div>
+      ) : null}
+      <SubscriptionResetCreditExpiry account={account} />
     </div>
   );
 }
@@ -735,7 +800,9 @@ function OAuthAccountIdentity({
           tone={account.needsReconnect ? "warning" : "success"}
           className="@max-3xs:gap-1 @max-3xs:[&>span]:whitespace-normal"
         />
-        <SubscriptionUsageUpdatedAt compact timestamp={updatedAt} />
+        {updatedAt && now() - Date.parse(updatedAt) >= STALE_USAGE_MS && (
+          <SubscriptionUsageUpdatedAt compact timestamp={updatedAt} />
+        )}
       </div>
     </div>
   );
@@ -748,28 +815,20 @@ function OAuthAccountTableRowSkeleton() {
       data-testid="oauth-account-table-skeleton"
       className={cn(PERSONAL_ACCOUNT_ROW_CLASS, "hover:bg-transparent")}
     >
-      <div className={ACCOUNT_CONTENT_CLASS}>
-        <div
-          role="cell"
-          className={cn(ACCOUNT_IDENTITY_CLASS, "animate-pulse")}
-        >
-          <span className="h-4 w-4 shrink-0 rounded-full bg-muted/50" />
-          <div className="min-w-0">
-            <span className="block h-4 w-36 max-w-full rounded bg-muted/50" />
-            <span className="mt-1.5 block h-3 w-20 max-w-full rounded bg-muted/30" />
-          </div>
+      <div role="cell" className={cn(ACCOUNT_IDENTITY_CLASS, "animate-pulse")}>
+        <span className="h-4 w-4 shrink-0 rounded-full bg-muted/50" />
+        <div className="min-w-0">
+          <span className="block h-4 w-36 max-w-full rounded bg-muted/50" />
+          <span className="mt-1.5 block h-3 w-20 max-w-full rounded bg-muted/30" />
         </div>
-        <div className={ACCOUNT_DETAILS_CLASS}>
-          <div role="cell">
-            <span className="block h-5 w-12 animate-pulse rounded bg-muted/30" />
-          </div>
-          <div
-            role="cell"
-            className="ml-auto flex animate-pulse items-center gap-1.5"
-          >
-            <span className="h-7 w-7 rounded-full bg-muted/30" />
-            <span className="h-7 w-7 rounded-full bg-muted/30" />
-          </div>
+      </div>
+      <div className={ACCOUNT_DETAILS_CLASS}>
+        <div role="cell">
+          <span className="block h-5 w-12 animate-pulse rounded bg-muted/30" />
+        </div>
+        <div role="cell" className="flex animate-pulse items-center gap-1.5">
+          <span className="h-7 w-7 rounded-full bg-muted/30" />
+          <span className="h-7 w-7 rounded-full bg-muted/30" />
         </div>
       </div>
       <div role="cell" className={ACCOUNT_MENU_CLASS}>

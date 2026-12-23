@@ -5677,6 +5677,12 @@
         "codexGroup": "ChatGPTのプラン",
         "codexPlans": "Plus、Pro、Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "アカウント",
+          "plan": "プラン",
+          "remaining": "残りの利用枠",
+          "resets": "リセット回数"
+        },
         "connect": "接続",
         "connectAccount": "アカウントを接続",
         "creditsBalance": "{{provider}} クレジット {{value}}",
