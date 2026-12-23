@@ -2,6 +2,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 python3 - "$root" <<'PY'
+import base64
 import gzip
 import hashlib
 import json
@@ -2405,8 +2406,12 @@ else:
     assert result.returncode != 0
     assert not manifest.exists(), 'A mismatched same-name mapping allowed publication'
 
-    # Exercise the manual main-only Release APK workflow contract and fail-closed steps.
+    # Manual builds default to the website APK and can explicitly request a Play AAB.
     assert set(manual_workflow['on']) == {'workflow_dispatch'}
+    formats = manual_workflow['on']['workflow_dispatch']['inputs']['format']
+    assert formats['type'] == 'choice' and formats['default'] == 'apk'
+    assert set(formats['options']) == {'apk', 'aab'}
+    assert manual_job['env']['PACKAGE_FORMAT'] == '${{ inputs.format }}'
     assert manual_workflow['permissions'] == {'contents': 'read'}
     assert manual_job['environment'] == 'production'
     assert manual_job['permissions'] == {'contents': 'read'}
@@ -2443,9 +2448,9 @@ else:
     manual_sentry_upload, = (s for s in manual_steps if 'SENTRY_AUTH_TOKEN' in s.get('env', {}))
     manual_artifacts = [s for s in manual_steps if s.get('uses', '').startswith('actions/upload-artifact@')]
     assert len(manual_artifacts) == 2
-    manual_apk_artifact, = (s for s in manual_artifacts if s.get('id') == 'apk-artifact')
+    manual_package_artifact, = (s for s in manual_artifacts if s.get('id') == 'package-artifact')
     manual_mapping_artifact, = (s for s in manual_artifacts if s.get('id') == 'mapping-artifact')
-    manual_summary, = (s for s in manual_steps if s.get('name') == 'Summarize Android Release APK build')
+    manual_summary, = (s for s in manual_steps if 'GITHUB_STEP_SUMMARY' in s.get('run', ''))
 
     assert (manual_steps.index(manual_checkout)
             < manual_steps.index(manual_history)
@@ -2454,7 +2459,7 @@ else:
             < manual_steps.index(manual_sign)
             < manual_steps.index(manual_sentry_install)
             < manual_steps.index(manual_sentry_upload)
-            < manual_steps.index(manual_apk_artifact)
+            < manual_steps.index(manual_package_artifact)
             < manual_steps.index(manual_mapping_artifact)
             < manual_steps.index(manual_summary))
 
@@ -2469,7 +2474,7 @@ else:
     assert '.github/scripts/download-verified.sh' in manual_sentry_install['run']
     assert manual_sentry_install['run'].replace('set -euo pipefail\n', '').strip() == pub_sentry_install['run'].strip()
     for critical in (manual_build, manual_sign, manual_sentry_install, manual_sentry_upload,
-                     manual_apk_artifact, manual_mapping_artifact):
+                     manual_package_artifact, manual_mapping_artifact):
         assert not critical.get('continue-on-error', False)
     assert 'secrets.' not in json.dumps(manual_workflow.get('env', {}))
     assert 'secrets.' not in json.dumps(manual_job.get('env', {}))
@@ -2480,7 +2485,7 @@ else:
             assert 'secrets.SENTRY_AUTH_TOKEN' not in json.dumps(step)
 
     for step, expected_name in (
-        (manual_apk_artifact, 'okou-android-${{ steps.build-meta.outputs.version }}.apk'),
+        (manual_package_artifact, '${{ steps.build-meta.outputs.package }}'),
         (manual_mapping_artifact, 'okou-android-${{ steps.build-meta.outputs.version }}-mapping.txt.gz'),
     ):
         artifact_paths = [line.strip() for line in step['with']['path'].splitlines() if line.strip()]
@@ -2492,7 +2497,7 @@ else:
         assert step['with']['if-no-files-found'] == 'error'
         assert step['with']['retention-days'] == 1
     assert manual_summary['env'] == {
-        'APK_ARTIFACT_URL': '${{ steps.apk-artifact.outputs.artifact-url }}',
+        'PACKAGE_ARTIFACT_URL': '${{ steps.package-artifact.outputs.artifact-url }}',
         'MAPPING_ARTIFACT_URL': '${{ steps.mapping-artifact.outputs.artifact-url }}',
         'VERSION_CODE': '${{ steps.build-meta.outputs.version_code }}',
     }
@@ -2500,7 +2505,7 @@ else:
     manual_serialized = json.dumps(manual_workflow)
     for forbidden in ('gh release', 'publish-android-update.py', 'archive-android-mapping.py',
                       'R2_STATIC_', 'slackapi/slack-github-action'):
-        assert forbidden not in manual_serialized, f'Manual APK workflow must not reference {forbidden}'
+        assert forbidden not in manual_serialized, f'Manual workflow must not reference {forbidden}'
 
     # Exercise manual unshallow + build identity + fail-closed DSN + Sentry upload + summary steps.
     with tempfile.TemporaryDirectory() as manual_temp:
@@ -2538,46 +2543,47 @@ else:
 
         gh_env_file = mroot / 'github_env'
         gh_out_file = mroot / 'github_out'
-        gh_env_file.write_text('')
-        gh_out_file.write_text('')
-        subprocess.run(['bash', '-ec', manual_meta['run']], cwd=mcheckout, check=True,
-                       env=dict(os.environ, GITHUB_SHA=target_sha,
-                                GITHUB_ENV=str(gh_env_file), GITHUB_OUTPUT=str(gh_out_file)))
-        assert gh_env_file.read_text().splitlines() == ['ANDROID_VERSION=0.2.0']
-        meta_out = dict(line.split('=', 1) for line in gh_out_file.read_text().splitlines())
-        assert meta_out == {'version': '0.2.0', 'version_code': '2'}
+        manual_env = dict(os.environ, GITHUB_SHA=target_sha, PACKAGE_FORMAT=formats['default'],
+                          GITHUB_ENV=str(gh_env_file), GITHUB_OUTPUT=str(gh_out_file))
+        for extension in formats['options']:
+            gh_env_file.write_text('')
+            gh_out_file.write_text('')
+            subprocess.run(['bash', '-ec', manual_meta['run']], cwd=mcheckout, check=True,
+                           env=manual_env | {'PACKAGE_FORMAT': extension})
+            assert gh_env_file.read_text().splitlines() == ['ANDROID_VERSION=0.2.0']
+            meta_out = dict(line.split('=', 1) for line in gh_out_file.read_text().splitlines())
+            assert meta_out == {'version': '0.2.0', 'version_code': '2',
+                                'package': f'okou-android-0.2.0.{extension}'}
 
         gh_env_file.write_text('')
         gh_out_file.write_text('')
-        bad_sha_meta = subprocess.run(['bash', '-ec', manual_meta['run']], cwd=mcheckout,
-                                      env=dict(os.environ, GITHUB_SHA='0' * 40,
-                                               GITHUB_ENV=str(gh_env_file), GITHUB_OUTPUT=str(gh_out_file)),
-                                      text=True, capture_output=True)
-        assert bad_sha_meta.returncode != 0
-        assert gh_env_file.read_text() == '' and gh_out_file.read_text() == ''
+        for invalid in [{'GITHUB_SHA': '0' * 40}, {'PACKAGE_FORMAT': 'debug'}]:
+            rejected = subprocess.run(['bash', '-ec', manual_meta['run']], cwd=mcheckout,
+                                      env=manual_env | invalid, text=True, capture_output=True)
+            assert rejected.returncode != 0
+            assert gh_env_file.read_text() == '' and gh_out_file.read_text() == ''
 
         (mcheckout / 'android/version.txt').write_text('invalid-version\n')
         bad_meta = subprocess.run(['bash', '-ec', manual_meta['run']], cwd=mcheckout,
-                                  env=dict(os.environ, GITHUB_SHA=target_sha,
-                                           GITHUB_ENV=str(gh_env_file), GITHUB_OUTPUT=str(gh_out_file)),
-                                  text=True, capture_output=True)
+                                  env=manual_env, text=True, capture_output=True)
         assert bad_meta.returncode != 0
 
         missing_dsn = subprocess.run(['bash', '-ec', manual_build['run']], cwd=mcheckout,
-                                     env=dict(os.environ, GITHUB_SHA=target_sha, ANDROID_VERSION='0.2.0',
+                                     env=dict(manual_env, ANDROID_VERSION='0.2.0',
                                               SENTRY_DSN_ANDROID='', RUNNER_TEMP=str(work)),
                                      text=True, capture_output=True)
         assert missing_dsn.returncode != 0
         assert 'Sentry DSN' in missing_dsn.stderr
 
         bad_sha_build = subprocess.run(['bash', '-ec', manual_build['run']], cwd=mcheckout,
-                                       env=dict(os.environ, GITHUB_SHA='0' * 40, ANDROID_VERSION='0.2.0',
+                                       env=dict(manual_env, GITHUB_SHA='0' * 40, ANDROID_VERSION='0.2.0',
                                                 SENTRY_DSN_ANDROID='https://public@example.ingest.sentry.io/1',
                                                 RUNNER_TEMP=str(work)),
                                        text=True, capture_output=True)
         assert bad_sha_build.returncode != 0
 
     # Reuse the real upload-sentry-mapping.py + stubbed sentry-cli boundary on the manual step.
+    env['PACKAGE_FORMAT'] = formats['default']
     (work / 'archived-map').write_bytes((apk_dir / 'okou-android-0.2.0-mapping.txt.gz').read_bytes())
 
     def run_manual_upload(**overrides):
@@ -2590,26 +2596,80 @@ else:
     assert manual_sentry_fail.returncode != 0, manual_sentry_fail.stderr
     assert 'exit status 37' in manual_sentry_fail.stderr, manual_sentry_fail.stderr
 
-    summary_file = work / 'step_summary.md'
-    summary_file.write_text('')
-    summary_result = subprocess.run(
-        ['bash', '-ec', manual_summary['run']],
-        env=env | {
+    def check_summary(package, build_env):
+        summary_file = work / 'step_summary.md'
+        summary_file.write_text('')
+        subprocess.run(['bash', '-ec', manual_summary['run']], check=True, env=build_env | {
             'GITHUB_SHA': 'a' * 40,
             'GITHUB_STEP_SUMMARY': str(summary_file),
-            'APK_ARTIFACT_URL': 'https://github.com/okou-ai/okou/actions/runs/1/artifacts/2',
+            'PACKAGE_ARTIFACT_URL': 'https://github.com/okou-ai/okou/actions/runs/1/artifacts/2',
             'MAPPING_ARTIFACT_URL': 'https://github.com/okou-ai/okou/actions/runs/1/artifacts/3',
             'VERSION_CODE': '42',
-        },
-        text=True, capture_output=True,
-    )
-    assert summary_result.returncode == 0, summary_result.stderr
-    summary_text = summary_file.read_text()
-    expected_sha256 = hashlib.sha256(apk_path.read_bytes()).hexdigest()
-    assert expected_sha256 in summary_text
-    assert '0.2.0' in summary_text and '`42`' in summary_text
-    assert '[Download `okou-android-0.2.0.apk`](https://github.com/okou-ai/okou/actions/runs/1/artifacts/2)' in summary_text
-    assert '[Download `okou-android-0.2.0-mapping.txt.gz`](https://github.com/okou-ai/okou/actions/runs/1/artifacts/3)' in summary_text
+        })
+        summary = summary_file.read_text()
+        assert hashlib.sha256(package.read_bytes()).hexdigest() in summary
+        assert '0.2.0' in summary and '`42`' in summary
+        assert f'[Download `{package.name}`](https://github.com/okou-ai/okou/actions/runs/1/artifacts/2)' in summary
+        assert '[Download `okou-android-0.2.0-mapping.txt.gz`](https://github.com/okou-ai/okou/actions/runs/1/artifacts/3)' in summary
+
+    check_summary(apk_path, env)
+
+    # Route the real manual build steps to the Gradle boundary. Stop the APK
+    # build there and supply Play outputs for signing with a disposable key.
+    (source / '.github/scripts/artifacts').symlink_to(root / '.github/scripts/artifacts')
+    (source / 'android/version.txt').write_text('0.2.0\n')
+    gradlew = source / 'android/gradlew'
+    gradlew.write_text('''#!/bin/bash
+case "$1" in
+  :app:assembleRelease) exit 31 ;;
+  :app:bundlePlay) exit 0 ;;
+  *) exit 32 ;;
+esac
+''')
+    gradlew.chmod(0o755)
+    build_env = env | {'GITHUB_SHA': git(source, 'rev-parse', 'HEAD'),
+                       'SENTRY_DSN_ANDROID': 'https://public@example.ingest.sentry.io/1'}
+    website = subprocess.run(['bash', '-ec', manual_build['run']], cwd=source, env=build_env)
+    assert website.returncode == 31
+
+    play = work / 'play'
+    play.mkdir()
+    play_env = build_env | {'PACKAGE_FORMAT': 'aab', 'RUNNER_TEMP': str(play)}
+    outputs = source / 'android/app/build/outputs'
+    play_map = outputs / 'mapping/play/mapping.txt'
+    play_map.parent.mkdir(parents=True)
+    play_map.write_bytes(mapping.replace(b'fixture-map', b'play-map'))
+    bundle = outputs / 'bundle/play/app-play.aab'
+    bundle.parent.mkdir(parents=True)
+    with zipfile.ZipFile(bundle, 'w') as archive:
+        archive.writestr('base/manifest/AndroidManifest.xml', b'manifest')
+        archive.writestr('base/dex/classes.dex', marker('dex', map_id='play-map'))
+        archive.writestr('base/assets/sentry-debug-meta.properties', f'io.sentry.ProguardUuids={map_uuid}\n')
+        for abi in ['arm64-v8a', 'armeabi-v7a', 'x86_64']:
+            archive.writestr(f'base/lib/{abi}/libokou_node_android.so', abi)
+    subprocess.run(['bash', '-ec', manual_build['run']], cwd=source, env=play_env, check=True)
+    signed = play / 'android-release/okou-android-0.2.0.aab'
+    key = play / 'fixture.p12'
+    store = ['-storetype', 'PKCS12', '-keystore', str(key), '-storepass:env', 'ANDROID_RELEASE_KEYSTORE_PASSWORD']
+    signing = play_env | {'ANDROID_RELEASE_KEYSTORE_PASSWORD': 'test-only-pass', 'ANDROID_RELEASE_KEY_ALIAS': 'fixture'}
+    subprocess.run(['keytool', '-genkeypair', *store, '-alias', 'fixture', '-keyalg', 'RSA',
+                    '-validity', '2', '-dname', 'CN=Fixture'], check=True, env=signing, capture_output=True)
+    signing['ANDROID_RELEASE_KEYSTORE_BASE64'] = base64.b64encode(key.read_bytes()).decode()
+    bad = subprocess.run(['bash', '-ec', manual_sign['run']], cwd=source, capture_output=True,
+                         env=signing | {'ANDROID_RELEASE_KEY_ALIAS': 'unknown'})
+    assert bad.returncode != 0 and not signed.exists()
+    subprocess.run(['bash', '-ec', manual_sign['run']], cwd=source, env=signing, check=True)
+    assert not list(signed.parent.glob('android-signing.*'))
+    subprocess.run(['jarsigner', '-verify', '-strict', *store, str(signed), 'fixture'],
+                   env=signing, check=True, capture_output=True)
+    check_summary(signed, play_env)
+    (play / 'sentry-cli').symlink_to(cli)
+    (play / 'archived-map').write_bytes(gzip.compress(play_map.read_bytes()))
+    uploaded = run_manual_upload(**play_env)
+    assert uploaded.returncode == 0, uploaded.stderr
+    shutil.copyfile(work / 'archived-map', signed.with_name('okou-android-0.2.0-mapping.txt.gz'))
+    rejected = run_manual_upload(**play_env)
+    assert rejected.returncode != 0 and 'identities do not match' in rejected.stderr
 
     # A class-file marker alone cannot identify the APK. All DEX markers must agree.
     for dex_files in [
