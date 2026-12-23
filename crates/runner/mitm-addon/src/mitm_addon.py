@@ -1075,7 +1075,6 @@ def _requestheaders_after_authority(
                     classification=classification,
                     metadata_snapshot=metadata_snapshot,
                     request_end_stream=request_end_stream,
-                    capture_body=bool(sandbox_info.get("captureNetworkBodies", False)),
                     aws_sigv4_buffered_fallback=aws_sigv4_body_check,
                 )
             _admit_buffered_aws_sigv4_request(
@@ -1101,10 +1100,7 @@ def _requestheaders_after_authority(
             connector_diagnostics.record_allow_context(flow, classification)
         request_classification.cache_classification(flow, classification)
         _start_request_timing(flow)
-        request_streaming.configure_request_stream(
-            flow,
-            capture_body=bool(classification.sandbox_info.get("captureNetworkBodies", False)),
-        )
+        request_streaming.configure_request_stream(flow)
         return None
 
     if (
@@ -1116,7 +1112,6 @@ def _requestheaders_after_authority(
             classification=classification,
             metadata_snapshot=metadata_snapshot,
             request_end_stream=request_end_stream,
-            capture_body=bool(classification.sandbox_info.get("captureNetworkBodies", False)),
             aws_sigv4_buffered_fallback=None,
         )
 
@@ -1136,7 +1131,6 @@ def _reject_managed_openrouter_request(
     upload = managed_upload.get(flow)
     if upload is None or not callable(flow.request.stream):
         flow.request.stream = False
-    flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] = True
     flow.metadata[metadata_keys.FIREWALL_BILLABLE] = False
     flow_metadata.set_firewall_decision(
         flow.metadata, "BLOCK", error="managed_openrouter_request_rejected"
@@ -1226,7 +1220,6 @@ def _authorize_managed_upload(
         classification=classification,
         metadata_snapshot={},
         request_end_stream=False,
-        capture_body=classification.sandbox_info.get("captureNetworkBodies") is True,
         aws_sigv4_buffered_fallback=None,
         managed_policy=managed_openrouter.policy_for_sandbox(classification.sandbox_info),
     )
@@ -1245,7 +1238,6 @@ def _reject_buffered_allowed_request_body(
     """Record and terminate an allowed request rejected by buffered body admission."""
     _start_request_timing(flow)
     prepare_firewall_metadata(flow, classification.firewall_allow, classification.sandbox_info)
-    flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] = True
     flow_metadata.set_firewall_decision(flow.metadata, "ALLOW", error=error)
     log_proxy_entry(
         flow_metadata.proxy_log_path(flow.metadata),
@@ -1420,7 +1412,6 @@ async def _try_firewall_request_stream_from_headers(
     classification: request_classification.FirewallAllow,
     metadata_snapshot: dict[str, object],
     request_end_stream: bool | None,
-    capture_body: bool,
     aws_sigv4_buffered_fallback: request_body_admission.RequestBodyHeaderCheck | None,
     managed_policy: managed_openrouter.PresetPolicy | None = None,
 ) -> None:
@@ -1521,7 +1512,6 @@ async def _try_firewall_request_stream_from_headers(
         if flow.response is None:
             request_streaming.configure_request_stream(
                 flow,
-                capture_body=capture_body,
                 inspect_body=usage.needs_connector_request_body_inspection(flow),
             )
             if managed_policy is not None:

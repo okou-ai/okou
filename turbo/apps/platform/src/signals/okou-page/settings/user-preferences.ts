@@ -138,9 +138,6 @@ function confirmedFields(
     ...(update.debugRunDuration !== undefined && {
       debugRunUntil: result.debugRunUntil,
     }),
-    ...(update.captureNetworkBodiesRemaining !== undefined && {
-      captureNetworkBodiesRemaining: result.captureNetworkBodiesRemaining,
-    }),
   };
 }
 

@@ -717,7 +717,6 @@ async def test_asterisk_form_policy_allow_preserves_target_without_connector_sid
             },
             billable_firewalls=["example"],
             sandbox_fields={
-                "captureNetworkBodies": True,
                 "modelUsageProvider": "anthropic",
             },
         ),
@@ -786,7 +785,6 @@ async def test_asterisk_form_policy_allow_still_enforces_public_destination(
                 "ask": [],
                 "unknownPolicy": "allow",
             },
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
     flow = real_flow(

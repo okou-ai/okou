@@ -120,7 +120,6 @@ async def test_shared_base_head_diagnostic_is_bodyless(
     )
     reg_path = _write_shared_base_active_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -429,7 +428,6 @@ async def test_shared_base_requestheaders_diagnoses_before_stream_safe_auth(
     )
     reg_path = _write_shared_base_active_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -496,9 +494,7 @@ async def test_streamed_inactive_builtin_connector_request_waits_for_response_fa
     write_connector_diagnostic_catalog_cache(tmp_path)
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,

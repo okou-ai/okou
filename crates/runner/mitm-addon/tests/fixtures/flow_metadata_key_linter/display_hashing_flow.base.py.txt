@@ -30,7 +30,7 @@ def set_failure_before_later_entry_rebind(flow, manager):
     with manager:
         {metadata, (metadata := frozenset())}
         metadata = {}
-    return metadata["capture_body"]
+    return metadata["browser_user_agent"]
 
 
 def dict_failure_before_later_entry_rebind(flow, manager):

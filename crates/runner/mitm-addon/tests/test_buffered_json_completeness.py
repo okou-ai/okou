@@ -9,8 +9,8 @@ import zstandard
 from mitmproxy.flow import Error
 from mitmproxy.test import tutils
 
-import flow_metadata_keys as metadata_keys
 import mitm_addon
+import stream_capture
 import usage
 from body_limits import STREAM_BUFFER_LIMIT
 from tests.flow_helpers import header_map, response_stream
@@ -123,7 +123,7 @@ def test_model_buffered_json_requires_complete_capture(
 
 @pytest.mark.parametrize("body_format", ["json", "ndjson"])
 @pytest.mark.parametrize("interrupted", [False, True], ids=["response", "error"])
-async def test_x_incremental_billing_after_forensic_capture_truncates(
+async def test_x_incremental_billing_without_raw_response_buffer(
     tmp_path, real_flow, usage_webhook_api, body_format, interrupted
 ):
     first_post = {"id": "1", "text": "x" * STREAM_BUFFER_LIMIT}
@@ -143,14 +143,13 @@ async def test_x_incremental_billing_after_forensic_capture_truncates(
         body = json.dumps(
             {"data": [first_post, last_post], "includes": {"users": [{"id": "3"}]}}
         ).encode()
-    flow.metadata[metadata_keys.CAPTURE_BODY] = True
     with usage_webhook_api() as webhook:
         mitm_addon.responseheaders(flow)
         callback = response_stream(flow)
         for chunk in (body[:STREAM_BUFFER_LIMIT], body[STREAM_BUFFER_LIMIT:]):
             assert callback(chunk) == chunk
             await mitm_addon.responseinspection(flow)
-        assert response_stream_capture(flow).truncated is True
+        assert stream_capture.captured_response_stream_body(flow) is None
 
         if interrupted:
             flow.error = Error("connection reset by peer")

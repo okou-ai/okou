@@ -56,6 +56,12 @@ async fn deferred_network_upload_keeps_attribution_and_excludes_dns_from_summary
     assert_eq!(logs.len(), 3);
     let http = logs.get(1).unwrap();
     assert_eq!(http.get("_time"), Some(&json!("2026-12-10T01:02:04Z")));
+    assert!(http.as_object().unwrap().keys().all(|key| {
+        !key.starts_with("request_body")
+            && !key.starts_with("response_body")
+            && !key.starts_with("request_headers")
+            && !key.starts_with("response_headers")
+    }));
     assert_eq!(http.get("userId"), Some(&json!("owner")));
     assert_eq!(http.get("runId"), Some(&json!(context.run_id)));
     assert_eq!(
@@ -89,8 +95,7 @@ async fn deferred_network_upload_keeps_attribution_and_excludes_dns_from_summary
 #[tokio::test]
 async fn incomplete_network_receipt_cannot_confirm_a_batch() {
     let server = RawHttpTestServer::spawn(vec![accepted(2)]).await;
-    let mut context = context();
-    context.capture_network_bodies = Some(true);
+    let context = context();
     let direct = Sink::new(&server.url(), "host-only", "dev", "session".into())
         .unwrap()
         .for_job(&context, "v1")
@@ -101,10 +106,7 @@ async fn incomplete_network_receipt_cannot_confirm_a_batch() {
     );
     let requests = server.assert_finished_with_requests().await;
     let logs = rows(requests.first().unwrap(), "sandbox-telemetry-network");
-    assert_eq!(
-        logs.get(1).unwrap().get("response_body"),
-        Some(&json!("private"))
-    );
+    assert!(logs.get(1).unwrap().get("response_body").is_none());
 }
 
 #[tokio::test]

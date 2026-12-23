@@ -75,8 +75,6 @@ export function userPreferences({
         theme: orgMembersMetadata.theme,
         colorTheme: orgMembersMetadata.colorTheme,
         forYouCoverId: orgMembersMetadata.forYouCoverId,
-        captureNetworkBodiesRemaining:
-          orgMembersMetadata.captureNetworkBodiesRemaining,
         presentationFormat: orgMembersMetadata.presentationFormat,
         headVersionId: memberMemories.headVersionId,
       })
@@ -103,7 +101,7 @@ export function userPreferences({
       theme: themePreferenceSchema.nullable().parse(joined?.theme ?? null),
       colorTheme: colorThemeSchema.nullable().parse(joined?.colorTheme ?? null),
       forYouCoverId: joined?.forYouCoverId ?? null,
-      captureNetworkBodiesRemaining: joined?.captureNetworkBodiesRemaining ?? 0,
+      captureNetworkBodiesRemaining: 0,
       memoryInitialized: (joined?.headVersionId ?? null) !== null,
       presentationFormat: presentationOutputFormatSchema
         .nullable()
@@ -190,9 +188,7 @@ function mergeUserPreferences(
       preferences.forYouCoverId === undefined
         ? existing.forYouCoverId
         : preferences.forYouCoverId,
-    captureNetworkBodiesRemaining:
-      preferences.captureNetworkBodiesRemaining ??
-      existing.captureNetworkBodiesRemaining,
+    captureNetworkBodiesRemaining: 0,
     memoryInitialized: existing.memoryInitialized,
     presentationFormat:
       preferences.presentationFormat ?? existing.presentationFormat,
@@ -219,9 +215,6 @@ function userPreferenceUpdateColumns(
     }),
     ...(preferences.presentationFormat !== undefined && {
       presentationFormat: preferences.presentationFormat,
-    }),
-    ...(preferences.captureNetworkBodiesRemaining !== undefined && {
-      captureNetworkBodiesRemaining: preferences.captureNetworkBodiesRemaining,
     }),
   };
 }
@@ -286,7 +279,6 @@ export const updateUserPreferences$ = command(
         colorTheme: merged.colorTheme,
         forYouCoverId: merged.forYouCoverId,
         presentationFormat: merged.presentationFormat,
-        captureNetworkBodiesRemaining: merged.captureNetworkBodiesRemaining,
         createdAt: updatedAt,
         updatedAt,
       })

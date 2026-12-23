@@ -401,7 +401,6 @@ async def test_header_phase_streamed_billable_flow_error_releases_tracking(
 ):
     reg_path = _write_billable_x_tracking_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = _x_tracking_flow(real_flow)
 

@@ -13,8 +13,8 @@ import request_streaming
 import stream_capture
 from tests.connector_diagnostic_helpers import (
     record_connector_diagnostic_requestheaders_context,
-    write_connector_diagnostic_capture_registry,
     write_connector_diagnostic_catalog_cache,
+    write_connector_diagnostic_registry,
     write_shared_base_diagnostic_catalog,
 )
 from tests.flow_helpers import header_map, response_stream
@@ -46,7 +46,7 @@ async def test_replaces_unauthenticated_connector_auth_error_body(
     mitm_ctx,
     upstream_status,
 ):
-    reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+    reg_path = write_connector_diagnostic_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -111,7 +111,7 @@ async def test_replaces_unauthenticated_connector_auth_error_body(
 
 
 async def test_replaces_buffered_head_401_with_bodyless_diagnostic(tmp_path, real_flow, mitm_ctx):
-    reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+    reg_path = write_connector_diagnostic_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -193,7 +193,6 @@ async def test_active_shared_base_owner_preserves_ordinary_allow_401(tmp_path, r
                 "ask": [],
                 "unknownPolicy": "deny",
             },
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
     upstream_body = b"upstream auth error"
@@ -234,7 +233,7 @@ async def test_active_shared_base_owner_preserves_ordinary_allow_401(tmp_path, r
 async def test_streams_unauthenticated_connector_401_diagnostic_without_upstream_body(
     tmp_path, real_flow, mitm_ctx
 ):
-    reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+    reg_path = write_connector_diagnostic_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -280,12 +279,8 @@ async def test_streams_unauthenticated_connector_401_diagnostic_without_upstream
     assert stream_capture.captured_response_stream_body(flow) is None
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["response_size"] == len(diagnostic_body)
-    response_headers = {name.lower(): value for name, value in entry["response_headers"].items()}
-    assert response_headers["content-type"] == "application/json"
-    assert response_headers["content-length"] == str(len(diagnostic_body))
-    assert json.loads(entry["response_body"])["error"] == "connector_not_configured_for_run"
-    assert "discarded-upstream-body" not in entry["response_body"]
-    assert entry["response_body_encoding"] == "utf-8"
+    assert not any(key.startswith(("response_headers", "response_body")) for key in entry)
+    assert "discarded-upstream-body" not in json.dumps(entry)
     proxy_entries = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
     assert sum(entry["type"] == "connector_diagnostic" for entry in proxy_entries) == 1
 
@@ -295,7 +290,7 @@ def test_responseheaders_preserves_upstream_for_query_over_inspection_limit(
     real_flow,
     mitm_ctx,
 ):
-    reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+    reg_path = write_connector_diagnostic_registry(tmp_path)
     query = "noise=" + "x" * (
         connector_auth_material.MAX_CONNECTOR_DIAGNOSTIC_QUERY_CHARACTERS - len("noise=") + 1
     )
@@ -372,7 +367,7 @@ async def test_query_inspection_boundaries_control_connector_401_diagnostic(
     query,
     expect_diagnostic,
 ):
-    reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+    reg_path = write_connector_diagnostic_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -420,7 +415,7 @@ async def test_encoded_query_auth_preserves_connector_401(
     mitm_ctx,
     query,
 ):
-    reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+    reg_path = write_connector_diagnostic_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -517,7 +512,7 @@ async def test_configured_auth_preserves_connector_401(
 async def test_restores_connector_diagnostic_body_when_headers_end_stream(
     tmp_path, real_flow, mitm_ctx
 ):
-    reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+    reg_path = write_connector_diagnostic_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -547,11 +542,11 @@ async def test_restores_connector_diagnostic_body_when_headers_end_stream(
 
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["response_size"] == len(content)
-    assert json.loads(entry["response_body"])["error"] == "connector_not_configured_for_run"
+    assert "response_body" not in entry
 
 
 async def test_head_response_stream_emits_no_diagnostic_body(tmp_path, real_flow, mitm_ctx):
-    reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+    reg_path = write_connector_diagnostic_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -626,9 +621,7 @@ async def test_streamed_connector_401_with_user_auth_keeps_upstream_response(
     write_connector_diagnostic_catalog_cache(tmp_path)
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -670,9 +663,7 @@ async def test_streamed_connector_401_with_query_auth_keeps_upstream_response(
     write_connector_diagnostic_catalog_cache(tmp_path)
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -713,9 +704,7 @@ async def test_streamed_connector_401_gets_diagnostic(
     write_connector_diagnostic_catalog_cache(tmp_path)
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -763,9 +752,7 @@ def test_streamed_authenticated_connector_401_before_request_keeps_upstream_resp
     write_connector_diagnostic_catalog_cache(tmp_path)
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -808,9 +795,7 @@ def test_streamed_query_authenticated_connector_401_before_request_keeps_upstrea
     write_connector_diagnostic_catalog_cache(tmp_path)
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -851,9 +836,7 @@ async def test_browser_passthrough_for_connector_403(
     write_connector_diagnostic_catalog_cache(tmp_path)
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": early_response}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -917,9 +900,7 @@ def test_streamed_api_allow_response_before_request_logs_without_firewall_contex
 ):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -958,7 +939,7 @@ def test_streamed_api_allow_response_before_request_logs_without_firewall_contex
 async def test_replaces_connector_401_body_when_auth_header_has_empty_bearer_token(
     tmp_path, real_flow, mitm_ctx, headers
 ):
-    reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+    reg_path = write_connector_diagnostic_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -994,7 +975,7 @@ async def test_replaces_connector_401_body_when_auth_header_has_empty_bearer_tok
 async def test_replaces_connector_401_body_when_only_proxy_authorization_is_present(
     tmp_path, real_flow, mitm_ctx, headers
 ):
-    reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+    reg_path = write_connector_diagnostic_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -1030,7 +1011,7 @@ async def test_replaces_connector_401_body_when_only_proxy_authorization_is_pres
 async def test_replaces_connector_401_body_when_auth_header_has_empty_key_token(
     tmp_path, real_flow, mitm_ctx, headers
 ):
-    reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+    reg_path = write_connector_diagnostic_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -1066,7 +1047,7 @@ async def test_replaces_connector_401_body_when_auth_header_has_empty_key_token(
 async def test_replaces_connector_401_body_when_auth_query_param_is_empty(
     tmp_path, real_flow, mitm_ctx
 ):
-    reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+    reg_path = write_connector_diagnostic_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",

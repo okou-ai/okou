@@ -186,7 +186,6 @@ import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import type { ImageModel } from "@okouai/core/image-model-catalog";
-import { isStaffOrg } from "@okouai/core/staff-org";
 import type {
   AgentRunFullLaunchSnapshot,
   AgentRunLaunchSnapshot,
@@ -877,7 +876,6 @@ export function createThreadClaimRunObjects(
       contextId: event.contextId,
       autonomyBudget: event.autonomyBudget,
       userId: bootstrap.userId,
-      captureNetworkBodies: event.preparation.captureNetworkBodies,
     };
   });
   const queuedInput$ = computed(async (get) => {
@@ -1129,7 +1127,6 @@ export function createThreadClaimRunObjects(
           ...(isFeatureEnabled(FeatureSwitchKey.RealAgentInPreview, features)
             ? { realAgentInPreview: true }
             : {}),
-          ...(head.captureNetworkBodies ? { captureNetworkBodies: true } : {}),
         },
         promptContinuation: session,
         runPrompt,
@@ -1441,13 +1438,6 @@ export function createThreadClaimRunObjects(
     }
     return null;
   });
-  const captureNetworkBodiesGate$ = computed(async (get) => {
-    const head = await get(head$);
-    return enforceCaptureNetworkBodiesGate(
-      head.orgId,
-      head.captureNetworkBodies,
-    );
-  });
   const preparedRunInput$ = computed(async (get) => {
     if (!(await get(selectionReady$))) {
       return null;
@@ -1482,15 +1472,12 @@ export function createThreadClaimRunObjects(
       },
       assembly.runPrompt,
     );
-    const gate = await get(captureNetworkBodiesGate$);
-    return (
-      gate ?? {
-        args,
-        runPrompt: assembly.runPrompt,
-        pricedBuiltInRoute: model.pricedBuiltInRoute,
-        creditSteerThreshold: model.creditSteerThreshold,
-      }
-    );
+    return {
+      args,
+      runPrompt: assembly.runPrompt,
+      pricedBuiltInRoute: model.pricedBuiltInRoute,
+      creditSteerThreshold: model.creditSteerThreshold,
+    };
   });
   const promptResources = createPromptAndPackageSignals(
     bootstrap,
@@ -1694,7 +1681,6 @@ export function createThreadClaimRunObjects(
           featureSwitchContext,
           facts: {
             integration,
-            captureNetworkBodies: args.captureNetworkBodies === true,
             integrationHeartbeat: args.integrationHeartbeat,
             modelProvider,
             modelProviderPermissions: runtime.providerPermissions,
@@ -1971,14 +1957,7 @@ export function createThreadClaimRunObjects(
     return selectExecutionContentBundles(selected);
   });
   const executionBundles$ = computed(async (get) => {
-    const [automation, captureNetworkBodies] = await Promise.all([
-      get(isAutomation$),
-      get(captureNetworkBodiesGate$),
-    ]);
-    if (captureNetworkBodies) {
-      return null;
-    }
-    if (automation) {
+    if (await get(isAutomation$)) {
       if (
         !(await get(resourceAllowed$)) ||
         (await get(automationLaunch$)).kind !== "launch"
@@ -3046,7 +3025,6 @@ interface ThreadRunOwner {
 interface ThreadRunCommand {
   readonly owner: ThreadRunOwner;
   readonly realAgentInPreview?: boolean;
-  readonly captureNetworkBodies?: boolean;
   readonly apiStartTime: number;
   readonly triggerSource: TriggerSource;
   readonly integrationHeartbeat?: IntegrationHeartbeatConfig | null;
@@ -3063,7 +3041,6 @@ interface ThreadRunnerFacts {
   readonly facts: Pick<
     AdmittedExecutionFacts,
     | "integration"
-    | "captureNetworkBodies"
     | "integrationHeartbeat"
     | "modelProvider"
     | "modelProviderPermissions"
@@ -3131,13 +3108,6 @@ function prepareRunnerLaunch(input: {
   };
 }
 
-function forbidden(message: string): ApiErrorResponse<403, "FORBIDDEN"> {
-  return {
-    status: 403,
-    body: { error: { message, code: "FORBIDDEN" } },
-  };
-}
-
 function isRouteError(value: unknown): value is CreateRunErrorResult {
   return (
     typeof value === "object" &&
@@ -3146,20 +3116,6 @@ function isRouteError(value: unknown): value is CreateRunErrorResult {
     typeof value.status === "number" &&
     value.status !== 201
   );
-}
-
-function enforceCaptureNetworkBodiesGate(
-  orgId: string,
-  captureNetworkBodies: boolean | undefined,
-): CreateRunErrorResult | null {
-  if (!captureNetworkBodies || env("ENV") !== "production") {
-    return null;
-  }
-
-  if (!isStaffOrg(orgId)) {
-    return forbidden("captureNetworkBodies is restricted to internal accounts");
-  }
-  return null;
 }
 
 interface ThreadRunArgsInput {
@@ -3185,7 +3141,6 @@ interface ThreadRunArgs {
   readonly prompt: string;
   readonly appendSystemPrompt: string;
   readonly realAgentInPreview?: boolean;
-  readonly captureNetworkBodies?: boolean;
   readonly triggerSource: TriggerSource;
   readonly integrationHeartbeat: IntegrationHeartbeatConfig | null;
   readonly apiStartTime: number;
@@ -3213,7 +3168,6 @@ function buildThreadRunArgs(
       ? `${NATIVE_CONTEXT_RECOVERY_PROMPT}\n\n${prompt.userPrompt}`
       : prompt.userPrompt,
     realAgentInPreview: command.realAgentInPreview,
-    captureNetworkBodies: command.captureNetworkBodies,
     triggerSource: command.triggerSource,
     integrationHeartbeat: command.integrationHeartbeat ?? null,
     appendSystemPrompt: prompt.appendedSystemPrompt,

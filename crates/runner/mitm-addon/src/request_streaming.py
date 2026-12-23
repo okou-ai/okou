@@ -1,8 +1,7 @@
-"""Shared request streaming state for size, capture logging, and X billing.
+"""Shared request streaming state for size and connector billing.
 
 When this module installs its pass-through callback, the callback counts every
-chunk. Callers requesting diagnostic capture or billing inspection also retain a
-capped prefix. Inspection alone does not enable persisted network body capture.
+chunk. Only callers requesting billing inspection retain a capped prefix.
 
 Configuration preserves any existing callable stream without composing with it.
 When setup first finds an externally owned callback, it creates no addon
@@ -25,10 +24,9 @@ _REQUEST_STREAM_CALLBACK = "_request_stream_callback"
 def configure_request_stream(
     flow: http.HTTPFlow,
     *,
-    capture_body: bool = True,
     inspect_body: bool = False,
 ) -> None:
-    """Install size observation and an optional capped capture/inspection prefix.
+    """Install size observation and an optional capped billing inspection prefix.
 
     If the request stream is already callable, preserve it without composition
     and do not create or reset addon request-stream metadata. An external callback
@@ -41,8 +39,7 @@ def configure_request_stream(
 
     state = stream_capture.empty_stream_byte_count()
     buf_limit = STREAM_BUFFER_LIMIT
-    retain_body = capture_body or inspect_body
-    capture = stream_capture.StreamCapture() if retain_body else None
+    capture = stream_capture.StreamCapture() if inspect_body else None
     observe_usage_request = subscription_usage.request_observer(flow)
 
     def stream_and_buffer(chunk: bytes) -> bytes:
@@ -66,7 +63,7 @@ def streamed_request_size(flow: http.HTTPFlow) -> int | None:
 
 
 def captured_request_stream_body(flow: http.HTTPFlow) -> stream_capture.CapturedStreamBody | None:
-    """Return buffered bytes and truncation state to capture and billing consumers.
+    """Return buffered bytes and truncation state for billing inspection.
 
     Request completeness is recorded separately in ``REQUEST_STREAM_COMPLETE``.
     """

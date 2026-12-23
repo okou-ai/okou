@@ -415,7 +415,6 @@ async def test_runtime_host_policy_blocks_requestheaders_credential_injection(
         firewall_name="jira",
         base="https://attacker.example.com",
         host_policy={"kind": "providerOwned", "suffixes": ["atlassian.net"]},
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -466,7 +465,6 @@ async def test_runtime_host_policy_allows_requestheaders_credential_injection(
         firewall_name="jira",
         base="https://acme.atlassian.net",
         host_policy={"kind": "providerOwned", "suffixes": ["atlassian.net"]},
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -494,7 +492,7 @@ async def test_runtime_host_policy_allows_requestheaders_credential_injection(
         auth_fetch.assert_awaited_once()
         assert flow.request.headers["Authorization"] == "Bearer resolved"
         assert callable(flow.request.stream)
-        assert request_streaming.captured_request_stream_body(flow) is not None
+        assert request_streaming.captured_request_stream_body(flow) is None
         assert flow.metadata[mitm_addon._FIREWALL_AUTH_APPLIED_IN_REQUESTHEADERS] is True
         assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY in flow.metadata
 

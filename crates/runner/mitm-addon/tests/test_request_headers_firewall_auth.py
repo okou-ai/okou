@@ -38,12 +38,11 @@ from tests.requestheaders_helpers import (
     ],
     ids=["large-content-length", "chunked", "unknown-length"],
 )
-async def test_capture_enabled_firewall_allow_header_auth_installs_request_stream(
+async def test_firewall_allow_header_auth_installs_request_stream(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers, request_header_pairs
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -66,7 +65,7 @@ async def test_capture_enabled_firewall_allow_header_auth_installs_request_strea
         await await_requestheaders_result(requestheaders_result)
 
         assert callable(flow.request.stream)
-        assert request_streaming.captured_request_stream_body(flow) is not None
+        assert request_streaming.captured_request_stream_body(flow) is None
         assert flow.request.headers["Authorization"] == "Bearer resolved"
         assert flow.metadata[metadata_keys.FIREWALL_ACTION] == "ALLOW"
         assert flow.metadata[metadata_keys.FIREWALL_BASE] == "https://api.github.com"
@@ -89,8 +88,7 @@ async def test_capture_enabled_firewall_allow_header_auth_installs_request_strea
     assert len(entries) == 1
     assert entries[0]["status"] == 200
     assert entries[0]["request_size"] == len(body)
-    assert entries[0]["request_body"] == "x" * STREAM_BUFFER_LIMIT
-    assert entries[0]["request_body_truncated"] is True
+    assert not any(key.startswith(("request_headers", "request_body")) for key in entries[0])
 
 
 @pytest.mark.parametrize("request_method", ["trace", "track"])
@@ -102,7 +100,7 @@ async def test_capture_enabled_firewall_allow_header_auth_installs_request_strea
     ],
     ids=["headers", "query"],
 )
-async def test_capture_enabled_reflection_method_with_managed_auth_defers_to_request_block(
+async def test_reflection_method_with_managed_auth_defers_to_request_block(
     tmp_path,
     real_flow,
     mitm_ctx,
@@ -126,7 +124,6 @@ async def test_capture_enabled_reflection_method_with_managed_auth_defers_to_req
                 "ask": [],
                 "unknownPolicy": "deny",
             },
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
     flow = real_flow(
@@ -171,7 +168,6 @@ async def test_firewall_allow_header_auth_requestheaders_strips_connector_intent
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -288,12 +284,11 @@ async def test_ambiguous_shared_route_requestheaders_never_fetches_auth(
     assert "Authorization" not in flow.request.headers
 
 
-def test_capture_enabled_firewall_allow_small_bounded_body_does_not_install_request_stream(
+def test_firewall_allow_small_bounded_body_does_not_install_request_stream(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -364,7 +359,6 @@ async def test_firewall_allow_header_auth_failure_retains_local_error(
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -406,7 +400,6 @@ async def test_firewall_allow_header_auth_cancellation_restores_probe_state(
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -455,7 +448,7 @@ async def test_firewall_allow_header_auth_cancellation_restores_probe_state(
     ],
     ids=["auth-base", "aws-sigv4"],
 )
-async def test_capture_enabled_body_dependent_firewall_auth_does_not_install_request_stream(
+async def test_body_dependent_firewall_auth_does_not_install_request_stream(
     tmp_path, real_flow, mitm_ctx, headers, auth_config
 ):
     reg_path = _write_registry(
@@ -473,7 +466,6 @@ async def test_capture_enabled_body_dependent_firewall_auth_does_not_install_req
                 "ask": [],
                 "unknownPolicy": "allow",
             },
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
     flow = real_flow(
@@ -511,9 +503,7 @@ async def test_capture_enabled_body_dependent_firewall_auth_does_not_install_req
     assert metadata_keys.ORIGINAL_URL in flow.metadata
 
 
-def test_capture_enabled_firewall_block_does_not_install_request_stream(
-    tmp_path, real_flow, mitm_ctx
-):
+def test_firewall_block_does_not_install_request_stream(tmp_path, real_flow, mitm_ctx):
     reg_path = _write_registry(
         tmp_path,
         sandbox_info=_single_firewall_sandbox(
@@ -529,7 +519,6 @@ def test_capture_enabled_firewall_block_does_not_install_request_stream(
                 "ask": [],
                 "unknownPolicy": "deny",
             },
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
     flow = real_flow(
@@ -566,7 +555,6 @@ def test_auth_base_requestheaders_rejection_does_not_install_request_stream(
                 "ask": [],
                 "unknownPolicy": "deny",
             },
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
     flow = real_flow(

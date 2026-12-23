@@ -27,7 +27,7 @@ def augmented_assignment_under_with(flow, manager, counter):
     with manager:
         counter += 1
         metadata = {}
-    return metadata["capture_body"]
+    return metadata["browser_user_agent"]
 
 
 def assertion_under_with(flow, manager, condition):
@@ -326,7 +326,7 @@ def empty_comprehension_skips_failure(flow, manager):
     with manager:
         [operation() for _item in ()]
         metadata = {}
-    return metadata["capture_body"]
+    return metadata["browser_user_agent"]
 
 
 def true_assert_skips_message(flow, manager):

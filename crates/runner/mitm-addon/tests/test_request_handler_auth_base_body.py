@@ -78,7 +78,6 @@ async def test_oversized_auth_base_request_does_not_capture_request_body(
                 "ask": [],
                 "unknownPolicy": "deny",
             },
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
     flow = real_flow(
@@ -107,13 +106,12 @@ async def test_oversized_auth_base_request_does_not_capture_request_body(
     assert flow.response is not None
     assert flow.response.status_code == 413
     assert flow.metadata[metadata_keys.FIREWALL_ERROR] == "auth_base_request_body_too_large"
-    assert flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] is True
 
     network_log_text = read_jsonl_text_after_flush(tmp_path / "net.jsonl")
     assert "super-secret-body" not in network_log_text
     network_log_entry = json.loads(network_log_text)
     assert "request_body" not in network_log_entry
-    assert network_log_entry["request_body_truncated"] is True
+    assert "request_body_truncated" not in network_log_entry
     assert network_log_entry["firewall_error"] == "auth_base_request_body_too_large"
 
     proxy_log_text = read_jsonl_text_after_flush(tmp_path / "proxy.jsonl")
@@ -129,7 +127,6 @@ async def test_auth_base_requestheaders_rejects_oversized_content_length_before_
             "headers": {"Authorization": "Bearer ${{ secrets.WEBHOOK_TOKEN }}"},
             "base": "${{ secrets.WEBHOOK_URL }}",
         },
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -177,7 +174,6 @@ async def test_auth_base_requestheaders_rejects_saturated_admission_before_auth(
 ):
     reg_path = _write_auth_base_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     declared_size = mitm_addon.STREAM_BUFFER_LIMIT + 1
     flow = real_flow(
@@ -213,7 +209,6 @@ async def test_auth_base_requestheaders_rejects_saturated_admission_before_auth(
     assert flow.error.msg == Error.KILLED_MESSAGE
     assert flow.live is False
     assert flow.metadata[metadata_keys.FIREWALL_ERROR] == auth.AUTH_BASE_FORWARDING_SATURATED_ERROR
-    assert flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] is True
     assert metadata_keys.AUTH_BASE_FORWARD_ADMISSION not in flow.metadata
     assert auth_base_forwarder.forward_request_admission_state_for_tests() == (0, 0)
 

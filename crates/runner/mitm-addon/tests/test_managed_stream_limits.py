@@ -18,8 +18,7 @@ from tests.request_handler_helpers import _write_registry
 
 @cache
 def _expected_body_digest(prefix: bytes, size: int, tail: bytes) -> bytes:
-    # Protocol and capture parameters share only this immutable reference, never
-    # provider observations or a retained request body.
+    # Protocol variants share only the expected digest.
     expected = hashlib.sha256(prefix)
     slab = b"x" * 16_384
     for offset in range(0, size, len(slab)):
@@ -30,7 +29,6 @@ def _expected_body_digest(prefix: bytes, size: int, tail: bytes) -> bytes:
 
 @pytest.mark.parametrize("dialect", ["openai-completions", "openai-responses"])
 @pytest.mark.parametrize("http2", [False, True])
-@pytest.mark.parametrize("capture", [False, True])
 @pytest.mark.parametrize(
     ("count", "size"),
     [
@@ -40,10 +38,9 @@ def _expected_body_digest(prefix: bytes, size: int, tail: bytes) -> bytes:
     ],
 )
 async def test_independent_removed_limits_over_native_wire(
-    tmp_path, fake_firewall_headers, dialect, http2, capture, count, size
+    tmp_path, fake_firewall_headers, dialect, http2, count, size
 ):
     info = sandbox(tmp_path, dialect)
-    info["captureNetworkBodies"] = capture
     registry = _write_registry(tmp_path, sandbox_info=info)
     key = b"messages" if dialect == "openai-completions" else b"input"
     prefix = b'{"model":"' + PRESET.encode() + b'","' + key + b'":[{"content":"'
@@ -88,12 +85,7 @@ async def test_independent_removed_limits_over_native_wire(
                 assert not upload.transport_pending
                 assert peer.flow.request.raw_content is None
                 captured = request_streaming.captured_request_stream_body(peer.flow)
-                if capture:
-                    assert captured is not None
-                    assert len(captured.buffer) <= 65_536
-                    assert captured.truncated == (length > 65_536)
-                else:
-                    assert captured is None
+                assert captured is None
                 assert b"data: {}" in peer.response
                 await peer.respond(first=False, final=True)
                 assert not peer.flow.live

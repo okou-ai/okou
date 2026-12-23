@@ -56,9 +56,6 @@ export const chatNormalSendBodyShape = {
   // Preview evaluation escape hatch: when enabled, the request asks the
   // runner to bypass preview mock CLIs and use the real agent runtime.
   realAgentInPreview: boolean().optional(),
-  // Internal diagnostic option: capture bounded request/response data in this
-  // run's network logs. Production authorization is enforced at run creation.
-  captureNetworkBodies: boolean().optional(),
 } as const;
 
 const chatNormalSendObjectSchema = object(chatNormalSendBodyShape);
@@ -134,7 +131,6 @@ export const chatEventsContract = c.router({
         computerUseHostId: zNever().optional(),
         hasTextContent: zNever().optional(),
         realAgentInPreview: zNever().optional(),
-        captureNetworkBodies: zNever().optional(),
         interruptsRunId: zNever().optional(),
       }).strict(),
       object({
@@ -152,7 +148,6 @@ export const chatEventsContract = c.router({
         computerUseHostId: zNever().optional(),
         hasTextContent: zNever().optional(),
         realAgentInPreview: zNever().optional(),
-        captureNetworkBodies: zNever().optional(),
         revokesEventId: zNever().optional(),
       }).strict(),
       projectFirstInputBodySchema,

@@ -5910,12 +5910,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Deaktiviert",
-          "enabled_one": "Für {{count}} kommende Ausführung aktiviert",
-          "enabled_other": "Für {{count}} kommende Ausführungen aktiviert",
-          "title": "Netzwerk-Bodys erfassen"
-        },
         "indexedDb": {
           "countExplanation": "Die Zählung verwendet schreibgeschützte Transaktionen und liest keine Datensatzinhalte.",
           "description": "Datensatzanzahlen im lokalen IndexedDB-Chat-Cache prüfen.",

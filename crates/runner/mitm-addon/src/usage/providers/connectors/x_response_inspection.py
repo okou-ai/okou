@@ -33,8 +33,7 @@ _HTTP_STATUS_REDIRECT_MIN = 300
 # is a regular request/response endpoint for rules management, NOT a stream).
 # Streams deliver one JSON object per line, possibly for hours. The shared
 # response streaming wrapper feeds the X NDJSON parser incrementally so billing
-# extraction does not retain the response body. Capture mode independently keeps
-# a capped raw-wire prefix.
+# extraction does not retain the response body.
 _STREAM_ENDPOINTS = frozenset(
     {
         "/2/tweets/search/stream",
@@ -159,9 +158,7 @@ class _NdjsonExtractor:
         {"data": {...tweet...}, "includes": {...}, "matching_rules": [...]}
 
     ``feed`` processes raw response bytes incrementally so billing extraction
-    does not buffer the full body. The shared response streaming wrapper may
-    still maintain a capped forensic ``stream_buffer`` independently. ``state``
-    is a dict that accumulates:
+    does not buffer the full body. ``state`` is a dict that accumulates:
 
     - ``data_count``: int — number of lines whose top-level ``data`` is a
       dict (one tweet per line). Lines whose ``data`` is an array or

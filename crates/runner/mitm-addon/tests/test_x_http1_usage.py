@@ -1,4 +1,4 @@
-"""Native X response framing, diagnostic capture and usage delivery."""
+"""Native X response framing and usage delivery."""
 
 from collections import deque
 from http import HTTPStatus
@@ -17,7 +17,6 @@ from mitmproxy.proxy.layers.http._events import (
 from mitmproxy.proxy.layers.http._http1 import Http1Client
 from mitmproxy.test import taddons
 
-import flow_metadata_keys as metadata_keys
 import mitm_addon
 import usage
 from tests.body_decode_helpers import encode_buffered_fixture_body
@@ -56,7 +55,6 @@ async def _forward_response(addon_context, flow, wire):
 _POST = b'{"data":{"id":"44"}}'
 
 
-@pytest.mark.parametrize("capture", [False, True], ids=["capture-off", "capture-on"])
 @pytest.mark.parametrize(
     ("status", "encoding", "payload", "hint"),
     [
@@ -69,12 +67,11 @@ _POST = b'{"data":{"id":"44"}}'
         pytest.param(205, "", _POST, True, id="205-ids"),
     ],
 )
-async def test_x_usage_independent_of_diagnostic_capture(
+async def test_x_usage_without_logging_response_content(
     real_flow,
     tmp_path,
     sync_usage_executor,
     usage_webhook_api,
-    capture,
     status,
     encoding,
     payload,
@@ -86,7 +83,6 @@ async def test_x_usage_independent_of_diagnostic_capture(
         path="/2/tweets?ids=11,22" if hint else "/2/tweets/44",
         rule="GET /2/tweets" if hint else "GET /2/tweets/{id}",
     )
-    flow.metadata[metadata_keys.CAPTURE_BODY] = capture
     body = encode_buffered_fixture_body(payload, encoding)
     wire = (
         f"HTTP/1.1 {status} {HTTPStatus(status).phrase}\r\n".encode()
@@ -107,7 +103,7 @@ async def test_x_usage_independent_of_diagnostic_capture(
     assert entry["status"] == status
     assert entry["response_size"] == len(body)
     if payload:
-        assert entry.get("response_body") == (payload.decode() if capture else None)
+        assert "response_body" not in entry
 
     if status != 200 and not hint:
         assert webhook.usage_events() == []

@@ -412,7 +412,6 @@ def _model_provider_registry(
     *,
     model_usage_provider: object = "gpt-5.5",
     billable: bool = True,
-    capture_network_bodies: bool = False,
     rule_method: str = "POST",
 ) -> Path:
     firewall_name = _MODEL_PROVIDER_FIREWALL_NAME if billable else _SUBSCRIPTION_FIREWALL_NAME
@@ -421,8 +420,6 @@ def _model_provider_registry(
     sandbox_fields: dict[str, object] = {}
     if model_usage_provider is not None:
         sandbox_fields["modelUsageProvider"] = model_usage_provider
-    if capture_network_bodies:
-        sandbox_fields["captureNetworkBodies"] = True
 
     return _write_registry(
         tmp_path,
@@ -453,11 +450,8 @@ def _connector_registry(
     host: str,
     path: str,
     billable: bool,
-    capture_network_bodies: bool = False,
 ) -> Path:
     sandbox_fields: dict[str, object] = {}
-    if capture_network_bodies:
-        sandbox_fields["captureNetworkBodies"] = True
 
     return _write_registry(
         tmp_path,
@@ -708,7 +702,6 @@ async def test_header_phase_stream_safe_auth_normalizes_accept_encoding_before_a
         host=_X_HOST,
         path=_X_PATH,
         billable=True,
-        capture_network_bodies=True,
     )
     flow = _request_flow(
         real_flow,
@@ -750,7 +743,6 @@ async def test_header_phase_stream_safe_auth_preserves_over_budget_accept_encodi
         host=_X_HOST,
         path=_X_PATH,
         billable=True,
-        capture_network_bodies=True,
     )
     guarded_value = _DecodeGuardAcceptEncoding(b"x" * (_MAX_ACCEPT_ENCODING_VALUE_BYTES + 1))
     accept_encoding_field = (b"aCcEpT-EnCoDiNg", guarded_value)
@@ -797,7 +789,6 @@ async def test_header_phase_auth_fallback_restores_encoding_negotiation(
         host=_X_HOST,
         path=_X_PATH,
         billable=True,
-        capture_network_bodies=True,
     )
     original_accept_encoding = "gzip, zstd, br"
     flow = _request_flow(
@@ -849,7 +840,6 @@ async def test_header_phase_websocket_auth_fallback_restores_upgrade_marker(
                 "unknownPolicy": "deny",
             },
             billable_firewalls=[_X_FIREWALL_NAME],
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
     flow = _request_flow(
@@ -1040,7 +1030,6 @@ async def test_upgrade_request_rejects_uninspectable_http_response(
         reg_path = _model_provider_registry(
             tmp_path,
             rule_method="GET",
-            capture_network_bodies=header_phase,
         )
     else:
         reg_path = _connector_registry(
@@ -1049,7 +1038,6 @@ async def test_upgrade_request_rejects_uninspectable_http_response(
             host=host,
             path=path,
             billable=True,
-            capture_network_bodies=header_phase,
         )
     flow = _request_flow(
         real_flow,

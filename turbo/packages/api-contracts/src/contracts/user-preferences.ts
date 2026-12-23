@@ -53,6 +53,7 @@ export const userPreferencesResponseSchema = object({
   presentationFormat: presentationOutputFormatSchema.nullable(),
   forYouCoverId: string().min(1).max(64).nullable(),
   debugRunUntil: iso.datetime().nullable(),
+  // Older clients require this response key. Always zero until those clients retire.
   captureNetworkBodiesRemaining: number().int().min(0),
   // False until this member's memory storage has a HEAD. The Web App then
   // calls the idempotent initialize route before starting runs; run creation
@@ -82,7 +83,6 @@ export const updateUserPreferencesRequestSchema = object({
   presentationFormat: presentationOutputFormatSchema.optional(),
   forYouCoverId: string().min(1).max(64).nullable().optional(),
   debugRunDuration: zEnum(DEBUG_RUN_DURATIONS).optional(),
-  captureNetworkBodiesRemaining: number().int().min(0).optional(),
 }).refine(
   (data) => {
     return (
@@ -94,8 +94,7 @@ export const updateUserPreferencesRequestSchema = object({
       data.colorTheme !== undefined ||
       data.presentationFormat !== undefined ||
       data.forYouCoverId !== undefined ||
-      data.debugRunDuration !== undefined ||
-      data.captureNetworkBodiesRemaining !== undefined
+      data.debugRunDuration !== undefined
     );
   },
   {

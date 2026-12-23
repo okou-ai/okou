@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-import pytest
 from mitmproxy import connection, http
 
 import flow_metadata_keys as metadata_keys
@@ -25,20 +24,17 @@ from tests.upstream_connection_helpers import (
 )
 
 
-def _write_api_registry(tmp_path: Path, *, capture_network_bodies: bool) -> Path:
-    sandbox_fields: dict[str, object] | None = (
-        {"captureNetworkBodies": True} if capture_network_bodies else None
-    )
+def _write_api_registry(tmp_path: Path) -> Path:
     return _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(tmp_path, sandbox_fields=sandbox_fields),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
 
 
 async def test_api_destination_derivation_reuses_and_refreshes_effective_option(
     tmp_path, real_flow, mitm_ctx, monkeypatch
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=False)
+    reg_path = _write_api_registry(tmp_path)
     parsed_api_urls: list[str] = []
     parsed_api_hosts: list[str] = []
     parse_api_url = platform_api_url.parse_platform_api_url
@@ -118,10 +114,8 @@ async def test_api_destination_derivation_reuses_and_refreshes_effective_option(
     assert parsed_api_hosts == ["api.okou.ai", "api.preview.okou.ai"]
 
 
-async def test_capture_enabled_api_allow_retargets_unconnected_upstream(
-    tmp_path, real_flow, mitm_ctx, headers
-):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=True)
+async def test_api_allow_retargets_unconnected_upstream(tmp_path, real_flow, mitm_ctx, headers):
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -155,7 +149,7 @@ async def test_capture_enabled_api_allow_retargets_unconnected_upstream(
 async def test_streamed_api_allow_injects_runner_preview_bypass_before_body(
     tmp_path, real_flow, mitm_ctx, headers, monkeypatch
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=True)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -182,7 +176,7 @@ async def test_streamed_api_allow_injects_runner_preview_bypass_before_body(
 async def test_bounded_unsafe_platform_path_does_not_prebind_before_request_denial(
     tmp_path, real_flow, mitm_ctx, headers, monkeypatch
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=False)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -218,7 +212,7 @@ async def test_bounded_unsafe_platform_path_does_not_prebind_before_request_deni
 async def test_streamed_unsafe_platform_path_does_not_start_stream_before_request_denial(
     tmp_path, real_flow, mitm_ctx, headers, monkeypatch
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=True)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -254,7 +248,7 @@ async def test_streamed_unsafe_platform_path_does_not_start_stream_before_reques
 async def test_streamed_wrong_scheme_does_not_receive_runner_preview_bypass(
     tmp_path, real_flow, mitm_ctx, headers, monkeypatch
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=True)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -290,7 +284,7 @@ async def test_streamed_wrong_scheme_does_not_receive_runner_preview_bypass(
 async def test_cached_api_allow_revalidates_scheme_before_final_bypass_injection(
     tmp_path, real_flow, mitm_ctx, headers, monkeypatch
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=True)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -324,11 +318,10 @@ async def test_cached_api_allow_revalidates_scheme_before_final_bypass_injection
     assert "x-vercel-protection-bypass" not in flow.request.headers
 
 
-@pytest.mark.parametrize("capture_body", [False, True])
 async def test_streamed_api_allow_blocks_connected_unbound_edge_upstream(
-    tmp_path, real_flow, mitm_ctx, headers, capture_body
+    tmp_path, real_flow, mitm_ctx, headers
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=capture_body)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -356,10 +349,10 @@ async def test_streamed_api_allow_blocks_connected_unbound_edge_upstream(
     assert upstream_destination_binding.binding_snapshot_for_tests() == {}
 
 
-async def test_capture_enabled_api_allow_uses_authenticated_connected_edge_upstream(
+async def test_api_allow_uses_authenticated_connected_edge_upstream(
     tmp_path, real_flow, mitm_ctx, headers
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=True)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -393,10 +386,10 @@ async def test_capture_enabled_api_allow_uses_authenticated_connected_edge_upstr
     assert binding.original_address == ("203.0.113.10", 443)
 
 
-async def test_capture_enabled_api_allow_uses_connected_upstream_address_when_tls_verified(
+async def test_api_allow_uses_connected_upstream_address_when_tls_verified(
     tmp_path, real_flow, mitm_ctx, headers
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=True)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -432,10 +425,10 @@ async def test_capture_enabled_api_allow_uses_connected_upstream_address_when_tl
     assert binding.original_address == ("198.18.20.34", 443)
 
 
-async def test_capture_enabled_api_allow_uses_prior_client_binding_when_server_conn_changes(
+async def test_api_allow_uses_prior_client_binding_when_server_conn_changes(
     tmp_path, real_flow, mitm_ctx, headers
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=True)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -482,7 +475,7 @@ async def test_capture_enabled_api_allow_uses_prior_client_binding_when_server_c
 async def test_api_allow_prior_client_binding_endpoint_mismatch_blocks(
     tmp_path, real_flow, mitm_ctx, headers
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=True)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -528,7 +521,7 @@ async def test_api_allow_prior_client_binding_endpoint_mismatch_blocks(
 async def test_api_allow_current_server_binding_mismatch_blocks_even_with_prior_client_binding(
     tmp_path, real_flow, mitm_ctx, headers
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=True)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -575,7 +568,7 @@ async def test_api_allow_current_server_binding_mismatch_blocks_even_with_prior_
 async def test_api_allow_small_bounded_body_retargets_unconnected_upstream(
     tmp_path, real_flow, mitm_ctx, headers, monkeypatch
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=False)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -613,7 +606,7 @@ async def test_api_allow_small_bounded_body_retargets_unconnected_upstream(
 async def test_api_allow_unknown_body_length_retargets_unconnected_upstream(
     tmp_path, real_flow, mitm_ctx, headers
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=False)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -670,7 +663,7 @@ def test_api_allow_bounded_prebind_ignores_unregistered_client(
 async def test_streamed_api_allow_on_disconnected_server_selects_request_host(
     tmp_path, real_flow, mitm_ctx, headers, monkeypatch
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=True)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -720,7 +713,7 @@ async def test_streamed_api_allow_on_disconnected_server_selects_request_host(
 async def test_streamed_api_allow_on_disconnected_server_blocks_when_ssl_insecure(
     tmp_path, real_flow, mitm_ctx, headers, monkeypatch
 ):
-    reg_path = _write_api_registry(tmp_path, capture_network_bodies=True)
+    reg_path = _write_api_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",

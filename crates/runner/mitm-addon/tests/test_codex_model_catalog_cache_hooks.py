@@ -461,9 +461,7 @@ async def test_over_budget_accept_encoding_bypasses_catalog_without_decoding(
         encoding_fields = (
             (b"aCcEpT-EnCoDiNg", _DecodeGuardAcceptEncoding(b"gzip," * (64 * 1024 // 5) + b"br")),
         )
-    registry_path = _write_codex_registry(
-        tmp_path, capture=entry_point == "requestheaders", billable=billable
-    )
+    registry_path = _write_codex_registry(tmp_path, billable=billable)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -507,7 +505,7 @@ async def test_over_budget_accept_encoding_bypasses_catalog_without_decoding(
     }
 
 
-def _write_codex_registry(tmp_path: Path, *, capture: bool, billable: bool = False) -> Path:
+def _write_codex_registry(tmp_path: Path, *, billable: bool = False) -> Path:
     firewall_name = "model-provider:codex-oauth-token"
     return _write_registry(
         tmp_path,
@@ -538,7 +536,6 @@ def _write_codex_registry(tmp_path: Path, *, capture: bool, billable: bool = Fal
             },
             billable_firewalls=[firewall_name] if billable else None,
             sandbox_fields={
-                "captureNetworkBodies": capture,
                 "cliAgentType": "codex",
             },
         ),
@@ -598,7 +595,7 @@ async def test_request_bypass_presence_preserves_values_across_auth_hooks(
     )
     original_fields = flow.request.headers.fields
     flow.metadata["_request_end_stream"] = True
-    registry_path = _write_codex_registry(tmp_path, capture=entry_point == "requestheaders")
+    registry_path = _write_codex_registry(tmp_path)
 
     with (
         mitm_ctx(registry_path=str(registry_path), api_url="https://api.okou.ai"),
@@ -689,7 +686,7 @@ async def test_native_valid_catalog_transfer_encoding_bypasses_without_value_con
     original_fields = flow.request.headers.fields
     # The complete-request hook sees the decoded empty chunked body after EOF.
     flow.request.raw_content = b""
-    registry_path = _write_codex_registry(tmp_path, capture=True)
+    registry_path = _write_codex_registry(tmp_path)
 
     with (
         mitm_ctx(registry_path=str(registry_path), api_url="https://api.okou.ai"),
@@ -728,7 +725,7 @@ async def test_both_firewall_auth_paths_prepare_catalog_cache(
         "ChatGPT-Account-ID": "resolved-account",
     }
 
-    request_registry = _write_codex_registry(tmp_path, capture=False)
+    request_registry = _write_codex_registry(tmp_path)
     request_flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -755,7 +752,7 @@ async def test_both_firewall_auth_paths_prepare_catalog_cache(
     request_telemetry = await finish_response(request_flow)
     assert request_telemetry["model_catalog_prefetch_role"] == "producer"
 
-    header_registry = _write_codex_registry(tmp_path, capture=True)
+    header_registry = _write_codex_registry(tmp_path)
     header_flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -814,7 +811,7 @@ async def test_prefetch_marker_requires_one_exact_raw_value_across_request_hooks
     marker_values: tuple[bytes, ...],
     expected_prefetch: bool,
 ):
-    registry_path = _write_codex_registry(tmp_path, capture=False)
+    registry_path = _write_codex_registry(tmp_path)
     request_headers = http.Headers(
         [
             (b"Host", b"chatgpt.com"),
@@ -890,7 +887,6 @@ async def test_catalog_wait_revalidates_only_provider_continuation(
 
     registry_path = _write_codex_registry(
         tmp_path,
-        capture=entry_point == "requestheaders",
         billable=True,
     )
     follower_headers = {
@@ -1004,7 +1000,7 @@ async def test_catalog_wait_authority_denial_keeps_pre_auth_network_log_target(
     upstream_closed: bool,
 ):
     secret = "synthetic-managed-query-secret"
-    registry_path = _write_codex_registry(tmp_path, capture=entry_point == "requestheaders")
+    registry_path = _write_codex_registry(tmp_path)
     sandbox = json.loads(registry_path.read_text())["sandboxes"]["10.200.0.5"]
     sandbox["firewalls"][0]["firewall"]["apis"][0]["auth"]["query"] = {
         "opaqueCredential": "${{ secrets.CHATGPT_ACCESS_TOKEN }}"
@@ -1119,7 +1115,7 @@ async def test_cancelled_requestheaders_catalog_follower_releases_usage_tracking
     )
     await prepare_miss(owner)
 
-    registry_path = _write_codex_registry(tmp_path, capture=True, billable=True)
+    registry_path = _write_codex_registry(tmp_path, billable=True)
     follower = real_flow(
         with_response=False,
         client_ip="10.200.0.5",

@@ -298,7 +298,6 @@ async fn real_python_registry_owner_accepts_rust_writer_source_bound_inline_buil
         secret_connector_map: None,
         secret_connector_metadata_map: None,
         vars: None,
-        capture_network_bodies: false,
         billable_firewalls: &[],
         subscription_usage_identity: None,
         model_usage_provider: None,

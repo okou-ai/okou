@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 from mitmproxy.flow import Error
 
-import flow_metadata_keys as metadata_keys
 import managed_upload
 import mitm_addon
 from tests.jsonl_log_helpers import read_jsonl_text_after_flush
@@ -40,7 +39,6 @@ async def test_length_rejection_persists_exact_or_explicitly_unavailable_evidenc
     declared_bytes,
 ):
     info = sandbox(tmp_path, dialect)
-    info["captureNetworkBodies"] = True
     registry = _write_registry(tmp_path, sandbox_info=info)
     body = payload(dialect)
     body["messages" if dialect == "openai-completions" else "input"][0]["content"] = (
@@ -71,7 +69,6 @@ async def test_length_rejection_persists_exact_or_explicitly_unavailable_evidenc
         auth_fetch.assert_not_called()
 
     assert flow.request.headers["Authorization"] == "Bearer private-credential-canary"
-    assert flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] is True
     assert managed_upload.get(flow) is None
     proxy_path = Path(info["proxyLogPath"])
     text = await asyncio.to_thread(read_jsonl_text_after_flush, proxy_path)

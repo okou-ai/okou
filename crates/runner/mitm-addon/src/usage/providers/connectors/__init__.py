@@ -126,7 +126,7 @@ def has_connector_response_parser(firewall_name: str) -> bool:
 
 
 def needs_connector_request_body_inspection(flow: http.HTTPFlow) -> bool:
-    """Select bounded request inspection without enabling diagnostic body capture."""
+    """Select bounded request inspection for billing."""
     if not flow_metadata.is_firewall_billable(flow.metadata):
         return False
     registration = _REGISTRATIONS.get(flow_metadata.firewall_name(flow.metadata))

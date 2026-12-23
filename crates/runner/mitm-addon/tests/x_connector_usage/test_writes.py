@@ -504,7 +504,7 @@ def test_tweet_create_refines_from_complete_stream_capture(x_usage, tmp_path, re
     )
     flow.request.method = "POST"
     flow.request.raw_content = None
-    request_streaming.configure_request_stream(flow)
+    request_streaming.configure_request_stream(flow, inspect_body=True)
     stream = flow.request.stream
     assert callable(stream)
     assert stream(b'{"text":"hello world"}') == b'{"text":"hello world"}'
@@ -529,7 +529,7 @@ def test_tweet_create_refines_from_complete_stream_capture_when_raw_content_is_e
     )
     flow.request.method = "POST"
     flow.request.raw_content = b""
-    request_streaming.configure_request_stream(flow)
+    request_streaming.configure_request_stream(flow, inspect_body=True)
     stream = flow.request.stream
     assert callable(stream)
     assert stream(b'{"text":"hello world"}') == b'{"text":"hello world"}'
@@ -554,7 +554,7 @@ def test_tweet_create_complete_stream_capture_overrides_stale_raw_content(
         request_body=b'{"text":"https://example.com"}',
     )
     flow.request.method = "POST"
-    request_streaming.configure_request_stream(flow)
+    request_streaming.configure_request_stream(flow, inspect_body=True)
     stream = flow.request.stream
     assert callable(stream)
     assert stream(b'{"text":"hello world"}') == b'{"text":"hello world"}'
@@ -579,7 +579,7 @@ def test_tweet_create_truncated_stream_capture_ignores_stale_raw_content(
         request_body=b'{"text":"hello world"}',
     )
     flow.request.method = "POST"
-    request_streaming.configure_request_stream(flow)
+    request_streaming.configure_request_stream(flow, inspect_body=True)
     stream = flow.request.stream
     assert callable(stream)
     request_body = repeat_bytes(b"{" + b'"text":"', b"x", STREAM_BUFFER_LIMIT, b'"}')
@@ -603,7 +603,7 @@ def test_tweet_create_incomplete_stream_capture_stays_conservative(x_usage, tmp_
     )
     flow.request.method = "POST"
     flow.request.raw_content = None
-    request_streaming.configure_request_stream(flow)
+    request_streaming.configure_request_stream(flow, inspect_body=True)
     stream = flow.request.stream
     assert callable(stream)
     assert stream(b'{"text":"hello world"}') == b'{"text":"hello world"}'
@@ -625,7 +625,7 @@ def test_tweet_create_truncated_stream_capture_stays_conservative(x_usage, tmp_p
     )
     flow.request.method = "POST"
     flow.request.raw_content = None
-    request_streaming.configure_request_stream(flow)
+    request_streaming.configure_request_stream(flow, inspect_body=True)
     stream = flow.request.stream
     assert callable(stream)
     request_body = repeat_bytes(b"{" + b'"text":"', b"x", STREAM_BUFFER_LIMIT, b'"}')

@@ -1238,7 +1238,6 @@ data class UpdatePreferencesRequest(
     val `presentationFormat`: UpdatePreferencesRequestPresentationFormat? = null,
     val `forYouCoverId`: CanonicalOptional<String?> = CanonicalOptional.Absent,
     val `debugRunDuration`: UpdatePreferencesRequestDebugRunDuration? = null,
-    val `captureNetworkBodiesRemaining`: Long? = null,
 )
 
 @Serializable

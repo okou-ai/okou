@@ -21,7 +21,7 @@ import upstream_destination_binding
 import usage
 from tests.connector_diagnostic_helpers import (
     record_connector_diagnostic_requestheaders_context,
-    write_connector_diagnostic_capture_registry,
+    write_connector_diagnostic_registry,
 )
 from tests.flow_helpers import header_map, response_stream
 from tests.jsonl_log_helpers import (
@@ -113,7 +113,7 @@ class TestErrorHandler:
     async def test_connector_candidate_error_keeps_original_connection_error(
         self, tmp_path, real_flow, mitm_ctx
     ):
-        reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+        reg_path = write_connector_diagnostic_registry(tmp_path)
         flow = real_flow(
             with_response=False,
             client_ip="10.200.0.5",
@@ -141,7 +141,7 @@ class TestErrorHandler:
     def test_streamed_connector_candidate_error_before_request_keeps_original_error(
         self, tmp_path, real_flow, mitm_ctx
     ):
-        reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+        reg_path = write_connector_diagnostic_registry(tmp_path)
         flow = real_flow(
             with_response=False,
             client_ip="10.200.0.5",
@@ -169,7 +169,7 @@ class TestErrorHandler:
     def test_header_phase_connector_diagnostic_error_keeps_connection_error(
         self, tmp_path, real_flow, mitm_ctx
     ):
-        reg_path = write_connector_diagnostic_capture_registry(tmp_path)
+        reg_path = write_connector_diagnostic_registry(tmp_path)
         flow = real_flow(
             with_response=False,
             client_ip="10.200.0.5",
@@ -211,9 +211,7 @@ class TestErrorHandler:
     ):
         reg_path = _write_registry(
             tmp_path,
-            sandbox_info=_sandbox_without_firewalls(
-                tmp_path, sandbox_fields={"captureNetworkBodies": True}
-            ),
+            sandbox_info=_sandbox_without_firewalls(tmp_path),
         )
         flow = real_flow(
             with_response=False,
@@ -240,20 +238,15 @@ class TestErrorHandler:
         assert entry["status"] == 0
         assert entry["request_size"] == len(b"partial request")
         assert entry["error"] == "connection reset by peer"
-        assert entry["request_headers"] == {
-            "Host": "***",
-            "Authorization": "***",
-        }
-        assert entry["request_body"] == "partial request"
-        assert entry["request_body_encoding"] == "utf-8"
-        assert entry["request_body_truncated"] is True
+        assert not any(key.startswith(("request_headers", "request_body")) for key in entry)
+        assert "partial request" not in json.dumps(entry)
         assert "firewall_error" not in entry
         assert request_streaming.captured_request_stream_body(flow) is None
         assert request_streaming.streamed_request_size(flow) is None
         assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
         assert flow.request.stream is False
 
-    def test_error_captures_partial_streamed_response_before_cleanup(
+    def test_error_omits_partial_streamed_response_and_releases_state(
         self, tmp_path, real_flow, mitm_ctx
     ):
         flow = real_flow(
@@ -265,7 +258,6 @@ class TestErrorHandler:
         flow.metadata[metadata_keys.SANDBOX_NETWORK_LOG_PATH] = str(log_path)
         flow.metadata[metadata_keys.ORIGINAL_URL] = "https://api.example.com/"
         flow.metadata[metadata_keys.FIREWALL_ACTION] = "ALLOW"
-        flow.metadata[metadata_keys.CAPTURE_BODY] = True
         http_network_log.set_target(
             flow,
             url="https://api.example.com/",
@@ -292,13 +284,8 @@ class TestErrorHandler:
         [entry] = read_jsonl_entries_after_flush(log_path)
         assert entry["status"] == 0
         assert entry["error"] == "connection reset by peer"
-        assert entry["response_headers"] == {
-            "content-type": "text/plain",
-            "set-cookie": "***",
-        }
-        assert entry["response_body"] == "partial response"
-        assert entry["response_body_encoding"] == "utf-8"
-        assert entry["response_body_truncated"] is True
+        assert not any(key.startswith(("response_headers", "response_body")) for key in entry)
+        assert "partial response" not in json.dumps(entry)
         assert metadata_keys.RESPONSE_STREAM_STATE not in flow.metadata
         assert stream_capture.captured_response_stream_body(flow) is None
         assert flow.response.stream is False

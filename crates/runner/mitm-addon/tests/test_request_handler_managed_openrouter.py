@@ -173,7 +173,6 @@ async def test_stream_policy_failure_discards_without_capture_or_billing(
         assert flow.request.stream(raw) == ()
         assert flow.request.stream(b"later-private-input") == ()
         assert flow.response is None
-        assert flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] is True
         assert flow.metadata[metadata_keys.FIREWALL_BILLABLE] is False
         upload = managed_upload.get(flow)
         assert upload is not None

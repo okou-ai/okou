@@ -346,7 +346,7 @@ def _response_metadata(flow: http.HTTPFlow) -> dict:
     Streamed JSON and bounded zstd inspection both publish finalized JSON state.
     Only buffered inspection can lose billing input to capture truncation.
     Without parser state, leave the body unparsed so the usual request hints
-    and visibility diagnostics apply independently of diagnostic capture.
+    and visibility diagnostics apply.
     """
     result: dict = {"body_parsed": False, "body_truncated": False}
     ndjson_state = flow.metadata.get(metadata_keys.X_NDJSON_STATE)

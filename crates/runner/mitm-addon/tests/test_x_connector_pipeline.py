@@ -22,7 +22,6 @@ from tests.body_decode_helpers import compress_one_shot_body
 from tests.flow_helpers import response_stream
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.repeated_bytes_helpers import repeat_bytes
-from tests.stream_buffer_helpers import response_stream_capture
 from tests.x_flow_helpers import (
     json_body_that_exceeds_integer_digit_limit,
     json_body_that_exceeds_nesting_limit,
@@ -642,10 +641,8 @@ class TestXConnectorResponsePipeline:
         assert entry["parse_error"]
         assert "_connector_response_finalizer" not in flow.metadata
 
-    async def test_response_logs_x_json_parse_error_after_forensic_buffer_truncates(
-        self, tmp_path, real_flow
-    ):
-        """The X JSON parser should stay authoritative after the forensic buffer fills."""
+    async def test_response_logs_x_json_parse_error_for_large_stream(self, tmp_path, real_flow):
+        """The X JSON parser handles large responses without retaining a raw prefix."""
         flow = make_x_pipeline_flow(
             real_flow,
             tmp_path,
@@ -654,13 +651,12 @@ class TestXConnectorResponsePipeline:
             sandbox_value="tok-xyz",
             rule="GET /2/tweets/search/recent",
         )
-        flow.metadata[metadata_keys.CAPTURE_BODY] = True
 
         mitm_addon.responseheaders(flow)
         response_stream(flow)(
             repeat_bytes(b'{"data":[{"id":"1","text":"', b"x", STREAM_BUFFER_LIMIT, b"")
         )
-        assert response_stream_capture(flow).truncated is True
+        assert stream_capture.captured_response_stream_body(flow) is None
         await mitm_addon.responseinspection(flow)
 
         with self._usage_webhook_api() as webhook:

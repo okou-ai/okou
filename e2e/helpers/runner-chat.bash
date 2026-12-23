@@ -184,7 +184,6 @@ runner_chat_send() {
     local thread_id="$2"
     local selected_model="$3"
     local client_event_id="${4:-}"
-    local capture_network_bodies="${5:-false}"
     local parts
 
     parts="$(jq -nc --arg prompt "$prompt" '[{type: "text", text: $prompt}]')"
@@ -193,8 +192,7 @@ runner_chat_send() {
         "$parts" \
         "$thread_id" \
         "$selected_model" \
-        "$client_event_id" \
-        "$capture_network_bodies"
+        "$client_event_id"
 }
 
 # Sends one chat input and waits for the background pick to launch it. The send
@@ -207,7 +205,6 @@ runner_chat_send_parts() {
     local thread_id="$3"
     local selected_model="$4"
     local client_event_id="${5:-}"
-    local capture_network_bodies="${6:-false}"
     local send_response resolved_thread_id run_id
 
     if [[ -z "$client_event_id" ]]; then
@@ -218,8 +215,7 @@ runner_chat_send_parts() {
         "$parts" \
         "$thread_id" \
         "$selected_model" \
-        "$client_event_id" \
-        "$capture_network_bodies")" || return 1
+        "$client_event_id")" || return 1
     resolved_thread_id="$(jq -er '.threadId | select(type == "string" and length > 0)' \
         <<< "$send_response")" || {
         echo "# Chat send response is missing its thread id: $send_response" >&2
@@ -289,7 +285,6 @@ _runner_chat_post_parts() {
     local thread_id="$3"
     local selected_model="$4"
     local client_event_id="$5"
-    local capture_network_bodies="${6:-false}"
     local payload
 
     # Mock Codex probes select their model through the profile; explicit real
@@ -305,21 +300,19 @@ _runner_chat_post_parts() {
             --arg threadId "$thread_id" \
             --arg clientEventId "$client_event_id" \
             --argjson parts "$parts" \
-            --argjson captureNetworkBodies "$capture_network_bodies" \
             '{
                 prompt: $prompt,
                 threadId: $threadId,
                 clientEventId: $clientEventId,
                 userMessage: {version: 1, parts: $parts},
                 hasTextContent: true
-            } + if $captureNetworkBodies then {captureNetworkBodies: true} else {} end')"
+            }')"
     else
         payload="$(jq -nc \
             --arg prompt "$prompt" \
             --arg model "$selected_model" \
             --arg clientEventId "$client_event_id" \
             --argjson parts "$parts" \
-            --argjson captureNetworkBodies "$capture_network_bodies" \
             '{
                 prompt: $prompt,
                 clientEventId: $clientEventId,
@@ -327,8 +320,7 @@ _runner_chat_post_parts() {
                 hasTextContent: true
             } + (if $model == "" then {}
                  elif $model == "auto" then {model: null}
-                 else {model: $model} end)
-              + if $captureNetworkBodies then {captureNetworkBodies: true} else {} end')"
+                 else {model: $model} end)')"
     fi
 
     local response

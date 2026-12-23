@@ -1,6 +1,5 @@
 """Response hook integration tests for network and proxy logging."""
 
-import gzip
 import json
 import time
 import tracemalloc
@@ -9,7 +8,6 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-import zstandard
 from mitmproxy import http
 from mitmproxy.test import tutils
 
@@ -19,7 +17,7 @@ import mitm_addon
 import request_classification
 import request_streaming
 import stream_capture
-from body_limits import BODY_CAPTURE_LIMIT, STREAM_BUFFER_LIMIT
+from body_limits import STREAM_BUFFER_LIMIT
 from tests.flow_helpers import header_map, response_stream
 from tests.jsonl_log_helpers import (
     read_jsonl_entries_after_flush,
@@ -31,7 +29,6 @@ from tests.request_handler_helpers import (
     _write_registry,
 )
 from tests.requestheaders_helpers import await_requestheaders_result
-from tests.stream_buffer_helpers import set_request_stream_buffer, set_response_stream_buffer
 from tests.timestamp_helpers import assert_utc_millisecond_timestamp
 
 
@@ -48,11 +45,6 @@ class _BoundedFindUrl(str):
         if end is None:
             raise AssertionError("oversized retained URLs must not use an unbounded delimiter scan")
         return super().find(sub, start, end)
-
-
-class _DecodeGuardHeaderValue(bytes):
-    def decode(self, encoding="utf-8", errors="strict"):
-        raise AssertionError("over-budget dependency header values must not be decoded")
 
 
 def test_calculates_latency_and_logs(tmp_path, real_flow, mitm_ctx):
@@ -383,283 +375,6 @@ def test_network_log_omits_url_above_processing_limit(tmp_path, real_flow, mitm_
     assert len(serialized.encode()) <= 1_000_000
 
 
-def test_capture_headers_preserve_in_budget_sanitization(tmp_path, real_flow, mitm_ctx):
-    raw_url = "https://target.example.com/path"
-    flow = real_flow(
-        host="target.example.com",
-        request_headers=http.Headers(
-            [
-                (b"Content-Type", b"application/json"),
-                (b"content-type", b"text/plain"),
-                (b"Authorization", b"Bearer secret"),
-            ]
-        ),
-        response_headers=http.Headers(
-            [
-                (b"Accept-Encoding", b"gzip, br"),
-                (b"accept-encoding", b"zstd"),
-                (b"Server", b"private-origin"),
-            ]
-        ),
-    )
-    log_path = tmp_path / "network.jsonl"
-    flow.metadata[metadata_keys.SANDBOX_RUN_ID] = "run-abc-123"
-    flow.metadata[metadata_keys.SANDBOX_NETWORK_LOG_PATH] = str(log_path)
-    flow.metadata[metadata_keys.FIREWALL_ACTION] = "ALLOW"
-    flow.metadata[metadata_keys.ORIGINAL_URL] = raw_url
-    flow.metadata[metadata_keys.CAPTURE_BODY] = True
-    http_network_log.set_target(
-        flow,
-        url=raw_url,
-        host="target.example.com",
-        port=443,
-    )
-
-    with mitm_ctx():
-        mitm_addon.response(flow)
-
-    [entry] = read_jsonl_entries_after_flush(log_path)
-    assert entry["request_headers"] == {
-        "Content-Type": "application/json",
-        "Authorization": "***",
-    }
-    assert entry["response_headers"] == {
-        "Accept-Encoding": "gzip, br",
-        "Server": "***",
-    }
-    assert "request_headers_truncated" not in entry
-    assert "response_headers_truncated" not in entry
-
-
-def test_capture_headers_bound_both_sides_and_final_row(tmp_path, real_flow, mitm_ctx):
-    raw_url = "https://target.example.com/path"
-    request_headers = http.Headers(
-        [(f"x-{index:04d}-{'a' * 249}".encode(), b"redacted") for index in range(1_000)]
-    )
-    response_headers = http.Headers([(f"y-{index:04d}".encode(), b"v") for index in range(1_000)])
-    body = b"\x00" * BODY_CAPTURE_LIMIT
-    flow = real_flow(
-        host="target.example.com",
-        request_headers=request_headers,
-        request_body=body,
-        response_headers=response_headers,
-        response_body=body,
-    )
-    log_path = tmp_path / "network.jsonl"
-    flow.metadata[metadata_keys.SANDBOX_RUN_ID] = "run-abc-123"
-    flow.metadata[metadata_keys.SANDBOX_NETWORK_LOG_PATH] = str(log_path)
-    flow.metadata[metadata_keys.FIREWALL_ACTION] = "ALLOW"
-    flow.metadata[metadata_keys.ORIGINAL_URL] = raw_url
-    flow.metadata[metadata_keys.CAPTURE_BODY] = True
-    http_network_log.set_target(
-        flow,
-        url=raw_url,
-        host="target.example.com",
-        port=443,
-    )
-
-    with mitm_ctx():
-        mitm_addon.response(flow)
-
-    serialized = read_jsonl_text_after_flush(log_path)
-    entry = json.loads(serialized)
-    assert len(serialized.encode()) <= 1_000_000
-    assert entry["url"] == raw_url
-    assert "url_truncated" not in entry
-    assert "url_original_char_count" not in entry
-    assert len(entry["request_headers"]) == 124
-    assert f"x-{123:04d}-{'a' * 249}" in entry["request_headers"]
-    assert f"x-{124:04d}-{'a' * 249}" not in entry["request_headers"]
-    assert entry["request_headers_truncated"] is True
-    assert len(entry["response_headers"]) == 512
-    assert f"y-{511:04d}" in entry["response_headers"]
-    assert f"y-{512:04d}" not in entry["response_headers"]
-    assert entry["response_headers_truncated"] is True
-    assert len(entry["request_body"]) == BODY_CAPTURE_LIMIT
-    assert len(entry["response_body"]) == BODY_CAPTURE_LIMIT
-
-
-def _body_capture_dependency_attack_fields(
-    header_name: bytes, attack: str
-) -> list[tuple[bytes, bytes]]:
-    if attack == "oversized-single":
-        return [(header_name, _DecodeGuardHeaderValue(b"x" * (32 * 1024 + 1)))]
-    if attack == "malformed":
-        value = b"not a media type" if header_name == b"Content-Type" else b"gzip,,br"
-        return [(header_name, value)]
-    if header_name == b"Content-Type":
-        return [(header_name, b"text/plain")] * 512
-    return [
-        (b"X-Padding", b"x" * 32_700),
-        (header_name, _DecodeGuardHeaderValue(b"a" * (16 * 1024))),
-        (header_name, _DecodeGuardHeaderValue(b"b" * (16 * 1024))),
-    ]
-
-
-@pytest.mark.parametrize("side", ["request", "response"])
-@pytest.mark.parametrize("streamed", [False, True], ids=["buffered", "streamed"])
-@pytest.mark.parametrize(
-    "header_name",
-    [
-        pytest.param(b"Content-Type", id="content-type"),
-        pytest.param(b"Content-Encoding", id="content-encoding"),
-    ],
-)
-@pytest.mark.parametrize("attack", ["oversized-single", "duplicate-amplification", "malformed"])
-def test_body_capture_bounds_dependency_headers_and_writes_final_row(
-    tmp_path,
-    real_flow,
-    mitm_ctx,
-    side,
-    streamed,
-    header_name,
-    attack,
-):
-    raw_url = "https://target.example.com/path"
-    attack_headers = http.Headers(_body_capture_dependency_attack_fields(header_name, attack))
-    valid_headers = header_map({"Content-Type": "text/plain"})
-    request_headers = attack_headers if side == "request" else valid_headers
-    response_headers = attack_headers if side == "response" else valid_headers
-    flow = real_flow(
-        host="target.example.com",
-        method="POST",
-        request_headers=request_headers,
-        request_body=b"request body",
-        response_headers=response_headers,
-        response_body=b"response body",
-    )
-    if streamed and side == "request":
-        set_request_stream_buffer(flow, b"request body", truncated=True)
-    if streamed and side == "response":
-        set_response_stream_buffer(flow, b"response body", truncated=True)
-
-    log_path = tmp_path / "network.jsonl"
-    flow.metadata[metadata_keys.SANDBOX_RUN_ID] = "run-abc-123"
-    flow.metadata[metadata_keys.SANDBOX_NETWORK_LOG_PATH] = str(log_path)
-    flow.metadata[metadata_keys.FIREWALL_ACTION] = "ALLOW"
-    flow.metadata[metadata_keys.ORIGINAL_URL] = raw_url
-    flow.metadata[metadata_keys.CAPTURE_BODY] = True
-    http_network_log.set_target(
-        flow,
-        url=raw_url,
-        host="target.example.com",
-        port=443,
-    )
-
-    with mitm_ctx():
-        mitm_addon.response(flow)
-
-    serialized = read_jsonl_text_after_flush(log_path)
-    entry = json.loads(serialized)
-    assert len(serialized.encode()) <= 1_000_000
-    assert entry["url"] == raw_url
-    assert f"{side}_body" not in entry
-    assert entry[f"{side}_body_encoding"] == "binary"
-    if streamed:
-        assert entry[f"{side}_body_truncated"] is True
-    other_side = "response" if side == "request" else "request"
-    assert entry[f"{other_side}_body"] == f"{other_side} body"
-    assert entry[f"{other_side}_body_encoding"] == "utf-8"
-
-
-def test_body_capture_preserves_bounded_valid_dependency_headers(tmp_path, real_flow, mitm_ctx):
-    raw_url = "https://target.example.com/path"
-    content_type = f"text/plain; boundary={'x' * 5_000}"
-    flow = real_flow(
-        host="target.example.com",
-        method="POST",
-        request_headers=header_map({"Content-Type": content_type, "Content-Encoding": "identity"}),
-        request_body=b"request body",
-        response_headers=header_map({"Content-Type": content_type, "Content-Encoding": "identity"}),
-        response_body=b"response body",
-    )
-    log_path = tmp_path / "network.jsonl"
-    flow.metadata[metadata_keys.SANDBOX_RUN_ID] = "run-abc-123"
-    flow.metadata[metadata_keys.SANDBOX_NETWORK_LOG_PATH] = str(log_path)
-    flow.metadata[metadata_keys.FIREWALL_ACTION] = "ALLOW"
-    flow.metadata[metadata_keys.ORIGINAL_URL] = raw_url
-    flow.metadata[metadata_keys.CAPTURE_BODY] = True
-    http_network_log.set_target(
-        flow,
-        url=raw_url,
-        host="target.example.com",
-        port=443,
-    )
-
-    with mitm_ctx():
-        mitm_addon.response(flow)
-
-    [entry] = read_jsonl_entries_after_flush(log_path)
-    assert entry["request_body"] == "request body"
-    assert entry["request_body_encoding"] == "utf-8"
-    assert entry["response_body"] == "response body"
-    assert entry["response_body_encoding"] == "utf-8"
-
-
-def test_body_capture_decompresses_buffered_response_with_bounded_headers(
-    tmp_path, real_flow, mitm_ctx
-):
-    raw_url = "https://target.example.com/path"
-    flow = real_flow(
-        host="target.example.com",
-        response_headers=header_map({"Content-Type": "text/plain", "Content-Encoding": "gzip"}),
-        response_body=gzip.compress(b"response body"),
-    )
-    log_path = tmp_path / "network.jsonl"
-    flow.metadata[metadata_keys.SANDBOX_RUN_ID] = "run-abc-123"
-    flow.metadata[metadata_keys.SANDBOX_NETWORK_LOG_PATH] = str(log_path)
-    flow.metadata[metadata_keys.FIREWALL_ACTION] = "ALLOW"
-    flow.metadata[metadata_keys.ORIGINAL_URL] = raw_url
-    flow.metadata[metadata_keys.CAPTURE_BODY] = True
-    http_network_log.set_target(
-        flow,
-        url=raw_url,
-        host="target.example.com",
-        port=443,
-    )
-
-    with mitm_ctx():
-        mitm_addon.response(flow)
-
-    [entry] = read_jsonl_entries_after_flush(log_path)
-    assert entry["response_body"] == "response body"
-    assert entry["response_body_encoding"] == "utf-8"
-
-
-def test_body_capture_decompresses_concatenated_zstd_stream_buffer(tmp_path, real_flow, mitm_ctx):
-    raw_url = "https://target.example.com/path"
-    first = b"first response frame"
-    second = b" and second response frame"
-    compressor = zstandard.ZstdCompressor()
-    streamed_body = compressor.compress(first) + compressor.compress(second)
-    flow = real_flow(
-        host="target.example.com",
-        response_headers=header_map({"Content-Type": "text/plain", "Content-Encoding": "zstd"}),
-        response_body=b"buffered response must be ignored",
-    )
-    set_response_stream_buffer(flow, streamed_body)
-    log_path = tmp_path / "network.jsonl"
-    flow.metadata[metadata_keys.SANDBOX_RUN_ID] = "run-abc-123"
-    flow.metadata[metadata_keys.SANDBOX_NETWORK_LOG_PATH] = str(log_path)
-    flow.metadata[metadata_keys.FIREWALL_ACTION] = "ALLOW"
-    flow.metadata[metadata_keys.ORIGINAL_URL] = raw_url
-    flow.metadata[metadata_keys.CAPTURE_BODY] = True
-    http_network_log.set_target(
-        flow,
-        url=raw_url,
-        host="target.example.com",
-        port=443,
-    )
-
-    with mitm_ctx():
-        mitm_addon.response(flow)
-
-    [entry] = read_jsonl_entries_after_flush(log_path)
-    assert entry["response_body"] == (first + second).decode()
-    assert entry["response_body_encoding"] == "utf-8"
-    assert "response_body_truncated" not in entry
-
-
 @pytest.mark.parametrize("delimiter", ["?", "#"], ids=["query", "fragment"])
 def test_proxy_log_discards_large_suffix_before_url_processing(
     tmp_path, real_flow, mitm_ctx, delimiter
@@ -884,7 +599,7 @@ def test_response_size_tracks_large_stream_without_body_buffer(tmp_path, real_fl
     assert entry["response_size"] == len(body)
 
 
-def test_request_size_tracks_streamed_bytes_and_captures_stream_body(tmp_path, real_flow, mitm_ctx):
+def test_request_size_tracks_streamed_bytes_without_logging_body(tmp_path, real_flow, mitm_ctx):
     flow = real_flow(
         with_response=False,
         host="api.example.com",
@@ -905,7 +620,6 @@ def test_request_size_tracks_streamed_bytes_and_captures_stream_body(tmp_path, r
         host="api.example.com",
         port=443,
     )
-    flow.metadata[metadata_keys.CAPTURE_BODY] = True
     flow.response = tutils.tresp(
         status_code=200,
         headers=header_map({"content-length": "0", "content-type": "application/json"}),
@@ -922,20 +636,17 @@ def test_request_size_tracks_streamed_bytes_and_captures_stream_body(tmp_path, r
 
     entry = read_jsonl_entries_after_flush(Path(log_path))[0]
     assert entry["request_size"] == len(body)
-    assert entry["request_body"] == "x" * STREAM_BUFFER_LIMIT
-    assert entry["request_body_encoding"] == "utf-8"
-    assert entry["request_body_truncated"] is True
+    assert not any(key.startswith("request_body") for key in entry)
     assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
     assert flow.request.stream is False
 
 
-async def test_firewalled_streamed_request_logs_size_and_capture_body(
+async def test_stale_registry_flag_cannot_log_http_content(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
     reg_path = _write_github_firewall_registry(
-        tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
+        tmp_path, sandbox_fields={"captureNetworkBodies": True}
     )
     flow = real_flow(
         with_response=False,
@@ -946,10 +657,12 @@ async def test_firewalled_streamed_request_logs_size_and_capture_body(
         request_headers=headers(
             ("Host", "api.github.com"),
             ("Content-Type", "text/plain"),
+            ("X-Private", "private-request-header"),
             ("Content-Length", str(STREAM_BUFFER_LIMIT + 17)),
         ),
     )
-    body = b"x" * (STREAM_BUFFER_LIMIT + 17)
+    body = b"private-request".ljust(STREAM_BUFFER_LIMIT + 17, b"x")
+    reply = b"private-response"
 
     with (
         mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"),
@@ -961,29 +674,32 @@ async def test_firewalled_streamed_request_logs_size_and_capture_body(
         assert callable(stream)
         for chunk in (body[:123], body[123:]):
             assert stream(chunk) == chunk
-        flow.response = tutils.tresp(
-            status_code=200,
-            headers=header_map({"content-length": "0", "content-type": "application/json"}),
+        assert request_streaming.captured_request_stream_body(flow) is None
+        flow.response = http.Response.make(
+            200, reply, {"Content-Type": "text/plain", "X-Private": "private-response-header"}
         )
         mitm_addon.response(flow)
 
     auth_fetch.assert_awaited_once()
     entry = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")[0]
     assert entry["request_size"] == len(body)
-    assert entry["request_body"] == "x" * STREAM_BUFFER_LIMIT
-    assert entry["request_body_encoding"] == "utf-8"
-    assert entry["request_body_truncated"] is True
+    assert entry["status"] == 200
+    assert entry["response_size"] == len(reply)
+    assert not any(
+        key.startswith(("request_headers", "request_body", "response_headers", "response_body"))
+        for key in entry
+    )
+    assert "private-" not in json.dumps(entry)
     assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
     assert flow.request.stream is False
 
 
-async def test_firewalled_partial_streamed_request_marks_capture_truncated(
+async def test_firewalled_partial_streamed_request_omits_body(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -1015,17 +731,14 @@ async def test_firewalled_partial_streamed_request_marks_capture_truncated(
 
     entry = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")[0]
     assert entry["request_size"] == len(b'{"partial":true')
-    assert entry["request_body"] == '{"partial":true'
-    assert entry["request_body_encoding"] == "utf-8"
-    assert entry["request_body_truncated"] is True
+    assert not any(key.startswith("request_body") for key in entry)
 
 
-async def test_firewalled_empty_incomplete_streamed_request_marks_capture_truncated(
+async def test_firewalled_empty_incomplete_streamed_request_omits_body(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     flow = real_flow(
         with_response=False,
@@ -1055,9 +768,7 @@ async def test_firewalled_empty_incomplete_streamed_request_marks_capture_trunca
 
     entry = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")[0]
     assert entry["request_size"] == 0
-    assert "request_body" not in entry
-    assert "request_body_encoding" not in entry
-    assert entry["request_body_truncated"] is True
+    assert not any(key.startswith("request_body") for key in entry)
     assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
     assert flow.request.stream is False
@@ -1068,9 +779,7 @@ async def test_unknown_length_get_without_body_logs_zero_request_size(
 ):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -1092,9 +801,7 @@ async def test_unknown_length_get_without_body_logs_zero_request_size(
 
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["request_size"] == 0
-    assert "request_body" not in entry
-    assert "request_body_encoding" not in entry
-    assert "request_body_truncated" not in entry
+    assert not any(key.startswith("request_body") for key in entry)
     assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
     assert flow.request.stream is False
@@ -1103,9 +810,7 @@ async def test_unknown_length_get_without_body_logs_zero_request_size(
 async def test_early_response_makes_late_request_hook_noop(tmp_path, real_flow, mitm_ctx):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,

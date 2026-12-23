@@ -30,7 +30,6 @@ async def test_native_stream_validates_before_forwarding_and_finishes_once(
     tmp_path, fake_firewall_headers, dialect, client_h2, provider_h2, case
 ):
     info = sandbox(tmp_path, dialect)
-    info["captureNetworkBodies"] = True
     registry = _write_registry(tmp_path, sandbox_info=info)
     key = b"messages" if dialect == "openai-completions" else b"input"
     prefix = b'{"model":"' + PRESET.encode() + b'","' + key + b'":[{"content":"'
@@ -228,7 +227,6 @@ async def test_policy_rejection_preserves_an_already_streaming_provider_response
     tmp_path, fake_firewall_headers, dialect, client_h2, provider_h2, ending
 ):
     info = sandbox(tmp_path, dialect)
-    info["captureNetworkBodies"] = True
     registry = _write_registry(tmp_path, sandbox_info=info)
     prefix = b'{"model":"' + PRESET.encode() + b'","messages":[]'
     if dialect == "openai-responses":

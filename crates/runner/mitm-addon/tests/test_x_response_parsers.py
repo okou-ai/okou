@@ -9,10 +9,10 @@ import pytest
 import flow_metadata_keys as metadata_keys
 import mitm_addon
 import response_streaming
-from body_limits import LARGE_RESPONSE_DECOMPRESS_LIMIT, STREAM_BUFFER_LIMIT
+import stream_capture
+from body_limits import LARGE_RESPONSE_DECOMPRESS_LIMIT
 from tests.flow_helpers import response_stream
 from tests.repeated_bytes_helpers import join_repeated_bytes, repeat_bytes
-from tests.stream_buffer_helpers import response_stream_capture
 from tests.x_flow_helpers import (
     json_body_that_exceeds_x_json_work_limit,
     make_x_response_flow,
@@ -79,10 +79,8 @@ class TestBodylessXResponseParserAdmission:
 class TestNdjsonExtractor:
     """Tests for X NDJSON extraction through responseheaders (issue #9534)."""
 
-    def _stream_flow(self, real_flow, *, capture_body=False):
+    def _stream_flow(self, real_flow):
         flow = make_x_response_flow(real_flow, path="/2/tweets/search/stream")
-        if capture_body:
-            flow.metadata[metadata_keys.CAPTURE_BODY] = True
         mitm_addon.responseheaders(flow)
         return flow
 
@@ -116,15 +114,14 @@ class TestNdjsonExtractor:
         assert state["includes"] == {"users": 3}
         assert state["lines_parsed"] == 2
 
-    def test_forensic_buffer_truncation_does_not_stop_parser(self, real_flow):
-        flow = self._stream_flow(real_flow, capture_body=True)
+    def test_large_stream_parses_without_retaining_a_prefix(self, real_flow):
+        flow = self._stream_flow(real_flow)
         parse = response_stream(flow)
         state = flow.metadata[metadata_keys.X_NDJSON_STATE]
 
         parse(repeat_bytes(b'{"data":{"id":"1"}}\n', b"x", 200 * 1024, b""))
 
-        assert len(response_stream_capture(flow).buffer) == STREAM_BUFFER_LIMIT
-        assert response_stream_capture(flow).truncated is True
+        assert stream_capture.captured_response_stream_body(flow) is None
         assert state["data_count"] == 1
         assert "_connector_response_finalizer" in flow.metadata
 
@@ -561,13 +558,12 @@ class TestXJsonFinalize:
         assert next_state["response_data_count"] == 1
         assert "parse_error" not in next_state
 
-    async def test_forensic_buffer_truncation_does_not_stop_x_json_parser(self, real_flow):
+    async def test_large_x_json_parses_without_retaining_a_prefix(self, real_flow):
         flow = make_x_response_flow(
             real_flow,
             path="/2/users/by",
             original_url="https://api.x.com/2/users/by?ids=1,2,3",
         )
-        flow.metadata[metadata_keys.CAPTURE_BODY] = True
         mitm_addon.responseheaders(flow)
 
         callback = response_stream(flow)
@@ -580,8 +576,7 @@ class TestXJsonFinalize:
         )
         response_streaming.finalize_connector_response_state(flow)
 
-        assert len(response_stream_capture(flow).buffer) == STREAM_BUFFER_LIMIT
-        assert response_stream_capture(flow).truncated is True
+        assert stream_capture.captured_response_stream_body(flow) is None
         assert metadata_keys.X_NDJSON_STATE not in flow.metadata
         state = flow.metadata[metadata_keys.X_JSON_STATE]
         assert state["body_parsed"] is True

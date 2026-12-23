@@ -55,11 +55,10 @@ def _upload_sandbox(
     tmp_path: Path,
     *,
     request_kind: RequestKind,
-    capture_body: bool,
     billable: bool = False,
     upload_path: str = "/2/media/upload",
 ) -> dict[str, object]:
-    sandbox_fields: dict[str, object] = {"captureNetworkBodies": capture_body}
+    sandbox_fields: dict[str, object] = {}
     if request_kind == "api":
         sandbox_fields["okouToken"] = "vm0_sandbox_header.run.signed"
     if request_kind in ("policy", "credentials"):
@@ -197,21 +196,17 @@ async def _finish_upload(addon_context: taddons.context, stream: HttpStream) -> 
 
 @pytest.mark.parametrize("request_kind", ["api", "browser", "policy", "credentials"])
 @pytest.mark.parametrize("framing", ["content-length", "chunked", "http2"])
-@pytest.mark.parametrize("capture_body", [False, True])
 @pytest.mark.parametrize("upload_size", [32 * 1024 * 1024], ids=["32MiB"])
 async def test_allowed_upload_forwards_before_eof_with_bounded_retention(
     tmp_path: Path,
     fake_firewall_headers,
     request_kind: RequestKind,
     framing: Framing,
-    capture_body: bool,
     upload_size: int,
 ) -> None:
     registry_path = _write_registry(
         tmp_path,
-        sandbox_info=_upload_sandbox(
-            tmp_path, request_kind=request_kind, capture_body=capture_body
-        ),
+        sandbox_info=_upload_sandbox(tmp_path, request_kind=request_kind),
     )
     with (
         patch.object(mitm_addon, "__file__", str(tmp_path / "mitm_addon.py")),
@@ -241,11 +236,7 @@ async def test_allowed_upload_forwards_before_eof_with_bounded_retention(
             assert len(stream.request_body_buf) == 0
             assert flow.request.raw_content is None
             captured = request_streaming.captured_request_stream_body(flow)
-            if capture_body:
-                assert captured is not None
-                assert len(captured.buffer) <= STREAM_BUFFER_LIMIT
-            else:
-                assert captured is None
+            assert captured is None
 
         assert forwarded_size == upload_size
         assert request_streaming.streamed_request_size(flow) == upload_size
@@ -259,24 +250,18 @@ async def test_allowed_upload_forwards_before_eof_with_bounded_retention(
     assert "vm0_sandbox_header.run.signed" not in (tmp_path / "net.jsonl").read_text()
     assert entry["request_size"] == upload_size
     assert entry["status"] == 200
-    if capture_body:
-        assert entry["request_body"] == "00000000" * (STREAM_BUFFER_LIMIT // 8)
-        assert entry["request_body_truncated"] is True
-    else:
-        assert not any(key.startswith("request_body") for key in entry)
+    assert not any(key.startswith("request_body") for key in entry)
     assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
     assert flow.request.stream is False
 
 
-async def test_uncaptured_billable_upload_preserves_usage(
+async def test_billable_upload_preserves_usage(
     tmp_path: Path, fake_firewall_headers, usage_webhook_server, sync_usage_executor
 ) -> None:
     registry_path = _write_registry(
         tmp_path,
-        sandbox_info=_upload_sandbox(
-            tmp_path, request_kind="credentials", capture_body=False, billable=True
-        ),
+        sandbox_info=_upload_sandbox(tmp_path, request_kind="credentials", billable=True),
     )
     body = b"synthetic upload" * STREAM_BUFFER_LIMIT
     with (
@@ -331,7 +316,7 @@ async def test_uncaptured_billable_upload_preserves_usage(
     ],
     ids=["plain", "with-url", "over-inspection-limit"],
 )
-async def test_uncaptured_unknown_length_tweet_keeps_bounded_billing_refinement(
+async def test_unknown_length_tweet_keeps_bounded_billing_refinement(
     tmp_path: Path,
     fake_firewall_headers,
     usage_webhook_server,
@@ -345,7 +330,6 @@ async def test_uncaptured_unknown_length_tweet_keeps_bounded_billing_refinement(
         sandbox_info=_upload_sandbox(
             tmp_path,
             request_kind="credentials",
-            capture_body=False,
             billable=True,
             upload_path="/2/tweets",
         ),

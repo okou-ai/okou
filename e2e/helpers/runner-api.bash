@@ -297,16 +297,13 @@ runner_e2e_shell_prompt() {
 
 runner_e2e_start_mock_shell_chat_run() {
     local prompt="$1"
-    local capture_network_bodies="${2:-false}"
     local shell_prompt
     runner_e2e_require_mock_codex_profile || return 1
     shell_prompt=$(runner_e2e_shell_prompt "$prompt")
     runner_chat_send \
         "$shell_prompt" \
         "" \
-        "$E2E_MOCK_CODEX_MODEL" \
-        "" \
-        "$capture_network_bodies"
+        "$E2E_MOCK_CODEX_MODEL"
 }
 
 runner_e2e_continue_chat_run() {

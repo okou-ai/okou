@@ -93,16 +93,16 @@ fn network_row(entry: Value, job: &Job) -> Option<Value> {
     let Value::String(time) = fields.remove("timestamp")? else {
         return None;
     };
-    fields.retain(|key, value| allowed(key, value, job.capture));
+    fields.retain(|key, value| allowed(key, value));
     fields.insert("_time".into(), time.into());
     fields.insert("runId".into(), json!(job.run));
     fields.insert("userId".into(), json!(job.user));
     Some(Value::Object(fields))
 }
 
-// [NETWORK_LOG_FIELDS] Only these fields may leave the host. Producer redaction
-// still applies, and body capture requires explicit opt-in even for local JSONL.
-fn allowed(key: &str, value: &mut Value, capture: bool) -> bool {
+// [NETWORK_LOG_FIELDS] Only these fields may leave the host, including for
+// older JSONL rows that contain HTTP headers or bodies.
+fn allowed(key: &str, value: &mut Value) -> bool {
     match key {
         "type"
         | "action"
@@ -173,19 +173,6 @@ fn allowed(key: &str, value: &mut Value, capture: bool) -> bool {
         | "auth_refreshed_secrets" => value
             .as_array()
             .is_some_and(|items| items.iter().all(Value::is_string)),
-        "request_headers" | "response_headers" => {
-            capture
-                && value
-                    .as_object()
-                    .is_some_and(|map| map.values().all(Value::is_string))
-        }
-        "request_headers_truncated"
-        | "request_body_truncated"
-        | "response_headers_truncated"
-        | "response_body_truncated" => capture && value.is_boolean(),
-        "request_body" | "request_body_encoding" | "response_body" | "response_body_encoding" => {
-            capture && value.is_string()
-        }
         _ => false,
     }
 }

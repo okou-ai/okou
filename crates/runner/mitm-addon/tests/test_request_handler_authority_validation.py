@@ -712,7 +712,6 @@ async def test_redacts_over_budget_host_from_network_log(
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     oversized_host = b"a" * (_MAX_HOST_HEADER_BYTES + 1)
     flow = real_flow(
@@ -745,10 +744,7 @@ async def test_redacts_over_budget_host_from_network_log(
     [network_log_entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert network_log_entry["action"] == "DENY"
     assert network_log_entry["firewall_error"] == "invalid_authority"
-    assert network_log_entry["request_headers"] == {
-        "Host": "***",
-        "Authorization": "***",
-    }
+    assert "request_headers" not in network_log_entry
     assert "a" * 256 not in json.dumps(network_log_entry)
 
 

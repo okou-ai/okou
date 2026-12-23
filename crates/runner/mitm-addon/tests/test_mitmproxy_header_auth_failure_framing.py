@@ -47,7 +47,6 @@ from tests.request_handler_helpers import _write_github_firewall_registry, _writ
         ("openai-responses", "http2"),
     ],
 )
-@pytest.mark.parametrize("capture_body", [False, True])
 @pytest.mark.parametrize("body_queued", [False, True], ids=["headers-only", "queued-body"])
 @pytest.mark.parametrize(
     ("auth_error", "error_code", "action", "status_code"),
@@ -79,7 +78,6 @@ async def test_failed_header_auth_responds_before_body_eof(
     tmp_path: Path,
     target: str,
     framing: Literal["content-length", "chunked", "http2"],
-    capture_body: bool,
     body_queued: bool,
     auth_error: Exception,
     error_code: str,
@@ -87,13 +85,10 @@ async def test_failed_header_auth_responds_before_body_eof(
     status_code: int,
 ) -> None:
     if target == "connector":
-        registry_path = _write_github_firewall_registry(
-            tmp_path, sandbox_fields={"captureNetworkBodies": capture_body}
-        )
+        registry_path = _write_github_firewall_registry(tmp_path)
         host, path = "api.github.com", "/repos/octocat/hello"
     else:
         info = sandbox(tmp_path, target)
-        info["captureNetworkBodies"] = capture_body
         registry_path = _write_registry(tmp_path, sandbox_info=info)
         host, path = "openrouter.ai", PATHS[target]
     auth_fetch = AsyncMock(side_effect=auth_error)

@@ -9,7 +9,6 @@ from compressed_input import CompressedInputCursor
 GZIP_WBITS = 16 + zlib.MAX_WBITS
 ZLIB_WRAPPED_WBITS = zlib.MAX_WBITS
 RAW_DEFLATE_WBITS = -zlib.MAX_WBITS
-GZIP_OR_ZLIB_WBITS = 32 + zlib.MAX_WBITS
 
 ZlibDecodeStatus = Literal[
     "complete",

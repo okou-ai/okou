@@ -71,7 +71,6 @@ async def test_builtin_catalog_auth_removal_and_reinsertion_keep_selected_owner(
         "cliAgentType": "codex",
         "sandboxToken": "sandbox-token",
         "firewallToken": "host-firewall-token",
-        "captureNetworkBodies": True,
         "networkLogPath": str(tmp_path / "network.jsonl"),
         "proxyLogPath": str(tmp_path / "proxy.jsonl"),
         "billableFirewalls": [],

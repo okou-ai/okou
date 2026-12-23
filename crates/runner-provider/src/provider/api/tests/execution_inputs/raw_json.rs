@@ -23,7 +23,7 @@ fn reject(body: &str, expected: &str) {
 #[test]
 fn raw_publication_preserves_unknown_and_skipped_fields_without_coercing_them() {
     let body = prefix(
-        r#""future":{"number":1e400,"repeated":1,"repeated":2},"localResumeSessionId":{"private-secret":1},"localSecretEnvKeys":false,"instructionFile":"forged""#,
+        r#""captureNetworkBodies":true,"future":{"number":1e400,"repeated":1,"repeated":2},"localResumeSessionId":{"private-secret":1},"localSecretEnvKeys":false,"instructionFile":"forged""#,
     );
     let context = decode_execution_publication(body.as_bytes()).unwrap();
     assert_eq!(context.prompt, "Inspect the fixture repository");
@@ -98,19 +98,13 @@ fn raw_publication_preserves_missing_and_null_semantics() {
         body["startupInputs"]["contentBundles"][key] = Value::Null;
         reject(&body.to_string(), "Invalid startup inputs");
     }
-    for key in [
-        "apiStartTime",
-        "userTimezone",
-        "captureNetworkBodies",
-        "vars",
-    ] {
+    for key in ["apiStartTime", "userTimezone", "vars"] {
         let mut body = fixture.clone();
         body[key] = Value::Null;
         let decoded = decode_execution_publication(&serde_json::to_vec(&body).unwrap()).unwrap();
         match key {
             "apiStartTime" => assert!(decoded.api_start_time.is_none()),
             "userTimezone" => assert!(decoded.user_timezone.is_none()),
-            "captureNetworkBodies" => assert!(decoded.capture_network_bodies.is_none()),
             _ => assert!(decoded.vars.is_none()),
         }
     }

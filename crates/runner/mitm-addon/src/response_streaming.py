@@ -638,7 +638,7 @@ def configure_response_stream(
     the byte counter.
 
     The pass-through callback counts every byte it receives. It retains a
-    capped raw-wire body prefix only for network capture or bounded terminal
+    capped raw-wire body prefix only for bounded terminal
     inspection that cannot use incremental decoding.
     """
     if not flow.response:
@@ -659,9 +659,7 @@ def configure_response_stream(
 
     response_parser = setup.parser
     subscription_usage_observer = subscription_usage_webhook.response_stream_observer(flow)
-    needs_buffered_fallback = setup.needs_buffered_fallback
-    retain_body = flow_metadata.should_capture_body(flow.metadata) or needs_buffered_fallback
-    capture = stream_capture.StreamCapture() if retain_body else None
+    capture = stream_capture.StreamCapture() if setup.needs_buffered_fallback else None
 
     def stream_and_observe(chunk: bytes) -> bytes:
         metrics["total_bytes"] += len(chunk)

@@ -37,16 +37,9 @@ _BUDGET_REASON = "content encoding header inspection limit exceeded"
 
 @pytest.mark.parametrize("encoding", ["identity", "gzip"])
 @pytest.mark.parametrize(("budget", "size", "in_budget"), BUDGET_CASES)
-def test_request_capture_shares_raw_encoding_budgets(encoding, budget, size, *, in_budget):
-    body = b'{"text":"hello world"}'
-    wire_body = gzip.compress(body) if encoding == "gzip" else body
+def test_encoding_inspection_respects_raw_encoding_budgets(encoding, budget, size, *, in_budget):
     fields = encoding_budget_fields((), encoding, budget, size)
-
-    captured = body_decoding.decode_request_body_for_network_log_capture(
-        wire_body, http.Headers(fields)
-    )
-
-    assert captured == (body if in_budget and budget != "aggregate" else None)
+    assert (content_encoding.read_folded(http.Headers(fields)) is not None) is in_budget
     assert bool(encoding_inspections(fields)) is in_budget
 
 
@@ -224,7 +217,7 @@ def test_over_budget_billable_response_is_rejected_without_upstream_body(
 
 
 @pytest.mark.parametrize("fields", _OVER_BUDGET_FIELDS)
-def test_terminal_and_capture_decoders_keep_their_uninspectable_policies(fields):
+def test_usage_decoder_rejects_uninspectable_headers(fields):
     headers = http.Headers(fields)
     body = b'{"usage":{"input_tokens":123}}'
 
@@ -232,9 +225,6 @@ def test_terminal_and_capture_decoders_keep_their_uninspectable_policies(fields)
     assert body_decoding.stream_decode_skip_reason(encoding) == _BUDGET_REASON
     assert not body_decoding.can_decode_json_usage_body(encoding)
     assert body_decoding.decompress_json_usage_body(body, headers) == (b"", _BUDGET_REASON)
-    assert body_decoding.decode_response_body_for_network_log_capture(body, headers) is None
-    assert body_decoding.decode_request_body_for_network_log_capture(body, headers) is None
-    assert body_decoding.decompress_body(body, headers) == body
 
 
 @pytest.mark.parametrize(

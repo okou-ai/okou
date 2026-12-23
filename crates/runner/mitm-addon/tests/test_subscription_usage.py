@@ -67,7 +67,7 @@ def test_claude_http_uses_final_usage_and_selectively_reads_compressed_effort(
     flow.request.method = "POST"
     flow.request.headers["content-encoding"] = "gzip"
     _attribute(flow, "claude-code-oauth-token")
-    request_streaming.configure_request_stream(flow, capture_body=False)
+    request_streaming.configure_request_stream(flow)
     wire = gzip.compress(b'{"messages":[{"content":"private"}],"output_config":{"effort":"high"}}')
     request_stream = flow.request.stream
     assert callable(request_stream)

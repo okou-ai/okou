@@ -5881,12 +5881,6 @@
         "sectionTitle": "チャット"
       },
       "debug": {
-        "capture": {
-          "disabled": "障害者",
-          "enabled_one": "次回の {{count}} の実行で有効になります",
-          "enabled_other": "次回の {{count}} の実行に対して有効になります",
-          "title": "ネットワーク本体をキャプチャする"
-        },
         "indexedDb": {
           "countExplanation": "件数は読み取り専用トランザクションで取得し、レコード本体は読み取りません。",
           "description": "ローカルの IndexedDB チャットキャッシュのレコード件数を確認します。",

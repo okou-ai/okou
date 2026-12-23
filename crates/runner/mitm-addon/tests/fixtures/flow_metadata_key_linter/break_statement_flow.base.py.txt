@@ -22,7 +22,7 @@ def nested_while_break(flow, condition, stop):
         if stop:
             metadata = flow.metadata
             break
-    metadata["capture_body"] = True
+    metadata["browser_user_agent"] = True
 
 
 def break_bypasses_for_else(flow, rows, condition):
@@ -150,7 +150,7 @@ def break_bypasses_while_else(flow, condition, stop):
             break
     else:
         metadata = {}
-    metadata["suppress_request_body_capture"] = True
+    metadata["websocket_upgrade_request"] = True
 
 
 def break_alias_does_not_enter_while_else(flow, condition, stop):

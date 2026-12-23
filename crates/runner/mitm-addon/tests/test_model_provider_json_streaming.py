@@ -156,7 +156,7 @@ class TestModelProviderJsonStreaming:
             assert secret not in serialized
         assert len(serialized.encode()) < 5_000
 
-    def test_capture_enabled_non_success_unsupported_encoding_passes_through(
+    def test_non_success_unsupported_encoding_passes_through(
         self,
         tmp_path,
         real_flow,
@@ -166,7 +166,6 @@ class TestModelProviderJsonStreaming:
             tmp_path,
             OPENAI_RESPONSES_CASE,
         )
-        flow.metadata[metadata_keys.CAPTURE_BODY] = True
         flow.response = tutils.tresp(
             status_code=429,
             headers=header_map(
@@ -181,8 +180,7 @@ class TestModelProviderJsonStreaming:
         mitm_addon.responseheaders(flow)
         assert flow.response.status_code == 429
         assert response_stream(flow)(body) == body
-        assert response_stream_capture(flow).buffer == body
-        assert response_stream_capture(flow).truncated is False
+        assert stream_capture.captured_response_stream_body(flow) is None
 
         webhook = run_response(flow, self._usage_webhook_api)
 

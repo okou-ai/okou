@@ -4,7 +4,6 @@ Exports:
 
 - Bounded streaming usage decoding for gzip, deflate, br; one-shot
   decompression for gzip, deflate, br, zstd.
-- Request and response network-log capture decoding that hides failed bodies.
 - JSON usage decompression with diagnostic error classification.
 """
 
@@ -18,7 +17,6 @@ from mitmproxy import http
 
 import content_encoding
 from body_limits import (
-    DEFAULT_BODY_DECODE_LIMIT,
     LARGE_RESPONSE_DECOMPRESS_LIMIT,
     STREAM_DECODE_CHUNK_LIMIT,
     STREAM_DECODE_EXPANSION_GRACE,
@@ -27,9 +25,7 @@ from body_limits import (
 from compressed_input import CompressedInputCursor
 from stream_capture import CapturedStreamBody
 from zlib_decoding import (
-    GZIP_OR_ZLIB_WBITS,
     GZIP_WBITS,
-    RAW_DEFLATE_WBITS,
     ZLIB_WRAPPED_WBITS,
     decode_zlib_bounded,
 )
@@ -41,9 +37,6 @@ from zlib_decoding import (
 _BROTLI_DECOMPRESS_MIN_INPUT_CHUNK_SIZE = 16
 _BROTLI_DECOMPRESS_MAX_INPUT_CHUNK_SIZE = 1024
 _BROTLI_DECOMPRESS_TARGET_INPUT_CHUNKS = 64
-# Metadata blocks consume no decoded-output allowance. Bound optional request
-# capture before decoding, with headroom for incompressible 64 KiB bodies.
-_BROTLI_REQUEST_CAPTURE_MAX_INPUT_BYTES = 128 * 1024
 # Keep copied unused tails small across concatenated frames. The codec's
 # max_length also bounds each returned allocation, including buffered output.
 _ZSTD_PREFIX_INPUT_CHUNK_SIZE = 1024
@@ -51,16 +44,6 @@ _ZSTD_VALIDATE_INPUT_CHUNK_SIZE = 32
 # Preserve ordinary concatenation with substantial headroom while capping
 # per-frame decoder construction independently of compressed and decoded bytes.
 _ZSTD_MAX_FRAMES = 64
-# Empty zstd frames do not consume decoded-output allowance in the initial
-# cross-frame decoder. Bound optional request capture before that pass,
-# with headroom for incompressible 64 KiB capture bodies and frame overhead.
-_ZSTD_REQUEST_CAPTURE_MAX_INPUT_BYTES = 128 * 1024
-# Empty gzip/deflate members consume no decoded-output allowance. Preserve
-# ordinary request concatenation without unbounded capture-only transitions.
-_ZLIB_REQUEST_CAPTURE_MAX_MEMBERS = 64
-# A single member's metadata or empty blocks can consume input without output.
-# Admit optional capture before decoding, with headroom for 64 KiB content.
-_ZLIB_REQUEST_CAPTURE_MAX_INPUT_BYTES = 128 * 1024
 INVALID_COMPRESSED_BODY = "invalid compressed body"
 INCOMPLETE_COMPRESSED_BODY = "incomplete compressed body"
 DECODED_BODY_LIMIT_EXCEEDED = "decoded body limit exceeded"
@@ -346,7 +329,7 @@ def create_stream_decode_session(
 
     The returned session exposes ``finish_error()`` so billing paths can reject
     parser state from compressed streams that never reached a valid frame/member
-    ending. Best-effort capture paths should continue to use ``decompress_body``.
+    ending.
 
     ``should_continue`` is an optional permanent-parser capability. It is
     checked after each decoded delivery. Once false, the session suppresses
@@ -391,227 +374,6 @@ def create_stream_decode_session(
     )
 
 
-def decompress_body(
-    data: bytes, headers: http.Headers, max_output: int = DEFAULT_BODY_DECODE_LIMIT
-) -> bytes:
-    """Decompress response body based on Content-Encoding header.
-
-    The stream callback receives raw wire bytes.  When the server uses
-    gzip/deflate/br/zstd encoding, we must decompress before capturing.
-    Uses incremental decompression so truncated compressed data still
-    yields whatever decompressed bytes are available.
-
-    Output is capped at *max_output* bytes to guard against decompression
-    bombs.  Cap enforcement varies by codec:
-
-    - gzip/deflate: hard cap via ``decompressobj.decompress(data, max_length=)``;
-      zlib stops decoding once the cap is reached. Concatenated members are
-      decoded until the shared cap is exhausted.
-    - zstd: hard cap via ``ZstdDecompressor.decompress(data, max_length=)``;
-      concatenated frames share the cap, and at most 64 frames are traversed.
-      Buffered codec output is drained before more input, and unused-tail
-      copies stay chunk-bounded.
-    - br: exact accumulator cap over adaptive compressed-input chunks.
-      Brotli 1.2's ``output_buffer_limit`` keeps transient output near the
-      remaining budget, plus library allocation blocks; returned chunks may
-      exceed that soft threshold and are sliced to the exact cap.
-
-    Returns the original data unchanged when the encoding is missing,
-    ``identity``, unrecognised, or beyond the header inspection budget.
-    On decoding errors, gzip/deflate return the original data if no member has
-    completed, or preserve the decoded prefix otherwise. Brotli/zstd decoder
-    exceptions return the original data; for Brotli, this includes errors from
-    further input inspected after a completed stream. Reaching the output cap
-    may return a decoded prefix without inspecting later input. Exhausting the
-    zstd frame budget also retains the decoded prefix.
-
-    A valid frame that decodes to an empty body returns ``b""`` — callers that
-    short-circuit via ``if not body`` rely on that (see #10287).
-    """
-    encoding = content_encoding.read_folded(headers)
-    if not encoding or encoding == "identity":
-        return data
-    try:
-        if encoding in ("gzip", "deflate"):
-            return _decompress_zlib_best_effort_bounded(data, encoding, max_output)
-        if encoding == "br":
-            return _decompress_brotli_bounded(data, max_output)
-        if encoding == "zstd":
-            body, _ = _decode_zstd_prefix(data, max_output)
-            return body
-    except zlib.error, brotli.error, zstd.ZstdError:
-        return data
-    return data
-
-
-def _decode_single_zlib_stream_for_network_log_capture(
-    data: bytes,
-    *,
-    wbits: int,
-    max_output: int,
-    require_complete: bool,
-) -> bytes | None:
-    if not data or max_output <= 0:
-        return b""
-
-    obj = zlib.decompressobj(wbits)
-    input_cursor = CompressedInputCursor(data)
-    out = bytearray()
-    while input_cursor and len(out) < max_output:
-        try:
-            decoded = obj.decompress(
-                input_cursor.take(),
-                max_length=max_output - len(out),
-            )
-        except zlib.error:
-            return None
-        out.extend(decoded)
-        if obj.eof:
-            break
-        if obj.unconsumed_tail:
-            input_cursor.carry(obj.unconsumed_tail)
-
-    if require_complete and len(out) < max_output and not obj.eof:
-        return None
-    return bytes(out)
-
-
-def _decode_zstd_for_network_log_capture(data: bytes, max_output: int) -> bytes | None:
-    if not data or max_output <= 0:
-        return b""
-
-    try:
-        body, error = _decode_zstd_prefix(data, max_output)
-    except zstd.ZstdError:
-        return None
-
-    if error is not None:
-        return None
-    if len(body) >= max_output:
-        return body
-    if _validate_complete_zstd_frames(data, max_output) is not None:
-        return None
-    return body
-
-
-def decode_response_body_for_network_log_capture(
-    data: bytes,
-    headers: http.Headers,
-    *,
-    max_output: int = DEFAULT_BODY_DECODE_LIMIT,
-) -> bytes | None:
-    """Decode a buffered response body with bounded mitmproxy-compatible semantics.
-
-    Missing or ``identity`` encoding returns ``data`` unchanged. A supported
-    encoding returns decoded bytes on success, including ``b""`` for a
-    successful empty result. ``None`` means that the encoding is unsupported or
-    that decoding failed. For supported encodings, decoded output is bounded by
-    ``max_output``. Whether a bounded prefix can be returned without validating
-    the remaining compressed input depends on the codec-specific policy below.
-
-    The supported codec compatibility is intentionally aligned with mitmproxy:
-
-    - ``gzip`` accepts gzip and zlib wrappers and may return output from an
-      incomplete stream.
-    - ``deflate`` tries the zlib wrapper and then the raw-deflate wrapper, and
-      requires a complete stream unless the decoded-output bound is reached.
-    - ``br`` validates complete input when decoded output is at or below a
-      positive ``max_output``, rejecting incomplete frames or invalid trailing
-      data even at the exact limit. Only proven decoded-output overflow permits
-      returning the bounded prefix without validating the remaining compressed
-      input.
-    - ``zstd`` reads concatenated frames up to ``max_output`` bytes and rejects
-      malformed, incomplete, or strict-frame-budget-exceeding input unless the
-      decoded-output bound is reached.
-
-    This is stricter than the best-effort ``decompress_body()`` path used for
-    retained streaming buffers, which can preserve original wire bytes or
-    partial decoded output after a decode problem.
-    """
-    encoding = content_encoding.read_folded(headers)
-    if encoding is None:
-        return None
-    if not encoding or encoding == "identity":
-        return data
-    if encoding == "gzip":
-        # mitmproxy uses zlib's gzip/zlib auto-detection and accepts partial
-        # output when a gzip stream ends before its trailer.
-        return _decode_single_zlib_stream_for_network_log_capture(
-            data,
-            wbits=GZIP_OR_ZLIB_WBITS,
-            max_output=max_output,
-            require_complete=False,
-        )
-    if encoding == "deflate":
-        body = _decode_single_zlib_stream_for_network_log_capture(
-            data,
-            wbits=ZLIB_WRAPPED_WBITS,
-            max_output=max_output,
-            require_complete=True,
-        )
-        if body is not None:
-            return body
-        return _decode_single_zlib_stream_for_network_log_capture(
-            data,
-            wbits=RAW_DEFLATE_WBITS,
-            max_output=max_output,
-            require_complete=True,
-        )
-    if encoding == "br":
-        body, error = _decode_supported_body_with_complete_status(data, encoding, max_output)
-        if error is not None and error != DECODED_BODY_LIMIT_EXCEEDED:
-            return None
-        return body
-    if encoding == "zstd":
-        return _decode_zstd_for_network_log_capture(data, max_output)
-    return None
-
-
-def _decompress_zlib_best_effort_bounded(
-    data: bytes, encoding: Literal["gzip", "deflate"], max_output: int
-) -> bytes:
-    if max_output <= 0:
-        return b""
-
-    wbits = _ZLIB_WBITS_BY_ENCODING[encoding]
-    input_cursor = CompressedInputCursor(data)
-    out = bytearray()
-    # A full-input zlib call exposes no partial output when that member raises.
-    # Commit each member only at EOF so bounded slicing preserves that policy.
-    member_out = bytearray()
-    completed_member = False
-    obj = zlib.decompressobj(wbits)
-
-    while input_cursor and len(out) < max_output:
-        member_data = input_cursor.take()
-        try:
-            decoded = obj.decompress(
-                member_data,
-                max_length=max_output - len(out) - len(member_out),
-            )
-        except zlib.error:
-            if completed_member:
-                return bytes(out)
-            return data
-
-        member_out.extend(decoded)
-        if len(out) + len(member_out) >= max_output:
-            out.extend(member_out)
-            return bytes(out)
-        if obj.eof:
-            out.extend(member_out)
-            member_out.clear()
-            completed_member = True
-            input_cursor.carry(obj.unused_data)
-            if input_cursor:
-                obj = zlib.decompressobj(wbits)
-        elif obj.unconsumed_tail:
-            input_cursor.carry(obj.unconsumed_tail)
-
-    out.extend(member_out)
-    return bytes(out)
-
-
 def _decompress_brotli_bounded_with_status(
     data: bytes,
     max_output: int,
@@ -651,35 +413,22 @@ def _decompress_brotli_bounded_with_status(
     return bytes(out), dec.is_finished(), False
 
 
-def _decompress_brotli_bounded(data: bytes, max_output: int) -> bytes:
-    body, _finished, _limited = _decompress_brotli_bounded_with_status(
-        data,
-        max_output,
-        validate_complete_input=False,
-    )
-    return body
-
-
 def _decompress_zlib_json_usage_body(
     data: bytes,
     encoding: Literal["gzip", "deflate"],
     max_output: int,
-    *,
-    max_members: int | None = None,
 ) -> tuple[bytes, str | None]:
     if max_output <= 0:
         return b"", DECODED_BODY_LIMIT_EXCEEDED if data else None
 
     wbits = _ZLIB_WBITS_BY_ENCODING[encoding]
-    result = decode_zlib_bounded(data, wbits=wbits, max_output=max_output, max_members=max_members)
+    result = decode_zlib_bounded(data, wbits=wbits, max_output=max_output)
     if result.status == "complete":
         return result.body, None
     if result.status == "incomplete":
         return result.body, INCOMPLETE_COMPRESSED_BODY
     if result.status == "output_limit_exceeded":
         return result.body, DECODED_BODY_LIMIT_EXCEEDED
-    # An exhausted optional member budget leaves unvalidated trailing input.
-    # Strict callers must not mistake the decoded prefix for a complete body.
     return b"", INVALID_COMPRESSED_BODY
 
 
@@ -741,8 +490,7 @@ def _walk_zstd_frames(
 
 
 def _validate_complete_zstd_frames(data: bytes, max_output: int) -> str | None:
-    # Prefix decoding deliberately permits incomplete input; billing and capture
-    # must separately establish complete frames within their validation budget.
+    # Prefix decoding permits incomplete input. Billing requires complete frames.
     if max_output <= 0:
         return DECODED_BODY_LIMIT_EXCEEDED if data else None
 
@@ -800,46 +548,6 @@ def _decode_supported_body_with_complete_status(
     raise ValueError(f"unsupported content encoding: {encoding}")
 
 
-def decode_request_body_for_network_log_capture(
-    data: bytes,
-    headers: http.Headers,
-    *,
-    max_output: int = DEFAULT_BODY_DECODE_LIMIT,
-) -> bytes | None:
-    """Decode a request body for persistent network-log capture.
-
-    Request capture hides unsupported encodings and supported-codec decode
-    failures instead of keeping best-effort fallback bytes. All supported codecs
-    have capture-only compressed-input budgets independent of decoded output;
-    gzip/deflate also limit member traversal. Exhausted input validation hides the body without
-    affecting forwarded wire bytes.
-    This helper is separate from billing inspection and its fail-closed policy.
-    """
-    encoding = content_encoding.read_folded(headers)
-    if encoding is None:
-        return None
-    if not encoding or encoding == "identity":
-        return data
-    if encoding not in _SUPPORTED_ONE_SHOT_BODY_ENCODINGS:
-        return None
-    if encoding == "br" and len(data) > _BROTLI_REQUEST_CAPTURE_MAX_INPUT_BYTES:
-        return None
-    if encoding == "zstd" and len(data) > _ZSTD_REQUEST_CAPTURE_MAX_INPUT_BYTES:
-        return None
-
-    if encoding in ("gzip", "deflate"):
-        if len(data) > _ZLIB_REQUEST_CAPTURE_MAX_INPUT_BYTES:
-            return None
-        body, error = _decompress_zlib_json_usage_body(
-            data, encoding, max_output, max_members=_ZLIB_REQUEST_CAPTURE_MAX_MEMBERS
-        )
-    else:
-        body, error = _decode_supported_body_with_complete_status(data, encoding, max_output)
-    if error is not None and error != DECODED_BODY_LIMIT_EXCEEDED:
-        return None
-    return body
-
-
 def decode_captured_json_usage_body(
     captured_body: CapturedStreamBody,
     headers: http.Headers,
@@ -849,7 +557,7 @@ def decode_captured_json_usage_body(
     A retained prefix may contain complete compressed frames and valid JSON
     even when an unseen suffix invalidates the response. Reject capture
     truncation before decoding; incremental inspectors own their completion
-    checks independently of this forensic buffer.
+    checks independently of this buffer.
     """
     if captured_body.truncated:
         return b"", INCOMPLETE_COMPRESSED_BODY
@@ -867,10 +575,7 @@ def decompress_json_usage_body(
 ) -> tuple[bytes, str | None]:
     """Decompress a JSON usage response body with an observable empty-prefix error.
 
-    ``decompress_body`` intentionally treats truncated compressed prefixes as an
-    empty body because body capture can still mark those responses truncated
-    from stream metadata. JSON usage fallback only has the final buffer, so it
-    needs to distinguish a valid compressed empty response from an incomplete
+    JSON usage fallback needs to distinguish a valid compressed empty response from an incomplete
     compressed frame that produced no JSON bytes. Strict zstd validation also
     rejects bodies that exceed its per-body frame budget.
 

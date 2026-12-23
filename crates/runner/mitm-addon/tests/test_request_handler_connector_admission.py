@@ -1077,7 +1077,6 @@ async def test_connector_auth_on_previously_disconnected_server_selects_request_
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     content_length = str(STREAM_BUFFER_LIMIT + 1) if phase == "headers" else "4"
     flow = real_flow(

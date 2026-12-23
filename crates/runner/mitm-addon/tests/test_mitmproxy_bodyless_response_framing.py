@@ -29,7 +29,7 @@ import flow_metadata_keys as metadata_keys
 import mitm_addon
 from tests.connector_diagnostic_helpers import (
     record_connector_diagnostic_requestheaders_context,
-    write_connector_diagnostic_capture_registry,
+    write_connector_diagnostic_registry,
 )
 from tests.flow_helpers import header_map
 from tests.mitmproxy_http_framing_helpers import CLIENT_IP, start_http_layer
@@ -175,7 +175,7 @@ async def test_head_connector_diagnostic_emits_no_response_data(
     tmp_path: Path,
     real_flow,
 ) -> None:
-    registry_path = write_connector_diagnostic_capture_registry(tmp_path)
+    registry_path = write_connector_diagnostic_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip=CLIENT_IP,

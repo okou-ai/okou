@@ -25,11 +25,6 @@ Request context
 - ``NETWORK_LOG_TARGET``: ``dict`` with ``url``, ``host``, and ``port`` from
   trusted authority or authority-validation fallback URL. Read by network-log
   entry construction.
-- ``CAPTURE_BODY``: ``bool`` copied from registry sandbox info by HTTP request
-  classification. Read by ``response()`` to decide whether to add
-  request/response bodies.
-- ``SUPPRESS_REQUEST_BODY_CAPTURE``: ``bool`` written by auth.base request-size
-  handling. Read by body capture to mark oversized request bodies truncated.
 - ``CLI_AGENT_TYPE``: ``str`` copied from validated registry sandbox info. Read by
   model-provider usage protocol selection.
 - ``BROWSER_USER_AGENT``: ``bool`` written during request classification when
@@ -153,27 +148,21 @@ Response streaming
   general response stream callback. Read for exact response-size logging and
   removed by stream cleanup.
 - ``RESPONSE_STREAM_CAPTURE``: ``stream_capture.StreamCapture`` written by ``responseheaders()`` via
-  response streaming setup only when body capture or bounded terminal
-  inspection needs raw response bytes. Read by body capture, model JSON usage
-  inspection, and connector fallback parsing. Removed by stream
-  cleanup after terminal hooks.
-  Its retained bytearray and truncation flag have one owner; the public
-  ``CapturedStreamBody`` view is read by capture and usage consumers.
+  response streaming setup when bounded terminal inspection needs raw response
+  bytes. Read by model JSON usage inspection and connector fallback parsing.
+  Stream cleanup releases the buffer after terminal hooks.
 
 Request streaming
 -----------------
 - ``REQUEST_STREAM_CAPTURE``: ``stream_capture.StreamCapture`` written by
-  ``requestheaders()`` only when this module installs its callback with body
-  capture or bounded billing inspection enabled. Inspection does not enable
-  persisted body capture. A setup attempt that finds an externally owned callable
-  does not create this buffer; repeated addon setup preserves the existing buffer. Read
-  by request body capture and connector billing refinement. Removed by stream
-  cleanup after terminal hooks.
+  ``requestheaders()`` for bounded connector billing inspection. An externally
+  owned callback prevents setup. Repeated addon setup preserves the buffer.
+  Stream cleanup releases the buffer after terminal hooks.
 - ``REQUEST_STREAM_STATE``: ``dict`` containing ``total_bytes`` independently of
-  optional capture. Written only when this module installs its callback and read
+  billing inspection. Written only when this module installs its callback and read
   for request size. A setup attempt that finds an externally owned callable does
   not create this state; repeated addon setup preserves existing state.
-  Capture/inspection paths also write ``REQUEST_STREAM_CAPTURE``; its bytearray
+  Billing inspection paths also write ``REQUEST_STREAM_CAPTURE``; its bytearray
   and truncation flag have one owner. Both are removed by stream cleanup.
 - ``REQUEST_STREAM_COMPLETE``: ``bool`` written by ``request()`` after
   mitmproxy finishes delivering a request whose stream size is tracked by this
@@ -229,8 +218,6 @@ SANDBOX_PROXY_LOG_PATH: Final = "sandbox_proxy_log_path"
 SANDBOX_AUTH_KEY: Final = "sandbox_token"
 ORIGINAL_URL: Final = "original_url"
 NETWORK_LOG_TARGET: Final = "network_log_target"
-CAPTURE_BODY: Final = "capture_body"
-SUPPRESS_REQUEST_BODY_CAPTURE: Final = "suppress_request_body_capture"
 CLI_AGENT_TYPE: Final = "cli_agent_type"
 BROWSER_USER_AGENT: Final = "browser_user_agent"
 WEBSOCKET_UPGRADE_REQUEST: Final = "websocket_upgrade_request"

@@ -25,6 +25,14 @@ describe("user preferences contract", () => {
     memoryInitialized: true,
   } satisfies UserPreferencesResponse;
 
+  it("does not accept a network capture allowance as a preference update", () => {
+    expect(
+      updateUserPreferencesRequestSchema.safeParse({
+        captureNetworkBodiesRemaining: 3,
+      }).success,
+    ).toBe(false);
+  });
+
   it("accepts Indonesian as a user locale", () => {
     const preferences = userPreferencesResponseSchema.parse({
       ...basePreferences,

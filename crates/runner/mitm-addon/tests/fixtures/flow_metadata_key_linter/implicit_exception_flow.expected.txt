@@ -1,7 +1,7 @@
 implicit_exception_flow.py:6: use metadata_keys.SANDBOX_RUN_ID for flow.metadata access
 implicit_exception_flow.py:14: use metadata_keys.FIREWALL_NAME for flow.metadata access
 implicit_exception_flow.py:22: use metadata_keys.ORIGINAL_URL for flow.metadata access
-implicit_exception_flow.py:30: use metadata_keys.CAPTURE_BODY for flow.metadata access
+implicit_exception_flow.py:30: use metadata_keys.BROWSER_USER_AGENT for flow.metadata access
 implicit_exception_flow.py:38: use metadata_keys.SANDBOX_PROXY_LOG_PATH for flow.metadata access
 implicit_exception_flow.py:46: use metadata_keys.NETWORK_LOG_TARGET for flow.metadata access
 implicit_exception_flow.py:57: use metadata_keys.FIREWALL_PERMISSION for flow.metadata access
