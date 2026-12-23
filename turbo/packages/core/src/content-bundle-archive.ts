@@ -1,45 +1,18 @@
-import {
-  chmod,
-  mkdtemp,
-  mkdir,
-  writeFile,
-  readFile,
-  rm,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { create } from "tar";
+import { create, WriteEntry } from "tar";
 import type { ContentBundleFile } from "./content-bundle";
 
 /** Shared canonical byte encoding; callers own their distinct package limits. */
 export async function prepareCanonicalBundleArchive(
   files: readonly ContentBundleFile[],
+  defaultMode: 0o600 | 0o644 = 0o600,
 ): Promise<Buffer> {
-  const root = await mkdtemp(join(tmpdir(), "content-bundle-"));
-  try {
-    const directory = join(root, "files");
-    for (const file of files) {
-      const path = join(directory, file.path);
-      await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, file.content, { mode: 0o600 });
-      await chmod(path, file.mode ?? 0o600);
-    }
-    const archivePath = join(root, "archive.tar.gz");
-    await create(
-      {
-        cwd: directory,
-        file: archivePath,
-        gzip: true,
-        portable: true,
-        mtime: new Date(0),
-        noDirRecurse: true,
-      },
-      files.map((file) => {
-        return file.path;
-      }),
-    );
-    return await readFile(archivePath);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  // Workers' temporary filesystem does not preserve chmod in tar headers.
+  const entries = files.map(({ path, content, mode }) => {
+    return new WriteEntry({ path, mode: mode ?? defaultMode }, content);
+  });
+  const archive = create(
+    { gzip: true, portable: true, mtime: new Date(0) },
+    entries,
+  );
+  return Buffer.from(await new Response(archive).arrayBuffer());
 }
