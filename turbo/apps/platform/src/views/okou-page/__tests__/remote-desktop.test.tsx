@@ -15,7 +15,13 @@ import {
   TestNode,
   type TestStream,
 } from "@okouai/core/node-tunnel/__tests__/test-node";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import {
   click,
@@ -233,9 +239,13 @@ function arrangeDesktop(
     return respond(200, { id: activeId, ticket: `grant-${activeId}` });
   });
   const nodes = new Set<TestNode>();
+  const disconnected = new Set<TestNode>();
   context.store.set(setPureBrowserIrohDialer$, ({ target }) => {
     let screenAttached = false;
     const node = new TestNode({
+      onClose(node) {
+        disconnected.add(node);
+      },
       control(request) {
         if (request.type === "reauth") {
           renewals.push(String(request.ticket));
@@ -287,6 +297,7 @@ function arrangeDesktop(
   });
   return {
     ready: ready.promise,
+    disconnected,
     renewals,
     disconnect: () => {
       for (const node of nodes) {
@@ -1869,5 +1880,30 @@ test("desktop drop stages one named file and paste requires confirmation", async
         return b[0] === 2 && b[5] === 118;
       }),
     ).toBeTruthy();
+  });
+});
+
+test("An authenticated desktop survives a token refresh but closes on session replacement", async () => {
+  context.mocks.browser.secureContext();
+  const { ready, disconnected } = arrangeDesktop();
+  const user = { id: "desktop-owner", fullName: "Desktop owner" };
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+    auth: { user, session: { id: "desktop-session", token: "original" } },
+  });
+  await ready;
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(user, { id: "desktop-session", token: "renewed" });
+    clerk.stateChanged();
+  });
+  expect(disconnected.size).toBe(0);
+  act(() => {
+    clerk.user(user, { id: "replacement-session", token: "new" });
+    clerk.stateChanged();
+  });
+  await waitFor(() => {
+    expect(disconnected.size).toBe(1);
   });
 });

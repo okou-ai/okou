@@ -319,7 +319,8 @@ const leaveWorkspace$ = command(({ get, set }) => {
 // member can reuse it, but must pass the guards again before opening views.
 export const routeSessionChanged$ = command(
   ({ get, set }, sameMember: boolean) => {
-    if (!get(currentRoute$)?.syncPanel$) {
+    const route = get(currentRoute$);
+    if (!route?.syncPanel$) {
       return;
     }
     // Retire the panel immediately. A settled member switch navigates the
@@ -329,7 +330,13 @@ export const routeSessionChanged$ = command(
     set(leaveWorkspace$);
     if (sameMember) {
       detach(set(loadRoute$, get(rootSignal$)), Reason.Daemon);
-    } else if (!mounted || !get(authenticatedSessionKey$)) {
+    } else if (
+      !mounted ||
+      !get(authenticatedSessionKey$) ||
+      route.path === ROUTES.artifacts
+    ) {
+      // Library requests and row actions must stop before the document
+      // navigates away from the old member's workspace.
       set(resetRouteSignal$);
     }
   },

@@ -4,6 +4,7 @@ import { i18n } from "../../i18n/index.ts";
 
 import { ArtifactLibraryPage } from "../../views/artifacts-page/artifact-library-page.tsx";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
+import { authenticatedSessionKey$ } from "../auth.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
 import { artifactFavoritesEnabled$ } from "../artifact-favorites.ts";
@@ -11,6 +12,7 @@ import { setAblyLoop$ } from "../realtime.ts";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import { closeLightboxImmediately$ } from "../okou-page/attachment-chips.ts";
 import { historyState$, searchParams$ } from "../route.ts";
+import { artifactCatalogRowDeletionScope } from "./artifact-catalog-row-actions.ts";
 import {
   artifactCatalogScrollTargetFromHistoryState,
   cancelArtifactCatalogQuery$,
@@ -28,10 +30,17 @@ const onArtifactsChanged$ = command(({ set }) => {
 
 export const setupArtifactsPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
+    const sessionKey = get(authenticatedSessionKey$);
     signal.addEventListener(
       "abort",
       () => {
         set(cancelArtifactCatalogQuery$);
+        if (get(authenticatedSessionKey$) !== sessionKey) {
+          set(artifactCatalogRowDeletionScope.dismiss$);
+          set(closeLightboxImmediately$);
+          // Retire the previous rows even while the next route awaits its guards.
+          set(updatePage$, null, "sidebar");
+        }
       },
       { once: true },
     );
@@ -65,6 +74,7 @@ export const setupArtifactsPage$ = command(
     set(
       updatePage$,
       createElement(ArtifactLibraryPage, {
+        key: sessionKey,
         scrollTargetId: scrollToArtifactId,
       }),
       "sidebar",

@@ -20,7 +20,10 @@ import { setupGetStartedRewards$ } from "./okou-page/get-started.ts";
 import { subscribeSlackChanged$ } from "./okou-page/slack.ts";
 import { subscribePresentationTemplatesChanged$ } from "./okou-page/presentation-template-library.ts";
 import { subscribePermissionUpdate$ } from "./permission-allow/permission-allow-signals.ts";
-import { closeNodeTunnelsOnExit$ } from "./node-tunnel-transport.ts";
+import {
+  closeNodeTunnelsOnExit$,
+  releaseSessionTunnels$,
+} from "./node-tunnel-transport.ts";
 import { initializeProjectEventSource$ } from "./projects/projects.ts";
 import { subscribeProjectArtifactCandidates$ } from "./projects/project-artifact-realtime.ts";
 import { setupRealtime$ } from "./realtime.ts";
@@ -45,7 +48,6 @@ const runAppRealtimeDaemons$ = command(
     set(setupUserModelsRealtime$, signal);
     set(subscribeCustomTemplatesChanged$, signal);
     set(subscribeProjectArtifactCandidates$, signal);
-    set(closeNodeTunnelsOnExit$, signal);
     set(setupProjectGit$, signal);
   },
 );
@@ -53,6 +55,7 @@ const runAppRealtimeDaemons$ = command(
 const onSessionChanged$ = command(({ set }, change: SessionChange) => {
   set(invalidateUserModels$);
   if (change !== "initial") {
+    set(releaseSessionTunnels$);
     set(routeSessionChanged$, change === "renewed");
   }
 });
@@ -82,6 +85,7 @@ const initializeAuthenticatedRealtime$ = command(
 /** Run user-scoped application realtime services for the root lifecycle. */
 export const setupAuthenticatedRealtime$ = command(
   ({ set }, signal: AbortSignal): void => {
+    set(closeNodeTunnelsOnExit$, signal);
     const initialization = set(initializeAuthenticatedRealtime$, signal);
     // Claim readiness before authentication or realtime setup settles, so
     // startup failures remain visible to consumers.
