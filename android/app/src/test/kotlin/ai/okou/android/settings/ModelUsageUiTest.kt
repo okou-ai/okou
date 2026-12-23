@@ -10,6 +10,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.closeAndDrainReadyJobs
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
 import ai.okou.android.preferences.MemberPreferences
@@ -94,9 +95,7 @@ class ModelUsageUiTest {
 
     @After
     fun close() {
-        val application = app
-        compose.activityRule.scenario.close()
-        application.transport.close()
+        app.transport.use { compose.closeAndDrainReadyJobs() }
     }
 
     private fun text(label: String, substring: Boolean = false) =

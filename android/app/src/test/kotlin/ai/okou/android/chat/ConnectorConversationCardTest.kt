@@ -4,6 +4,7 @@ import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
 import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.ComposeTestModels
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
@@ -24,6 +25,7 @@ import ai.okou.android.testConfirmedChat
 import ai.okou.android.text
 import ai.okou.android.waitAny
 import ai.okou.android.withKeyboardInput
+import ai.okou.android.withViewModels
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -65,7 +67,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -93,67 +94,92 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
-    .renderConnectorConversation(
-    service: ConnectorService,
-    send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
-    invalidations: Flow<ChatChanges> = emptyFlow(),
-    history: StateFlow<ConversationUiState>? = null,
-    dark: Boolean = false,
-    lifecycleOwner: LifecycleOwner = activity,
-    content: @Composable () -> Unit,
+    .withConnectorApi(
+    includeGrantExamples: Boolean = false,
+    block: ConnectorConversationFixture.(ConnectorApiFixture) -> Unit,
 ) {
-    val composer = TestChatComposerService(onSend = send)
-    setContent {
-        val auth = viewModel {
-            ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
-        }
-        val cards = viewModel {
-            val overlays = ConversationCardOverlaySlot()
-            val overlay = ConversationConnectorAuthorization(auth, overlays)
-            ConversationActionCards.forTesting(invalidations, overlays) { scope ->
-                ConversationActionCardStores(
-                    connectors =
-                        ConnectorCardStores(
-                            service,
-                            composer,
-                            overlay,
-                            {},
-                            { throw it },
-                            scope,
-                            history = history,
-                        ),
-                )
-            }
-        }
-        CompositionLocalProvider(
-            LocalLifecycleOwner provides lifecycleOwner,
-            LocalConversationActionCards provides cards,
-        ) {
-            OkouTheme(dark = dark) {
-                content()
-                ConversationCardOverlayHost(cards)
-            }
+    ConnectorApiFixture(includeGrantExamples = includeGrantExamples).use { api ->
+        withViewModels("connector conversation") { models ->
+            ConnectorConversationFixture(this, models, api.service).block(api)
         }
     }
 }
 
 internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
-    .renderConnectorActionCard(
-    service: ConnectorService,
-    block: ConversationActionBlock.Connector,
-    invalidations: Flow<ChatChanges> = emptyFlow(),
-    history: StateFlow<ConversationUiState>? = null,
-    dark: Boolean = false,
-    send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
+    .withConnectorServer(dispatcher: Dispatcher, block: ConnectorConversationFixture.() -> Unit) {
+    withMockConnectorService({ it.dispatcher = dispatcher }) { _, service ->
+        withViewModels("connector conversation") { models ->
+            ConnectorConversationFixture(this, models, service).block()
+        }
+    }
+}
+
+internal class ConnectorConversationFixture(
+    private val rule:
+        AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>,
+    private val models: ComposeTestModels,
+    private val service: ConnectorService,
 ) {
-    renderConnectorConversation(
-        service = service,
-        send = send,
-        invalidations = invalidations,
-        history = history,
-        dark = dark,
+    fun renderConversation(
+        send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
+        invalidations: Flow<ChatChanges> = emptyFlow(),
+        history: StateFlow<ConversationUiState>? = null,
+        dark: Boolean = false,
+        lifecycleOwner: LifecycleOwner = rule.activity,
+        content: @Composable () -> Unit,
     ) {
-        ConnectorConversationCard(block, "assistant-message", Modifier)
+        val composer = TestChatComposerService(onSend = send)
+        val auth =
+            models.create("authorization") {
+                ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
+            }
+        val cards =
+            models.create("cards") {
+                val overlays = ConversationCardOverlaySlot()
+                val overlay = ConversationConnectorAuthorization(auth, overlays)
+                ConversationActionCards.forTesting(invalidations, overlays) { scope ->
+                    ConversationActionCardStores(
+                        connectors =
+                            ConnectorCardStores(
+                                service,
+                                composer,
+                                overlay,
+                                {},
+                                { throw it },
+                                scope,
+                                history = history,
+                            ),
+                    )
+                }
+            }
+        rule.setContent {
+            CompositionLocalProvider(
+                LocalLifecycleOwner provides lifecycleOwner,
+                LocalConversationActionCards provides cards,
+            ) {
+                OkouTheme(dark = dark) {
+                    content()
+                    ConversationCardOverlayHost(cards)
+                }
+            }
+        }
+    }
+
+    fun renderCard(
+        block: ConversationActionBlock.Connector,
+        invalidations: Flow<ChatChanges> = emptyFlow(),
+        history: StateFlow<ConversationUiState>? = null,
+        dark: Boolean = false,
+        send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
+    ) {
+        renderConversation(
+            send = send,
+            invalidations = invalidations,
+            history = history,
+            dark = dark,
+        ) {
+            ConnectorConversationCard(block, "assistant-message", Modifier)
+        }
     }
 }
 
@@ -167,8 +193,8 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun builtinConnectContinuesAfterTheNativePanelVerifiesTheAccount() {
-        ConnectorApiFixture(includeGrantExamples = true).use { fixture ->
-            val sent = renderBuiltinConnect(fixture, CONNECTOR_MANUAL_EXAMPLE)
+        compose.withConnectorApi(includeGrantExamples = true) { fixture ->
+            val sent = renderBuiltinConnect(CONNECTOR_MANUAL_EXAMPLE)
             openManualConnectSheet(sent)
             node(connectAction and hasAnyAncestor(hasTestTag("connector-sheet"))).performClick()
             waitText("Follow-up sent")
@@ -181,8 +207,8 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun builtinConnectReusesTheHealthyDefaultWithoutOpeningAuthorization() {
-        ConnectorApiFixture().use { fixture ->
-            val sent = renderBuiltinConnect(fixture, CONNECTOR_CALENDAR)
+        compose.withConnectorApi { fixture ->
+            val sent = renderBuiltinConnect(CONNECTOR_CALENDAR)
             val continueButton = hasText("Continue") and hasClickAction()
             waitNode(continueButton)
             text("工作日历").assertIsDisplayed()
@@ -201,8 +227,8 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun builtinContinueFailedFollowupRetriesSameId() {
-        ConnectorApiFixture().use { fixture ->
-            val sent = renderBuiltinConnect(fixture, CONNECTOR_CALENDAR, failFirstSend = true)
+        compose.withConnectorApi {
+            val sent = renderBuiltinConnect(CONNECTOR_CALENDAR, failFirstSend = true)
             val continueButton = hasText("Continue") and hasClickAction()
             waitNode(continueButton)
             text("工作日历").assertIsDisplayed()
@@ -224,8 +250,8 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun builtinConnectOpensReconnectForTheExistingDefaultWhenItNeedsAttention() {
-        ConnectorApiFixture().use { fixture ->
-            val sent = renderBuiltinConnect(fixture, "slack")
+        compose.withConnectorApi {
+            val sent = renderBuiltinConnect("slack")
             val reauthorize = hasText("Reauthorize") and hasClickAction()
             waitNode(reauthorize)
             node(reauthorize).performClick()
@@ -238,8 +264,8 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun unresolvedTranscriptAuthorizationKeepsItsPanelAndVerifyAction() {
-        ConnectorApiFixture(includeGrantExamples = true).use { fixture ->
-            val sent = renderBuiltinConnect(fixture, CONNECTOR_MANUAL_EXAMPLE)
+        compose.withConnectorApi(includeGrantExamples = true) { fixture ->
+            val sent = renderBuiltinConnect(CONNECTOR_MANUAL_EXAMPLE)
             openManualConnectSheet()
             fixture.accountRetryAfterSeconds = 30
             fixture.failAccountReads = true
@@ -260,7 +286,7 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun satisfiedConnectWithoutPromptRefreshesForItsSlugResyncAndForeground() {
-        ConnectorApiFixture().use { fixture ->
+        compose.withConnectorApi { fixture ->
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             val block =
                 ConversationActionBlock.Connector(
@@ -271,7 +297,7 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
                         ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, null),
                     ),
                 )
-            compose.renderConnectorActionCard(fixture.service, block, invalidations = changes)
+            renderCard(block, invalidations = changes)
             waitText("Connected")
             text("Connected")
                 .assert(
@@ -305,7 +331,7 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun approvingMemberAccessSendsSwitchFollowup() {
-        ConnectorApiFixture().use { fixture ->
+        compose.withConnectorApi { fixture ->
             val sent = CopyOnWriteArrayList<SendRequestVariant1>()
             val requestId = "30000000-0000-4000-8000-000000000001"
             val account = CONNECTOR_CALENDAR_PRIMARY
@@ -316,8 +342,7 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
                     ConnectorAccountPolicyChoice.Deny,
                 )
             }
-            compose.renderConnectorActionCard(fixture.service, memberApprovalBlock(requestId)) {
-                request ->
+            renderCard(memberApprovalBlock(requestId)) { request ->
                 sent += request
                 AcceptedInput(checkNotNull(request.threadId))
             }
@@ -341,7 +366,7 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun conflictingMemberLinkLeavesReceiptWithOriginalConnectCard() {
-        ConnectorApiFixture().use { fixture ->
+        compose.withConnectorApi { fixture ->
             val context = ConversationActionContext(threadId)
             val connect =
                 classifyConversationActionUrl(
@@ -363,8 +388,7 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
             val showMember = mutableStateOf(false)
             val chat = testConfirmedChat(threadId, title = "Calendar")
             val history = MutableStateFlow(ConversationUiState(thread = chat))
-            compose.renderConnectorConversation(
-                fixture.service,
+            renderConversation(
                 send = { error("Reading a receipt must not send another follow-up") },
                 history = history,
             ) {
@@ -389,15 +413,14 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun visibleMemberCardRefreshesPolicyAndSettlesFromTheSameChatReceipt() {
-        ConnectorApiFixture().use { fixture ->
+        compose.withConnectorApi { fixture ->
             val requestId = "30000000-0000-4000-8000-000000000001"
             val account = CONNECTOR_CALENDAR_PRIMARY
             fixture.expiredExactAccountId = account
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             val chat = testConfirmedChat(threadId, title = "Calendar")
             val history = MutableStateFlow(ConversationUiState(thread = chat))
-            compose.renderConnectorActionCard(
-                fixture.service,
+            renderCard(
                 memberApprovalBlock(requestId),
                 invalidations = changes,
                 history = history,
@@ -478,9 +501,8 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
             apiFixture.setGrant("slack", "messages:read")
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             val sent = CopyOnWriteArrayList<SendRequestVariant1>()
-            withMockConnectorService({ it.dispatcher = apiFixture }) { _, service ->
-                compose.renderConnectorActionCard(
-                    service,
+            compose.withConnectorServer(apiFixture) {
+                renderCard(
                     batchRequest(),
                     invalidations = changes,
                 ) { request ->
@@ -524,12 +546,11 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
     @Test
     fun pausedReviewKeepsDurationAndRefreshesPermissionsWithoutItsCard() {
         val api = PermissionApi()
-        withMockConnectorService({ it.dispatcher = api }) { _, service ->
+        compose.withConnectorServer(api) {
             val visible = mutableStateOf(true)
             val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
             val block = batchRequest()
-            compose.renderConnectorConversation(
-                service,
+            renderConversation(
                 send = { AcceptedInput(checkNotNull(it.threadId)) },
                 lifecycleOwner = lifecycle,
             ) {
@@ -561,9 +582,9 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
     fun batchResubmissionKeepsPriorGrantsAndFailedFollowupOnlyResendsTheMessage() {
         val apiFixture = PermissionApi(failFirstSlackWrite = true)
         val sent = CopyOnWriteArrayList<String>()
-        withMockConnectorService({ it.dispatcher = apiFixture }) { _, service ->
+        compose.withConnectorServer(apiFixture) {
             val block = batchRequest()
-            compose.renderConnectorActionCard(service, block) { request ->
+            renderCard(block) { request ->
                 sent += checkNotNull(request.clientEventId)
                 if (sent.size == 1) throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
                 AcceptedInput(checkNotNull(request.threadId))
@@ -597,8 +618,8 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
     @Test
     fun rejectingTheFirstPermissionWriteKeepsDurationEditableAfterReopeningTheReview() {
         val apiFixture = PermissionApi(rejectFirstWrite = true)
-        withMockConnectorService({ it.dispatcher = apiFixture }) { _, service ->
-            compose.renderConnectorActionCard(service, batchRequest()) {
+        compose.withConnectorServer(apiFixture) {
+            renderCard(batchRequest()) {
                 AcceptedInput(checkNotNull(it.threadId))
             }
             val review = text("Review")
@@ -623,8 +644,8 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
         val api = PermissionApi()
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         val block = batchRequest(prompt = null)
-        withMockConnectorService({ it.dispatcher = api }) { _, service ->
-            compose.renderConnectorActionCard(service, block, invalidations = changes)
+        compose.withConnectorServer(api) {
+            renderCard(block, invalidations = changes)
             val review = hasText("Review") and hasClickAction() and isEnabled()
             waitNode(review, 5_000)
             node(review).performClick()
@@ -646,9 +667,8 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
     fun aNewDecisionAllowsChoosingAnotherDurationAfterPartialSaveRecovery() {
         val api = PermissionApi(failFirstSlackWrite = true)
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-        withMockConnectorService({ it.dispatcher = api }) { _, service ->
-            compose.renderConnectorActionCard(
-                service,
+        compose.withConnectorServer(api) {
+            renderCard(
                 batchRequest(prompt = null),
                 invalidations = changes,
             )
@@ -681,10 +701,9 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
         apiFixture.setGrant("github", "repo:read")
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         val block = singlePermissionBlock(prompt = null)
-        withMockConnectorService({ it.dispatcher = apiFixture }) { _, service ->
+        compose.withConnectorServer(apiFixture) {
             val visible = mutableStateOf(true)
-            compose.renderConnectorConversation(
-                service,
+            renderConversation(
                 send = { error("No callback") },
                 invalidations = changes,
             ) {
@@ -719,12 +738,11 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
         apiFixture.setGrant("github", "repo:read")
         val batch = batchRequest()
         val satisfiedBlock = singlePermissionBlock(prompt = null)
-        withMockConnectorService({ it.dispatcher = apiFixture }) { _, service ->
+        compose.withConnectorServer(apiFixture) {
             val showSatisfied = mutableStateOf(true)
             val showPending = mutableStateOf(false)
             val recomposeTick = mutableStateOf(0)
-            compose.renderConnectorConversation(
-                service,
+            renderConversation(
                 send = { AcceptedInput(checkNotNull(it.threadId)) },
             ) {
                 recomposeTick.value
@@ -768,8 +786,8 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
         val apiFixture = PermissionApi()
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         val singleBlock = singlePermissionBlock()
-        withMockConnectorService({ it.dispatcher = apiFixture }) { _, service ->
-            compose.renderConnectorActionCard(service, singleBlock, invalidations = changes) {
+        compose.withConnectorServer(apiFixture) {
+            renderCard(singleBlock, invalidations = changes) {
                 AcceptedInput(checkNotNull(it.threadId))
             }
             waitNode(hasText("Review") and isEnabled())
@@ -811,9 +829,8 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
         val apiFixture = PermissionApi()
         val batch = batchRequest()
         var cardsRef: ConversationActionCards? = null
-        withMockConnectorService({ it.dispatcher = apiFixture }) { _, service ->
-            compose.renderConnectorConversation(
-                service,
+        compose.withConnectorServer(apiFixture) {
+            renderConversation(
                 send = { AcceptedInput(checkNotNull(it.threadId)) },
             ) {
                 cardsRef = LocalConversationActionCards.current
@@ -932,16 +949,14 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
             ),
         )
 
-    private fun renderBuiltinConnect(
-        fixture: ConnectorApiFixture,
+    private fun ConnectorConversationFixture.renderBuiltinConnect(
         slug: String,
         failFirstSend: Boolean = false,
     ): List<SendRequestVariant1> {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
         val link =
             "/connectors/$slug/connect?threadId=$threadId&callbackPrompt=Continue%20with%20the%20account"
-        compose.renderConnectorConversation(
-            fixture.service,
+        renderConversation(
             send = { request ->
                 sent += request
                 if (failFirstSend && sent.size == 1) {

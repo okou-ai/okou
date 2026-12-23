@@ -22,6 +22,7 @@ import ai.okou.android.testPngBytes
 import ai.okou.android.text
 import ai.okou.android.waitIdle
 import ai.okou.android.withKeyboardInput
+import ai.okou.android.withViewModel
 import android.graphics.Bitmap
 import android.graphics.drawable.Animatable
 import android.util.Base64
@@ -61,7 +62,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelStore
 import coil3.BitmapImage
 import coil3.DrawableImage
 import coil3.imageLoader
@@ -73,7 +73,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
@@ -394,7 +393,6 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
             val png = testPngBytes()
             val attachment = imageRef("sent-img-1", "snapshot.png", "image/png", png)
             val staged = File(temporary.root, "staged-snapshot.png").apply { writeBytes(png) }
-            val resolveStarted = CompletableDeferred<Unit>()
             val releaseResolve = CountDownLatch(1)
             val resolveCalls = AtomicInteger()
             val imageDownloads = AtomicInteger()
@@ -404,7 +402,6 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                 query = "?X-Amz-Signature=sig1",
                 onFileUrl = {
                     resolveCalls.incrementAndGet()
-                    val _ = resolveStarted.complete(Unit)
                     check(releaseResolve.await(10, TimeUnit.SECONDS))
                     null
                 },
@@ -446,8 +443,7 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                     routeEpoch++
                     images.revisit(CHAT_PERSONAL)
                 }
-                compose.waitForIdle()
-                runBlocking { resolveStarted.await() }
+                waitIdle("image resolution to start", 5_000) { resolveCalls.get() > 0 }
                 assertNoPlaceholder()
 
                 releaseResolve.countDown()
@@ -700,13 +696,11 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
         block: (api: ChatListApiFixture, images: InlineArtifactImages) -> Unit,
     ) {
         ChatListApiFixture().use { api ->
-            val owners = ViewModelStore()
-            val catalog = ArtifactCatalogModel(api.service.artifacts) { throw it }
-            owners.put("catalog", catalog)
-            try {
+            compose.withViewModel(
+                "inline images",
+                { ArtifactCatalogModel(api.service.artifacts) { throw it } },
+            ) { catalog ->
                 block(api, catalog.inlineImages)
-            } finally {
-                owners.clear()
             }
         }
     }
