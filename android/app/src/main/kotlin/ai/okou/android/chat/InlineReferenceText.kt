@@ -40,7 +40,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -283,7 +282,7 @@ internal fun InlineUserText(
         modifier =
             Modifier.semantics { text = AnnotatedString(readable) }
                 .referenceDecoration(marks.values, colors) { layout },
-        style = if (marks.isEmpty()) style else style.copy(lineBreak = LineBreak.Heading),
+        style = style,
         color = foreground,
         onTextLayout = { layout = it },
     )

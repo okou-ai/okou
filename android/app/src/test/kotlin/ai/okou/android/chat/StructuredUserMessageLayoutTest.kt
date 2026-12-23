@@ -295,7 +295,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun shortChineseReferenceFitsWithItsPeriodAtDoubleFontScale() {
+    fun shortChineseReferencesKeepTheirSymbolsAndClosingPunctuationAtDoubleFontScale() {
         val activity = compose.activity
         val config =
             Configuration(activity.resources.configuration).apply {
@@ -303,14 +303,22 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
             }
         val resources = activity.createConfigurationContext(config).resources
         val message = entry(textPart("提取数据，更新"), artifactPart("周报"), textPart("。"))
+        val project =
+            entry(
+                textPart("把结果放到"),
+                """{"type":"project","projectId":"$projectId","nameSnapshot":"周报"}""",
+                textPart("里。"),
+                id = projectId,
+            )
         compose.setOkouContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
                 LocalConfiguration provides config,
                 LocalResources provides resources,
             ) {
-                Box(Modifier.width(320.dp).padding(horizontal = 24.dp)) {
+                Column(Modifier.width(320.dp).padding(horizontal = 24.dp)) {
                     ConversationMessageRow(message)
+                    ConversationMessageRow(project)
                 }
             }
         }
@@ -321,6 +329,13 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
             layout.getLineForOffset(rendered.text.indexOf('成')),
             layout.getLineForOffset(rendered.text.indexOf('。')),
         )
+
+        val projectLayout = rawText("把结果放到项目 周报里。").textLayoutResult()
+        val displayed = projectLayout.layoutInput.text.text
+        val icon = displayed.indexOfFirst { Character.isSpaceChar(it) }
+        val line = projectLayout.getLineForOffset(icon)
+        assertEquals(line, projectLayout.getLineForOffset(displayed.indexOf('项')))
+        assertEquals(line, projectLayout.getLineForOffset(displayed.indexOf('报')))
     }
 
     @Test
