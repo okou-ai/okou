@@ -19,7 +19,7 @@ struct ComputerSessionView: View {
   @State private var stream: ComputerStream
   private var input: ComputerInput { stream.input }
   private var sessionState: ComputerFrame { stream.frame }
-  @SceneStorage("okou.computer.trackpad") private var trackpad = false
+  @SceneStorage("okou.computer.trackpad") private var trackpad = true
   @State private var keyboard = false
   private var showsKeyboard: Bool { mode == .desktop && keyboard && sessionState.canType }
   private var zoom: Bool { stream.zoomed }
