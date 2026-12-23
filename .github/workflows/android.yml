@@ -415,6 +415,17 @@ jobs:
       retrace-artifact-id: ${{ steps.release-smoke.outcome == 'failure' && steps.release-artifacts.outcome == 'success' && steps.smoke-evidence.outputs.artifact-id || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &android-ci-version
+        name: Set stable Android CI version
+        run: |
+          set -euo pipefail
+          test ! -L android/version.txt
+          version=$(cat android/version.txt)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ${#version} -gt 64 ]]; then
+            echo 'Android version.txt must contain a stable x.y.z version of at most 64 characters' >&2
+            exit 1
+          fi
+          printf '0.0.1\n' > android/version.txt
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -513,6 +524,7 @@ jobs:
       OKOU_ANDROID_CI_VERSION_CODE: "1"
     steps:
       - *android-checkout
+      - *android-ci-version
       - *android-java
       - *android-gradle
       - *restore-android-r2

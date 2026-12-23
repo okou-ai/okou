@@ -473,27 +473,47 @@ assert '!name.startsWith("lintAnalyze")' in root_build_gradle
 assert '!(name.startsWith("minify") && name.endsWith("WithR8"))' in root_build_gradle
 assert 'outputs.doNotCacheIf(' in root_build_gradle
 
-# Only CI R8 validation jobs fix versionCode (without --unshallow, failing closed if removed).
-# Debug APK jobs and real publishing workflows must keep monotonic Git-history versionCode.
-for r8_job_name in ('release-smoke', 'play-bundle'):
+# Only the two R8 validation checkouts use a fixed version name and code.
+ci_version, = (s for s in android['release-smoke']['steps'] if s.get('name') == 'Set stable Android CI version')
+assert 'if' not in ci_version and not ci_version.get('continue-on-error', False)
+r8_builds = {'release-smoke': smoke, 'play-bundle': play_step}
+for r8_job_name, build_step in r8_builds.items():
     r8_job = android[r8_job_name]
+    steps = r8_job['steps']
+    checkout_step, = (s for s in steps if s.get('uses', '').startswith('actions/checkout@'))
+    assert steps.count(ci_version) == 1
+    assert steps.index(checkout_step) < steps.index(ci_version) < steps.index(build_step)
     assert r8_job.get('env', {}).get('OKOU_ANDROID_CI_VERSION_CODE') == '1', r8_job_name
     assert all(
         s.get('name') != 'Fetch complete history for versioned builds'
         and '--unshallow' not in s.get('run', '')
-        for s in r8_job['steps']
+        for s in steps
     ), r8_job_name
+
+with tempfile.TemporaryDirectory() as work:
+    version_file = Path(work) / 'android/version.txt'
+    version_file.parent.mkdir()
+    command = ['bash', '-e', '-c', ci_version['run']]
+    assert subprocess.run(command, cwd=work, capture_output=True).returncode != 0
+    assert not version_file.exists()
+    for version in ('0.199.1', '0.200.0'):
+        version_file.write_text(version + '\n')
+        subprocess.run(command, cwd=work, check=True)
+        assert version_file.read_text() == '0.0.1\n'
+    for invalid in ('invalid-version', '1.2.' + '3' * 61):
+        version_file.write_text(invalid)
+        result = subprocess.run(command, cwd=work, capture_output=True)
+        assert result.returncode != 0 and version_file.read_text() == invalid
+
 for unfixed_label, unfixed_target in (
     ('android:env', android_workflow['env']),
-    ('android:build', android['build']),
-    ('android:lint', android['lint']),
-    ('android:build-test', android['build-test']),
-    ('android:instrumentation', android['instrumentation']),
+    *((name, spec) for name, spec in android.items() if name not in r8_builds),
     ('android-capture', capture_workflow),
     ('release-please:publish-android', job),
     ('android-release-apk', manual_workflow),
 ):
     assert 'OKOU_ANDROID_CI_VERSION_CODE' not in str(unfixed_target), unfixed_label
+    assert ci_version['name'] not in str(unfixed_target), unfixed_label
 
 expected_gradle_steps = {
     'build': (
