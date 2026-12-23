@@ -702,11 +702,15 @@ export const readReviewedGmail$ = command(
       if (isGmailReadTimeout(call.error)) {
         return { ...readFailure, reason: "timeout" as const };
       }
-      if (
-        call.error instanceof HttpStatusError &&
-        (await gmailResponseRequiresReconnect(call.error.response))
-      ) {
-        return { ...readFailure, reason: "reconnect" as const };
+      if (call.error instanceof HttpStatusError) {
+        const reconnect = await settle(
+          gmailResponseRequiresReconnect(call.error.response, signal),
+          signal,
+        );
+        signal.throwIfAborted();
+        if (reconnect.ok && reconnect.value) {
+          return { ...readFailure, reason: "reconnect" as const };
+        }
       }
       return readFailure;
     }

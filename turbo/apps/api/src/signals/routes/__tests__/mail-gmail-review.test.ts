@@ -285,31 +285,52 @@ test("an externally removed Gmail draft keeps a disabled card and leaves the act
   expect(box.rest).toStrictEqual([]);
 });
 
-test("a late draft miss cannot replace a concurrent send receipt with a deleted card", async () => {
-  const started = createDeferredPromise<void>(context.signal);
-  const release = createDeferredPromise<void>(context.signal);
-  const box = await reviewMailbox(async (tool) => {
-    if (tool.name === "send_message") {
-      return complete({ id: "sent-id", threadId });
+test.each(["before", "during"])(
+  "a preview started %s a send returns the receipt when the draft is gone",
+  async (order) => {
+    const sending = createDeferredPromise<void>(context.signal);
+    const previewStarted = createDeferredPromise<void>(context.signal);
+    const releasePreview = createDeferredPromise<void>(context.signal);
+    const box = await reviewMailbox(async (tool) => {
+      if (tool.name === "send_message") {
+        sending.resolve();
+        await previewStarted.promise;
+        return complete({
+          id: "sent-id",
+          threadId: "sent-thread",
+          subject: "Sent subject",
+        });
+      }
+      if (tool.arguments.messageFormat === "METADATA_ONLY") {
+        return complete(draft);
+      }
+      previewStarted.resolve();
+      await releasePreview.promise;
+      return missingDraft;
+    });
+    const inFlight =
+      order === "during" ? mail.sendReviewedDraft(box.input()) : undefined;
+    if (inFlight) {
+      await sending.promise;
     }
-    if (tool.arguments.messageFormat === "METADATA_ONLY") {
-      return complete(draft);
-    }
-    started.resolve();
-    await release.promise;
-    return missingDraft;
-  });
-  const pending = box.get();
-  await started.promise;
-  await accept(mail.sendReviewedDraft(box.input()), [200]);
-  release.resolve();
-  const preview = await accept(pending, [200]);
-  expect(preview.body.mailDraft).toMatchObject({
-    status: "sent",
-    sentGmailMessageId: "sent-id",
-    detailAvailable: false,
-  });
-});
+    const pending = box.get();
+    await previewStarted.promise;
+    const sent = await accept(
+      inFlight ?? mail.sendReviewedDraft(box.input()),
+      [200],
+    );
+    releasePreview.resolve();
+    const preview = await accept(pending, [200]);
+    expect(preview.body.mailDraft).toMatchObject({
+      status: "sent",
+      sentGmailMessageId: "sent-id",
+      gmailThreadId: "sent-thread",
+      subject: "Sent subject",
+      updatedAt: sent.body.mailDraft.updatedAt,
+      detailAvailable: false,
+    });
+  },
+);
 
 test.each(["missing", "timeout"])(
   "retains the confirmed sent card when the sent preview fails (%s)",
@@ -341,18 +362,35 @@ test.each(["missing", "timeout"])(
   },
 );
 
-test("an expired Gmail MCP credential returns the reconnect card", async () => {
-  const box = await reviewMailbox(() => {
-    return new HttpResponse(null, { status: 401 });
-  });
-  const preview = await accept(box.get(), [200]);
-  expect(preview.body.mailDraft).toMatchObject({
-    status: "draft",
-    accessStatus: "reconnect",
-    reconnectConnectionId: expect.any(String),
-    detailAvailable: false,
-  });
-});
+test.each([401, 403])(
+  "shows the reconnect card on confirmed Gmail MCP authorization loss (%i)",
+  async (status) => {
+    const box = await reviewMailbox(() => {
+      return status === 401
+        ? new HttpResponse(null, { status })
+        : HttpResponse.json(
+            {
+              error: {
+                details: [
+                  {
+                    domain: "googleapis.com",
+                    reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+                  },
+                ],
+              },
+            },
+            { status },
+          );
+    });
+    const preview = await accept(box.get(), [200]);
+    expect(preview.body.mailDraft).toMatchObject({
+      status: "draft",
+      accessStatus: "reconnect",
+      reconnectConnectionId: expect.any(String),
+      detailAvailable: false,
+    });
+  },
+);
 
 test("a Gmail MCP preview timeout allows an explicit retry of the same draft", async () => {
   const replies = [gmailConnectTimeout()];
@@ -372,6 +410,14 @@ test("a Gmail MCP preview timeout allows an explicit retry of the same draft", a
 test("reads fail closed for revoked grants, tool errors and mismatched resources", async () => {
   const replies = [
     new HttpResponse(null, { status: 403 }),
+    new HttpResponse(
+      new ReadableStream({
+        start(controller) {
+          controller.error(new TypeError("Interrupted response"));
+        },
+      }),
+      { status: 403 },
+    ),
     new HttpResponse(null, { status: 404 }),
     { ...missingDraft, resultType: "input_required" },
     { ...missingDraft, structuredContent: draft },

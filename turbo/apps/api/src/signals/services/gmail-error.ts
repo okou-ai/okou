@@ -126,10 +126,11 @@ function requiresReconnect(status: number, body: unknown): boolean {
 
 export async function gmailResponseRequiresReconnect(
   response: Response,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   return requiresReconnect(
     response.status,
-    response.status === 403 ? await readGmailErrorBody(response) : null,
+    response.status === 403 ? await readGmailErrorBody(response, signal) : null,
   );
 }
 
