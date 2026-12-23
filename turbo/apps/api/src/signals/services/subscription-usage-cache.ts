@@ -8,7 +8,7 @@ import type {
   SharedSubscriptionUsage,
   SubscriptionCredentialState,
 } from "@okouai/db/jsonb-contracts/model-provider-account";
-import type { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
+import type { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { number, object, string } from "zod";
 
 import type { activeUsageBackoff } from "./subscription-usage-backoff";

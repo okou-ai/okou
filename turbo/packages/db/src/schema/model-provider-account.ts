@@ -18,8 +18,13 @@ import type {
 } from "../jsonb-contracts/model-provider-account";
 import { modelProviders } from "./model-provider";
 
-export function modelProviderAccountColumns() {
-  return {
+/**
+ * Concrete personal subscription credentials attached to one member-owned
+ * `model_providers` row.
+ */
+export const modelProviderAccounts = pgTable(
+  "model_provider_accounts",
+  {
     id: uuid("id").defaultRandom().primaryKey(),
     modelProviderId: uuid("model_provider_id")
       .notNull()
@@ -47,29 +52,12 @@ export function modelProviderAccountColumns() {
     tokenExpiresAt: timestamp("token_expires_at"),
     needsReconnect: boolean("needs_reconnect").notNull().default(false),
     lastRefreshErrorCode: varchar("last_refresh_error_code", { length: 64 }),
-    // This existing JSONB column now holds only the binding's own observations.
+    // Keep credential observations private to this binding.
     subscriptionUsageCache: jsonb(
       "subscription_usage_cache",
     ).$type<SubscriptionCredentialState>(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
-  };
-}
-
-/**
- * Concrete personal subscription credentials attached to one member-owned
- * `model_providers` row.
- */
-export const modelProviderAccounts = pgTable(
-  "model_provider_accounts",
-  {
-    ...modelProviderAccountColumns(),
-    // Physical columns for outgoing builds only. Drop separately in #58941.
-    subscriptionResetPeriod: varchar("subscription_reset_period", {
-      length: 64,
-    }),
-    subscriptionNextResetAt: timestamp("subscription_next_reset_at"),
-    subscriptionUsageCachedAt: timestamp("subscription_usage_cached_at"),
   },
   (table) => {
     return [

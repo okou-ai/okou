@@ -25,8 +25,10 @@ import { executionCreditQueries } from "./execution-credit-balance.service";
 import { memberModelBootstrapFromSources } from "./model-bootstrap.service";
 import type { memberModelSourcesAggregate } from "./model-source-context.service";
 import { modelProviders } from "@okouai/db/schema/model-provider";
-import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
-import { modelProviderAccountSecrets } from "@okouai/db/schema/model-provider-account";
+import {
+  modelProviderAccounts,
+  modelProviderAccountSecrets,
+} from "@okouai/db/schema/model-provider-account";
 import {
   userFeatureSwitchRowCondition,
   userFeatureSwitchOverridesFromRows,

@@ -1,5 +1,7 @@
-import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
-import { modelProviderSubscriptionUsage as usage } from "@okouai/db/schema/model-provider-account";
+import {
+  modelProviderAccounts,
+  modelProviderSubscriptionUsage as usage,
+} from "@okouai/db/schema/model-provider-account";
 import { and, eq, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 
 type Binding = typeof modelProviderAccounts.$inferSelect;

@@ -3,8 +3,10 @@ import type {
   WebhookSubscriptionUsageResponse,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
-import { modelProviderSubscriptionUsage as usage } from "@okouai/db/schema/model-provider-account";
+import {
+  modelProviderAccounts,
+  modelProviderSubscriptionUsage as usage,
+} from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
 import {
   and,

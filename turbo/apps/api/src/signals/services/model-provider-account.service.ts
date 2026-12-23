@@ -11,8 +11,8 @@ import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { modelProviders } from "@okouai/db/schema/model-provider";
-import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
 import {
+  modelProviderAccounts,
   modelProviderAccountSecrets,
   modelProviderSubscriptionUsage,
 } from "@okouai/db/schema/model-provider-account";

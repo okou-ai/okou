@@ -1,7 +1,9 @@
 import { command } from "ccstate";
 import type { ModelProviderListResponse } from "@okouai/api-contracts/contracts/model-providers";
-import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
-import { modelProviderSubscriptionUsage as usage } from "@okouai/db/schema/model-provider-account";
+import {
+  modelProviderAccounts,
+  modelProviderSubscriptionUsage as usage,
+} from "@okouai/db/schema/model-provider-account";
 import { getTableColumns, sql } from "drizzle-orm";
 
 import { usageKey, visibleUsage } from "./subscription-usage-storage";

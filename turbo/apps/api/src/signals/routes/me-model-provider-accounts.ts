@@ -3,7 +3,7 @@ import {
   personalSubscriptionsContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { command } from "ccstate";
-import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
+import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 
 import { isNotFoundResponse, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
