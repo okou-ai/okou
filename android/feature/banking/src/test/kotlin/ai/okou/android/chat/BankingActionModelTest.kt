@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.chat.BankingWrite.*
 import ai.okou.android.chat.FollowupState.*
 import ai.okou.android.jsonResponse
@@ -113,10 +114,11 @@ class BankingActionModelTest {
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
-        val ownerJobs = mutableListOf<Job>()
-        val accepted = AtomicInteger()
         try {
             BankingTestServer().use { api ->
+                val ownerJobs = mutableListOf<Job>()
+                val accepted = AtomicInteger()
+
                 fun makeEnv(): Env {
                     ownerJobs.forEach { it.cancel() }
                     val ownerJob = SupervisorJob()
@@ -143,13 +145,10 @@ class BankingActionModelTest {
                     if (activate != null) env.activateAndAwait(activate)
                     env.block()
                 } finally {
-                    ownerJobs.forEach { it.cancel() }
+                    cancelAndJoinFixtureJobs(ownerJobs)
                 }
             }
         } finally {
-            ownerJobs.forEach { it.cancel() }
-            runCurrent()
-            ownerJobs.forEach { it.join() }
             Dispatchers.resetMain()
         }
     }
