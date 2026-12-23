@@ -1,7 +1,7 @@
-import { cn, surfaceVariants } from "@okouai/ui";
+import { surfaceVariants } from "@okouai/ui";
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { ChevronRight, Coins, Gift, Sparkle } from "lucide-react";
+import { ChevronRight, Coins } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -16,18 +16,14 @@ import { orgPlanCapabilitiesFromBilling } from "../../signals/okou-page/org-plan
 import { usdWholeFormat$ } from "../../signals/locale-formatters.ts";
 import { org$ } from "../../signals/org.ts";
 import { refreshSidebarChatThreadLayoutOnRef$ } from "../../signals/chat-page/chat-list-layout.ts";
-import { useHolidayTemplates } from "./use-holiday-templates.ts";
 import { PayAsYouGoDialog } from "./pay-as-you-go-dialog.tsx";
 
 const SIDEBAR_TOP_UP_CREDITS = 5000;
 const CREDITS_PER_DOLLAR = 1000;
 
-interface NextTier {
-  readonly tier: "pro" | "team";
-  readonly img: string;
-}
-
-function nextTierInfo(tier: string): NextTier | null {
+function nextTierInfo(
+  tier: string,
+): { tier: "pro" | "team"; img: string } | null {
   if (tier === "limited-free-1") {
     return { tier: "pro", img: planProImg };
   }
@@ -95,112 +91,6 @@ function SidebarTopUpRow({
   );
 }
 
-function SidebarPlanButton({
-  placement,
-  next,
-  onClick,
-}: {
-  readonly placement: "sidebar" | "page";
-  readonly next: NextTier;
-  readonly onClick: () => void;
-}) {
-  const { t } = useTranslation();
-  const holidayPro =
-    useHolidayTemplates() && placement === "sidebar" && next.tier === "pro";
-  const nextLabel =
-    next.tier === "pro"
-      ? t(($) => {
-          return $.billing.plans.pro.name;
-        })
-      : t(($) => {
-          return $.billing.plans.team.name;
-        });
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={
-        placement === "page"
-          ? surfaceVariants({
-              interactive: true,
-              className: "flex w-full items-center gap-3 px-4 py-3 text-left",
-            })
-          : cn(
-              surfaceVariants({ radius: "compact" }),
-              "flex w-full items-center gap-3 p-2.5 text-left",
-              holidayPro &&
-                "group border-orange-200/50 bg-orange-100/80 text-orange-950 hover:bg-orange-100 dark:border-orange-800/40 dark:bg-orange-950 dark:text-orange-100 dark:hover:bg-orange-900",
-            )
-      }
-    >
-      <div className="min-w-0 flex-1">
-        <p
-          className={cn(
-            "text-sm font-medium",
-            !holidayPro &&
-              "text-[color:var(--nav-copy,var(--color-foreground))]",
-          )}
-        >
-          {holidayPro
-            ? t(($) => {
-                return $.chat.billing.upgradeToPro;
-              })
-            : t(
-                ($) => {
-                  return $.billing.sidebar.getPlan;
-                },
-                { plan: nextLabel },
-              )}
-        </p>
-        <p
-          className={cn(
-            "mt-0.5 text-[11px]",
-            holidayPro ? "opacity-80" : "text-nav-copy-muted",
-          )}
-        >
-          {holidayPro
-            ? t(($) => {
-                return $.billing.sidebar.holidayDescription;
-              })
-            : t(($) => {
-                return $.billing.sidebar.description;
-              })}
-        </p>
-      </div>
-      {holidayPro ? (
-        <span
-          aria-hidden="true"
-          className="relative -my-3 grid size-14 shrink-0 place-items-center"
-        >
-          <Gift
-            size={36}
-            strokeWidth={1.7}
-            className="rotate-12 text-red-700 motion-safe:transition-transform motion-safe:group-hover:rotate-0 dark:text-red-300"
-          />
-          <Sparkle
-            size={12}
-            className="absolute left-0 top-1 fill-current text-amber-500"
-          />
-          <Sparkle
-            size={9}
-            className="absolute bottom-1 right-0 fill-current text-emerald-600 dark:text-emerald-400"
-          />
-        </span>
-      ) : (
-        <img
-          src={next.img}
-          alt={nextLabel}
-          width={56}
-          height={56}
-          decoding="async"
-          className="h-14 w-14 shrink-0 object-contain -my-3"
-        />
-      )}
-    </button>
-  );
-}
-
 export function SidebarUpgradeCard({
   placement = "sidebar",
 }: {
@@ -209,6 +99,7 @@ export function SidebarUpgradeCard({
   readonly placement?: "sidebar" | "page";
 }) {
   const refreshLayoutRef = useSet(refreshSidebarChatThreadLayoutOnRef$);
+  const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const orgLoadable = useLastLoadable(org$);
   const billingLoadable = useLastLoadable(billingStatusAsync$);
@@ -256,6 +147,15 @@ export function SidebarUpgradeCard({
     );
   };
 
+  const nextLabel =
+    next.tier === "pro"
+      ? t(($) => {
+          return $.billing.plans.pro.name;
+        })
+      : t(($) => {
+          return $.billing.plans.team.name;
+        });
+
   const topUpAmount = usdWholeFormat.format(
     SIDEBAR_TOP_UP_CREDITS / CREDITS_PER_DOLLAR,
   );
@@ -267,11 +167,45 @@ export function SidebarUpgradeCard({
 
   return (
     <div ref={refreshLayoutRef} className={trayClassName}>
-      <SidebarPlanButton
-        placement={placement}
-        next={next}
+      <button
+        type="button"
         onClick={handleClick}
-      />
+        className={
+          placement === "page"
+            ? surfaceVariants({
+                interactive: true,
+                className: "flex w-full items-center gap-3 px-4 py-3 text-left",
+              })
+            : surfaceVariants({
+                radius: "compact",
+                className: "flex w-full items-center gap-3 p-2.5 text-left",
+              })
+        }
+      >
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-[color:var(--nav-copy,var(--color-foreground))]">
+            {t(
+              ($) => {
+                return $.billing.sidebar.getPlan;
+              },
+              { plan: nextLabel },
+            )}
+          </p>
+          <p className="mt-0.5 text-[11px] text-nav-copy-muted">
+            {t(($) => {
+              return $.billing.sidebar.description;
+            })}
+          </p>
+        </div>
+        <img
+          src={next.img}
+          alt={nextLabel}
+          width={56}
+          height={56}
+          decoding="async"
+          className="h-14 w-14 shrink-0 object-contain -my-3"
+        />
+      </button>
       {canTopUp && (
         <SidebarTopUpRow
           placement={placement}
