@@ -453,10 +453,8 @@ final class ElicitationCardTests: XCTestCase {
       commands: ChatCommands(client: client, sync: sync), sync: sync, graph: graph,
       persistedEventIDs: Computed { try $0(events) },
       didFail: { error in
-        if member?.dropAnswerResponse == true, (error as? URLError)?.code == .networkConnectionLost
-        {
-          return
-        }
+        let connectionLost = (error as? URLError)?.code == .networkConnectionLost
+        if member?.dropAnswerResponse == true, connectionLost { return }
         guard case ChatError.sendUncertain = error else { return XCTFail("\(error)") }
       }, didContinue: {})
     addTeardownBlock { @MainActor in
