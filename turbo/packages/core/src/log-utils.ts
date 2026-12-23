@@ -36,12 +36,123 @@ function setSerializedField(
   });
 }
 
+const DATABASE_FAILURE = "Database operation failed";
+
+function isQueryMessage(value: unknown): boolean {
+  return typeof value === "string" && value.includes("Failed query:");
+}
+
+function databaseStack(error: object) {
+  const stack = safeReadValue(() => {
+    return "stack" in error ? error.stack : undefined;
+  });
+  const message = safeReadValue(() => {
+    return "message" in error ? error.message : undefined;
+  });
+  if (typeof stack !== "string" || typeof message !== "string" || !message) {
+    return undefined;
+  }
+
+  // Bound parameters can include newlines and even text resembling a frame.
+  // Parse only source locations after the complete exception message.
+  const start = stack.indexOf(message);
+  if (start < 0) return undefined;
+  const frames = stack.slice(
+    start + message.length,
+    start + message.length + SERIALIZED_STRING_MAX_LENGTH,
+  );
+  const locations: string[] = [];
+  for (const line of frames.split("\n")) {
+    const match = /^ +at .*[/ (]([\w.-]{1,128}\.[cm]?[jt]s:\d+:\d+)\)?$/.exec(
+      line,
+    );
+    if (match?.[1]) locations.push(match[1]);
+  }
+  return locations.slice(0, 10).join("\n");
+}
+
+function postgresState(error: object): string | undefined {
+  if (!("code" in error)) return undefined;
+  const code = error.code;
+  if (typeof code !== "string" || !/^[A-Z0-9]{5}$/.test(code)) return undefined;
+  const name = "name" in error ? error.name : undefined;
+  if (
+    name === "error" ||
+    name === "DatabaseError" ||
+    "severity" in error ||
+    "detail" in error
+  ) {
+    return code;
+  }
+}
+
+function isQueryFailure(error: object): boolean {
+  if ("name" in error && error.name === "DrizzleQueryError") return true;
+  if ("message" in error && isQueryMessage(error.message)) return true;
+  if (!("query" in error && "params" in error)) return false;
+  if (safeIsError(error) || "cause" in error || "stack" in error) return true;
+  // JSON copies can lose both the Error prototype and its message.
+  return (
+    typeof error.query === "string" &&
+    safeIsArray(error.params) &&
+    /^\s*(?:select|insert|update|delete|with|merge)\b/i.test(error.query)
+  );
+}
+
+// Drizzle puts SQL and values in both message and stack. PostgreSQL can
+// repeat them in detail and internalQuery. Summarize the entire failure,
+// including wrappers that may already have copied the driver's message.
+function databaseFailure(value: object) {
+  let current: unknown = value;
+  let database = false;
+  let sqlState: string | undefined;
+  for (
+    let depth = 0;
+    depth < SERIALIZED_VALUE_MAX_DEPTH && isObjectValue(current);
+    depth++
+  ) {
+    const error = current;
+    const state = safeReadValue(() => {
+      return postgresState(error);
+    });
+    if (typeof state === "string" && state !== UNREADABLE_MARKER) {
+      sqlState = state;
+      database = true;
+    }
+    if (
+      safeReadValue(() => {
+        return isQueryFailure(error);
+      }) === true
+    ) {
+      database = true;
+    }
+    current = safeReadValue(() => {
+      return "cause" in error ? error.cause : undefined;
+    });
+    if (current === value) break;
+  }
+  if (!database) return undefined;
+
+  const stack = databaseStack(value);
+  return {
+    name: "DatabaseError",
+    message: DATABASE_FAILURE,
+    ...(sqlState && { code: sqlState }),
+    ...(stack && { stack }),
+  };
+}
+
 /**
  * Extract message string from log arguments.
  */
 export function formatMessage(args: unknown[]): string {
   if (args.length === 0) return "";
-  if (typeof args[0] === "string") return args[0];
+  if (typeof args[0] === "string") {
+    return isQueryMessage(args[0]) ? DATABASE_FAILURE : args[0];
+  }
+  if (isObjectValue(args[0]) && databaseFailure(args[0])) {
+    return DATABASE_FAILURE;
+  }
   if (args[0] instanceof Error) {
     const message = safeReadValue(() => {
       return args[0] instanceof Error ? args[0].message : undefined;
@@ -62,6 +173,8 @@ function serializeErrorWithSeen(
   state: SerializationState,
   depth: number,
 ): Record<string, unknown> {
+  const summary = databaseFailure(err);
+  if (summary) return summary;
   const name = safeReadValue(() => {
     return err.name;
   });
@@ -179,6 +292,7 @@ function safeString(value: unknown): string {
 }
 
 function serializeStringValue(value: string): string {
+  if (isQueryMessage(value)) return DATABASE_FAILURE;
   if (value.length <= SERIALIZED_STRING_MAX_LENGTH) {
     return value;
   }
@@ -294,6 +408,8 @@ function serializeErrorValue(
   if (value instanceof Error) {
     return serializeErrorWithSeen(value, state, depth);
   }
+  const summary = databaseFailure(value);
+  if (summary) return summary;
   if (value instanceof Date) {
     return serializeDateValue(value);
   }
@@ -408,16 +524,18 @@ function serializeNestedErrors(
   state: NestedErrorScanState,
   depth: number,
 ): unknown {
+  if (isQueryMessage(value)) return DATABASE_FAILURE;
   if (safeIsError(value)) {
     return serializeError(value);
   }
+  if (!isObjectValue(value)) return value;
+  // Returning an unvisited subtree would expose its original error objects.
+  if (state.ancestors.has(value)) return CIRCULAR_MARKER;
   if (
-    !isObjectValue(value) ||
     depth >= SERIALIZED_VALUE_MAX_DEPTH ||
-    state.ancestors.has(value) ||
     state.nodes >= SERIALIZED_VALUE_MAX_NODES
   ) {
-    return value;
+    return TRUNCATED_MARKER;
   }
   state.nodes += 1;
   if (safeIsArray(value)) {
@@ -427,12 +545,22 @@ function serializeNestedErrors(
     return result;
   }
   if (isPlainRecord(value)) {
+    const summary = databaseFailure(value);
+    if (summary) return summary;
     state.ancestors.add(value);
     const result = serializeNestedErrorsInRecord(value, state, depth);
     state.ancestors.delete(value);
     return result;
   }
   return value;
+}
+
+export function serializeLogValue(value: unknown): unknown {
+  return serializeNestedErrors(
+    value,
+    { ancestors: new WeakSet<object>(), nodes: 0 },
+    0,
+  );
 }
 
 /**
@@ -461,17 +589,9 @@ export function extractFields(args: unknown[]): Record<string, unknown> {
     if (safeIsError(value)) {
       return { error: serializeError(value) };
     }
-    return serializeNestedErrors(
-      value,
-      { ancestors: new WeakSet<object>(), nodes: 0 },
-      0,
-    ) as Record<string, unknown>;
+    return serializeLogValue(value) as Record<string, unknown>;
   }
   return {
-    args: serializeNestedErrors(
-      fields,
-      { ancestors: new WeakSet<object>(), nodes: 0 },
-      0,
-    ),
+    args: serializeLogValue(fields),
   };
 }
